@@ -96,3 +96,29 @@
 .cardProgress::-webkit-progress-bar {background:rgb(0 0 0 / 35%);}
 .cardProgress::-webkit-progress-value {background:var(--color-primary);}
 .cardProgress::-moz-progress-bar {background:var(--color-primary);}
+
+@media(min-width:1000px) {
+ .watch:has([data-live-chat]) {--watch-sidebar-width:clamp(320px,27.5vw,440px);max-width:1800px}
+ .watch .video>[data-live-chat] {grid-column:2;grid-row:1 / span 3;align-self:start}
+ .watch:has([data-live-chat]) .results {grid-row:4 / span 3}
+ .watch:has([data-theater="true"]) .video>[data-live-chat] {grid-row:2 / span 3}
+}
+@media(max-width:999px) {
+ .watch .video>[data-live-chat][data-open="true"] {margin:0}
+ .watch:has([data-live-chat][data-open="true"]) {row-gap:0}
+}
+
+/* Match the live watch header and leave the rest of the site's chrome intact. */
+:global(body):has([data-live-chat]) :global(.site-header-row) {min-height:51px}
+@media(max-width:767px) {
+ :global(body):has([data-live-chat]) :global(.site-header-row) {min-height:47px}
+ :global(body):has([data-live-chat][data-open="true"]) :global(.site-mobile-tab-bar) {display:none}
+}
+
+@media(max-width:999px) {
+ .watch:has([data-live-chat][data-open="false"]) .video,
+ .watch:has([data-live-chat][data-open="false"]) [data-video-interactions] {display:contents}
+ .watch:has([data-live-chat][data-open="false"]) .watchTitle {grid-row:2}
+ .watch:has([data-live-chat][data-open="false"]) [data-video-interactions]>:first-child {grid-row:3}
+ .watch .video>[data-live-chat][data-open="false"] {grid-row:4}
+}

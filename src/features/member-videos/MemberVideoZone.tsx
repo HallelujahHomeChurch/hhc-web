@@ -15,6 +15,7 @@ import {captureHandledError} from '@/lib/observability';
 import {createMemberVideoApi} from './api';
 import {videoSearchHref,videoSearchRefreshEvent,type VideoSearchLabels} from './search';
 import {VideoInformation} from './VideoInformation';
+import {LiveChat} from './LiveChat';
 import {VideoInteractions} from './VideoInteractions';
 import {useVodPlayback} from './useVodPlayback';
 import {PersistentLive} from './PersistentLive';
@@ -451,6 +452,7 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
           {waitingWatch&&!selectedLive?<BroadcastWaitingPanel expiredLabel={messages.expired} recommendations={recommendations} watch={waitingWatch} locale={locale} api={api}/>:null}
           {recordingId&&selectedLive&&!resolver.denied&&persistent?<div data-video-watch className={zoneStyles.video}>
             <div ref={slotRef} className={`${zoneStyles.watchSlot} aspect-video bg-neutral-950`}>{!currentPlaybackKey && descriptor && <button type="button" onClick={() => startPersistent?.(descriptor, true)}>{messages.play}</button>}</div>
+            <LiveChat key={selectedLive.id} api={api} room={selectedLive.id} locale={locale}/>
             <h2 className={zoneStyles.watchTitle}>{selectedLive.title}</h2>
             <VideoInteractions recommendations={recommendations} key={selectedLive.id} api={api} id={selectedLive.id} publicId={selectedLive.publicId} title={selectedLive.title} locale={locale} live={true} description={selectedLive.description} date={selectedLive.startedAt??selectedLive.createdAt} dateKind="live"/>
           </div>:null}
