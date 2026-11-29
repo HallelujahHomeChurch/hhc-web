@@ -3,6 +3,7 @@
 import {useCallback, useEffect, useRef, useState,type ReactNode,type ComponentProps} from 'react';
 import type {MemberLiveRecording} from '@hallelujahhomechurch/hhc-web-client';
 import type {createMemberVideoApi} from './api';
+import {LiveChat} from './LiveChat';
 import {VideoInteractions} from './VideoInteractions';
 import {usePlaybackProgress} from './usePlaybackProgress';
 import {usePlaybackTelemetry} from './usePlaybackTelemetry';
@@ -88,7 +89,7 @@ export function LiveRecordingPlayer({api,recording,labels,liveLabels,locale,onVo
   {session.playback&&playable&&authorityReady?<HlsPlayer key={`${session.playback.url}:${playerRevision}`} playbackMode="live" recoverForeground={recoverForeground} mini={mini} onMinimizeMove={onMinimizeMove} onMinimize={onMinimize} onPlayIntent={kind=>{void prepareProgress(kind);}} backgroundAudioUrl={new URL('480p/index.m3u8',session.playback.url).href} playbackMediaRef={media} playbackPauseRef={pause} poster={poster} playbackUrl={session.playback.url} videoRef={video} title={recording.title} labels={labels} availableQualities={['480p','720p','1080p']} watermark={session.playback.grant.watermarkCode} onError={onError} onBookmark={onBookmark} resume={session.bookmark.current} live={{verifiedEnd,ended:state==='ending'||state==='ended',canFollow:state==='live'||state==='recovering',label:liveViewerLabel(state,liveLabels),backToLive:liveLabels.backToLive,liveLabel:liveLabels.liveNow??liveLabels.live}}/>:<div className={`relative isolate grid aspect-video place-items-center overflow-hidden ${surfaceOnly ? 'rounded-[inherit]' : 'rounded-[14px]'} bg-neutral-950 text-white`}><div className="absolute inset-0 -z-10" aria-hidden="true"><LiveCoverSurface url={poster} title={recording.title}/></div>
    {playable?(session.exhausted&&awaitingMedia?<div role="status">{liveLabels.waitingSignal??liveLabels.starting} <button type="button" className="min-h-11 underline" onClick={()=>void retry()}>{labels.retry}</button></div>:session.pending||!session.error?<div className="hhc-player-loading" role="status"><LoaderCircle aria-hidden="true"/><span className="sr-only">{labels.loading}</span></div>:<p>{labels.playError}</p>):<p role="status">{session.closed?(session.expired?liveLabels.expired:liveLabels.failed):liveLabels[state]}</p>}
   </div>}
-  {!surfaceOnly && <><h2 className={zoneStyles.watchTitle}>{recording.title}</h2>
+  {!surfaceOnly && <><LiveChat key={recording.id} api={api} room={recording.id} locale={locale}/><h2 className={zoneStyles.watchTitle}>{recording.title}</h2>
   <VideoInteractions recommendations={recommendations} key={recording.id} api={api} id={recording.id} publicId={recording.publicId} title={recording.title} locale={locale} live={state==='live'||state==='recovering'} description={recording.description} date={recording.startedAt??recording.createdAt} dateKind="live">
   {!['live','recovering'].includes(state)||session.closed?<p role="status" className="text-sm text-muted">{session.closed?(session.expired?liveLabels.expired:liveLabels.failed):liveLabels[state]}</p>:null}
   {grant?.replayUntil?<p className="text-sm text-muted">{liveLabels.replayUntil.replace('{time}',new Intl.DateTimeFormat(locale,{dateStyle:'short',timeStyle:'short'}).format(new Date(grant.replayUntil)))}</p>:null}
