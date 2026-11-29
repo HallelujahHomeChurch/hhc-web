@@ -70,6 +70,12 @@
   font-size: 13px;
   font-weight: 600;
 }
+.row .officialAuthor {
+  background: var(--video-ink);
+  color: var(--video-panel);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
 .avatar {
   border-radius: 50%;
   width: 24px;

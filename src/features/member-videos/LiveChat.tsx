@@ -8,7 +8,7 @@ import {chatLabels} from './chat-labels';
 import {CommentAvatar} from './CommentAvatar';
 
 type Api = Pick<ReturnType<typeof createMemberVideoApi>, 'chatEvents' | 'postChat'>;
-type Message = {id: string; text: string; displayName?: string; avatarUrl?: string; createdAt?: string};
+type Message = {authorKind?: 'member' | 'official'; id: string; text: string; displayName?: string; avatarUrl?: string; createdAt?: string};
 async function consume(response: Response, apply: (cursor: string, msg: Message) => void) {
   if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream'))
     throw Error('Invalid stream');
@@ -126,7 +126,13 @@ export function LiveChat({api, room, locale}: {api: Api; room: string; locale: s
         if (signal.aborted) return;
         if ([401, 403, 404, 410, 428].includes(res.status)) {
           setAvailable(false);
-          setTerminal(true);
+          // Staff can reopen this room while a viewer remains on the watch page.
+          if (res.status === 404) {
+            probeDone.current = false;
+            cursor.current = '';
+            following.current = true;
+            timer = window.setTimeout(connect, 25000);
+          } else setTerminal(true);
           setMessages([]);
           setFrozen(null);
           setDraft('');
@@ -316,7 +322,9 @@ export function LiveChat({api, room, locale}: {api: Api; room: string; locale: s
                       })}
                     </time>
                   )}
-                  <b>{msg.displayName || t.member}</b>
+                  <b className={msg.authorKind === 'official' ? styles.officialAuthor : undefined}>
+                    {msg.displayName || t.member}
+                  </b>
                   {msg.text}
                 </p>
               </div>
