@@ -13,7 +13,7 @@ import type {OnlineBulletinAccess, BulletinReaderMutation, BulletinReaderNote, B
 import type {BulletinLocale, BulletinSeries} from '@hallelujahhomechurch/preferences';
 import {useAccountAuth, useAccountIdentity, useAccountSignIn, useBulletinAccess, useBulletinAuthorization} from '@/components/layout/AccountControl';
 import {createReaderApi, verifyReaderAccess, type ReaderSelector} from '@/features/weekly-reader/api';
-import {keyboardPageDelta, pageScale, sourcePageStart, sourcePageForSentence, swipeDirection, visibleReadingAnchor, resolveReadingAnchor, type ReadingAnchor, type ReaderZoom} from '@/features/weekly-reader/navigation';
+import {keyboardPageDelta, pageScale, sourcePageStart, sourcePageForSentence, swipeDirection, visibleReadingAnchor, resolveReadingAnchor, renderedAnchorElement, type ReadingAnchor, type ReaderZoom} from '@/features/weekly-reader/navigation';
 import {fitPaperLines} from '@/features/weekly-reader/paper-lines';
 import {isWeeklyReaderEnabled} from '@/features/weekly-reader/enabled';
 import {getOfflineIdentity, supportsOfflineReader, reopenRetainedIntent, reopenHighlightHistory} from '@/features/weekly-reader/offline-store';
@@ -567,8 +567,7 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
       }
       const anchor = pendingAnchor.current;
       if (anchor) {
-        const attribute = `data-${anchor.kind}-id`;
-        const element = Array.from(viewport.querySelectorAll<HTMLElement>(`[${attribute}]`)).find(element => element.getAttribute(attribute) === anchor.id);
+        const element = renderedAnchorElement(viewport, anchor);
         if (element) {
           // Imperative DOM scrolling; this does not mutate React state or the ref itself.
           const range = anchor.kind === 'sentence' && anchor.start !== undefined ? renderedTextRanges(viewport, {sentenceId: anchor.id, start: anchor.start, end: anchor.start + 1})[0] : undefined;
@@ -589,8 +588,7 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
     }
     const anchor = pendingAnchor.current;
     if (anchor) {
-      const attribute = `data-${anchor.kind}-id`;
-      const destination = Array.from(target?.querySelectorAll<HTMLElement>(`[${attribute}]`) ?? []).find(element => element.getAttribute(attribute) === anchor.id);
+      const destination = renderedAnchorElement(target, anchor);
       if (destination) {
         const range = anchor.kind === 'sentence' && anchor.start !== undefined ? renderedTextRanges(target!, {sentenceId: anchor.id, start: anchor.start, end: anchor.start + 1})[0] : undefined;
         if (range && typeof range.getBoundingClientRect === 'function') viewport.scrollTop += range.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 16;
@@ -723,8 +721,8 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
     pendingAnchor.current = {...anchor, focus: record};
     try {sessionStorage.setItem(`${storageKey}:anchor`, JSON.stringify(anchor));} catch { /* Optional restoration. */ }
     if (!reflow && index === page) {
-      const attribute = `data-${anchor.kind}-id`;
-      Array.from(viewportRef.current?.querySelectorAll<HTMLElement>(`[${attribute}]`) ?? []).find(element => element.getAttribute(attribute) === anchor.id)?.scrollIntoView({block: 'start'});
+      const currentPaper = viewportRef.current?.querySelector<HTMLElement>(`[data-paper-index="${index}"]`);
+      renderedAnchorElement(currentPaper, anchor)?.scrollIntoView({block: 'start'});
     }
     return true;
   }
