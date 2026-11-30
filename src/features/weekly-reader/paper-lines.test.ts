@@ -47,6 +47,15 @@ describe('single-line paper fields', () => {
     restore();
     expect(root.innerHTML).toBe(before);
   });
+  it('uses the shared renderer geometry for source-positioned pages', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<div data-paper-geometry="source"><div data-bulletin-mode="paper"><section data-bulletin-page="body"><p data-block-id="credit" style="top:30%">Credit</p><p data-body-title data-block-id="title" style="top:42%;width:60%">Title</p><p data-block-id="body" style="top:46%;width:80%">Body</p></section></div></div>';
+    const before = root.innerHTML;
+    const restore = fitPaperLines(root, new Set(['credit']));
+    expect(root.innerHTML).toBe(before);
+    restore();
+    expect(root.innerHTML).toBe(before);
+  });
   it('rejects an explicit unknown renderer without changing the date or issue', () => {
     const root = document.createElement('div');
     root.innerHTML = '<div data-reader-renderer="v999"><div data-bulletin-mode="paper"><section data-bulletin-page="cover"><p data-fixed-element="date">Date</p><p data-fixed-element="issueNumber">Issue</p></section></div></div>';

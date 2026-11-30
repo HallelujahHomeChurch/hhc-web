@@ -1,3 +1,4 @@
+import {renderedAnchorElement} from './navigation';
 import {describe, expect, it} from 'vitest';
 import {fittedPageScale, clampPaperZoom, swipeDirection, keyboardPageDelta, sourcePageStart, sourcePageForSentence} from './navigation';
 import {readerFixture} from './test-fixture';
@@ -74,4 +75,10 @@ it('ignores offscreen sentences and retains the current source component on blan
  viewport.getBoundingClientRect=()=>new DOMRect(0,0,400,300);sentence.getBoundingClientRect=()=>new DOMRect(0,500,300,20);
  const content=readerFixture().document.content;
  expect(visibleReadingAnchor(root,content,50,1)).toEqual({kind:'component',id:content.layoutManifest.pages[1].slots[0].componentId,page:1});
+});
+
+it('targets the visible physical line containing the bookmarked scalar offset', () => {
+  const root = document.createElement('section');
+  root.innerHTML = '<span data-sentence-id="poem" data-fragment-start="0" data-fragment-end="4">再唱一次</span><span hidden data-sentence-id="poem" data-fragment-start="4" data-fragment-end="8">再唱一次</span><span data-sentence-id="poem" data-fragment-start="4" data-fragment-end="8">再唱一次</span>';
+  expect(renderedAnchorElement(root, {kind: 'sentence', id: 'poem', start: 4})).toBe(root.lastElementChild);
 });
