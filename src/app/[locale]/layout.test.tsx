@@ -47,7 +47,7 @@ describe('LocaleLayout', () => {
       params: Promise.resolve({locale: 'zh-Hant'})
     }));
 
-    expect(await screen.findByRole('link', {name: '登入'})).toBeInTheDocument();
+    expect(await screen.findByRole('button', {name: '帳號選單'})).toBeInTheDocument();
   });
 
   it('does not add a global loading page', () => {

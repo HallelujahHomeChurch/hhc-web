@@ -32,7 +32,7 @@ const anonymousSessionClient: AccountSessionClient = {
 
 const accountLabels = {
   menu: '帳號選單',
-  projectionSystem: '投影系統', projectionWindowLabel: '另開視窗', projectionPopupBlocked: '瀏覽器阻擋開啟視窗。',
+  booking: '資源預約', projectionSystem: '投影系統', projectionWindowLabel: '另開視窗', projectionPopupBlocked: '瀏覽器阻擋開啟視窗。',
   adminManagement: '後台管理',
   organizationManagement: '小家',
   manageAccount: '管理帳號',
@@ -211,9 +211,9 @@ describe('SiteHeader', () => {
     expect(within(desktopNavigation).queryByRole('link', {name: '文字事工'})).not.toBeInTheDocument();
     expect(aboutLink).toHaveAttribute('aria-current', 'page');
     expect(aboutLink).toHaveAttribute('data-active', 'true');
-    const accountEntry = await screen.findByRole('link', {name: '登入'});
+    const accountEntry = await screen.findByRole('button', {name: '帳號選單'});
     expect(accountEntry).toBeInTheDocument();
-    expect(accountEntry.parentElement).toHaveClass('site-header-account');
+    expect(accountEntry.closest('.site-header-account')).toHaveClass('site-header-account');
     expect(screen.getByRole('banner').firstElementChild).toHaveClass('max-[767px]:px-4');
     expect(brandLink).toHaveAttribute('aria-label', '首頁 · 哈利路亞家教會');
     expect(aboutLink.className).toContain('font-semibold');
@@ -235,13 +235,12 @@ describe('SiteHeader', () => {
       </NextIntlClientProvider>
     );
 
-    expect(await screen.findByRole('link', {name: '登入'})).toBeInTheDocument();
+    expect(await screen.findByRole('button', {name: '帳號選單'})).toBeInTheDocument();
     const mobileNavigation = screen.getByRole('navigation', {name: '選單'});
     expect(mobileNavigation).toHaveClass('site-mobile-tab-bar');
     expect(within(mobileNavigation).getAllByRole('link').map((link) => link.textContent)).toEqual([
       '最新消息',
-      '關於我們',
-      ''
+      '關於我們'
     ]);
     expect(screen.queryByRole('button', {name: '開啟選單'})).not.toBeInTheDocument();
     expect(getSession).toHaveBeenCalledOnce();
@@ -320,7 +319,7 @@ describe('SiteHeader', () => {
       </NextIntlClientProvider>
     );
 
-    await screen.findByRole('link', {name: '登入'});
+    await screen.findByRole('button', {name: '帳號選單'});
     rerender(
       <NextIntlClientProvider locale="zh-Hant" messages={zhHant}>
         <AccountControlProvider client={anonymousSessionClient} labels={accountLabels}>
@@ -329,7 +328,7 @@ describe('SiteHeader', () => {
       </NextIntlClientProvider>
     );
 
-    expect(screen.getByRole('link', {name: '登入'})).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: '帳號選單'})).toBeInTheDocument();
   });
 
   it('does not select a bottom destination on the locale root', async () => {
@@ -339,9 +338,9 @@ describe('SiteHeader', () => {
       </NextIntlClientProvider>
     );
 
-    await screen.findByRole('link', {name: '登入'});
+    await screen.findByRole('button', {name: '帳號選單'});
     const mobileNavigation = screen.getByRole('navigation', {name: '選單'});
-    expect(within(mobileNavigation).getByRole('link', {name: '我的'})).toHaveAttribute('href', expect.stringContaining('/login'));
+    expect(within(mobileNavigation).getByRole('button', {name: '我的'})).toHaveAttribute('aria-haspopup', 'true');
     expect(within(mobileNavigation).queryByRole('link', {name: '首頁'})).not.toBeInTheDocument();
 
     rerender(
@@ -358,7 +357,7 @@ describe('SiteHeader', () => {
     const frame = vi.spyOn(window, 'requestAnimationFrame');
     const view = (pathname: string) => <NextIntlClientProvider locale="zh-Hant" messages={zhHant}><SiteHeader layout={layout} locale="zh-Hant" pathname={pathname} sessionClient={anonymousSessionClient}/></NextIntlClientProvider>;
     const {container, rerender} = render(view('/zh-Hant/news'));
-    await screen.findByRole('link', {name: '登入'});
+    await screen.findByRole('button', {name: '帳號選單'});
     const navigation = within(screen.getByRole('navigation', {name: '選單'}));
     const news = navigation.getByRole('link', {name: '最新消息'});
     const about = navigation.getByRole('link', {name: '關於我們'});
@@ -385,7 +384,7 @@ describe('SiteHeader', () => {
     const brandLink = screen.getByRole('link', {name: /哈利路亞家教會/});
     expect(brandLink).toHaveClass('max-[767px]:min-w-0', 'max-[767px]:flex-1');
     expect(screen.getByText('哈利路亞家教會')).toHaveClass('truncate');
-    expect((await screen.findByRole('link', {name: '登入'})).parentElement).toHaveClass('shrink-0');
+    expect((await screen.findByRole('button', {name: '帳號選單'})).closest('.site-header-account')).toHaveClass('shrink-0');
   });
 
   it('marks the mobile navigation only for an installed iPhone PWA', async () => {
@@ -466,7 +465,7 @@ describe('SiteHeader', () => {
     );
 
     expect(screen.getByRole('navigation', {name: navigationName})).toBeInTheDocument();
-    expect(await screen.findByRole('link', {name: messages.site.account.signIn})).toBeInTheDocument();
+    expect(await screen.findByRole('button', {name: messages.site.account.menu})).toBeInTheDocument();
   });
 
   it('renders projected branding and visible navigation while retaining i18n navigation labels', async () => {
@@ -495,7 +494,7 @@ describe('SiteHeader', () => {
     expect(screen.queryByRole('link', {name: 'CMS 隱藏消息'})).not.toBeInTheDocument();
     expect(screen.getByRole('navigation', {name: '主要導覽'})).toBeInTheDocument();
     expect(screen.getByRole('navigation', {name: '選單'})).toBeInTheDocument();
-    expect(await screen.findByRole('link', {name: '登入'})).toBeInTheDocument();
+    expect(await screen.findByRole('button', {name: '帳號選單'})).toBeInTheDocument();
   });
 
   it('sizes the mobile navigation from the visible projected items', async () => {
@@ -510,7 +509,7 @@ describe('SiteHeader', () => {
       </NextIntlClientProvider>
     );
 
-    await screen.findByRole('link', {name: '登入'});
+    await screen.findByRole('button', {name: '帳號選單'});
     expect(screen.getByRole('navigation', {name: '選單'})).toHaveStyle({
       gridTemplateColumns: 'repeat(2, minmax(0, 1fr))'
     });
@@ -528,10 +527,10 @@ describe('SiteHeader', () => {
       </NextIntlClientProvider>
     );
 
-    await screen.findByRole('link', {name: '登入'});
+    await screen.findByRole('button', {name: '帳號選單'});
     const mobileNavigation = screen.getByRole('navigation', {name: '選單'});
-    expect(within(mobileNavigation).getAllByRole('link')).toHaveLength(1);
-    expect(within(mobileNavigation).getByRole('link', {name: '我的'})).toHaveAttribute('href', expect.stringContaining('/login'));
+    expect(within(mobileNavigation).queryAllByRole('link')).toHaveLength(0);
+    expect(within(mobileNavigation).getByRole('button', {name: '我的'})).toHaveAttribute('aria-haspopup', 'true');
     expect(within(mobileNavigation).queryByRole('link', {name: '首頁'})).not.toBeInTheDocument();
     expect(mobileNavigation).toHaveStyle({gridTemplateColumns: 'repeat(1, minmax(0, 1fr))'});
   });
