@@ -52,7 +52,7 @@ describe('LegalPageShell', () => {
     expect(screen.queryByRole('navigation', {name: '主要導覽'})).not.toBeInTheDocument();
     expect(screen.queryByRole('navigation', {name: '選單'})).not.toBeInTheDocument();
     expect(screen.getByRole('navigation', {name: '法律資訊'})).toBeInTheDocument();
-    expect(await screen.findByRole('link', {name: '登入'})).toBeInTheDocument();
+    expect(await screen.findByRole('button', {name: '帳號選單'})).toBeInTheDocument();
     expect(screen.getByRole('button', {name: /語言/})).toBeInTheDocument();
     expect(screen.getByText('法律內容')).toBeInTheDocument();
   });

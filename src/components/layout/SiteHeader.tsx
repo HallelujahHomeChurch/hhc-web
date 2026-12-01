@@ -42,6 +42,7 @@ export function SiteHeader(props: SiteHeaderProps) {
   const t = useTranslations('site');
   const accountLabels = {
     menu: t('account.menu'),
+    booking: t('account.booking'),
     projectionSystem: t('account.projectionSystem'),
     projectionWindowLabel: t('account.projectionWindowLabel'),
     projectionPopupBlocked: t('account.projectionPopupBlocked'),

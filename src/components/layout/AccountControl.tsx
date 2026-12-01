@@ -17,11 +17,11 @@ import {
 import {canAccessAdmin} from '@hallelujahhomechurch/account-client/admin-access';
 import {createOperationsClient} from '@hallelujahhomechurch/operations-client';
 import {bulletinEditions, type BulletinEdition} from '@hallelujahhomechurch/preferences';
-import {AccountMenu, Toast} from '@hallelujahhomechurch/ui';
+import {AccountMenu, IconButton, Menu, Toast} from '@hallelujahhomechurch/ui';
 import {captureHandledError} from '@/lib/observability';
 import {recordAccountAuthEvent} from '@/lib/account-observability';
 import {getSharedAccountSessionClient} from '@/lib/browser-bootstrap';
-import {accountAuthorizeBaseUrlForBrowser, accountSessionBaseUrlForBrowser, accountSiteUrlForBrowser} from '@/lib/account-origin';
+import {accountAuthorizeBaseUrlForBrowser, accountSessionBaseUrlForBrowser, accountSiteUrlForBrowser, bookingSiteUrlForBrowser} from '@/lib/account-origin';
 import {siteConfig} from '@/lib/site';
 import {isWeeklyReaderEnabled} from '@/features/weekly-reader/enabled';
 
@@ -30,6 +30,7 @@ export const webPassiveSsoAttemptKey = 'hhc_web_passive_sso_attempted';
 
 type AccountControlLabels = {
   menu: string;
+  booking: string;
   projectionSystem: string;
   projectionWindowLabel: string;
   projectionPopupBlocked: string;
@@ -329,17 +330,16 @@ export function AccountControlView({menuLabel}: {menuLabel?: string} = {}) {
   if ((auth.status === 'checking' || auth.status === 'unavailable') && !navigation.subjectId) {
     return <span className="inline-block size-10 shrink-0" aria-hidden="true" />;
   }
+  const bookingUrl = bookingSiteUrlForBrowser();
+  const bookingLinks = bookingUrl ? [{id: 'booking', label: labels.booking, href: bookingUrl}] : [];
   if (auth.status === 'anonymous') {
-    return (
-      <a
-        className="grid size-10 shrink-0 place-items-center rounded-full text-ink hover:bg-primary-soft hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        href={`${accountSiteUrl}/login`}
-        aria-label={menuLabel ?? labels.signIn}
-        onClick={(event) => { event.preventDefault(); void beginAuthorization(); }}
-      >
-        <UserRound size={21} aria-hidden="true" />
-      </a>
-    );
+    const label = menuLabel ?? labels.menu;
+    return <Menu
+      label={label}
+      trigger={<IconButton aria-label={label} variant="ghost" icon={<UserRound size={21} aria-hidden="true" />} />}
+      items={[...bookingLinks, {id: 'sign-in', label: labels.signIn}]}
+      onAction={(id) => { if (id === 'sign-in') void beginAuthorization(); }}
+    />;
   }
 
   const user = auth.status === 'authenticated' ? auth.session.user : null;
@@ -349,6 +349,7 @@ export function AccountControlView({menuLabel}: {menuLabel?: string} = {}) {
     <AccountMenu
       labels={{menu: menuLabel ?? labels.menu, greeting: displayName ? `Hi ${displayName}` : labels.manageAccount, manageAccount: labels.manageAccount, signOut: labels.signOut}}
       links={[
+        ...bookingLinks,
         {id: 'manage', label: labels.manageAccount, href: `${accountSiteUrl}/profile`},
         ...(canOpenAdmin ? [{id: 'admin', label: labels.adminManagement, href: siteConfig.apps.admin}] : [])
       ]}

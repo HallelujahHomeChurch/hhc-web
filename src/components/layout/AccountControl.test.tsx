@@ -1,3 +1,4 @@
+import {bookingSiteUrlForBrowser} from '@/lib/account-origin';
 import {Dialog} from '@hallelujahhomechurch/ui';
 import {OrganizationsGate} from '@/features/organizations/OrganizationsGate';
 import {messages as organizationMessages} from '@/features/organizations/messages';
@@ -18,7 +19,7 @@ vi.mock('@/features/weekly-reader/offline-session', () => offline);
 vi.mock('@/lib/observability', () => ({captureHandledError}));
 
 const labels = {
-  menu: 'Account menu', projectionSystem: 'Projection system', projectionWindowLabel: 'Open in a new window', projectionPopupBlocked: 'Popup blocked.', adminManagement: 'Admin console',
+  menu: 'Account menu', booking: 'Resource booking', projectionSystem: 'Projection system', projectionWindowLabel: 'Open in a new window', projectionPopupBlocked: 'Popup blocked.', adminManagement: 'Admin console',
   manageAccount: 'Manage account', organizationManagement: 'Small group management', signIn: 'Sign in', signOut: 'Sign out', signOutError: 'Unable to sign out. Try again.', unsyncedWarning: 'Unsynced changes will be removed. Continue?'
 };
 
@@ -33,6 +34,20 @@ const managedAccessSnapshot = {
 afterEach(() => { sessionStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); captureHandledError.mockClear(); });
 
 describe('AccountControl', () => {
+  it('keeps the test site in the isolated booking tier', () => {
+    expect(bookingSiteUrlForBrowser('www.alive.org.tw')).toBe('https://booking.alive.org.tw/');
+    expect(bookingSiteUrlForBrowser('www.alive.org.tw.invalid')).toBeNull();
+    for (const local of ['127.0.0.1', 'localhost', '[::1]']) expect(bookingSiteUrlForBrowser(local)).toBe('https://booking-test.alive.org.tw/');
+    expect(bookingSiteUrlForBrowser('www-test.alive.org.tw')).toBe('https://booking-test.alive.org.tw/');
+  });
+
+  it.each(['guest', 'member'])('opens resource booking from the %s avatar', async (kind) => {
+    render(<AccountControl client={kind === 'guest' ? anonymousClient() : sessionClient([])} labels={labels} accountSiteUrl="https://account.alive.org.tw" />);
+    await userEvent.click(await screen.findByRole('button', {name: labels.menu}));
+    expect(screen.getByRole('menuitem', {name: labels.booking})).toHaveAttribute('href', 'https://booking-test.alive.org.tw/');
+    if (kind === 'guest') expect(screen.getByRole('menuitem', {name: labels.signIn})).toBeVisible();
+  });
+
   it('removes management from the avatar even for a delegated manager', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(managedAccessSnapshot)));
     render(<AccountControl client={sessionClient([])} labels={labels} accountSiteUrl="https://account.alive.org.tw" />);
@@ -133,7 +148,7 @@ describe('AccountControl', () => {
     render(<AccountControl client={sessionClient([], {status: 'available'}, logoutAll)} labels={labels}/>);
     await userEvent.click(await screen.findByRole('button', {name: 'Account menu'}));
     await userEvent.click(screen.getByRole('menuitem', {name: 'Sign out'}));
-    await screen.findByRole('link', {name: 'Sign in'});
+    await screen.findByRole('button', {name: labels.menu});
     expect(offline.forgetOfflineAccount).toHaveBeenCalledWith('u1');
     expect(offline.forgetOfflineAccount.mock.invocationCallOrder.at(-1)).toBeLessThan(logoutAll.mock.invocationCallOrder[0]);
   });
@@ -210,7 +225,7 @@ describe('AccountControl', () => {
     member.unmount();
     fetcher.mockClear();
     render(<AccountControlProvider client={anonymousClient()} labels={labels}><AccountControlView /><BulletinAccessGate><span>Anonymous content</span></BulletinAccessGate></AccountControlProvider>);
-    await waitFor(() => expect(screen.getByRole('link', {name: 'Sign in'})).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', {name: labels.menu})).toBeInTheDocument());
     expect(screen.queryByText('Anonymous content')).not.toBeInTheDocument();
     expect(fetcher).not.toHaveBeenCalled();
   });
@@ -260,7 +275,7 @@ describe('AccountControl', () => {
     await user.click(await screen.findByRole('button', {name: 'Account menu'}));
     await user.click(screen.getByRole('menuitem', {name: 'Sign out'}));
     expect(logoutAll).toHaveBeenCalledOnce();
-    expect(await screen.findByRole('link', {name: 'Sign in'})).toBeInTheDocument();
+    expect(await screen.findByRole('button', {name: labels.menu})).toBeInTheDocument();
   });
 });
 
@@ -292,7 +307,7 @@ it('orders account, organizations, admin before sign-out and hides the current w
  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json(managedAccessSnapshot)));
  render(<AccountControl client={sessionClient(['*'])} labels={labels} accountSiteUrl="https://account.alive.org.tw"/>);
  await userEvent.click(await screen.findByRole('button',{name:'Account menu'}));
- expect((await screen.findAllByRole('menuitem')).map(item=>item.textContent)).toEqual(['Manage account','Admin console','Sign out']);
+ expect((await screen.findAllByRole('menuitem')).map(item=>item.textContent)).toEqual(['Resource booking','Manage account','Admin console','Sign out']);
 });
 
 it('hides cached Admin access when current permissions are unavailable', async () => {
