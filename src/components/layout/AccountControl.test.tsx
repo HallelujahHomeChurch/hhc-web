@@ -1,3 +1,4 @@
+import {bookingSiteUrlForBrowser} from '@/lib/account-origin';
 import {Dialog} from '@hallelujahhomechurch/ui';
 import {OrganizationsGate} from '@/features/organizations/OrganizationsGate';
 import {messages as organizationMessages} from '@/features/organizations/messages';
@@ -33,10 +34,14 @@ const managedAccessSnapshot = {
 afterEach(() => { sessionStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); captureHandledError.mockClear(); });
 
 describe('AccountControl', () => {
+  it('keeps the test site in the isolated booking tier', () => {
+    expect(bookingSiteUrlForBrowser('www-test.alive.org.tw')).toBe('https://booking-test.alive.org.tw/');
+  });
+
   it.each(['guest', 'member'])('opens resource booking from the %s avatar', async (kind) => {
     render(<AccountControl client={kind === 'guest' ? anonymousClient() : sessionClient([])} labels={labels} accountSiteUrl="https://account.alive.org.tw" />);
     await userEvent.click(await screen.findByRole('button', {name: labels.menu}));
-    expect(screen.getByRole('menuitem', {name: labels.booking})).toHaveAttribute('href', 'https://account.alive.org.tw/booking/');
+    expect(screen.getByRole('menuitem', {name: labels.booking})).toHaveAttribute('href', 'https://booking.alive.org.tw/');
     if (kind === 'guest') expect(screen.getByRole('menuitem', {name: labels.signIn})).toBeVisible();
   });
 

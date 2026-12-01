@@ -15,3 +15,7 @@ export function accountAuthorizeBaseUrlForBrowser() {
 export function accountSessionBaseUrlForBrowser() {
   return '/api/account/v1';
 }
+
+export function bookingSiteUrlForBrowser(hostname = typeof window === 'undefined' ? '' : window.location.hostname) {
+  return hostname === 'www-test.alive.org.tw' ? 'https://booking-test.alive.org.tw/' : 'https://booking.alive.org.tw/';
+}

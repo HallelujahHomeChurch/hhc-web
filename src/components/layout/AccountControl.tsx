@@ -21,7 +21,7 @@ import {AccountMenu, IconButton, Menu, Toast} from '@hallelujahhomechurch/ui';
 import {captureHandledError} from '@/lib/observability';
 import {recordAccountAuthEvent} from '@/lib/account-observability';
 import {getSharedAccountSessionClient} from '@/lib/browser-bootstrap';
-import {accountAuthorizeBaseUrlForBrowser, accountSessionBaseUrlForBrowser, accountSiteUrlForBrowser} from '@/lib/account-origin';
+import {accountAuthorizeBaseUrlForBrowser, accountSessionBaseUrlForBrowser, accountSiteUrlForBrowser, bookingSiteUrlForBrowser} from '@/lib/account-origin';
 import {siteConfig} from '@/lib/site';
 import {isWeeklyReaderEnabled} from '@/features/weekly-reader/enabled';
 
@@ -330,7 +330,7 @@ export function AccountControlView({menuLabel}: {menuLabel?: string} = {}) {
   if ((auth.status === 'checking' || auth.status === 'unavailable') && !navigation.subjectId) {
     return <span className="inline-block size-10 shrink-0" aria-hidden="true" />;
   }
-  const booking = {id: 'booking', label: labels.booking, href: `${accountSiteUrl}/booking/`};
+  const booking = {id: 'booking', label: labels.booking, href: bookingSiteUrlForBrowser()};
   if (auth.status === 'anonymous') {
     const label = menuLabel ?? labels.menu;
     return <Menu
