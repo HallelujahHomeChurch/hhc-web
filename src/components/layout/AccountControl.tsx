@@ -330,13 +330,14 @@ export function AccountControlView({menuLabel}: {menuLabel?: string} = {}) {
   if ((auth.status === 'checking' || auth.status === 'unavailable') && !navigation.subjectId) {
     return <span className="inline-block size-10 shrink-0" aria-hidden="true" />;
   }
-  const booking = {id: 'booking', label: labels.booking, href: bookingSiteUrlForBrowser()};
+  const bookingUrl = bookingSiteUrlForBrowser();
+  const bookingLinks = bookingUrl ? [{id: 'booking', label: labels.booking, href: bookingUrl}] : [];
   if (auth.status === 'anonymous') {
     const label = menuLabel ?? labels.menu;
     return <Menu
       label={label}
       trigger={<IconButton aria-label={label} variant="ghost" icon={<UserRound size={21} aria-hidden="true" />} />}
-      items={[booking, {id: 'sign-in', label: labels.signIn}]}
+      items={[...bookingLinks, {id: 'sign-in', label: labels.signIn}]}
       onAction={(id) => { if (id === 'sign-in') void beginAuthorization(); }}
     />;
   }
@@ -348,7 +349,7 @@ export function AccountControlView({menuLabel}: {menuLabel?: string} = {}) {
     <AccountMenu
       labels={{menu: menuLabel ?? labels.menu, greeting: displayName ? `Hi ${displayName}` : labels.manageAccount, manageAccount: labels.manageAccount, signOut: labels.signOut}}
       links={[
-        booking,
+        ...bookingLinks,
         {id: 'manage', label: labels.manageAccount, href: `${accountSiteUrl}/profile`},
         ...(canOpenAdmin ? [{id: 'admin', label: labels.adminManagement, href: siteConfig.apps.admin}] : [])
       ]}

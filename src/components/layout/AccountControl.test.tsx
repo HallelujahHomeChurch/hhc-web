@@ -35,13 +35,16 @@ afterEach(() => { sessionStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlob
 
 describe('AccountControl', () => {
   it('keeps the test site in the isolated booking tier', () => {
+    expect(bookingSiteUrlForBrowser('www.alive.org.tw')).toBe('https://booking.alive.org.tw/');
+    expect(bookingSiteUrlForBrowser('www.alive.org.tw.invalid')).toBeNull();
+    for (const local of ['127.0.0.1', 'localhost', '[::1]']) expect(bookingSiteUrlForBrowser(local)).toBe('https://booking-test.alive.org.tw/');
     expect(bookingSiteUrlForBrowser('www-test.alive.org.tw')).toBe('https://booking-test.alive.org.tw/');
   });
 
   it.each(['guest', 'member'])('opens resource booking from the %s avatar', async (kind) => {
     render(<AccountControl client={kind === 'guest' ? anonymousClient() : sessionClient([])} labels={labels} accountSiteUrl="https://account.alive.org.tw" />);
     await userEvent.click(await screen.findByRole('button', {name: labels.menu}));
-    expect(screen.getByRole('menuitem', {name: labels.booking})).toHaveAttribute('href', 'https://booking.alive.org.tw/');
+    expect(screen.getByRole('menuitem', {name: labels.booking})).toHaveAttribute('href', 'https://booking-test.alive.org.tw/');
     if (kind === 'guest') expect(screen.getByRole('menuitem', {name: labels.signIn})).toBeVisible();
   });
 

@@ -17,5 +17,7 @@ export function accountSessionBaseUrlForBrowser() {
 }
 
 export function bookingSiteUrlForBrowser(hostname = typeof window === 'undefined' ? '' : window.location.hostname) {
-  return hostname === 'www-test.alive.org.tw' ? 'https://booking-test.alive.org.tw/' : 'https://booking.alive.org.tw/';
+  if (hostname === 'www.alive.org.tw') return 'https://booking.alive.org.tw/';
+  if (['www-test.alive.org.tw', 'localhost', '127.0.0.1', '[::1]'].includes(hostname)) return 'https://booking-test.alive.org.tw/';
+  return null;
 }
