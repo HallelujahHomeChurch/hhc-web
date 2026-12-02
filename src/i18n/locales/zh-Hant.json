@@ -1,4 +1,12 @@
 {
+  "meetings": {
+    "title": "聚會時間與場地",
+    "empty": "近期沒有已排定的聚會。",
+    "failed": "目前無法取得聚會時間。",
+    "retry": "重新載入",
+    "loading": "正在載入聚會…",
+    "timezone": "台北時間"
+  },
   "weeklyReader": {
     "typography": "字級與行距",
     "fontDecrease": "縮小字級",
@@ -243,7 +251,7 @@
       "menu": "帳號選單",
       "projectionSystem": "投影系統",
       "projectionWindowLabel": "另開視窗",
-      "booking": "資源預約",
+      "booking": "場地與車輛預約",
       "projectionPopupBlocked": "瀏覽器阻擋開啟視窗，請使用下方連結。",
       "organizationManagement": "小家",
       "adminManagement": "後台",

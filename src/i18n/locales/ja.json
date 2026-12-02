@@ -1,4 +1,12 @@
 {
+  "meetings": {
+    "title": "集会の日時と会場",
+    "empty": "今後の集会予定はありません。",
+    "failed": "集会予定を取得できません。",
+    "retry": "再読み込み",
+    "loading": "集会を読み込み中…",
+    "timezone": "台北時間"
+  },
   "weeklyReader": {
     "typography": "文字サイズと行間",
     "fontDecrease": "文字を小さく",

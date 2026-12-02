@@ -97,7 +97,7 @@ export default async function HomePage({params}: HomePageProps) {
           </SectionCard>
           <VideoSection title={content.videosTitle} subtitle={content.videosSubtitle} ctaLabel={content.watchMore} channelHref={layout.links.musicYoutube} items={home.videos} errorMessage={home.videosFailed ? messages.home.videosLoadError : undefined} />
           <AboutTeaser locale={locale} title={content.aboutTitle} body={content.aboutBody} ctaLabel={`${content.aboutCta} →`} />
-          <LocationSection title={content.locationsTitle} mapLabel={content.mapLink} items={locations} />
+          <LocationSection scheduleLink={{href: `/${locale}/meetings`, label: messages.meetings.title}} title={content.locationsTitle} mapLabel={content.mapLink} items={locations} />
         </div>
       </main>
       <SiteFooterServer locale={locale} pathname={`/${locale}`} />

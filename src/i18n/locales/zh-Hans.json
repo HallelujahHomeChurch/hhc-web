@@ -1,4 +1,12 @@
 {
+  "meetings": {
+    "title": "聚会时间与场地",
+    "empty": "近期没有已排定的聚会。",
+    "failed": "目前无法取得聚会时间。",
+    "retry": "重新加载",
+    "loading": "正在加载聚会…",
+    "timezone": "台北时间"
+  },
   "weeklyReader": {
     "typography": "字号与行距",
     "fontDecrease": "缩小字号",
@@ -243,7 +251,7 @@
       "menu": "帐号菜单",
       "projectionSystem": "投影系统",
       "projectionWindowLabel": "另开窗口",
-      "booking": "资源预约",
+      "booking": "场地与车辆预约",
       "projectionPopupBlocked": "浏览器阻止打开窗口，请使用下方链接。",
       "organizationManagement": "小家",
       "adminManagement": "后台",

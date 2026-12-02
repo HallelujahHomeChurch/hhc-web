@@ -1,4 +1,12 @@
 {
+  "meetings": {
+    "title": "Meeting times and venues",
+    "empty": "No upcoming meetings are scheduled.",
+    "failed": "Meeting times are unavailable.",
+    "retry": "Try again",
+    "loading": "Loading meetings…",
+    "timezone": "Taipei time"
+  },
   "weeklyReader": {
     "typography": "Typography",
     "fontDecrease": "Decrease font size",
@@ -243,7 +251,7 @@
       "menu": "Account menu",
       "projectionSystem": "Projection system",
       "projectionWindowLabel": "Open in a new window",
-      "booking": "Resource booking",
+      "booking": "Room and vehicle booking",
       "projectionPopupBlocked": "Your browser blocked the window. Use the link below to open it.",
       "organizationManagement": "Small groups",
       "adminManagement": "Admin",
