@@ -1,4 +1,12 @@
 {
+  "meetings": {
+    "title": "모임 시간 및 장소",
+    "empty": "예정된 모임이 없습니다.",
+    "failed": "모임 일정을 불러올 수 없습니다.",
+    "retry": "다시 시도",
+    "loading": "모임을 불러오는 중…",
+    "timezone": "타이베이 시간"
+  },
   "weeklyReader": {
     "typography": "글자 크기와 줄 간격",
     "fontDecrease": "글자 작게",

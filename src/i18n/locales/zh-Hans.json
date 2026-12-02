@@ -1,4 +1,12 @@
 {
+  "meetings": {
+    "title": "聚会时间与场地",
+    "empty": "近期没有已排定的聚会。",
+    "failed": "目前无法取得聚会时间。",
+    "retry": "重新加载",
+    "loading": "正在加载聚会…",
+    "timezone": "台北时间"
+  },
   "weeklyReader": {
     "typography": "字号与行距",
     "fontDecrease": "缩小字号",

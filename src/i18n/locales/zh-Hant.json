@@ -1,4 +1,12 @@
 {
+  "meetings": {
+    "title": "聚會時間與場地",
+    "empty": "近期沒有已排定的聚會。",
+    "failed": "目前無法取得聚會時間。",
+    "retry": "重新載入",
+    "loading": "正在載入聚會…",
+    "timezone": "台北時間"
+  },
   "weeklyReader": {
     "typography": "字級與行距",
     "fontDecrease": "縮小字級",

@@ -1,4 +1,12 @@
 {
+  "meetings": {
+    "title": "Meeting times and venues",
+    "empty": "No upcoming meetings are scheduled.",
+    "failed": "Meeting times are unavailable.",
+    "retry": "Try again",
+    "loading": "Loading meetings…",
+    "timezone": "Taipei time"
+  },
   "weeklyReader": {
     "typography": "Typography",
     "fontDecrease": "Decrease font size",
