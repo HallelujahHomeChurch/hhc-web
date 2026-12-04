@@ -3,7 +3,7 @@
 import {PrivateCoverProvider} from '@/lib/use-private-cover';
 import {privateCoverCache} from '@/lib/private-cover-cache';
 
-import {createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode} from 'react';
+import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {UserRound} from 'lucide-react';
 import {
   createBrowserAccountAuthRuntime,
@@ -40,6 +40,7 @@ type AccountControlLabels = {
   signIn: string;
   signOut: string;
   signOutError: string;
+  signOutBlocked: string;
   unsyncedWarning: string;
 };
 
@@ -184,6 +185,9 @@ export function AccountControlProvider({
     window.addEventListener('focus', refreshOperationsAccess); document.addEventListener('visibilitychange', visible);
     return () => { window.removeEventListener('focus', refreshOperationsAccess); document.removeEventListener('visibilitychange', visible); };
   }, [refreshOperationsAccess]);
+  const logoutPending = useRef(false);
+  const suppressPassiveSso = useRef(false);
+  const [logoutBlocked, setLogoutBlocked] = useState(false);
   const [logoutError, setLogoutError] = useState('');
   const readerAccountId = auth.status === 'authenticated' ? auth.session.user.id : null;
   useEffect(() => {
@@ -193,7 +197,14 @@ export function AccountControlProvider({
     void import('@/features/weekly-reader/offline-session').then(async offline => {
       if (disposed) return;
       stop = offline.watchOfflineAccount(accountId => {
-        if (readerAccountId && accountId !== readerAccountId) authRuntime.clear();
+        if (!readerAccountId || accountId === readerAccountId) return;
+        if (accountId === null) {
+          // Reader cleanup precedes account revocation. Let the account runtime
+          // invalidate the session, without echoing an early logout to the sender.
+          suppressPassiveSso.current = true;
+          return;
+        }
+        authRuntime.clear();
       }, true);
       if (readerAccountId) await offline.prepareOfflineAccount(readerAccountId);
     }).catch(() => { /* Online access remains available when local storage is unavailable. */ });
@@ -273,24 +284,38 @@ export function AccountControlProvider({
 
   useEffect(() => {
     if (auth.status === 'authenticated') {
+      suppressPassiveSso.current = false;
       sessionStorage.removeItem(webPassiveSsoAttemptKey);
       return;
     }
-    if (auth.status !== 'anonymous' || !shouldAttemptPassiveSso()) return;
+    if (auth.status !== 'anonymous' || logoutPending.current || suppressPassiveSso.current || !shouldAttemptPassiveSso()) return;
     sessionStorage.setItem(webPassiveSsoAttemptKey, '1');
     void beginAuthorization('none');
   }, [auth.status, beginAuthorization]);
 
   const signOut = useCallback(async () => {
+    if (logoutPending.current) return false;
+    logoutPending.current = true;
+    let stopWatching: (() => void) | undefined;
     setLogoutError('');
     try {
       if (isWeeklyReaderEnabled() && readerAccountId) {
-        const {hasPendingReaderWrites} = await import('@/features/weekly-reader/offline-store');
-        if (await hasPendingReaderWrites(readerAccountId) && !window.confirm(labels.unsyncedWarning)) return false;
+        const {hasPendingReaderWrites, watchReaderStorageBlocked} = await import('@/features/weekly-reader/offline-store');
+        stopWatching = watchReaderStorageBlocked(setLogoutBlocked);
+        const pendingWrites = await hasPendingReaderWrites(readerAccountId);
+        const current = authRuntime.getSnapshot();
+        if (current.status === 'authenticated' && current.session.user.id !== readerAccountId) return false;
+        if (pendingWrites && !window.confirm(labels.unsyncedWarning)) return false;
         const offline = await import('@/features/weekly-reader/offline-session');
         await offline.forgetOfflineAccount(readerAccountId);
       }
       await privateCoverCache.setAccount(null);
+      if (readerAccountId) {
+        const current = authRuntime.getSnapshot();
+        if (current.status === 'authenticated' && current.session.user.id !== readerAccountId) return false;
+      }
+      // A stale shared SSO hint must not restart OAuth after an explicit sign-out.
+      suppressPassiveSso.current = true;
       await authRuntime.signOut();
       notifyAccountStateChange('sign-out');
       return true;
@@ -298,6 +323,10 @@ export function AccountControlProvider({
       captureHandledError(error, {operation: 'account.signout'});
       setLogoutError(labels.signOutError);
       return false;
+    } finally {
+      stopWatching?.();
+      setLogoutBlocked(false);
+      logoutPending.current = false;
     }
   }, [authRuntime, labels.signOutError, labels.unsyncedWarning, readerAccountId]);
 
@@ -317,7 +346,7 @@ export function AccountControlProvider({
       signOut
     }}>
       <PrivateCoverProvider accountId={auth.status==='anonymous'||videoAccess==='denied'?null:auth.status==='authenticated'&&videoAccess==='available'?auth.session.user.id:undefined}>{children}</PrivateCoverProvider>
-      {logoutError ? <div className="fixed right-6 top-20 z-50 max-w-[min(360px,calc(100vw-32px))]"><Toast tone="danger">{logoutError}</Toast></div> : null}
+      {logoutBlocked || logoutError ? <div className="fixed right-6 top-20 z-50 max-w-[min(360px,calc(100vw-32px))]"><Toast tone={logoutError ? "danger" : "warning"}>{logoutError || labels.signOutBlocked}</Toast></div> : null}
     </AccountControlContext.Provider>
   );
 }

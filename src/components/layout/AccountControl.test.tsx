@@ -2,7 +2,7 @@ import {bookingSiteUrlForBrowser} from '@/lib/account-origin';
 import {Dialog} from '@hallelujahhomechurch/ui';
 import {OrganizationsGate} from '@/features/organizations/OrganizationsGate';
 import {messages as organizationMessages} from '@/features/organizations/messages';
-import {fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createNavigationPresentation} from '@hallelujahhomechurch/account-client';
@@ -13,14 +13,16 @@ vi.mock('next/navigation', () => ({useRouter: () => ({replace: vi.fn()})}));
 
 const captureHandledError = vi.hoisted(() => vi.fn());
 const offline = vi.hoisted(() => ({prepareOfflineAccount: vi.fn().mockResolvedValue(1), forgetOfflineAccount: vi.fn().mockResolvedValue(undefined), watchOfflineAccount: vi.fn(() => () => {})}));
+const supportsOffline = vi.hoisted(() => vi.fn(() => false));
+const watchBlocked = vi.hoisted(() => vi.fn((listener: (blocked: boolean) => void) => {listener(false); return () => {};}));
 const pending = vi.hoisted(() => vi.fn().mockResolvedValue(false));
-vi.mock('@/features/weekly-reader/offline-store', () => ({hasPendingReaderWrites: pending}));
+vi.mock('@/features/weekly-reader/offline-store', () => ({hasPendingReaderWrites: pending, watchReaderStorageBlocked: watchBlocked, supportsOfflineReader: supportsOffline}));
 vi.mock('@/features/weekly-reader/offline-session', () => offline);
 vi.mock('@/lib/observability', () => ({captureHandledError}));
 
 const labels = {
   menu: 'Account menu', booking: 'Resource booking', projectionSystem: 'Projection system', projectionWindowLabel: 'Open in a new window', projectionPopupBlocked: 'Popup blocked.', adminManagement: 'Admin console',
-  manageAccount: 'Manage account', organizationManagement: 'Small group management', signIn: 'Sign in', signOut: 'Sign out', signOutError: 'Unable to sign out. Try again.', unsyncedWarning: 'Unsynced changes will be removed. Continue?'
+  manageAccount: 'Manage account', organizationManagement: 'Small group management', signIn: 'Sign in', signOut: 'Sign out', signOutBlocked: 'Close other tabs to continue signing out.', signOutError: 'Unable to sign out. Try again.', unsyncedWarning: 'Unsynced changes will be removed. Continue?'
 };
 
 const managedAccessSnapshot = {
@@ -140,6 +142,66 @@ describe('AccountControl', () => {
     await waitFor(() => expect(window.confirm).toHaveBeenCalledWith(labels.unsyncedWarning));
     expect(logoutAll).not.toHaveBeenCalled(); expect(offline.forgetOfflineAccount).toHaveBeenCalledTimes(before);
     expect(screen.getByRole('button', {name: 'Account menu'})).toBeInTheDocument();
+  });
+  it('explains a blocked logout and resumes the same attempt after the other tab closes', async () => {
+    vi.stubEnv('NEXT_PUBLIC_WEEKLY_READER_ENABLED', 'true');
+    const storage = Promise.withResolvers<boolean>();
+    pending.mockReturnValueOnce(storage.promise);
+    watchBlocked.mockImplementationOnce(listener => {listener(true); return () => {};});
+    const logoutAll = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json(managedAccessSnapshot)));
+    render(<AccountControl client={sessionClient([], {status: 'available'}, logoutAll)} labels={labels} />);
+    const clickSignOut = async () => {
+      await userEvent.click(await screen.findByRole('button', {name: labels.menu}));
+      await userEvent.click(screen.getByRole('menuitem', {name: labels.signOut}));
+    };
+    await clickSignOut();
+    expect(await screen.findByText(labels.signOutBlocked)).toBeVisible();
+    await clickSignOut();
+    expect(logoutAll).not.toHaveBeenCalled();
+    storage.resolve(false);
+    await waitFor(() => expect(logoutAll).toHaveBeenCalledOnce());
+    await userEvent.click(screen.getByRole('button', {name: labels.menu}));
+    expect(await screen.findByRole('menuitem', {name: labels.signIn})).toBeVisible();
+    expect(screen.queryByText(labels.signOutBlocked)).not.toBeInTheDocument();
+  });
+  it('keeps a stale SSO hint from restarting authorization after explicit sign-out', async () => {
+    document.cookie = 'hhc_sso_hint=1; Path=/';
+    try {
+      vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json(managedAccessSnapshot)));
+      const logoutAll = vi.fn().mockResolvedValue(undefined);
+      render(<AccountControl client={sessionClient([], {status: 'available'}, logoutAll)} labels={labels} />);
+      await userEvent.click(await screen.findByRole('button', {name: labels.menu}));
+      await userEvent.click(screen.getByRole('menuitem', {name: labels.signOut}));
+      await userEvent.click(await screen.findByRole('button', {name: labels.menu}));
+      expect(await screen.findByRole('menuitem', {name: labels.signIn})).toBeVisible();
+      expect(logoutAll).toHaveBeenCalledOnce();
+      expect(sessionStorage.getItem(webPassiveSsoAttemptKey)).toBeNull();
+    } finally {
+      document.cookie = 'hhc_sso_hint=; Path=/; Max-Age=0';
+    }
+  });
+  it('keeps the authenticated menu while another tab has only cleared its offline reader', async () => {
+    supportsOffline.mockClear();
+    vi.stubEnv('NEXT_PUBLIC_WEEKLY_READER_ENABLED', 'true');
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json(managedAccessSnapshot)));
+    render(<AccountControl client={sessionClient([])} labels={labels} />);
+    await userEvent.click(await screen.findByRole('button', {name: labels.menu}));
+    expect(await screen.findByRole('menuitem', {name: labels.signOut})).toBeVisible();
+    await waitFor(() => expect(supportsOffline).toHaveBeenCalled());
+    const sender = new BroadcastChannel('hhc:weekly-reader-account');
+    const observer = new BroadcastChannel('hhc:weekly-reader-account');
+    try {
+      await act(async () => {
+        const delivered = new Promise<void>(resolve => {observer.onmessage = () => resolve();});
+        sender.postMessage({accountId: null});
+        await delivered;
+      });
+      expect(screen.getByRole('menuitem', {name: labels.signOut})).toBeVisible();
+    } finally {
+      sender.close();
+      observer.close();
+    }
   });
   it('removes local reader data before completing explicit logout', async () => {
     vi.stubEnv('NEXT_PUBLIC_WEEKLY_READER_ENABLED', 'true');

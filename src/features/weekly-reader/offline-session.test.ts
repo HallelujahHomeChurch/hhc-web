@@ -31,3 +31,25 @@ it('clears transient private drafts on account switch even without offline suppo
   await prepareOfflineAccount('new');
   expect(readReaderReturn(binding)).toBeNull();
 });
+
+
+it('delivers a local reader purge once and reserves remote-only callbacks for another page', async () => {
+  const channelName = 'hhc:weekly-reader-account';
+  const otherPage = new BroadcastChannel(channelName);
+  const local = vi.fn();
+  const remote = vi.fn();
+  const stopLocal = watchOfflineAccount(local);
+  const stopRemote = watchOfflineAccount(remote, true);
+  try {
+    await forgetOfflineAccount('old');
+    // The second message also acts as a delivery barrier for the local broadcast.
+    otherPage.postMessage({accountId: 'other'});
+    await vi.waitFor(() => expect(remote).toHaveBeenCalledWith('other'));
+    expect(local.mock.calls).toEqual([[null], ['other']]);
+    expect(remote.mock.calls).toEqual([['other']]);
+  } finally {
+    stopLocal();
+    stopRemote();
+    otherPage.close();
+  }
+});

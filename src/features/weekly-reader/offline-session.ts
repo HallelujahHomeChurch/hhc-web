@@ -2,6 +2,8 @@ import {activateOfflineAccount, clearOfflineAccount, getOfflineIdentity, support
 import {clearReaderReturns} from './return-state';
 
 const eventName = 'hhc:weekly-reader-account';
+// Separate channel objects in one document receive each other's messages too.
+const pageId = Math.random().toString(36).slice(2);
 function clearPositions(accountId: string) {
   try {
     for (const key of Object.keys(sessionStorage)) if ((key.startsWith(`weekly-reader-position:${accountId}:`) || key === `weekly-reader-tabs:${accountId}`)) sessionStorage.removeItem(key);
@@ -11,7 +13,7 @@ function notify(accountId: string | null) {
   window.dispatchEvent(new CustomEvent(eventName, {detail: {accountId}}));
   if (typeof BroadcastChannel === 'undefined') return;
   const channel = new BroadcastChannel(eventName);
-  channel.postMessage({accountId}); channel.close();
+  channel.postMessage({accountId, pageId}); channel.close();
 }
 export async function prepareOfflineAccount(accountId: string) {
 	clearReaderReturns(accountId);
@@ -45,6 +47,8 @@ export function watchOfflineAccount(onChange: (accountId: string | null) => void
   const local = (event: Event) => receive((event as CustomEvent).detail);
   if (!remoteOnly) window.addEventListener(eventName, local);
   const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(eventName);
-  if (channel) channel.onmessage = event => receive(event.data);
+  if (channel) channel.onmessage = event => {
+    if (event.data?.pageId !== pageId) receive(event.data);
+  };
   return () => {window.removeEventListener(eventName, local); channel?.close();};
 }

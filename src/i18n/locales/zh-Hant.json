@@ -258,6 +258,7 @@
       "manageAccount": "帳戶",
       "signIn": "登入",
       "signOut": "登出",
+      "signOutBlocked": "請保留這一頁，關閉其他開著教會網站或週報的分頁或視窗。關閉後，這一頁會自動繼續登出。",
       "signOutError": "無法登出，請再試一次。",
       "unsyncedWarning": "此裝置尚未同步的變更將被移除，是否繼續？"
     },

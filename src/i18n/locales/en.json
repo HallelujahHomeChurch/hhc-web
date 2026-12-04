@@ -258,6 +258,7 @@
       "manageAccount": "Account",
       "signIn": "Sign in",
       "signOut": "Sign out",
+      "signOutBlocked": "Keep this page open and close other tabs or windows showing the church website or bulletin. Sign-out will continue here automatically.",
       "signOutError": "Unable to sign out. Try again.",
       "unsyncedWarning": "Unsynced changes will be removed from this device. Continue?"
     },

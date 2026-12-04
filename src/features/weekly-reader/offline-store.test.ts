@@ -4,7 +4,7 @@ import {webcrypto} from 'node:crypto';
 import {IDBFactory, IDBObjectStore} from 'fake-indexeddb';
 import {beforeEach, expect, it, vi} from 'vitest';
 import {readerFixture} from './test-fixture';
-import {activateOfflineAccount, clearOfflineAccount, commitOfflineSave, getOfflineIdentity, listOfflineSaves, readOfflineSave, removeOfflineSave, stageOfflineSave, lockOfflineSave, renewOfflineSave, supportsOfflineReader} from './offline-store';
+import {activateOfflineAccount, clearOfflineAccount, commitOfflineSave, getOfflineIdentity, listOfflineSaves, readOfflineSave, removeOfflineSave, stageOfflineSave, lockOfflineSave, renewOfflineSave, supportsOfflineReader, watchReaderStorageBlocked} from './offline-store';
 
 const now = Date.parse('2026-10-01T01:00:00Z');
 const route = {accountId: 'account-a', issueNumber: 1739, series: 'general' as const, contentLocale: 'zh-Hant' as const};
@@ -15,6 +15,26 @@ beforeEach(() => {
   vi.stubGlobal('crypto', webcrypto);
   vi.stubGlobal('navigator', {locks: {request: async (_name: string, callback: () => Promise<unknown>) => callback()}});
   fetchAsset.mockClear();
+});
+
+it('reports an upgrade blocked by an old tab to logout waiting behind the first open', async () => {
+  const opening = indexedDB.open('hhc-weekly-reader', 1);
+  const oldTab = await new Promise<IDBDatabase>(resolve => {opening.onsuccess = () => resolve(opening.result);});
+  const blocked = vi.fn();
+  const stop = watchReaderStorageBlocked(blocked);
+  try {
+    const preparing = getOfflineIdentity();
+    await vi.waitFor(() => expect(blocked).toHaveBeenLastCalledWith(true));
+    const lateSubscriber = vi.fn();
+    const stopLate = watchReaderStorageBlocked(lateSubscriber);
+    try {
+      expect(lateSubscriber).toHaveBeenCalledWith(true);
+      const clearing = clearOfflineAccount('account-a');
+      oldTab.close();
+      await Promise.all([preparing, clearing]);
+      expect(lateSubscriber).toHaveBeenLastCalledWith(false);
+    } finally {stopLate();}
+  } finally {oldTab.close(); stop();}
 });
 
 it('atomically saves an exact account edition with hash-verified resources, then locks at expiry without deleting it', async () => {
