@@ -51,6 +51,7 @@ export function SiteHeader(props: SiteHeaderProps) {
     organizationManagement: t('account.organizationManagement'),
     signIn: t('account.signIn'),
     signOut: t('account.signOut'),
+    signOutBlocked: t('account.signOutBlocked'),
     signOutError: t('account.signOutError'),
     unsyncedWarning: t('account.unsyncedWarning')
   };

@@ -87,11 +87,35 @@ function result<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);});
 }
 
+// An upgrade can already be blocked by another tab before logout queues its own open.
+const blockedOpens = new Set<IDBOpenDBRequest>();
+const blockedListeners = new Set<(blocked: boolean) => void>();
+
+export function watchReaderStorageBlocked(listener: (blocked: boolean) => void) {
+  blockedListeners.add(listener);
+  listener(blockedOpens.size > 0);
+  return () => {blockedListeners.delete(listener);};
+}
+
+async function openReaderDatabase() {
+  const opening = indexedDB.open('hhc-weekly-reader', 2);
+  opening.onblocked = () => {
+    blockedOpens.add(opening);
+    for (const listener of blockedListeners) listener(true);
+  };
+  opening.onupgradeneeded = () => {for (const name of stores) if (!opening.result.objectStoreNames.contains(name)) opening.result.createObjectStore(name);};
+  try {
+    return await result(opening);
+  } finally {
+    if (blockedOpens.delete(opening) && !blockedOpens.size) {
+      for (const listener of blockedListeners) listener(false);
+    }
+  }
+}
+
 async function transaction<T>(mode: IDBTransactionMode, run: (tx: IDBTransaction) => Promise<T>): Promise<T> {
   if (typeof indexedDB === 'undefined') throw new Error('offline_unsupported');
-  const opening = indexedDB.open('hhc-weekly-reader', 2);
-  opening.onupgradeneeded = () => {for (const name of stores) if (!opening.result.objectStoreNames.contains(name)) opening.result.createObjectStore(name);};
-  const db = await result(opening);
+  const db = await openReaderDatabase();
   db.onversionchange = () => db.close();
   const tx = db.transaction(stores, mode);
   const completion = new Promise<void>((resolve, reject) => {
