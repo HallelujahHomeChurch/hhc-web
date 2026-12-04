@@ -24,7 +24,7 @@ export default async function VideoPage({params, searchParams}: PageProps) {
   const pathname = `/video/${id}`;
   return <>
     <SiteHeaderServer locale={locale} pathname={pathname}/>
-    <MemberVideoZone publicId={id} startAt={videoStartTime((await searchParams).t)} locale={locale} messages={{...messages.memberVideos, signIn: messages.site.account.signIn, search: messages.site.search.video}} hero={null}/>
+    <MemberVideoZone publicId={id} startAt={videoStartTime((await searchParams).t)} locale={locale} messages={{...messages.memberVideos, channelName: messages.site.name, signIn: messages.site.account.signIn, search: messages.site.search.video}} hero={null}/>
     <SiteFooterServer locale={locale} pathname={pathname}/>
   </>;
 }

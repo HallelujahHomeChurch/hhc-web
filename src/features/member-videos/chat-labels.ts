@@ -16,11 +16,11 @@ const en = {
   emoji: 'Choose an emoji',
 };
 const zh = {
-  title: '聊天室',
+  title: '即時聊天',
   open: '顯示聊天室',
   close: '關閉聊天室',
   latest: '跳到最新',
-  placeholder: '發表訊息…',
+  placeholder: '聊天…',
   send: '送出',
   pending: '傳送中…',
   reconnect: '重新連線中…',
@@ -37,11 +37,11 @@ export function chatLabels(locale: string) {
   return locale === 'zh-Hans'
     ? {
         ...zh,
-        title: '聊天室',
+        title: '实时聊天',
         open: '显示聊天室',
         close: '关闭聊天室',
         latest: '跳到最新',
-        placeholder: '发送消息…',
+        placeholder: '聊天…',
         send: '发送',
         pending: '发送中…',
         reconnect: '正在重新连接…',
