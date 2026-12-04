@@ -1,17 +1,27 @@
 'use client';
 
 import {useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
-import {ArrowDown, MessageCircle, MoreVertical, SendHorizontal, Smile, UserRound, X} from 'lucide-react';
+import {LiveChatFrame, LiveChatMessageRow} from '@hallelujahhomechurch/ui/player';
+import '@hallelujahhomechurch/ui/player.css';
 import type {createMemberVideoApi} from './api';
 import styles from './LiveChat.module.css';
 import {chatLabels} from './chat-labels';
 import {CommentAvatar} from './CommentAvatar';
 
 type Api = Pick<ReturnType<typeof createMemberVideoApi>, 'chatEvents' | 'postChat'>;
-type Message = {authorKind?: 'member' | 'official'; id: string; text: string; displayName?: string; avatarUrl?: string; createdAt?: string};
+type Message = {
+  authorKind?: 'member' | 'official';
+  id: string;
+  text: string;
+  displayName?: string;
+  avatarUrl?: string;
+  createdAt?: string;
+};
+
 async function consume(response: Response, apply: (cursor: string, msg: Message) => void) {
-  if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream'))
+  if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
     throw Error('Invalid stream');
+  }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = '';
   try {
@@ -44,23 +54,29 @@ async function consume(response: Response, apply: (cursor: string, msg: Message)
   }
 }
 
-const desktopQuery = '(min-width:1000px)';
-const desktopDefault = () => window.matchMedia?.(desktopQuery).matches ?? false;
-const serverDefault = () => null;
+const subscribeNoop = () => () => {};
+const clientDefaultOpen = () => true;
+const serverDefaultOpen = () => null;
 const isVisible = () => document.visibilityState !== 'hidden';
 function listenVisibility(fn: () => void) {
   document.addEventListener('visibilitychange', fn);
   return () => document.removeEventListener('visibilitychange', fn);
 }
-function listenSize(fn: () => void) {
-  const query = window.matchMedia?.(desktopQuery);
-  query?.addEventListener?.('change', fn);
-  return () => query?.removeEventListener?.('change', fn);
-}
 
-export function LiveChat({api, room, locale}: {api: Api; room: string; locale: string}) {
+export function LiveChat({
+  api,
+  room,
+  locale,
+  viewerCount,
+}: {
+  api: Api;
+  room: string;
+  locale: string;
+  viewerCount?: number | null;
+}) {
   const t = chatLabels(locale);
-  const defaultOpen = useSyncExternalStore(listenSize, desktopDefault, serverDefault);
+  // Both desktop and mobile live watch views open LiveChat by default after hydration.
+  const defaultOpen = useSyncExternalStore(subscribeNoop, clientDefaultOpen, serverDefaultOpen);
   const [override, setOpen] = useState<boolean | null>(null);
   const open = override ?? defaultOpen;
   const visible = useSyncExternalStore(listenVisibility, isVisible, () => false);
@@ -72,54 +88,24 @@ export function LiveChat({api, room, locale}: {api: Api; room: string; locale: s
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const [menu, setMenu] = useState<'options' | 'emoji' | null>(null);
   const [times, setTimes] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
   const cursor = useRef('');
   const following = useRef(true);
-  const dragStart = useRef<number | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const viewport = window.visualViewport;
-    const element = panel.current;
-    if (!open || !available || !element || !viewport) return;
-    // Safari can pan the visual viewport and zoom inputs while its candidate
-    // bar is open. Keep the composer within that viewport, even when only a
-    // narrow strip of the player and the keyboard fit on screen together.
-    const measure = () => {
-      const focused = element.contains(document.activeElement);
-      const keyboard =
-        (focused || element.hasAttribute('data-keyboard')) && window.innerHeight - viewport.height > 100;
-      element.toggleAttribute('data-keyboard', keyboard);
-      if (keyboard) {
-        element.style.setProperty('--chat-viewport-top', viewport.offsetTop + 'px');
-        element.style.setProperty('--chat-viewport-left', viewport.offsetLeft + 'px');
-        element.style.setProperty('--chat-viewport-height', viewport.height + 'px');
-        element.style.setProperty('--chat-viewport-width', viewport.width + 'px');
-      }
-    };
-    measure();
-    viewport.addEventListener('resize', measure);
-    viewport.addEventListener('scroll', measure);
-    return () => {
-      viewport.removeEventListener('resize', measure);
-      viewport.removeEventListener('scroll', measure);
-    };
-  }, [open, available]);
-  const opener = useRef<HTMLButtonElement>(null);
-  const closer = useRef<HTMLButtonElement>(null);
   const sendController = useRef<AbortController | null>(null);
   const lastAttempt = useRef<{text: string; key: string} | null>(null);
   const probeDone = useRef(false);
-  const toggled = useRef(false);
+
   useEffect(() => () => sendController.current?.abort(), []);
+
   useEffect(() => {
-    if (!visible || open === null || terminal || (!open && probeDone.current)) return;
+    if (!visible || open === null || terminal || (!open && probeDone.current) || typeof api.chatEvents !== 'function') {
+      return;
+    }
     const controller = new AbortController();
     const {signal} = controller;
-    let timer = 0,
-      failures = 0;
+    let timer = 0;
+    let failures = 0;
     async function connect() {
       try {
         const res = await api.chatEvents(room, cursor.current, signal);
@@ -132,7 +118,9 @@ export function LiveChat({api, room, locale}: {api: Api; room: string; locale: s
             cursor.current = '';
             following.current = true;
             timer = window.setTimeout(connect, 25000);
-          } else setTerminal(true);
+          } else {
+            setTerminal(true);
+          }
           setMessages([]);
           setFrozen(null);
           setDraft('');
@@ -153,7 +141,7 @@ export function LiveChat({api, room, locale}: {api: Api; room: string; locale: s
             return;
           }
           await consume(res, (id, msg) => {
-            if (signal.aborted || !id.startsWith(room + ':')) return;
+            if (signal.aborted || !id.startsWith(`${room}:`)) return;
             failures = 0;
             cursor.current = id;
             setMessages((old) => (old.some((item) => item.id === msg.id) ? old : [...old.slice(-299), msg]));
@@ -173,24 +161,17 @@ export function LiveChat({api, room, locale}: {api: Api; room: string; locale: s
       clearTimeout(timer);
     };
   }, [api, room, open, terminal, visible]);
+
   useLayoutEffect(() => {
     if (open && following.current && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [open, messages, frozen, times]);
-  useEffect(() => {
-    if (toggled.current) (open ? closer : opener).current?.focus({preventScroll: true});
-  }, [open]);
-  function toggle(next: boolean) {
-    setMenu(null);
-    toggled.current = true;
-    following.current = true;
-    setFrozen(null);
-    setOpen(next);
-  }
+
   function jump() {
     following.current = true;
     setFrozen(null);
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
   }
+
   async function send() {
     const text = draft.trim();
     if (!text || [...text].length > 200 || sendController.current) return;
@@ -207,7 +188,9 @@ export function LiveChat({api, room, locale}: {api: Api; room: string; locale: s
       if (res.ok) {
         setDraft('');
         lastAttempt.current = null;
-      } else setError(res.status === 429 ? t.limited : res.status === 403 ? t.muted : t.failed);
+      } else {
+        setError(res.status === 429 ? t.limited : res.status === 403 ? t.muted : t.failed);
+      }
     } catch {
       if (!ctrl.signal.aborted) setError(t.failed);
     } finally {
@@ -215,192 +198,81 @@ export function LiveChat({api, room, locale}: {api: Api; room: string; locale: s
       if (!ctrl.signal.aborted) setSending(false);
     }
   }
+
   if (!available || terminal) return null;
+
+  const latestMessage = messages.at(-1);
+  const viewerCountLabel =
+    typeof viewerCount === 'number' ? new Intl.NumberFormat(locale).format(viewerCount) : null;
+
   return (
-    <aside data-live-chat data-open={open ? 'true' : 'false'} aria-label={t.title} className={styles.chat}>
-      {!open ? (
-        <button
-          ref={opener}
-          type="button"
-          className={styles.opener}
-          onClick={() => toggle(true)}
-          aria-expanded={false}
-          aria-label={t.open}
-        >
-          <MessageCircle size={20} />
-          <strong>{t.title}</strong>
-          <span>{t.placeholder}</span>
-        </button>
-      ) : (
-        <div
-          ref={panel}
-          className={styles.panel}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
-              e.stopPropagation();
-              if (menu) setMenu(null);
-              else toggle(false);
-            }
-          }}
-        >
-          <div
-            className={styles.grip}
-            aria-hidden="true"
-            onPointerDown={(e) => {
-              dragStart.current = e.clientY;
-              e.currentTarget.setPointerCapture(e.pointerId);
-            }}
-            onPointerUp={(e) => {
-              if (dragStart.current !== null && e.clientY - dragStart.current > 48) toggle(false);
-              dragStart.current = null;
-            }}
-            onPointerCancel={() => {
-              dragStart.current = null;
-            }}
-          >
-            <div className={styles.handle} />
-          </div>
-          <header>
-            <strong>{t.title}</strong>
-            <button
-              type="button"
-              aria-label={t.options}
-              aria-expanded={menu === 'options'}
-              onClick={() => setMenu(menu === 'options' ? null : 'options')}
-            >
-              <MoreVertical size={18} />
-            </button>
-            <button ref={closer} aria-label={t.close} onClick={() => toggle(false)}>
-              <X size={21} />
-            </button>
-          </header>
-          {menu === 'options' && (
-            <div className={styles.options}>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={times}
-                  onChange={(e) => {
-                    setTimes(e.target.checked);
-                    setMenu(null);
-                  }}
+    <LiveChatFrame
+      open={Boolean(open)}
+      onOpenChange={(next) => {
+        following.current = true;
+        setFrozen(null);
+        setOpen(next);
+      }}
+      labels={t}
+      viewerCountLabel={viewerCountLabel}
+      showTimestamps={times}
+      onShowTimestampsChange={setTimes}
+      isFrozen={frozen !== null}
+      onScrollStateChange={(atEnd) => {
+        if (following.current && !atEnd) {
+          following.current = false;
+          setFrozen(messages);
+        } else if (!following.current && atEnd) {
+          jump();
+        }
+      }}
+      onJumpToLatest={jump}
+      listRef={list}
+      draft={draft}
+      onDraftChange={setDraft}
+      sending={sending}
+      onSubmit={() => {
+        void send();
+      }}
+      statusMessage={error || (retrying ? t.reconnect : undefined)}
+      collapsedPreview={
+        latestMessage
+          ? {
+              avatar: (
+                <CommentAvatar
+                  size="preview"
+                  comment={{displayName: latestMessage.displayName || t.member, avatarUrl: latestMessage.avatarUrl}}
                 />
-                {t.times}
-              </label>
-            </div>
-          )}
-          <div
-            ref={list}
-            className={styles.list}
-            role="log"
-            aria-live={frozen ? 'off' : 'polite'}
-            aria-label={t.title}
-            tabIndex={0}
-            onScroll={(e) => {
-              const el = e.currentTarget,
-                atEnd = el.scrollHeight - el.clientHeight - el.scrollTop < 12;
-              if (following.current && !atEnd) {
-                following.current = false;
-                setFrozen(messages);
-              } else if (!following.current && atEnd) jump();
-            }}
-          >
-            {(frozen ?? messages).map((msg) => (
-              <div className={styles.row} key={msg.id} data-chat-id={msg.id}>
-                <span className={styles.portrait}>
-                  <CommentAvatar
-                    size="preview"
-                    comment={{displayName: msg.displayName || t.member, avatarUrl: msg.avatarUrl}}
-                  />
-                </span>
-                <p>
-                  {times && msg.createdAt && (
-                    <time>
-                      {new Date(msg.createdAt).toLocaleTimeString(locale, {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </time>
-                  )}
-                  <b className={msg.authorKind === 'official' ? styles.officialAuthor : undefined}>
-                    {msg.displayName || t.member}
-                  </b>
-                  {msg.text}
-                </p>
-              </div>
-            ))}
-          </div>
-          {frozen && (
-            <button className={styles.jump} onClick={jump}>
-              <ArrowDown size={16} />
-              {t.latest}
-            </button>
-          )}
-          {[...draft.trim()].length > 200 && (
-            <div role="status" className={styles.status}>
-              {[...draft.trim()].length} / 200
-            </div>
-          )}
-          {(retrying || error) && (
-            <div role="status" className={styles.status}>
-              {error || t.reconnect}
-            </div>
-          )}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void send();
-            }}
-          >
-            <span className={styles.avatar}>
-              <UserRound size={17} />
-            </span>
-            <input
-              ref={input}
-              aria-label={t.placeholder}
-              placeholder={t.placeholder}
-              value={draft}
-              readOnly={sending}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229))
-                  e.preventDefault();
-              }}
+              ),
+              text: `${latestMessage.displayName || t.member}: ${latestMessage.text}`,
+            }
+          : undefined
+      }
+      className={styles.chat}
+    >
+      {(frozen ?? messages).map((msg) => (
+        <LiveChatMessageRow
+          key={msg.id}
+          id={msg.id}
+          authorKind={msg.authorKind}
+          authorName={msg.displayName || t.member}
+          timestamp={
+            times && msg.createdAt
+              ? new Date(msg.createdAt).toLocaleTimeString(locale, {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : null
+          }
+          avatar={
+            <CommentAvatar
+              size="preview"
+              comment={{displayName: msg.displayName || t.member, avatarUrl: msg.avatarUrl}}
             />
-            <button
-              type="button"
-              aria-label={t.emoji}
-              aria-expanded={menu === 'emoji'}
-              onClick={() => setMenu(menu === 'emoji' ? null : 'emoji')}
-            >
-              <Smile size={20} />
-            </button>
-            {menu === 'emoji' && (
-              <div className={styles.emoji}>
-                {['😀', '😊', '❤️', '🙏', '👏', '👍', '🎉', '🙌'].map((symbol) => (
-                  <button
-                    type="button"
-                    key={symbol}
-                    onClick={() => {
-                      setDraft((d) => d + symbol);
-                      setMenu(null);
-                      input.current?.focus();
-                    }}
-                  >
-                    {symbol}
-                  </button>
-                ))}
-              </div>
-            )}
-            <button
-              aria-label={sending ? t.pending : t.send}
-              disabled={sending || !draft.trim() || [...draft.trim()].length > 200}
-            >
-              <SendHorizontal size={19} />
-            </button>
-          </form>
-        </div>
-      )}
-    </aside>
+          }
+          text={msg.text}
+        />
+      ))}
+    </LiveChatFrame>
   );
 }

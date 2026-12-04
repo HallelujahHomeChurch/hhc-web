@@ -518,6 +518,13 @@
   },
   "memberVideos": {
     "continuity": {"dock":{"hide":"将播放器收到侧边","show":"从侧边展开播放器"},"expandSource": "展开影音列表","collapseSource": "收合影音列表","sourceList": "影音列表","removeResume": "从续看移除","resume": "继续观看","live": "返回直播","close": "关闭","expand": "展开播放器","minimize": "缩小播放器","move": "移动播放器","resize": "调整播放器大小","returningToLibrary": "正在返回影音专区…","retryNavigation": "重试"},
+    "filters": {
+      "label": "视频分类",
+      "all": "全部",
+      "live": "直播",
+      "vod": "录影",
+      "emptyLive": "目前没有直播或预告。"
+    },
     "shareDescription": "此视频仅限具观看权限的会员登录后观看。",
     "theaterMode": "影院模式",
     "exitTheaterMode": "退出影院模式",

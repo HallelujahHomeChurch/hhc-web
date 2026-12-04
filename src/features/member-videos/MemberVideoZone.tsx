@@ -3,7 +3,9 @@
 import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
-import {LoadMoreTrigger} from '@hallelujahhomechurch/ui';
+import {FilterChipGroup, LoadMoreTrigger} from '@hallelujahhomechurch/ui';
+import {MediaCard} from '@hallelujahhomechurch/ui/player';
+import '@hallelujahhomechurch/ui/player.css';
 import zoneStyles from './MemberVideoZone.module.css';
 import {LoaderCircle, Play} from 'lucide-react';
 import type {MemberLiveRecording, MemberRecording, MemberRecordingCard} from '@hallelujahhomechurch/hhc-web-client';
@@ -37,8 +39,11 @@ import {VideoListSkeleton, VideoRecommendationsSkeleton, VideoWatchSkeleton} fro
 import {LoadingStatus} from '@/components/ui/ContentLoading';
 import {RecordingCardProgress} from './RecordingCardProgress';
 import {ThumbnailPreview} from './ThumbnailPreview';
+import {videoLabels} from './video-labels';
 
 export type Messages = {
+  channelName?: string;
+  filters?: {label: string; all: string; live: string; vod: string; emptyLive?: string};
   signIn?: string; shareDescription?: string;
   live?: LiveLabels;
   search?: VideoSearchLabels;
@@ -110,6 +115,8 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
   const [upcomingPresent,setUpcomingPresent]=useState<boolean|null>(null);
   const [upcomingSources,setUpcomingSources]=useState<import('./PlaybackProvider').SourceItem[]>([]);
   const [hoveredRecording,setHoveredRecording]=useState<string|null>(null);
+  const [filter,setFilter]=useState<'all'|'live'|'vod'>('all');
+  const [viewerCountState,setViewerCountState]=useState<{id:string;count:number|null}|null>(null);
  const [upcomingState,setUpcomingState]=useState<{ids:string[];complete:boolean;initialState:'loading'|'ready'|'error'}>({ids:[],complete:false,initialState:'loading'});
   const [recordings, setRecordings] = useState<MemberRecordingCard[] | null>(null);
   const [livestreams,setLivestreams]=useState<MemberLiveRecording[]>([]);
@@ -392,50 +399,89 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
   const searchMode=view==='list'&&Boolean(query||invalidQuery);
   const searchLabels=messages.search??{results:'Results for {query}',empty:'No results for {query}',clear:'Clear search',tooLong:'Search accepts one query of up to 100 characters.'};
   const liveBadge=(item:MemberLiveRecording)=>liveViewerLabel(item.liveState,liveLabels);
+  const fallbackVideoLabels=videoLabels(locale);
+  const resolvedChannelName=messages.channelName??fallbackVideoLabels.channelName;
+  const filterLabels=messages.filters??{
+    label:fallbackVideoLabels.filterLabel,
+    all:fallbackVideoLabels.filterAll,
+    live:fallbackVideoLabels.filterLive,
+    vod:fallbackVideoLabels.filterVod,
+  };
+  const watchRecommendations = Boolean(recordingId && watch && !resolver.denied);
+  const cardVariant = recordingId ? 'responsive-recommendation' : 'grid';
+  const filteredLiveItems = filter === 'vod' ? [] : liveItems;
+  const upcomingReady = filter === 'vod' ? upcomingState.initialState !== 'loading' : upcomingState.complete;
+  const vodBoundaryReady = view !== 'list' || (!livePending && upcomingReady);
+  const filteredVodItems = filter === 'live' || !vodBoundaryReady ? [] : visibleItems;
+  const hasCatalogContent = liveItems.length > 0 || upcomingPresent === true || visibleItems.length > 0;
+  const showFilterChips = (view === 'list' && !invalidQuery || watchRecommendations)
+    && (hasCatalogContent || filter !== 'all');
+  const emptyLiveFilter = filter === 'live' && !livePending && !liveError
+    && upcomingState.initialState === 'ready' && !upcomingPresent && !liveItems.length;
+  const emptyVodFilter = filter === 'vod' && vodBoundaryReady && recordings !== null
+    && !loadError && !filteredVodItems.length && nextCursor === null;
+  const filteredEmpty = showFilterChips && hasCatalogContent && (emptyLiveFilter || emptyVodFilter);
+  const currentLiveViewerCount = selectedLive && viewerCountState?.id === selectedLive.id ? viewerCountState.count : null;
   const rememberLibrary = (watchHref?: string) => {
     if (view !== 'list') return;
     const sourceHref = videoSearchHref(locale, query);
     persistent?.rememberLibrary(sourceHref, window.scrollY, watchHref);
     if (watchHref) persistent?.captureSource({sourceHref, items: [
-      ...liveItems.map(item=>({id:item.id,href:cardLink(item),title:item.title})),
-      ...upcomingSources,
-      ...(upcomingState.complete&&!livePending ? visibleItems : []).map(item=>({id:item.id,href:cardLink(item),title:item.title})),
+      ...filteredLiveItems.map(item=>({id:item.id,href:cardLink(item),title:item.title})),
+      ...(filter==='vod'?[]:upcomingSources),
+      ...filteredVodItems.map(item=>({id:item.id,href:cardLink(item),title:item.title})),
     ]}, watchHref);
   };
   const inlineRecommendations=Boolean(recordingId&&(selected||selectedLive||waitingWatch)&&!resolver.denied);
-  const recommendations=liveItems.length>0||visibleItems.length>0||view==='list'&&!invalidQuery||recordingId&&watch&&!resolver.denied&&(recommendationsPending||loadError||liveError) ? <div className={zoneStyles.results}>
+  const recommendations=liveItems.length>0||visibleItems.length>0||view==='list'&&!invalidQuery||watchRecommendations ? <div className={zoneStyles.results}>
             {recordingId ? <h2 className="sr-only">{messages.otherVideos??messages.listTitle}</h2>:null}
+            {showFilterChips ? <FilterChipGroup label={filterLabels.label} selectedKey={filter} onSelectionChange={key=>{if(key==='all'||key==='live'||key==='vod')setFilter(key);}} items={[{id:'all',label:filterLabels.all},{id:'live',label:filterLabels.live},{id:'vod',label:filterLabels.vod}]}/> : null}
             {recordingId&&watch&&recommendationsPending?<LoadingStatus label={messages.loading}/>:null}
             {recordingId&&watch&&!recommendationsPending&&(loadError||liveError)?<p role="status" className="text-sm text-muted">{messages.loadError} <button type="button" className="min-h-11 cursor-pointer text-primary underline" onClick={()=>setRetry(value=>value+1)}>{messages.retry}</button></p>:null}
+            {filteredEmpty ? <p className="rounded-[14px] border border-panel-border bg-panel p-8 text-center text-muted">{emptyLiveFilter ? messages.filters?.emptyLive ?? messages.empty : messages.empty}</p> : null}
             <div className={recordingId ? zoneStyles.recommendations : searchMode ? zoneStyles.searchList : zoneStyles.grid}>
               {recordingId&&watch&&recommendationsPending?<VideoRecommendationsSkeleton/>:null}
-              {liveItems.map(item=><article id={`recording-${item.id}`} key={item.captureId} className={zoneStyles.card}>
-                <Link href={cardLink(item)} onNavigate={()=>rememberLibrary(cardLink(item))} className={zoneStyles.thumbnail} tabIndex={-1} aria-label={`${messages.select}: ${item.title}`}>
+              {filteredLiveItems.map(item=><MediaCard id={`recording-${item.id}`} key={item.captureId} variant={cardVariant}
+                thumbnail={<Link href={cardLink(item)} onNavigate={()=>rememberLibrary(cardLink(item))} className={zoneStyles.thumbnailLink} tabIndex={-1} aria-label={`${messages.select}: ${item.title}`}>
                   <ThumbnailPreview api={api} recording={item} labels={messages} enabled={active&&view==='list'&&!persistent?.activeKey} activeId={hoveredRecording} onActive={setHoveredRecording}>
                   <LiveRecordingCover api={api} recording={item}/>
                   </ThumbnailPreview>
-                  <span className={`${zoneStyles.badge} ${item.liveState==='live'?zoneStyles.liveBadge:zoneStyles.stateBadge}`}>{liveBadge(item)}</span>
-                </Link>
-                <div className={zoneStyles.info}><h3 className={zoneStyles.title}><Link href={cardLink(item)} onNavigate={()=>rememberLibrary(cardLink(item))} aria-label={`${item.title} — ${liveBadge(item)}`}>{item.title}</Link></h3><p className={zoneStyles.date}>{(messages.liveStartedDate??'{date}').replace('{date}',formatDate(item.startedAt??item.createdAt,locale))}</p>{searchMode&&item.description?<p className={zoneStyles.summary}>{item.description}</p>:null}</div>
-              </article>)}
+                </Link>}
+                badge={liveBadge(item)}
+                badgeTone={item.liveState==='live'?'live':'state'}
+                channelAvatar={
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img src="/assets/brand/logo.png" alt="" width={36} height={36}/>
+                }
+                channelName={resolvedChannelName}
+                title={<Link href={cardLink(item)} onNavigate={()=>rememberLibrary(cardLink(item))} aria-label={`${item.title} — ${liveBadge(item)}`}>{item.title}</Link>}
+                meta={(messages.liveStartedDate??'{date}').replace('{date}',formatDate(item.startedAt??item.createdAt,locale))}
+                summary={searchMode&&item.description?item.description:null}
+              />)}
               {view==='list'&&!invalidQuery&&!loadError&&livePending?<VideoListSkeleton label={messages.loading} search={searchMode}/>:null}
-              {view==='list'&&!invalidQuery?<UpcomingBroadcasts onSourceItems={setUpcomingSources} onNavigate={rememberLibrary} active={active} api={api} locale={locale} onPresenceChange={setUpcomingPresent} query={query} excludeIds={liveItems.map(item=>item.id)} onPageState={setUpcomingState} loadMoreLabel={messages.loadMore??'Load more'} loading={messages.loading} retry={messages.retry}/>:null}
+              {(view==='list'&&!invalidQuery||watchRecommendations)?<UpcomingBroadcasts variant={cardVariant} visible={filter!=='vod'} channelName={resolvedChannelName} onSourceItems={setUpcomingSources} onNavigate={rememberLibrary} active={active} api={api} locale={locale} onPresenceChange={setUpcomingPresent} query={query} excludeIds={recordingId?[recordingId,...liveItems.map(item=>item.id)]:liveItems.map(item=>item.id)} onPageState={setUpcomingState} loadMoreLabel={messages.loadMore??'Load more'} loading={messages.loading} retry={messages.retry}/>:null}
               {view==='list'&&!invalidQuery&&!loadError&&!livePending&&(!recordings||upcomingState.initialState==='loading')?<VideoListSkeleton label={messages.loading} search={searchMode}/>:null}
-              {(view!=='list'||upcomingState.complete&&!livePending?visibleItems:[]).map(item=><article id={`recording-${item.id}`} key={item.id} className={zoneStyles.card}>
-                <Link href={cardLink(item)} onNavigate={()=>rememberLibrary(cardLink(item))} className={zoneStyles.thumbnail} tabIndex={-1} aria-label={`${messages.select}: ${item.title}`}>
+              {filteredVodItems.map(item=><MediaCard id={`recording-${item.id}`} key={item.id} variant={cardVariant}
+                thumbnail={<Link href={cardLink(item)} onNavigate={()=>rememberLibrary(cardLink(item))} className={zoneStyles.thumbnailLink} tabIndex={-1} aria-label={`${messages.select}: ${item.title}`}>
                   <ThumbnailPreview api={api} recording={item} labels={messages} enabled={active&&view==='list'&&!persistent?.activeKey} activeId={hoveredRecording} onActive={setHoveredRecording}>
                   <RecordingCover api={api} id={item.id} title={item.title} expiresAt={item.expiresAt} revision={coverRevision(item)}/>
                   </ThumbnailPreview>
-                  <RecordingCardProgress item={item} label={messages.seek}/>
-                  {item.durationSeconds ? <span className={zoneStyles.duration}>{playerClock(item.durationSeconds)}</span>:null}
-                </Link>
-                <div className={zoneStyles.info}><h3 className={zoneStyles.title}>{view==='list'||recordingId ? <Link href={cardLink(item)} onNavigate={()=>rememberLibrary(cardLink(item))}>{item.title}</Link>:item.title}</h3><p className={zoneStyles.date}>{formatDate(item.uploadedAt,locale)}</p>{searchMode&&item.description?<p className={zoneStyles.summary}>{item.description}</p>:null}
-                  {view!=='list'&&!recordingId ? <button type="button" className="min-h-11 justify-self-start text-primary underline focus-visible:outline-2 focus-visible:outline-primary" onClick={()=>select(item.id)}>{messages.select}</button>:null}
-                </div>
-              </article>)}
+                </Link>}
+                progress={<RecordingCardProgress item={item} label={messages.seek}/>}
+                duration={item.durationSeconds ? playerClock(item.durationSeconds) : null}
+                channelAvatar={
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img src="/assets/brand/logo.png" alt="" width={36} height={36}/>
+                }
+                channelName={resolvedChannelName}
+                title={view==='list'||recordingId ? <Link href={cardLink(item)} onNavigate={()=>rememberLibrary(cardLink(item))}>{item.title}</Link>:item.title}
+                meta={formatDate(item.uploadedAt,locale)}
+                summary={searchMode&&item.description?item.description:null}
+                action={view!=='list'&&!recordingId ? <button type="button" className="min-h-11 justify-self-start text-primary underline focus-visible:outline-2 focus-visible:outline-primary" onClick={()=>select(item.id)}>{messages.select}</button>:null}
+              />)}
             </div>
-            {active&&view==='list'&&upcomingState.complete ? <LoadMoreTrigger hasMore={nextCursor!==null} loading={moreLoading} error={moreError} onLoadMore={loadMore} labels={{loadMore:messages.loadMore??'Load more',loading:messages.loading,retry:messages.retry}}/>:null}
-          </div>:active&&view==='list'&&nextCursor!==null ? <LoadMoreTrigger hasMore loading={moreLoading} error={moreError} onLoadMore={loadMore} labels={{loadMore:messages.loadMore??'Load more',loading:messages.loading,retry:messages.retry}}/>:null;
+            {active&&view==='list'&&filter!=='live'&&vodBoundaryReady ? <LoadMoreTrigger hasMore={nextCursor!==null} loading={moreLoading} error={moreError} onLoadMore={loadMore} labels={{loadMore:messages.loadMore??'Load more',loading:messages.loading,retry:messages.retry}}/>:null}
+          </div>:active&&view==='list'&&filter!=='live'&&nextCursor!==null ? <LoadMoreTrigger hasMore loading={moreLoading} error={moreError} onLoadMore={loadMore} labels={{loadMore:messages.loadMore??'Load more',loading:messages.loading,retry:messages.retry}}/>:null;
   return (
     <main>
       {!searchMode?hero:null}
@@ -448,15 +494,14 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
           {recordingId && !loadError && !resolver.error && !resolver.denied && !watch ? <VideoWatchSkeleton label={messages.loading} recommendations={recommendationsPending}/> : null}
           {!loadError && !livePending && !liveError && recordings?.length === 0 && nextCursor===null && !livestreams.length && !selectedLive && !watch && (view!=='list'||upcomingState.complete&&upcomingPresent===false) ? <p className="rounded-[14px] border border-panel-border bg-panel p-8 text-center text-muted">{searchMode ? <>{searchLabels.empty.replace('{query}',query)} <Link href={videoSearchHref(locale,'')} className="underline">{searchLabels.clear}</Link></> : messages.empty}</p> : null}
           {liveError&&!watch?<p role="status" className="text-sm text-muted">{messages.loadError}</p>:null}
-          {recordingId&&(resolver.denied||waitingWatch&&!selectedLive)?<Link href={`/${locale}/member-videos`} className="inline-flex min-h-11 items-center underline">{messages.backToList??messages.listTitle}</Link>:null}
-          {waitingWatch&&!selectedLive?<BroadcastWaitingPanel expiredLabel={messages.expired} recommendations={recommendations} watch={waitingWatch} locale={locale} api={api}/>:null}
+          {waitingWatch&&!selectedLive?<BroadcastWaitingPanel expiredLabel={messages.expired} channelName={resolvedChannelName} recommendations={recommendations} watch={waitingWatch} locale={locale} api={api}/>:null}
           {recordingId&&selectedLive&&!resolver.denied&&persistent?<div data-video-watch className={zoneStyles.video}>
             <div ref={slotRef} className={`${zoneStyles.watchSlot} aspect-video bg-neutral-950`}>{!currentPlaybackKey && descriptor && <button type="button" onClick={() => startPersistent?.(descriptor, true)}>{messages.play}</button>}</div>
-            <LiveChat key={selectedLive.id} api={api} room={selectedLive.id} locale={locale}/>
+            {watch?.view!=='vod' && <LiveChat key={selectedLive.id} api={api} room={selectedLive.id} locale={locale} viewerCount={currentLiveViewerCount}/>}
             <h2 className={zoneStyles.watchTitle}>{selectedLive.title}</h2>
-            <VideoInteractions recommendations={recommendations} key={selectedLive.id} api={api} id={selectedLive.id} publicId={selectedLive.publicId} title={selectedLive.title} locale={locale} live={true} description={selectedLive.description} date={selectedLive.startedAt??selectedLive.createdAt} dateKind="live"/>
+            <VideoInteractions recommendations={recommendations} key={selectedLive.id} api={api} id={selectedLive.id} publicId={selectedLive.publicId} title={selectedLive.title} channelName={resolvedChannelName} locale={locale} live={watch?.view!=='vod'} liveMetrics={watch?.view!=='vod'&&(selectedLive.liveState==='live'||selectedLive.liveState==='recovering')} onViewerCount={count=>setViewerCountState({id:selectedLive.id,count})} description={selectedLive.description} date={selectedLive.startedAt??selectedLive.createdAt} dateKind="live"/>
           </div>:null}
-          {recordingId&&selectedLive&&!resolver.denied&&!persistent?<LiveRecordingPlayer recommendations={recommendations} key={selectedLive.captureId} api={api} recording={selectedLive} labels={messages} liveLabels={messages.live??englishLiveLabels} locale={locale} mediaOriginSeconds={mediaOrigin} onVod={selected?.packageId===selectedLive.captureId?async bookmark=>{
+          {recordingId&&selectedLive&&!resolver.denied&&!persistent?<LiveRecordingPlayer archived={watch?.view==='vod'} channelName={resolvedChannelName} recommendations={recommendations} key={selectedLive.captureId} api={api} recording={selectedLive} labels={messages} liveLabels={messages.live??englishLiveLabels} locale={locale} mediaOriginSeconds={mediaOrigin} onVod={selected?.packageId===selectedLive.captureId?async bookmark=>{
             if(await start(bookmark)){setVodChosen(true);setSelectedLive(null);return true;}return false;
           }:undefined}/>:null}
           {selected && !selectedLive && !waitingWatch && !resolver.denied ? <div data-video-watch ref={playerSection} className={`${zoneStyles.video} grid min-w-0 scroll-mt-28 gap-4`}>
@@ -466,10 +511,11 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
               {preparing || recordingId && !playError ? <div className="hhc-player-loading" role="status"><LoaderCircle aria-hidden="true"/><span className="sr-only">{messages.preparing}</span></div> : !recordingId ? <button type="button" onClick={() => void start()} className="relative inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-6 font-semibold text-primary-foreground"><Play size={18} aria-hidden="true" />{messages.play}</button> : null}
             </div>}
             <h2 ref={playerTitle} tabIndex={-1} className={`${zoneStyles.watchTitle} outline-none`}>{selected.title}</h2>
-            {recordingId?<VideoInteractions recommendations={recommendations} key={selected.id} api={api} id={selected.id} publicId={selected.publicId} title={selected.title} locale={locale} live={false} currentTime={persistent?.currentTime ?? (()=>media.current?.currentTime??0)} durationSeconds={selected.durationSeconds??undefined} description={selected.description} date={selected.uploadedAt} dateKind="uploaded"/>:<VideoInformation description={selected.description} date={selected.uploadedAt} metrics={null} locale={locale}/>}
+            {recordingId?<VideoInteractions recommendations={recommendations} key={selected.id} api={api} id={selected.id} publicId={selected.publicId} title={selected.title} channelName={resolvedChannelName} locale={locale} live={false} currentTime={persistent?.currentTime ?? (()=>media.current?.currentTime??0)} durationSeconds={selected.durationSeconds??undefined} description={selected.description} date={selected.uploadedAt} dateKind="uploaded"/>:<VideoInformation description={selected.description} date={selected.uploadedAt} metrics={null} locale={locale}/>}
             {playError ? <p role="alert" className="text-sm text-primary">{playError} {terminal?<Link href={`/${locale}/member-videos`} className="underline">{messages.backToList??messages.listTitle}</Link>:<button type="button" className="underline" onClick={() => void start(vodBookmark.current)}>{messages.retry}</button>}</p> : null}
           </div> : null}
           {!inlineRecommendations?recommendations:null}
+          {recordingId&&(resolver.denied||waitingWatch&&!selectedLive)?<Link data-watch-back href={`/${locale}/member-videos`} className="inline-flex min-h-11 items-center underline">{messages.backToList??messages.listTitle}</Link>:null}
         </section>
       </div>
     </main>

@@ -509,6 +509,13 @@
   },
   "memberVideos": {
     "continuity": {"dock":{"hide":"Stow player at edge","show":"Restore player from edge"},"expandSource": "Expand video list","collapseSource": "Collapse video list","sourceList": "Video list","removeResume": "Remove from continue watching","resume": "Continue watching","live": "Return to live","close": "Close","expand": "Expand player","minimize": "Minimize player","move": "Move player","resize": "Resize player","returningToLibrary": "Returning to videos…","retryNavigation": "Try again"},
+    "filters": {
+      "label": "Video categories",
+      "all": "All",
+      "live": "Live",
+      "vod": "Videos",
+      "emptyLive": "No live or upcoming broadcasts."
+    },
     "shareDescription": "Sign in with an eligible membership to watch this video.",
     "theaterMode": "Theater mode",
     "exitTheaterMode": "Exit theater mode",

@@ -788,6 +788,7 @@ it('keeps a live viewer bookmark until the explicit projected VOD handoff',async
  await screen.findByRole('heading',{name:'Broadcast live'});
  fireEvent(document,new Event('visibilitychange'));
  const handoff=await screen.findByRole('button',{name:'Continue with the published recording'});
+ expect(interactions.mock.lastCall?.[0].live).toBe(false);
  expect(videoApi.grant).not.toHaveBeenCalled();fireEvent.click(handoff);
  const video=await screen.findByLabelText('Broadcast recording') as HTMLVideoElement;
  await waitFor(()=>expect(video).toHaveAttribute('src',playbackUrl));fireEvent.loadedMetadata(video);
@@ -1033,6 +1034,7 @@ describe('persistent member playback', () => {
       videoApi.watch.mockResolvedValue({recordingId:'r1',view:'vod',recording:vod,live:null,mediaStartSeconds:20,durationSeconds:120,serverNow:new Date().toISOString(),stateRevision:2});
       view.rerender(<Fixture watch/>);await act(async()=>{});
       expect(view.container.querySelector('video')).toBe(video);expect(view.container.querySelector('audio')).toBe(audio);
+      expect(interactions.mock.lastCall?.[0].live).toBe(false);
       expect(video.currentTime).toBe(70);expect(video.playbackRate).toBe(1.5);
       expect(video.closest('[data-presentation]')).toHaveAttribute('data-presentation','watch');
       expect(videoApi.grant).not.toHaveBeenCalled();
@@ -1268,4 +1270,36 @@ it.each([false,true])('offers an in-page retry at the saved VOD position after p
  expect(rebuilt).not.toBe(video);fireEvent.loadedMetadata(rebuilt);
  expect(rebuilt.currentTime).toBe(65);
  view.unmount();
+});
+
+it('filters between All, Live, and Videos in the library while displaying church channel identity',async()=>{
+ state.auth='authenticated';state.access='available';
+ list.mockResolvedValue([{id:'vod-1',publicId:'v0000000001',title:'Sunday Sermon VOD',packageId,uploadedAt:'2026-10-18T00:00:00Z'}]);
+ videoApi.liveList.mockResolvedValue([{id:'live-1',publicId:'L0000000001',captureId:packageId,title:'Sunday Worship Live',liveState:'live',createdAt:'2026-10-19T00:00:00Z'}]);
+ videoApi.upcoming.mockResolvedValue({items:[{recordingId:'up-1',publicId:'U0000000001',title:'Prayer Night Scheduled',view:'waiting',stateRevision:1,scheduledAt:'2026-10-20T12:00:00Z'}],nextCursor:null});
+
+ render(<MemberVideoZone locale="zh-Hant" messages={{...messages,channelName:'哈利路亞家教會',filters:{label:'影片分類',all:'全部',live:'直播',vod:'錄影'}}} hero={null} view="list"/>);
+
+ expect(await screen.findByRole('link',{name:'Sunday Sermon VOD'})).toBeVisible();
+ expect(screen.getByRole('link',{name:/^Sunday Worship Live/})).toBeVisible();
+ expect(screen.getByRole('link',{name:'Prayer Night Scheduled'})).toBeVisible();
+ expect(screen.getAllByText('哈利路亞家教會').length).toBeGreaterThanOrEqual(3);
+
+ const filterToolbar=screen.getByRole('toolbar',{name:'影片分類'});
+ expect(filterToolbar).toBeVisible();
+
+ fireEvent.click(screen.getByRole('button',{name:'直播'}));
+ expect(screen.getByRole('link',{name:/^Sunday Worship Live/})).toBeVisible();
+ expect(screen.getByRole('link',{name:'Prayer Night Scheduled'})).toBeVisible();
+ expect(screen.queryByRole('link',{name:'Sunday Sermon VOD'})).toBeNull();
+
+ fireEvent.click(screen.getByRole('button',{name:'錄影'}));
+ expect(await screen.findByRole('link',{name:'Sunday Sermon VOD'})).toBeVisible();
+ expect(screen.queryByRole('link',{name:/^Sunday Worship Live/})).toBeNull();
+ expect(screen.queryByRole('link',{name:'Prayer Night Scheduled'})).toBeNull();
+
+ fireEvent.click(screen.getByRole('button',{name:'全部'}));
+ expect(screen.getByRole('link',{name:/^Sunday Worship Live/})).toBeVisible();
+ expect(screen.getByRole('link',{name:'Prayer Night Scheduled'})).toBeVisible();
+ expect(screen.getByRole('link',{name:'Sunday Sermon VOD'})).toBeVisible();
 });

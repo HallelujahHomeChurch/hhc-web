@@ -2,6 +2,7 @@
 import {createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction} from 'react';
 import {ArrowDownWideNarrow, ArrowLeft, ChevronDown, ChevronRight, ChevronUp, MoreVertical, RefreshCw, ThumbsDown, ThumbsUp, X} from 'lucide-react';
 import {Button, Menu} from '@hallelujahhomechurch/ui';
+import {MediaTeaserCard} from '@hallelujahhomechurch/ui/player';
 import type {RecordingComment} from '@hallelujahhomechurch/hhc-web-client';
 import type {createMemberVideoApi} from './api';
 import {useAccountAuth} from '@/components/layout/AccountControl';
@@ -75,7 +76,7 @@ export function VideoComments({api,id,locale,count,enabled,onChanged,recommendat
  const heading=`${count===undefined?'—':new Intl.NumberFormat(locale).format(count)} ${t.comments}`;
  const presentation={deferBlur,readComments,mobile,thread,composer,viewer,setScrollNode,showThread,selectComposer:setComposer,close,measureComposer:setComposerHeight};
  return <PresentationContext.Provider value={presentation}>
-  <button ref={trigger} className={styles.mobileEntry} type="button" onClick={()=>setOpen(true)}><strong>{heading}</strong><span>{preview||(enabled?t.add:t.closed)}</span><ChevronRight aria-hidden="true"/></button>
+  <MediaTeaserCard buttonRef={trigger} className={styles.mobileEntry} title={heading} avatar={<CommentAvatar comment={viewer} size="preview"/>} previewText={preview||(enabled?t.add:t.closed)} isPlaceholder={!preview&&enabled} onClick={()=>setOpen(true)}/>
   {recommendations}
   <dialog ref={dialog} onPointerDownCapture={()=>{pointerActive.current=true;}} className={styles.surface} data-mobile={mobile} data-thread={Boolean(thread)} style={{top:geometry.top,bottom:geometry.bottom,'--comments-composer-height':`${composerHeight}px`,'--comments-bottom':`${geometry.bottom}px`} as CSSProperties} aria-label={heading} role={mobile?'dialog':'region'} onCancel={e=>{e.preventDefault();close();}} onKeyDown={e=>{if(mobile&&e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();close();}}}>
    <CommentList api={api} id={id} t={t} locale={locale} enabled={enabled} revision={rootRevision} heading={heading} onPreview={setPreview} onCountChanged={onChanged}>
