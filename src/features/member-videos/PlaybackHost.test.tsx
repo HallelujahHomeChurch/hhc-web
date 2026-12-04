@@ -1,6 +1,6 @@
 import {act, render, screen, fireEvent, waitFor} from '@testing-library/react';
 import {expect, it, vi} from 'vitest';
-import {PlaybackHost} from './PlaybackHost';
+import {PlaybackHost, releaseWatchSlot} from './PlaybackHost';
 
 it('keeps the same media nodes when the watch slot disappears and returns', () => {
   const slot = document.createElement('div');
@@ -23,6 +23,33 @@ it('keeps the same media nodes when the watch slot disappears and returns', () =
   expect(screen.getByTestId('video')).toBe(video);
   expect(screen.getByTestId('audio')).toBe(audio);
   expect(parent).toHaveAttribute('data-presentation', 'watch');
+});
+
+it.each([true, false])('owns the frame and keeps media connected at route removal (moveBefore=%s)', nativeMove => {
+  const move = vi.fn(function (this: Element, node: Node, before: Node | null) {
+    this.insertBefore(node, before);
+  });
+  const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'moveBefore');
+  Object.defineProperty(Element.prototype, 'moveBefore', {configurable: true, value: nativeMove ? move : undefined});
+  const slot = document.createElement('div');
+  document.body.append(slot);
+  try {
+    const player = (target: HTMLElement | null) => <PlaybackHost watchSlot={target}><video/></PlaybackHost>;
+    const view = render(player(slot));
+    const video = slot.querySelector('video');
+    expect(video).not.toBeNull();
+    expect(slot.querySelector<HTMLElement>('[data-presentation="watch"]')?.style.position).toBe('absolute');
+    slot.dispatchEvent(new Event(releaseWatchSlot));
+    slot.remove();
+    expect(video?.isConnected).toBe(true);
+    view.rerender(player(null));
+    expect(view.container.querySelector('[data-presentation="mini"] video')).toBe(video);
+    view.unmount();
+  } finally {
+    slot.remove();
+    if (descriptor) Object.defineProperty(Element.prototype, 'moveBefore', descriptor);
+    else Reflect.deleteProperty(Element.prototype, 'moveBefore');
+  }
 });
 
 it('drags the surface with the pointer and suppresses the release click', () => {

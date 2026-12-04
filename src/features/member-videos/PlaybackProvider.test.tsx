@@ -125,11 +125,10 @@ it('does not reopen a closed mini when its old watch slot reports again',async()
  await act(async()=>{controls?.setSlot('vod:recording:package',slot);});
  expect(screen.queryByLabelText('Current recording')).toBeNull();
  const fresh=document.createElement('div');document.body.append(fresh);
- vi.spyOn(fresh,'getBoundingClientRect').mockReturnValue({left:99,top:80,width:640,height:360} as DOMRect);
  await act(async()=>{controls?.setSlot('vod:recording:package',fresh);});
  expect(screen.getByLabelText('Current recording')).toBeInTheDocument();
  await act(async()=>{controls?.setSlot('vod:recording:package',slot);});
- expect(screen.getByLabelText('Current recording').closest('[data-presentation]')).toHaveStyle({left:'99px'});
+ expect(fresh).toContainElement(screen.getByLabelText('Current recording'));
  fresh.remove();slot.remove();
 });
 

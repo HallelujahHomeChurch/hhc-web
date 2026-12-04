@@ -21,3 +21,16 @@
 .interactionSkeleton {display:grid;gap:12px;min-height:76px;align-content:center;}
 .commentHeading {width:140px;height:24px;}
 .commentPreview {width:65%;height:16px;}
+
+.mobileSummary:global(.hhc-media-description) {
+  display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;
+  border:0;padding:0;background:transparent;color:var(--video-muted);
+}
+.mobileSummary :global(.hhc-media-description__meta) {display:contents;}
+.mobileSummary :global(.hhc-media-description__meta) > * {font-size:13px;}
+.mobileSummary strong {color:var(--video-ink);}
+.mobileSummary :global(.hhc-media-description__preview) {display:none;}
+.mobileSummary :global(.hhc-media-description__body) {width:100%;color:var(--video-ink);}
+.mobileActions :global(.hhc-media-channel-bar__name) {display:none;}
+.mobileActions:global(.hhc-media-channel-bar) {justify-content:flex-start;}
+.mobileActions :global(.hhc-media-action-pill) {width:44px;padding:0;border:0;background:transparent;}

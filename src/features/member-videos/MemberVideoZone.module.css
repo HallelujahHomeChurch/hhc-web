@@ -113,7 +113,9 @@
 @media(max-width:767px) {.skeletonWatch > .recommendations {grid-row:auto;}}
 @media(max-width:639px) {.skeletonRegion .skeletonCard:nth-child(n+4) {display:none;}}
 
-.watchSlot {border-radius:14px;}
+.watchSlot {position:relative;border-radius:14px;}
+.watchSlot[data-player-mounted] {background:transparent;}
+.watchSlot:has([data-fullscreen="viewport"]) {z-index:100!important;}
 @media(max-width:767px) {.watchSlot {border-radius:0;}}
 @media(min-width:768px) and (pointer:fine) {.watchSlot[data-theater='true'] {height:min(75dvh,900px);aspect-ratio:auto;border-radius:0;}}
 
@@ -143,7 +145,7 @@
 /* Match the live watch header and lock mobile open chat into YouTube's 100dvh split. */
 :global(body):has([data-live-chat]) :global(.site-header-row) {min-height:51px}
 @media(max-width:767px) {
- :global(body):has([data-live-chat]) :global(.site-header-row) {min-height:47px}
+ :global(body):has(.watchPage) :global(.site-header-row) {min-height:47px}
  .watch:has([data-live-chat][data-open="false"]) [data-video-interactions]>:not(dialog) {margin-inline:12px}
 }
 @media(max-width:767px) and (orientation:portrait) {
@@ -154,7 +156,7 @@
  .watchPage:has([data-live-chat][data-open="true"]) {padding-block:0;height:100dvh;overflow:hidden;}
  .watch:has([data-live-chat][data-open="true"]) {height:100dvh;grid-template-rows:auto minmax(0,1fr);row-gap:0;overflow:hidden;}
  .watch:has([data-live-chat][data-open="true"]) .video {display:contents;}
- .watch:has([data-live-chat][data-open="true"]) .video>:first-child {grid-row:1;position:relative;top:0;margin-inline:0;}
+ .watch:has([data-live-chat][data-open="true"]) .video>:first-child {grid-row:1;position:relative;top:0;margin-inline:0;transition:none;}
  .watch:has([data-live-chat][data-open="true"]) .video>[data-live-chat] {grid-row:2;min-height:0;height:100%;margin-inline:0;}
  .watch:has([data-live-chat][data-open="true"]) :global(.hhc-live-chat__panel) {height:100%;min-height:0;}
  .watch:has([data-live-chat][data-open="true"]) :global(.hhc-live-chat__panel[data-keyboard]) {height:calc(var(--chat-viewport-height,100dvh) - var(--chat-player-strip,220px));}
@@ -172,4 +174,9 @@
  .watch:has([data-live-chat][data-open="false"]) [data-video-interactions]>[data-information-group] {grid-row:4}
  .watch .video>[data-live-chat][data-open="false"] {grid-row:5}
  .watch:has([data-live-chat][data-open="false"]) .results {grid-row:6}
+}
+
+@media (max-width:767px) {
+ .watch:has([data-live-chat][data-open="false"]) [data-video-interactions]>[data-information-group] {grid-row:3}
+ .watch:has([data-live-chat][data-open="false"]) [data-video-interactions]>:global(.hhc-media-channel-bar) {grid-row:4}
 }

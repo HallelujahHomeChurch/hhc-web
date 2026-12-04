@@ -16,6 +16,7 @@ import {getLocaleCookie, type Locale} from '@/i18n/locales';
 import {captureHandledError} from '@/lib/observability';
 import {createMemberVideoApi} from './api';
 import {videoSearchHref,videoSearchRefreshEvent,type VideoSearchLabels} from './search';
+import {releaseWatchSlot} from './PlaybackHost';
 import {VideoInformation} from './VideoInformation';
 import {LiveChat} from './LiveChat';
 import {VideoInteractions} from './VideoInteractions';
@@ -317,7 +318,12 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
   const closePersistent = persistent?.close;
   const registerPersistentSlot = persistent?.setSlot;
   const slotRef = useCallback((element: HTMLDivElement | null) => {
-    if (activeKey) registerPersistentSlot?.(activeKey, element);
+    if (!element || !activeKey) return;
+    registerPersistentSlot?.(activeKey, element);
+    return () => {
+      element.dispatchEvent(new Event(releaseWatchSlot));
+      registerPersistentSlot?.(activeKey, null);
+    };
   }, [activeKey, registerPersistentSlot]);
   const selectArchive = useCallback(async (bookmark: PlayerBookmark | undefined) => {
     setArchiveBookmark(bookmark);

@@ -1,9 +1,28 @@
 'use client';
 
 import {useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode} from 'react';
+import {createPortal} from 'react-dom';
 import {mobileBarChanged} from '@/components/layout/useScrollChrome';
 import styles from './mini-player.module.css';
 import {miniRect, pullRect, readMiniArea, releaseDockEdge, type DockEdge, type MediaRect, type MiniArea} from './mini-geometry';
+
+// The route ref signals before React removes its slot. Move the connected
+// portal home in the same commit so playing media never leaves the document.
+export const releaseWatchSlot = 'hhc-release-watch-slot';
+
+function moveOutlet(outlet: HTMLElement, destination: HTMLElement) {
+  if (typeof destination.moveBefore === 'function' && outlet.isConnected && destination.isConnected) {
+    destination.moveBefore(outlet, null);
+    return;
+  }
+  // Reinsert in the same task. Media nodes and their playback sessions stay
+  // intact. Older engines may drop keyboard focus when their parent moves.
+  const focused = document.activeElement;
+  destination.append(outlet);
+  if (focused instanceof HTMLElement && outlet.contains(focused) && document.activeElement !== focused) {
+    focused.focus({preventScroll: true});
+  }
+}
 
 export function PlaybackHost({watchSlot, children, dockLabels, onClose, moveLabel, resizeLabel, minimizeOffset = 0, tracking = minimizeOffset !== 0, onSettled, onPullCancel, sessionKey, onCompactChange}: {
   watchSlot: HTMLElement | null;
@@ -20,6 +39,9 @@ export function PlaybackHost({watchSlot, children, dockLabels, onClose, moveLabe
   onCompactChange?: (compact: boolean) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const home = useRef<HTMLDivElement>(null);
+  const [outlet] = useState(() => typeof document === 'undefined' ? null : document.createElement('div'));
+  const inline = Boolean(outlet && watchSlot?.isConnected && !tracking);
   const dragRelease = useRef<MediaRect | null>(null);
   const lastBounds = useRef<MediaRect | null>(null);
   const area = useRef<MiniArea | null>(null);
@@ -33,6 +55,32 @@ export function PlaybackHost({watchSlot, children, dockLabels, onClose, moveLabe
   const suppressClick = useRef(false);
   const keyboardIntent = useRef(false);
   const [keyboardFocus, setKeyboardFocus] = useState(false);
+  useLayoutEffect(() => {
+    const origin = home.current;
+    if (!outlet || !origin) return;
+    origin.append(outlet);
+    return () => outlet.remove();
+  }, [outlet]);
+
+  useLayoutEffect(() => {
+    const origin = home.current;
+    if (!origin || !outlet || !watchSlot || !inline) return;
+    const moveHome = () => {
+      if (outlet.parentNode !== watchSlot) return;
+      const bounds = hostRef.current?.getBoundingClientRect();
+      if (bounds) dragRelease.current = bounds;
+      moveOutlet(outlet, origin);
+    };
+    const before = hostRef.current?.getBoundingClientRect();
+    if (before && before.width > 0 && !lastWatch.current) dragRelease.current = before;
+    moveOutlet(outlet, watchSlot);
+    watchSlot.addEventListener(releaseWatchSlot, moveHome);
+    return () => {
+      watchSlot.removeEventListener(releaseWatchSlot, moveHome);
+      moveHome();
+    };
+  }, [inline, outlet, watchSlot]);
+
   useLayoutEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -190,6 +238,7 @@ export function PlaybackHost({watchSlot, children, dockLabels, onClose, moveLabe
   useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host || !watchSlot) return;
+    watchSlot.setAttribute('data-player-mounted', '');
     const sync = () => {
       const theater = host.querySelector('[data-theater="true"]') !== null;
       if (host.dataset.theater !== String(theater)) host.dataset.theater = String(theater);
@@ -198,7 +247,7 @@ export function PlaybackHost({watchSlot, children, dockLabels, onClose, moveLabe
     const observer = new MutationObserver(sync);
     observer.observe(host, {subtree: true, childList: true, attributes: true, attributeFilter: ['data-theater']});
     sync();
-    return () => { observer.disconnect(); watchSlot.removeAttribute('data-theater'); host.removeAttribute('data-theater'); };
+    return () => { observer.disconnect(); watchSlot.removeAttribute('data-player-mounted'); watchSlot.removeAttribute('data-theater'); host.removeAttribute('data-theater'); };
   }, [watchSlot]);
 
   useLayoutEffect(() => {
@@ -248,16 +297,19 @@ export function PlaybackHost({watchSlot, children, dockLabels, onClose, moveLabe
       }
       if (!watchSlot && reason === 'viewport') changed = true;
       if (changed || watchSlot && tracking) {++geometryGeneration.current; transition.current?.cancel(); transition.current = null;}
-      host.style.left = `${next.left}px`; host.style.top = `${next.top}px`;
-      host.style.width = `${next.width}px`; host.style.height = `${next.height}px`;
+      host.style.position = inline ? 'absolute' : 'fixed';
+      host.style.left = inline ? '0px' : `${next.left}px`;
+      host.style.top = inline ? '0px' : `${next.top}px`;
+      host.style.width = inline ? '100%' : `${next.width}px`;
+      host.style.height = inline ? '100%' : `${next.height}px`;
       host.style.right = 'auto'; host.style.bottom = 'auto';
       host.style.setProperty('--mini-available-height', `${bounds.bottom - bounds.top}px`);
       host.dataset.compact = String(compact);
-      if (changed && !newSession && previous && previous.width > 0 && previous.height > 0 && next.width > 0 && next.height > 0 && host.animate &&
+      if (changed && !(watchSlot && tracking) && !newSession && previous && previous.width > 0 && previous.height > 0 && next.width > 0 && next.height > 0 && host.animate &&
         !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches &&
         !host.querySelector('[data-fullscreen]:not([data-fullscreen="inline"])')) {
         const generation = geometryGeneration.current;
-        const frame = (rect: MediaRect) => ({left:`${rect.left}px`,top:`${rect.top}px`,width:`${rect.width}px`,height:`${rect.height}px`});
+        const frame = (rect: MediaRect) => ({left:`${rect.left - (inline ? next.left : 0)}px`,top:`${rect.top - (inline ? next.top : 0)}px`,width:`${rect.width}px`,height:`${rect.height}px`});
         const edgeMotion = !watchSlot && compact && dockHeight.current !== null;
         const distance = Math.hypot(next.left-previous.left,next.top-previous.top);
         const duration = edgeMotion ? Math.max(180,Math.min(380,170+distance*.45)) : 220;
@@ -321,7 +373,7 @@ export function PlaybackHost({watchSlot, children, dockLabels, onClose, moveLabe
   }, [watchSlot]);
   useLayoutEffect(() => () => {transition.current?.cancel();cancelAnimationFrame(dragFrame.current);}, []);
 
-  return <><div inert={docked || undefined} ref={hostRef} className={styles.host} data-presentation={watchSlot ? 'watch' : 'mini'}
+  const player = <div inert={docked || undefined} ref={hostRef} className={styles.host} data-presentation={watchSlot ? 'watch' : 'mini'}
     data-keyboard-focus={keyboardFocus} data-left={left} data-top={top} data-dragging={Boolean(offset.x || offset.y || tracking)}
     aria-keyshortcuts={!watchSlot ? 'ArrowLeft ArrowRight ArrowUp ArrowDown Shift+ArrowLeft Shift+ArrowRight' : undefined}
     role={!watchSlot ? 'group' : undefined} aria-label={!watchSlot ? moveLabel : undefined} tabIndex={!watchSlot ? 0 : undefined}
@@ -347,7 +399,8 @@ export function PlaybackHost({watchSlot, children, dockLabels, onClose, moveLabe
         event.preventDefault();
         setWidth(value => clampWidth((value ?? (hostRef.current?.getBoundingClientRect().width || 400)) + (event.key === 'ArrowRight' ? 16 : -16)));
       }}/>}
-  </div>
+  </div>;
+  return <>{outlet ? <><div ref={home} className={styles.portalHome}/>{createPortal(player, outlet)}</> : player}
   {docked && dock && dockLabels && <button type="button" ref={handle} className={styles.edgeHandle} data-edge={dock.edge}
     aria-label={dockLabels.show} onClick={() => {const host=hostRef.current;if(host)changeDock(null,host.getBoundingClientRect());}}>
     {dock.edge==='left'?'›':'‹'}

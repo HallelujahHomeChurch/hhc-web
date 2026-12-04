@@ -125,3 +125,19 @@ it('keeps the polling interval when the parent receives the live viewer count', 
     vi.useRealTimers();
   }
 });
+
+it('presents the mobile summary before icon actions and keeps the count in sync', async () => {
+  vi.mocked(window.matchMedia).mockImplementation(query => ({
+    matches: query.includes('max-width'), addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  }) as unknown as MediaQueryList);
+  render(<VideoInteractions api={api() as unknown as ReturnType<typeof createMemberVideoApi>}
+    id="r1" title="Meeting" locale="zh-Hant" description="完整說明" live={false}/>);
+  const count = await screen.findByText('2 個讚');
+  const like = screen.getByRole('button', {name: '按讚'});
+  expect(count.compareDocumentPosition(like) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText('8 次觀看')).toBeInTheDocument();
+  fireEvent.click(like);
+  expect(await screen.findByText('3 個讚')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', {name: '顯示更多'}));
+  expect(screen.getByRole('button', {name: '收合'})).toHaveAttribute('aria-expanded', 'true');
+});

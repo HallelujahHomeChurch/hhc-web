@@ -53,12 +53,15 @@
 }
 
 .host {border-radius:14px;transform-origin:top left;}
-.host > div:first-child {border-radius:inherit;}
-.host > div:first-child > div {border-radius:inherit;overflow:hidden;}
+.host[data-presentation='mini'] > div:first-child {border-radius:inherit;}
+.host[data-presentation='mini'] > div:first-child > div {border-radius:inherit;overflow:hidden;}
 .host[data-dragging='true'] {transition:none;z-index:30;}
 .host[data-presentation='mini'] :global(.hhc-player-surface) {cursor:grab;touch-action:none;}
 .host[data-presentation='mini']:focus-visible {outline:2px solid var(--color-primary);outline-offset:3px;}
-.host[data-presentation='watch'] :global(.hhc-player-player:not(:fullscreen):not([data-fullscreen='viewport']):not([data-fullscreen='native'])) {border-radius:inherit;}
+.host[data-presentation='watch'] {background:#0a0a0a;overflow:clip;}
+.portalHome, .portalHome > div {display:contents;}
+.host[data-presentation='watch'] :global(.hhc-player-player) {border-radius:0;}
+.host[data-presentation='watch']:has(:global([data-fullscreen='viewport']), :global(:fullscreen), :global([data-fullscreen='native'])) {overflow:visible;border-radius:0;}
 .host[data-theater='true'][data-presentation='watch'] {border-radius:0;}
 .host:has(:global([data-fullscreen='viewport'])) {transform:none!important;z-index:100;}
 .host:has(:global(:fullscreen)) {transform:none!important;}

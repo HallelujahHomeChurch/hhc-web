@@ -9,6 +9,7 @@ import type {createMemberVideoApi} from './api';
 import {VideoShareDialog} from './VideoShareDialog';
 import {VideoComments} from './VideoComments';
 import {VideoInformation} from './VideoInformation';
+import {useMediaQuery} from './use-media-query';
 import {videoLabels} from './video-labels';
 import styles from './VideoInteractions.module.css';
 import {LoadingBlock, LoadingStatus} from '@/components/ui/ContentLoading';
@@ -51,6 +52,8 @@ export function VideoInteractions({
   durationSeconds?: number;
 }) {
   const t = videoLabels(locale);
+  const mobile = useMediaQuery('(max-width:767px)');
+  const channel = channelName ?? t.channelName;
   const [summary, setSummary] = useState<RecordingInteractionSummary | null>(null);
   const [metrics, setMetrics] = useState<RecordingMemberMetrics | null>(null);
   const [error, setError] = useState(false);
@@ -135,10 +138,21 @@ export function VideoInteractions({
     setSharing(true);
   };
 
+  const information = (
+    <div className={styles.informationGroup} data-information-group>
+      <VideoInformation description={description} date={date} dateKind={dateKind} metrics={metrics}
+        loadingMetrics={metricsPending} locale={locale} live={liveMetrics ?? live}
+        mobileSummary={mobile ? {channel, likes: disabled ? undefined : summary?.likes} : undefined}/>
+      {children}
+    </div>
+  );
+
   return (
     <div className={styles.panel} data-video-interactions>
+      {mobile && information}
       <MediaChannelBar
-        channelName={channelName ?? t.channelName}
+        className={mobile ? styles.mobileActions : undefined}
+        channelName={channel}
         channelAvatar={
           /* eslint-disable-next-line @next/next/no-img-element */
           <img src="/assets/brand/logo.png" alt="" width={36} height={36} className={styles.channelLogo} />
@@ -148,13 +162,13 @@ export function VideoInteractions({
             {!disabled ? (
               <MediaActionPill disabled={!summary || busy} pressed={summary?.liked ?? false} onClick={() => void like()}>
                 <ThumbsUp size={18} aria-hidden="true" />
-                <span>{summary ? new Intl.NumberFormat(locale).format(summary.likes) : t.like}</span>
+                {!mobile && <span>{summary ? new Intl.NumberFormat(locale).format(summary.likes) : t.like}</span>}
                 <span className="sr-only">{t.like}</span>
               </MediaActionPill>
             ) : null}
             <MediaActionPill onClick={() => void share()}>
               <Share2 size={18} aria-hidden="true" />
-              {t.share}
+              <span className={mobile ? 'sr-only' : undefined}>{t.share}</span>
             </MediaActionPill>
           </>
         }
@@ -170,18 +184,7 @@ export function VideoInteractions({
           locale={locale}
         />
       ) : null}
-      <div className={styles.informationGroup} data-information-group>
-        <VideoInformation
-          description={description}
-          date={date}
-          dateKind={dateKind}
-          metrics={metrics}
-          loadingMetrics={metricsPending}
-          locale={locale}
-          live={liveMetrics ?? live}
-        />
-        {children}
-      </div>
+      {!mobile && information}
       {error ? (
         <p role="status">
           {t.error}{' '}
