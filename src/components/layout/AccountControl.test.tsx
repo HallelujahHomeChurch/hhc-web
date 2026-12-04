@@ -164,6 +164,22 @@ describe('AccountControl', () => {
     expect(await screen.findByRole('menuitem', {name: labels.signIn})).toBeVisible();
     expect(screen.queryByText(labels.signOutBlocked)).not.toBeInTheDocument();
   });
+  it('keeps a stale SSO hint from restarting authorization after explicit sign-out', async () => {
+    document.cookie = 'hhc_sso_hint=1; Path=/';
+    try {
+      vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json(managedAccessSnapshot)));
+      const logoutAll = vi.fn().mockResolvedValue(undefined);
+      render(<AccountControl client={sessionClient([], {status: 'available'}, logoutAll)} labels={labels} />);
+      await userEvent.click(await screen.findByRole('button', {name: labels.menu}));
+      await userEvent.click(screen.getByRole('menuitem', {name: labels.signOut}));
+      await userEvent.click(await screen.findByRole('button', {name: labels.menu}));
+      expect(await screen.findByRole('menuitem', {name: labels.signIn})).toBeVisible();
+      expect(logoutAll).toHaveBeenCalledOnce();
+      expect(sessionStorage.getItem(webPassiveSsoAttemptKey)).toBeNull();
+    } finally {
+      document.cookie = 'hhc_sso_hint=; Path=/; Max-Age=0';
+    }
+  });
   it('removes local reader data before completing explicit logout', async () => {
     vi.stubEnv('NEXT_PUBLIC_WEEKLY_READER_ENABLED', 'true');
     const logoutAll = vi.fn().mockResolvedValue(undefined);

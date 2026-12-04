@@ -186,6 +186,7 @@ export function AccountControlProvider({
     return () => { window.removeEventListener('focus', refreshOperationsAccess); document.removeEventListener('visibilitychange', visible); };
   }, [refreshOperationsAccess]);
   const logoutPending = useRef(false);
+  const suppressPassiveSso = useRef(false);
   const [logoutBlocked, setLogoutBlocked] = useState(false);
   const [logoutError, setLogoutError] = useState('');
   const readerAccountId = auth.status === 'authenticated' ? auth.session.user.id : null;
@@ -196,7 +197,10 @@ export function AccountControlProvider({
     void import('@/features/weekly-reader/offline-session').then(async offline => {
       if (disposed) return;
       stop = offline.watchOfflineAccount(accountId => {
-        if (readerAccountId && accountId !== readerAccountId) authRuntime.clear();
+        if (readerAccountId && accountId !== readerAccountId) {
+          if (accountId === null) suppressPassiveSso.current = true;
+          authRuntime.clear();
+        }
       }, true);
       if (readerAccountId) await offline.prepareOfflineAccount(readerAccountId);
     }).catch(() => { /* Online access remains available when local storage is unavailable. */ });
@@ -276,10 +280,11 @@ export function AccountControlProvider({
 
   useEffect(() => {
     if (auth.status === 'authenticated') {
+      suppressPassiveSso.current = false;
       sessionStorage.removeItem(webPassiveSsoAttemptKey);
       return;
     }
-    if (auth.status !== 'anonymous' || !shouldAttemptPassiveSso()) return;
+    if (auth.status !== 'anonymous' || logoutPending.current || suppressPassiveSso.current || !shouldAttemptPassiveSso()) return;
     sessionStorage.setItem(webPassiveSsoAttemptKey, '1');
     void beginAuthorization('none');
   }, [auth.status, beginAuthorization]);
@@ -305,6 +310,8 @@ export function AccountControlProvider({
         const current = authRuntime.getSnapshot();
         if (current.status !== 'authenticated' || current.session.user.id !== readerAccountId) return false;
       }
+      // A stale shared SSO hint must not restart OAuth after an explicit sign-out.
+      suppressPassiveSso.current = true;
       await authRuntime.signOut();
       notifyAccountStateChange('sign-out');
       return true;
