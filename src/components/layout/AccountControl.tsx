@@ -197,10 +197,14 @@ export function AccountControlProvider({
     void import('@/features/weekly-reader/offline-session').then(async offline => {
       if (disposed) return;
       stop = offline.watchOfflineAccount(accountId => {
-        if (readerAccountId && accountId !== readerAccountId) {
-          if (accountId === null) suppressPassiveSso.current = true;
-          authRuntime.clear();
+        if (!readerAccountId || accountId === readerAccountId) return;
+        if (accountId === null) {
+          // Reader cleanup precedes account revocation. Let the account runtime
+          // invalidate the session, without echoing an early logout to the sender.
+          suppressPassiveSso.current = true;
+          return;
         }
+        authRuntime.clear();
       }, true);
       if (readerAccountId) await offline.prepareOfflineAccount(readerAccountId);
     }).catch(() => { /* Online access remains available when local storage is unavailable. */ });
@@ -300,7 +304,7 @@ export function AccountControlProvider({
         stopWatching = watchReaderStorageBlocked(setLogoutBlocked);
         const pendingWrites = await hasPendingReaderWrites(readerAccountId);
         const current = authRuntime.getSnapshot();
-        if (current.status !== 'authenticated' || current.session.user.id !== readerAccountId) return false;
+        if (current.status === 'authenticated' && current.session.user.id !== readerAccountId) return false;
         if (pendingWrites && !window.confirm(labels.unsyncedWarning)) return false;
         const offline = await import('@/features/weekly-reader/offline-session');
         await offline.forgetOfflineAccount(readerAccountId);
@@ -308,7 +312,7 @@ export function AccountControlProvider({
       await privateCoverCache.setAccount(null);
       if (readerAccountId) {
         const current = authRuntime.getSnapshot();
-        if (current.status !== 'authenticated' || current.session.user.id !== readerAccountId) return false;
+        if (current.status === 'authenticated' && current.session.user.id !== readerAccountId) return false;
       }
       // A stale shared SSO hint must not restart OAuth after an explicit sign-out.
       suppressPassiveSso.current = true;

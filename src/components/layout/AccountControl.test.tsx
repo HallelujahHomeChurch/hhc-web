@@ -2,7 +2,7 @@ import {bookingSiteUrlForBrowser} from '@/lib/account-origin';
 import {Dialog} from '@hallelujahhomechurch/ui';
 import {OrganizationsGate} from '@/features/organizations/OrganizationsGate';
 import {messages as organizationMessages} from '@/features/organizations/messages';
-import {fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createNavigationPresentation} from '@hallelujahhomechurch/account-client';
@@ -13,9 +13,10 @@ vi.mock('next/navigation', () => ({useRouter: () => ({replace: vi.fn()})}));
 
 const captureHandledError = vi.hoisted(() => vi.fn());
 const offline = vi.hoisted(() => ({prepareOfflineAccount: vi.fn().mockResolvedValue(1), forgetOfflineAccount: vi.fn().mockResolvedValue(undefined), watchOfflineAccount: vi.fn(() => () => {})}));
+const supportsOffline = vi.hoisted(() => vi.fn(() => false));
 const watchBlocked = vi.hoisted(() => vi.fn((listener: (blocked: boolean) => void) => {listener(false); return () => {};}));
 const pending = vi.hoisted(() => vi.fn().mockResolvedValue(false));
-vi.mock('@/features/weekly-reader/offline-store', () => ({hasPendingReaderWrites: pending, watchReaderStorageBlocked: watchBlocked}));
+vi.mock('@/features/weekly-reader/offline-store', () => ({hasPendingReaderWrites: pending, watchReaderStorageBlocked: watchBlocked, supportsOfflineReader: supportsOffline}));
 vi.mock('@/features/weekly-reader/offline-session', () => offline);
 vi.mock('@/lib/observability', () => ({captureHandledError}));
 
@@ -178,6 +179,28 @@ describe('AccountControl', () => {
       expect(sessionStorage.getItem(webPassiveSsoAttemptKey)).toBeNull();
     } finally {
       document.cookie = 'hhc_sso_hint=; Path=/; Max-Age=0';
+    }
+  });
+  it('keeps the authenticated menu while another tab has only cleared its offline reader', async () => {
+    supportsOffline.mockClear();
+    vi.stubEnv('NEXT_PUBLIC_WEEKLY_READER_ENABLED', 'true');
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json(managedAccessSnapshot)));
+    render(<AccountControl client={sessionClient([])} labels={labels} />);
+    await userEvent.click(await screen.findByRole('button', {name: labels.menu}));
+    expect(await screen.findByRole('menuitem', {name: labels.signOut})).toBeVisible();
+    await waitFor(() => expect(supportsOffline).toHaveBeenCalled());
+    const sender = new BroadcastChannel('hhc:weekly-reader-account');
+    const observer = new BroadcastChannel('hhc:weekly-reader-account');
+    try {
+      await act(async () => {
+        const delivered = new Promise<void>(resolve => {observer.onmessage = () => resolve();});
+        sender.postMessage({accountId: null});
+        await delivered;
+      });
+      expect(screen.getByRole('menuitem', {name: labels.signOut})).toBeVisible();
+    } finally {
+      sender.close();
+      observer.close();
     }
   });
   it('removes local reader data before completing explicit logout', async () => {
