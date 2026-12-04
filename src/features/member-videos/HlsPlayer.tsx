@@ -5,10 +5,12 @@ import {useState} from 'react';
 import {HlsPlayer as SharedHlsPlayer, type HlsPlayerProps} from '@hallelujahhomechurch/ui/player';
 import '@hallelujahhomechurch/ui/player.css';
 import {createPlayerDiagnosticReporter} from '@/lib/player-observability';
+import {useMediaQuery} from './use-media-query';
 export type {PlayerLabels} from '@hallelujahhomechurch/ui/player';
 
 export function HlsPlayer(props:HlsPlayerProps) {
   const router=useRouter();
   const [onDiagnostic]=useState(createPlayerDiagnosticReporter);
-  return <SharedHlsPlayer {...props} onDiagnostic={onDiagnostic} onNavigate={href=>router.push(href)}/>;
+  const touchControls = useMediaQuery('(pointer: coarse)');
+  return <SharedHlsPlayer {...props} onMinimize={touchControls ? props.onMinimize : undefined} onDiagnostic={onDiagnostic} onNavigate={href=>router.push(href)}/>;
 }

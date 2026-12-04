@@ -15,6 +15,7 @@ export function VideoInformation({
   locale,
   live = false,
   loadingMetrics = false,
+  mobileSummary,
 }: {
   description?: string;
   date?: string | null;
@@ -23,6 +24,7 @@ export function VideoInformation({
   locale: string;
   live?: boolean;
   loadingMetrics?: boolean;
+  mobileSummary?: {channel: string; likes?: number};
 }) {
   const [expanded, setExpanded] = useState(false);
   const t = videoLabels(locale);
@@ -46,8 +48,15 @@ export function VideoInformation({
       }).format(new Date(validDate))
     : '';
 
+  const age = validDate ? relativeVideoTime(validDate, locale) : '';
+  const dateText = dateKind === 'scheduled' ? `${dateLabel} · ${exactDate}` : expanded ? exactDate :
+    mobileSummary && live && dateKind === 'live' ? t.startedAgo.replace('{time}', age) : age;
+  const views = mobileSummary && metrics && metrics.status !== 'not_started' && !live
+    ? t.viewsCount.replace('{count}', formatVideoViews(metrics.totalViews, locale, expanded)) : stats;
+
   return (
     <MediaDescriptionCard
+      className={mobileSummary ? styles.mobileSummary : undefined}
       expanded={expanded}
       onExpandedChange={setExpanded}
       canExpand={Boolean(description || validDate)}
@@ -56,6 +65,9 @@ export function VideoInformation({
       lessLabel={t.less}
       metadata={
         <>
+          {mobileSummary && <strong>{mobileSummary.channel}</strong>}
+          {mobileSummary?.likes !== undefined &&
+            <span>{t.likesCount.replace('{count}', new Intl.NumberFormat(locale).format(mobileSummary.likes))}</span>}
           {loadingMetrics ? (
             <>
               <LoadingStatus label={t.loadingMetrics} />
@@ -64,11 +76,11 @@ export function VideoInformation({
               </div>
             </>
           ) : (
-            <span>{stats}</span>
+            <span>{views}</span>
           )}
           {validDate ? (
             <time dateTime={validDate} title={`${dateLabel} · ${exactDate}`}>
-              {dateKind === 'scheduled' ? `${dateLabel} · ${exactDate}` : expanded ? exactDate : relativeVideoTime(validDate, locale)}
+              {dateText}
             </time>
           ) : null}
         </>
