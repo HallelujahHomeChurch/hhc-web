@@ -44,7 +44,7 @@ RUN find .next -type f -name '*.map' -delete
 # shortcut: temporary OpenSSL/zlib/zstd overlay; remove when the upstream runtime passes the image scan.
 FROM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS runtime-patch
 WORKDIR /tmp
-RUN apt-get update && apt-get download libzstd1=1.5.7+dfsg-1+deb13u1 libssl3t64=3.5.7-1~deb13u3 zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
+RUN apt-get update && apt-get download libzstd1=1.5.7+dfsg-1+deb13u1 libssl3t64=3.5.10-1~deb13u1 zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
   && dpkg-deb --extract libssl3t64_*.deb /patched \
   && mkdir -p /patched/var/lib/dpkg/status.d \
   && dpkg-deb --field libssl3t64_*.deb > /patched/var/lib/dpkg/status.d/libssl3t64 \
