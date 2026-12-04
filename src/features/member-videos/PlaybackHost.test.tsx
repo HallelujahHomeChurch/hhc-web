@@ -34,11 +34,16 @@ it.each([true, false])('owns the frame and keeps media connected at route remova
   const slot = document.createElement('div');
   document.body.append(slot);
   try {
-    const player = (target: HTMLElement | null) => <PlaybackHost watchSlot={target}><video/></PlaybackHost>;
+    const player = (target: HTMLElement | null, tracking = false) => <PlaybackHost watchSlot={target} tracking={tracking}><video/></PlaybackHost>;
     const view = render(player(slot));
     const video = slot.querySelector('video');
     expect(video).not.toBeNull();
     expect(slot.querySelector<HTMLElement>('[data-presentation="watch"]')?.style.position).toBe('absolute');
+    const touchTargetParent = video?.parentElement?.parentElement;
+    view.rerender(player(slot, true));
+    expect(slot).toContainElement(video);
+    expect(video?.parentElement?.parentElement).toBe(touchTargetParent);
+    expect(slot.querySelector<HTMLElement>('[data-presentation="watch"]')?.style.position).toBe('fixed');
     slot.dispatchEvent(new Event(releaseWatchSlot));
     slot.remove();
     expect(video?.isConnected).toBe(true);

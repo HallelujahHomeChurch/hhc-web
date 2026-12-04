@@ -40,7 +40,12 @@ export function PlaybackHost({watchSlot, children, dockLabels, onClose, moveLabe
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const home = useRef<HTMLDivElement>(null);
-  const [outlet] = useState(() => typeof document === 'undefined' ? null : document.createElement('div'));
+  const [outlet] = useState(() => {
+    if (typeof document === 'undefined') return null;
+    const element = document.createElement('div');
+    element.className = styles.outlet;
+    return element;
+  });
   const inline = Boolean(outlet && watchSlot?.isConnected && !tracking);
   const dragRelease = useRef<MediaRect | null>(null);
   const lastBounds = useRef<MediaRect | null>(null);
@@ -64,7 +69,8 @@ export function PlaybackHost({watchSlot, children, dockLabels, onClose, moveLabe
 
   useLayoutEffect(() => {
     const origin = home.current;
-    if (!origin || !outlet || !watchSlot || !inline) return;
+    // Keep the touch target in place until the pull gesture commits.
+    if (!origin || !outlet || !watchSlot?.isConnected) return;
     const moveHome = () => {
       if (outlet.parentNode !== watchSlot) return;
       const bounds = hostRef.current?.getBoundingClientRect();
@@ -79,7 +85,7 @@ export function PlaybackHost({watchSlot, children, dockLabels, onClose, moveLabe
       watchSlot.removeEventListener(releaseWatchSlot, moveHome);
       moveHome();
     };
-  }, [inline, outlet, watchSlot]);
+  }, [outlet, watchSlot, sessionKey]);
 
   useLayoutEffect(() => {
     const key = (event: KeyboardEvent) => {

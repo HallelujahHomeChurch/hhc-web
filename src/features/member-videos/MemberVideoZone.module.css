@@ -18,7 +18,7 @@
 .watchTitle {margin:0;font-size:20px;font-weight:700;line-height:28px;color:var(--video-ink,var(--color-ink));overflow-wrap:anywhere;}
 .video, .results {min-width:0;}
 .watch>[data-watch-back] {order:1;grid-column:1}
-.zone :global(.hhc-player-watermark) {opacity:.06;text-shadow:0 1px 1px rgb(0 0 0 / 40%);}
+.zone :global(.hhc-player-watermark):not([data-presentation] *) {opacity:.06;text-shadow:0 1px 1px rgb(0 0 0 / 40%);}
 .results {display:grid; gap:16px;}
 .grid {display:grid; grid-template-columns:minmax(0,1fr); gap:28px 20px;}
 .card {min-width:0; display:grid; align-content:start; gap:10px;}
@@ -115,6 +115,7 @@
 
 .watchSlot {position:relative;border-radius:14px;}
 .watchSlot[data-player-mounted] {background:transparent;}
+.watchSlot:has([data-dragging="true"]) {z-index:30!important;}
 .watchSlot:has([data-fullscreen="viewport"]) {z-index:100!important;}
 @media(max-width:767px) {.watchSlot {border-radius:0;}}
 @media(min-width:768px) and (pointer:fine) {.watchSlot[data-theater='true'] {height:min(75dvh,900px);aspect-ratio:auto;border-radius:0;}}
