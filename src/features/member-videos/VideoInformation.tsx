@@ -24,7 +24,7 @@ export function VideoInformation({
   locale: string;
   live?: boolean;
   loadingMetrics?: boolean;
-  mobileSummary?: {channel: string; likes?: number};
+  mobileSummary?: {channel: string};
 }) {
   const [expanded, setExpanded] = useState(false);
   const t = videoLabels(locale);
@@ -66,8 +66,6 @@ export function VideoInformation({
       metadata={
         <>
           {mobileSummary && <strong>{mobileSummary.channel}</strong>}
-          {mobileSummary?.likes !== undefined &&
-            <span>{t.likesCount.replace('{count}', new Intl.NumberFormat(locale).format(mobileSummary.likes))}</span>}
           {loadingMetrics ? (
             <>
               <LoadingStatus label={t.loadingMetrics} />

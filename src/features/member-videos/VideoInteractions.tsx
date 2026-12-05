@@ -142,7 +142,7 @@ export function VideoInteractions({
     <div className={styles.informationGroup} data-information-group>
       <VideoInformation description={description} date={date} dateKind={dateKind} metrics={metrics}
         loadingMetrics={metricsPending} locale={locale} live={liveMetrics ?? live}
-        mobileSummary={mobile ? {channel, likes: disabled ? undefined : summary?.likes} : undefined}/>
+        mobileSummary={mobile ? {channel} : undefined}/>
       {children}
     </div>
   );
@@ -162,7 +162,7 @@ export function VideoInteractions({
             {!disabled ? (
               <MediaActionPill disabled={!summary || busy} pressed={summary?.liked ?? false} onClick={() => void like()}>
                 <ThumbsUp size={18} aria-hidden="true" />
-                {!mobile && <span>{summary ? new Intl.NumberFormat(locale).format(summary.likes) : t.like}</span>}
+                {summary ? <span>{new Intl.NumberFormat(locale).format(summary.likes)}</span> : !mobile && t.like}
                 <span className="sr-only">{t.like}</span>
               </MediaActionPill>
             ) : null}

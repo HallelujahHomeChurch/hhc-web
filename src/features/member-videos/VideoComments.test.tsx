@@ -48,8 +48,8 @@ it('keeps mobile root and thread scroll positions, drafts and the same player on
  const input=screen.getAllByPlaceholderText('Reply').find(node=>!node.closest('[hidden]'))!;
  fireEvent.focus(input);fireEvent.change(input,{target:{value:'Thread draft'}});
  const back=screen.getByRole('button',{name:'Back to comments'});fireEvent.pointerDown(back);fireEvent.blur(input,{relatedTarget:back});
- expect(view.container.querySelector('dialog')?.style.top).toBe('0px');
- fireEvent.pointerUp(back);fireEvent.click(back);expect(content.scrollTop).toBe(120);expect(view.container.querySelector('dialog')?.style.top).toBe('200px');
+ expect(view.container.querySelector<HTMLElement>('[data-video-watch]')?.style.getPropertyValue('--discussion-reading-top')).toBe('200px');
+ fireEvent.pointerUp(back);fireEvent.click(back);expect(content.scrollTop).toBe(120);expect(view.container.querySelector<HTMLElement>('[data-video-watch]')?.style.getPropertyValue('--discussion-reading-top')).toBe('200px');
  fireEvent.click(screen.getByRole('button',{name:'1 Replies'}));expect(content.scrollTop).toBe(75);
  expect(input).toHaveValue('Thread draft');
  fireEvent.click(screen.getByRole('button',{name:'Close'}));
@@ -244,10 +244,10 @@ it('returns to below-player reading after the empty composer loses focus',async(
  mobile=true;const api=fixture();const view=render(<div data-video-watch><video data-testid="player"/><VideoComments api={api as unknown as ReturnType<typeof createMemberVideoApi>} id="r" locale="en" count={1} enabled onChanged={()=>{}}/></div>);
  vi.spyOn(screen.getByTestId('player'),'getBoundingClientRect').mockReturnValue(new DOMRect(0,0,390,200));
  fireEvent.click(screen.getByRole('button',{name:/1 Comments/}));await screen.findByText('Root',{selector:'p'});
- const dialog=view.container.querySelector('dialog')!;expect(dialog.style.top).toBe('200px');
- await act(async()=>screen.getByPlaceholderText('Add a comment').focus());expect(dialog.style.top).toBe('0px');
+ const watch=view.container.querySelector<HTMLElement>('[data-video-watch]')!;expect(watch.style.getPropertyValue('--discussion-reading-top')).toBe('200px');
+ await act(async()=>screen.getByPlaceholderText('Add a comment').focus());expect(watch.style.getPropertyValue('--discussion-reading-top')).toBe('200px');
  await act(async()=>screen.getByRole('button',{name:'Like'}).focus());fireEvent(window,new Event('resize'));
- expect(dialog.style.top).toBe('200px');expect(screen.queryByRole('button',{name:'Comment'})).toBeNull();
+ expect(watch.style.getPropertyValue('--discussion-reading-top')).toBe('200px');expect(screen.getByRole('button',{name:'Comment'})).toBeDisabled();
 });
 it('loads a new reply branch once and serializes mutation reconciliation reads',async()=>{
  let active=0,maximum=0;const api=fixture();api.comments.mockImplementation(async(_id,options)=>{active++;maximum=Math.max(maximum,active);await Promise.resolve();active--;return {items:options.parentId?[reply]:[root]};});

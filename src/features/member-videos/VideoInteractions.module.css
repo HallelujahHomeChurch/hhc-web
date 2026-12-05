@@ -34,3 +34,8 @@
 .mobileActions :global(.hhc-media-channel-bar__name) {display:none;}
 .mobileActions:global(.hhc-media-channel-bar) {justify-content:flex-start;}
 .mobileActions :global(.hhc-media-action-pill) {width:44px;padding:0;border:0;background:transparent;}
+
+@media(max-width:767px) {
+  .panel {gap:8px;}
+  .mobileActions :global(.hhc-media-action-pill) {width:auto;min-width:44px;gap:5px;}
+}

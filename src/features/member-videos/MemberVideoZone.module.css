@@ -181,3 +181,36 @@
  .watch:has([data-live-chat][data-open="false"]) [data-video-interactions]>[data-information-group] {grid-row:3}
  .watch:has([data-live-chat][data-open="false"]) [data-video-interactions]>:global(.hhc-media-channel-bar) {grid-row:4}
 }
+
+@media(max-width:767px) {
+ :global(body):has(.watch [data-video-watch]) :global(.site-mobile-tab-bar) {display:none;}
+ :global(body):has(.watch [data-vod-watch]) :global(.site-top-chrome[data-mobile-hidden="true"]:not(:focus-within)) {margin-bottom:calc(-1 * var(--site-top-chrome-height));}
+ .watch,.watch .video {row-gap:8px;}
+ .watchTitle {padding-top:2px;}
+}
+@media(max-width:767px) and (orientation:portrait) {
+ :global(body):has(.watch [data-discussion-open]) {overflow:hidden;}
+ :global(body):has(.watch [data-discussion-open]) :global(.site-top-chrome) {visibility:hidden;}
+ :global(body):has(.watch [data-discussion-open]) :global(.hhc-toast-region) {top:max(8px,env(safe-area-inset-top));bottom:auto;}
+ .watch [data-discussion-open] {
+   --player-strip:min(56.25vw, 50dvh);
+   --sheet-top:calc(var(--discussion-top,0px) + var(--player-strip));
+ }
+ .watch [data-discussion-open][data-writing] {
+   --player-strip:min(42vw, calc(var(--discussion-height) * .32));
+ }
+ .watch .video[data-discussion-open]>:first-child:not(:fullscreen):not([data-fullscreen="viewport"]) {
+   position:fixed;inset:var(--discussion-top,0px) 0 auto;width:100%;height:var(--player-strip);transition:none;z-index:51;background:#000;
+ }
+ .watch .video[data-discussion-open] :is([data-comments-panel],:global(.hhc-live-chat__panel),:global(.hhc-live-chat__panel[data-keyboard])) {
+   position:fixed;inset:var(--sheet-top) 0 auto;width:100%;height:calc(var(--discussion-height,100dvh) - var(--player-strip));
+   min-height:0;margin:0;z-index:52;background:var(--video-canvas);
+ }
+ .watch [data-writing]>:first-child::after,
+ .watch [data-writing] :is([data-comments-panel],:global(.hhc-live-chat__panel))::after {
+   content:'';position:absolute;inset:0;background:rgb(0 0 0 / .46);pointer-events:none;z-index:3;
+ }
+ .watch [data-writing]>:first-child::after {z-index:8;}
+ .watch [data-writing] :global(.hhc-live-chat__composer) {z-index:4;}
+ .watch :global(.hhc-live-chat__title-group) {font-size:18px;}
+}

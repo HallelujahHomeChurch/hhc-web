@@ -16,6 +16,7 @@ import {getLocaleCookie, type Locale} from '@/i18n/locales';
 import {captureHandledError} from '@/lib/observability';
 import {createMemberVideoApi} from './api';
 import {videoSearchHref,videoSearchRefreshEvent,type VideoSearchLabels} from './search';
+import {useMediaQuery} from './use-media-query';
 import {releaseWatchSlot} from './PlaybackHost';
 import {VideoInformation} from './VideoInformation';
 import {LiveChat} from './LiveChat';
@@ -116,7 +117,8 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
   const [upcomingPresent,setUpcomingPresent]=useState<boolean|null>(null);
   const [upcomingSources,setUpcomingSources]=useState<import('./PlaybackProvider').SourceItem[]>([]);
   const [hoveredRecording,setHoveredRecording]=useState<string|null>(null);
-  const [filter,setFilter]=useState<'all'|'live'|'vod'>('all');
+  const mobileWatch = useMediaQuery('(max-width:767px)') && view === 'watch';
+  const [selectedFilter,setFilter]=useState<'all'|'live'|'vod'>('all');
   const [viewerCountState,setViewerCountState]=useState<{id:string;count:number|null}|null>(null);
  const [upcomingState,setUpcomingState]=useState<{ids:string[];complete:boolean;initialState:'loading'|'ready'|'error'}>({ids:[],complete:false,initialState:'loading'});
   const [recordings, setRecordings] = useState<MemberRecordingCard[] | null>(null);
@@ -413,6 +415,7 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
     live:fallbackVideoLabels.filterLive,
     vod:fallbackVideoLabels.filterVod,
   };
+  const filter = mobileWatch ? 'all' : selectedFilter;
   const watchRecommendations = Boolean(recordingId && watch && !resolver.denied);
   const cardVariant = recordingId ? 'responsive-recommendation' : 'grid';
   const filteredLiveItems = filter === 'vod' ? [] : liveItems;
@@ -420,7 +423,7 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
   const vodBoundaryReady = view !== 'list' || (!livePending && upcomingReady);
   const filteredVodItems = filter === 'live' || !vodBoundaryReady ? [] : visibleItems;
   const hasCatalogContent = liveItems.length > 0 || upcomingPresent === true || visibleItems.length > 0;
-  const showFilterChips = (view === 'list' && !invalidQuery || watchRecommendations)
+  const showFilterChips = (view === 'list' && !invalidQuery || watchRecommendations && !mobileWatch)
     && (hasCatalogContent || filter !== 'all');
   const emptyLiveFilter = filter === 'live' && !livePending && !liveError
     && upcomingState.initialState === 'ready' && !upcomingPresent && !liveItems.length;
@@ -501,7 +504,7 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
           {!loadError && !livePending && !liveError && recordings?.length === 0 && nextCursor===null && !livestreams.length && !selectedLive && !watch && (view!=='list'||upcomingState.complete&&upcomingPresent===false) ? <p className="rounded-[14px] border border-panel-border bg-panel p-8 text-center text-muted">{searchMode ? <>{searchLabels.empty.replace('{query}',query)} <Link href={videoSearchHref(locale,'')} className="underline">{searchLabels.clear}</Link></> : messages.empty}</p> : null}
           {liveError&&!watch?<p role="status" className="text-sm text-muted">{messages.loadError}</p>:null}
           {waitingWatch&&!selectedLive?<BroadcastWaitingPanel expiredLabel={messages.expired} channelName={resolvedChannelName} recommendations={recommendations} watch={waitingWatch} locale={locale} api={api}/>:null}
-          {recordingId&&selectedLive&&!resolver.denied&&persistent?<div data-video-watch className={zoneStyles.video}>
+          {recordingId&&selectedLive&&!resolver.denied&&persistent?<div data-video-watch data-vod-watch={watch?.view === 'vod' || undefined} className={zoneStyles.video}>
             <div ref={slotRef} className={`${zoneStyles.watchSlot} aspect-video bg-neutral-950`}>{!currentPlaybackKey && descriptor && <button type="button" onClick={() => startPersistent?.(descriptor, true)}>{messages.play}</button>}</div>
             {watch?.view!=='vod' && <LiveChat key={selectedLive.id} api={api} room={selectedLive.id} locale={locale} viewerCount={currentLiveViewerCount}/>}
             <h2 className={zoneStyles.watchTitle}>{selectedLive.title}</h2>
@@ -510,7 +513,7 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
           {recordingId&&selectedLive&&!resolver.denied&&!persistent?<LiveRecordingPlayer archived={watch?.view==='vod'} channelName={resolvedChannelName} recommendations={recommendations} key={selectedLive.captureId} api={api} recording={selectedLive} labels={messages} liveLabels={messages.live??englishLiveLabels} locale={locale} mediaOriginSeconds={mediaOrigin} onVod={selected?.packageId===selectedLive.captureId?async bookmark=>{
             if(await start(bookmark)){setVodChosen(true);setSelectedLive(null);return true;}return false;
           }:undefined}/>:null}
-          {selected && !selectedLive && !waitingWatch && !resolver.denied ? <div data-video-watch ref={playerSection} className={`${zoneStyles.video} grid min-w-0 scroll-mt-28 gap-4`}>
+          {selected && !selectedLive && !waitingWatch && !resolver.denied ? <div data-video-watch data-vod-watch={Boolean(recordingId) || undefined} ref={playerSection} className={`${zoneStyles.video} grid min-w-0 scroll-mt-28 gap-4`}>
             {persistent && descriptor ? <div ref={slotRef} className={`${zoneStyles.watchSlot} aspect-video bg-neutral-950`}>{!currentPlaybackKey && <button type="button" onClick={() => startPersistent?.(descriptor, true)}>{messages.play}</button>}</div> : playback?.recordingId === selected.id ? <HlsPlayer key={`${playback.url}:${backgroundAudio}`} backgroundAudioUrl={audioUrl} playbackMediaRef={media} playbackPauseRef={playbackPause} resume={vodResume} poster={poster} videoRef={video} playbackUrl={playback.url} availableQualities={(playback.grant.renditions??[]).map(rendition=>rendition.name)} watermark={playback.grant.watermarkCode} title={selected.title} labels={messages} previousHref={previousRecording ? cardLink(previousRecording) : undefined} nextHref={nextRecording ? cardLink(nextRecording) : undefined} onError={mediaError} onBookmark={rememberVod}/> : <div className="relative grid aspect-video place-items-center overflow-hidden rounded-[14px] bg-neutral-950">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               {poster?<img src={poster} alt={selected.title} width={1280} height={720} className="absolute inset-0 h-full w-full object-contain"/>:null}
