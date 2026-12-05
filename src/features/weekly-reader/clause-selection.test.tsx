@@ -2,11 +2,11 @@ import {useRef} from 'react';
 import {cleanup,fireEvent,render,screen} from '@testing-library/react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {useReaderSelection} from './useReaderSelection';
-const sentence={id:'s',componentId:'c',text:'甲😀，乙。丙。'};
+const sentence={id:'s',componentId:'c',text:'甲😀？乙；丙。'};
 const original=Object.getOwnPropertyDescriptor(Range.prototype,'getClientRects');
 function Harness({fragment=false}:{fragment?:boolean}){
  const root=useRef<HTMLDivElement>(null),{selection}=useReaderSelection(root,[sentence],{ids:[]},false,'clause');
- return <><div ref={root}><span role="button" tabIndex={0} data-sentence-id="s" data-fragment-start={fragment?3:0} data-fragment-end="7">{fragment?'乙。丙。':sentence.text}</span></div><output>{JSON.stringify(selection)}</output></>;
+ return <><div ref={root}><span role="button" tabIndex={0} data-sentence-id="s" data-fragment-start={fragment?3:0} data-fragment-end="7">{fragment?'乙；丙。':sentence.text}</span></div><output>{JSON.stringify(selection)}</output></>;
 }
 beforeEach(()=>Object.defineProperty(Range.prototype,'getClientRects',{configurable:true,value:function(this:Range){return [new DOMRect(this.toString().startsWith('甲')?0:this.toString().startsWith('乙')?30:50,20,this.toString().startsWith('甲')?30:20,12)];}}));
 afterEach(()=>{cleanup();vi.unstubAllGlobals();if(original)Object.defineProperty(Range.prototype,'getClientRects',original);else Reflect.deleteProperty(Range.prototype,'getClientRects');});
