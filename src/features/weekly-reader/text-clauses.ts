@@ -1,13 +1,37 @@
 import type {ReaderSentence} from './selection';
 import {rangeQuote, type ReaderTextRange} from './text-range';
 
-/** Chinese clause boundaries keep canonical IDs and Unicode scalar offsets intact. */
+const clausePunctuation = /[，。、；：？！．､｡,.?!;:…‥—]/u;
+const closingPunctuation = /[\p{Pe}\p{Pf}]/u;
+const numericSeparator = /[,.．:：]/u;
+const decimalDigit = /\p{Nd}/u;
+const latinWordCharacter = /[a-z0-9]/iu;
+
+/** Clause boundaries keep canonical IDs and Unicode scalar offsets intact. */
 export function textClauses(sentence: ReaderSentence): ReaderTextRange[] {
   const points = [...sentence.text], ranges: ReaderTextRange[] = [];
+  const openQuotes = new Set<string>();
   let start = 0;
   for (let i = 0; i < points.length; i++) {
-    if (points[i] !== '，' && points[i] !== '。') continue;
-    while (i + 1 < points.length && /[」』”’"）)\]】》〉]/u.test(points[i + 1])) i++;
+    const point = points[i];
+    const before = points[i - 1] ?? '', after = points[i + 1] ?? '';
+    if (point === '"' || point === "'") {
+      // A straight quote can open or close a passage; an apostrophe can be part of a word.
+      if (point === "'" && latinWordCharacter.test(before) && latinWordCharacter.test(after)) continue;
+      if (!openQuotes.delete(point) && (point === '"' || !latinWordCharacter.test(before))) openQuotes.add(point);
+      continue;
+    }
+    if (!clausePunctuation.test(point)) continue;
+    // Keep decimal numbers, grouped digits, times, and scripture references together.
+    if (numericSeparator.test(point) && decimalDigit.test(before) && decimalDigit.test(after)) continue;
+    // Keep scheme and domain punctuation inside a URL or email address.
+    if (point === ':' && after === '/' && points[i + 2] === '/') continue;
+    if (point === '.' && latinWordCharacter.test(before) && latinWordCharacter.test(after)) continue;
+    while (i + 1 < points.length) {
+      const suffix = points[i + 1];
+      if (!clausePunctuation.test(suffix) && !closingPunctuation.test(suffix) && !openQuotes.delete(suffix)) break;
+      i++;
+    }
     const end = i + 1;
     ranges.push({sentenceId: sentence.id, start, end}); start = end;
   }
