@@ -248,6 +248,7 @@
       "public": "教会情報"
     },
     "account": {
+      "website": "公式サイト",
       "menu": "アカウントメニュー",
       "projectionSystem": "プロジェクションシステム",
       "projectionWindowLabel": "新しいウィンドウで開く",

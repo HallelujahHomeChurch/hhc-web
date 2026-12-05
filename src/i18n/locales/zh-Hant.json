@@ -248,6 +248,7 @@
       "public": "教會資訊"
     },
     "account": {
+      "website": "官網",
       "menu": "帳號選單",
       "projectionSystem": "投影系統",
       "projectionWindowLabel": "另開視窗",

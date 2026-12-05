@@ -248,6 +248,7 @@
       "public": "教会信息"
     },
     "account": {
+      "website": "官网",
       "menu": "帐号菜单",
       "projectionSystem": "投影系统",
       "projectionWindowLabel": "另开窗口",

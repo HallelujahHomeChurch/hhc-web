@@ -15,14 +15,14 @@ import {
   type BrowserOAuthConfig
 } from '@hallelujahhomechurch/account-client';
 import {canAccessAdmin} from '@hallelujahhomechurch/account-client/admin-access';
-import {createOperationsClient} from '@hallelujahhomechurch/operations-client';
+import {createOperationsClient, resolveAdminAccess} from '@hallelujahhomechurch/operations-client';
 import {bulletinEditions, type BulletinEdition} from '@hallelujahhomechurch/preferences';
-import {AccountMenu, IconButton, Menu, Toast} from '@hallelujahhomechurch/ui';
+import {IconButton, ProductAccountMenu, Toast} from '@hallelujahhomechurch/ui';
 import {captureHandledError} from '@/lib/observability';
 import {recordAccountAuthEvent} from '@/lib/account-observability';
 import {getSharedAccountSessionClient} from '@/lib/browser-bootstrap';
-import {accountAuthorizeBaseUrlForBrowser, accountSessionBaseUrlForBrowser, accountSiteUrlForBrowser, bookingSiteUrlForBrowser} from '@/lib/account-origin';
-import {siteConfig} from '@/lib/site';
+import {accountAuthorizeBaseUrlForBrowser, accountSessionBaseUrlForBrowser, accountSiteUrlForBrowser, adminSiteUrlForBrowser, bookingSiteUrlForBrowser} from '@/lib/account-origin';
+import {defaultLocale, type Locale} from '@/i18n/locales';
 import {isWeeklyReaderEnabled} from '@/features/weekly-reader/enabled';
 
 export const accountStateEventName = 'hhc:account-state';
@@ -30,6 +30,7 @@ export const webPassiveSsoAttemptKey = 'hhc_web_passive_sso_attempted';
 
 type AccountControlLabels = {
   menu: string;
+  website: string;
   booking: string;
   projectionSystem: string;
   projectionWindowLabel: string;
@@ -64,6 +65,7 @@ type AccountControlContextValue = {
   accountSiteUrl: string;
   auth: AccountAuthState;
   navigation: NavigationPresentation;
+  canOpenAdmin: boolean;
   organizationsAccess: OrganizationsAccess;
   retryOperationsAccess: () => void;
   bulletinAccess: BulletinAccess;
@@ -82,6 +84,10 @@ const unavailableBulletinAuthorization = {
   refreshAfterUnauthorized: async () => null
 };
 const entitlementByEdition = new Map(bulletinEditions.map(({series, locale}) => [`${series}/${locale}`, `bulletin.${series}.${locale}.access`]));
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
 
 export function useAccountIdentity() {
   const account = useContext(AccountControlContext);
@@ -175,16 +181,25 @@ export function AccountControlProvider({
   const [bulletinProjection, setBulletinProjection] = useState<{subject: string; access: BulletinAccess} | null>(null);
   const [videoProjection, setVideoProjection] = useState<{subject: string; access: VideoAccess} | null>(null);
   const [managedProjection, setManagedProjection] = useState<{subject: string; status: OrganizationsAccess} | null>(null);
-  const [accessRevision, setAccessRevision] = useState(0);
-  const refreshOperationsAccess = useCallback(() => { setAccessRevision(value => value + 1); }, []);
+  const [scopedAdminAccessFor, setScopedAdminAccessFor] = useState<AccountAuthState | null>(null);
+  const [revalidatingAccessFor, setRevalidatingAccessFor] = useState<AccountAuthState | null>(null);
   const retryOperationsAccess = useCallback(() => {
-    void authRuntime.revalidate().finally(refreshOperationsAccess);
-  }, [authRuntime, refreshOperationsAccess]);
+    setRevalidatingAccessFor(authRuntime.getSnapshot());
+    void authRuntime.revalidate();
+  }, [authRuntime]);
   useEffect(() => {
-    const visible = () => { if (document.visibilityState === 'visible') refreshOperationsAccess(); };
-    window.addEventListener('focus', refreshOperationsAccess); document.addEventListener('visibilitychange', visible);
-    return () => { window.removeEventListener('focus', refreshOperationsAccess); document.removeEventListener('visibilitychange', visible); };
-  }, [refreshOperationsAccess]);
+    const visible = () => {
+      if (document.visibilityState === 'visible') retryOperationsAccess();
+    };
+    window.addEventListener('focus', retryOperationsAccess);
+    window.addEventListener('pageshow', retryOperationsAccess);
+    document.addEventListener('visibilitychange', visible);
+    return () => {
+      window.removeEventListener('focus', retryOperationsAccess);
+      window.removeEventListener('pageshow', retryOperationsAccess);
+      document.removeEventListener('visibilitychange', visible);
+    };
+  }, [retryOperationsAccess]);
   const logoutPending = useRef(false);
   const suppressPassiveSso = useRef(false);
   const [logoutBlocked, setLogoutBlocked] = useState(false);
@@ -222,6 +237,9 @@ export function AccountControlProvider({
     : auth.status === 'unavailable' || (auth.status === 'authenticated' && auth.session.permissionAvailability.status === 'unavailable') ? 'unavailable'
       : auth.status === 'authenticated' && managedProjection?.subject === auth.session.user.id ? managedProjection.status : 'loading';
 
+  const canOpenAdmin = auth.status === 'authenticated' && auth.session.permissionAvailability.status === 'available'
+    && (canAccessAdmin(auth.session.permissions) || (scopedAdminAccessFor === auth && revalidatingAccessFor !== auth));
+
   useEffect(() => {
     const unsubscribe = authRuntime.subscribe(() => {
       const next = authRuntime.getSnapshot();
@@ -249,11 +267,19 @@ export function AccountControlProvider({
     const commitNavigation = presentation.capture(auth.session.user.id);
     void operationsClient.getMyAccess(controller.signal)
       .then((snapshot) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || authRuntime.getSnapshot() !== auth) return;
         const entitlements = new Set(snapshot.entitlements.map(({entitlementCode}) => entitlementCode));
         const editions = bulletinEditions.filter(({series, locale}) => entitlements.has(entitlementByEdition.get(`${series}/${locale}`)!));
         const canReadOrganizations = Boolean(snapshot.churchMembership && (snapshot.responsibilities.length > 0 || snapshot.memberships.some(({orgUnit}) => orgUnit.kind === 'small_group')));
         if (!commitNavigation('operations', [...(editions.length ? ['literature-ministry'] : []), ...(entitlements.has('video.meeting-recordings.access') ? ['member-videos'] : []), ...(canReadOrganizations ? ['organizations'] : [])])) return;
+        const validAdminGrants = Array.isArray(snapshot.responsibilities)
+          && snapshot.responsibilities.every(grant => isNonEmptyString(grant?.responsibilityId) && isNonEmptyString(grant.orgUnit?.id))
+          && Array.isArray(snapshot.orgRoles)
+          && snapshot.orgRoles.every(grant => isNonEmptyString(grant?.role) && isNonEmptyString(grant.assignmentId) && isNonEmptyString(grant.orgUnit?.id));
+        const adminAccess = validAdminGrants
+          ? resolveAdminAccess([], {status: 'available', snapshot})
+          : null;
+        setScopedAdminAccessFor(adminAccess?.status === 'available' && adminAccess.destinations.length ? auth : null);
         setManagedProjection({subject: auth.session.user.id, status: canReadOrganizations ? 'allowed' : 'denied'});
         setBulletinProjection({
           subject: auth.session.user.id,
@@ -265,14 +291,15 @@ export function AccountControlProvider({
         setVideoProjection({subject: auth.session.user.id, access: entitlements.has('video.meeting-recordings.access') ? 'available' : 'denied'});
       })
       .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || authRuntime.getSnapshot() !== auth) return;
         captureHandledError(error, {operation: 'operations.access'});
+        setScopedAdminAccessFor(null);
         setManagedProjection({subject: auth.session.user.id, status: 'unavailable'});
         setBulletinProjection({subject: auth.session.user.id, access: {status: 'unavailable', editions: []}});
         setVideoProjection({subject: auth.session.user.id, access: 'unavailable'});
       });
     return () => controller.abort();
-  }, [auth, operationsClient, presentation, accessRevision]);
+  }, [auth, authRuntime, operationsClient, presentation]);
 
   const beginAuthorization = useCallback(async (prompt?: 'none') => {
     try {
@@ -335,6 +362,7 @@ export function AccountControlProvider({
       accountSiteUrl,
       auth,
       navigation,
+      canOpenAdmin,
       organizationsAccess,
       retryOperationsAccess,
       bulletinAccess,
@@ -351,37 +379,36 @@ export function AccountControlProvider({
   );
 }
 
-export function AccountControlView({menuLabel}: {menuLabel?: string} = {}) {
+export function AccountControlView({locale = defaultLocale, menuLabel}: {locale?: Locale; menuLabel?: string} = {}) {
   const context = useContext(AccountControlContext);
   if (!context) throw new Error('AccountControlView must be used inside AccountControlProvider.');
 
-  const {accountSiteUrl, auth, navigation, beginAuthorization, labels, signOut} = context;
+  const {accountSiteUrl, auth, navigation, canOpenAdmin, beginAuthorization, labels, signOut} = context;
   if ((auth.status === 'checking' || auth.status === 'unavailable') && !navigation.subjectId) {
     return <span className="inline-block size-10 shrink-0" aria-hidden="true" />;
   }
-  const bookingUrl = bookingSiteUrlForBrowser();
-  const bookingLinks = bookingUrl ? [{id: 'booking', label: labels.booking, href: bookingUrl}] : [];
   if (auth.status === 'anonymous') {
-    const label = menuLabel ?? labels.menu;
-    return <Menu
-      label={label}
-      trigger={<IconButton aria-label={label} variant="ghost" icon={<UserRound size={21} aria-hidden="true" />} />}
-      items={[...bookingLinks, {id: 'sign-in', label: labels.signIn}]}
-      onAction={(id) => { if (id === 'sign-in') void beginAuthorization(); }}
+    return <IconButton
+      aria-label={labels.signIn}
+      variant="ghost"
+      icon={<UserRound size={21} aria-hidden="true" />}
+      onPress={() => void beginAuthorization()}
     />;
   }
 
   const user = auth.status === 'authenticated' ? auth.session.user : null;
   const displayName = user ? user.display_name || user.email.split('@')[0] || user.email : '';
-  const canOpenAdmin = auth.status === 'authenticated' && auth.session.permissionAvailability.status === 'available' && canAccessAdmin(auth.session.permissions);
+  const bookingUrl = bookingSiteUrlForBrowser();
+  const adminUrl = canOpenAdmin ? adminSiteUrlForBrowser() : null;
   return (
-    <AccountMenu
-      labels={{menu: menuLabel ?? labels.menu, greeting: displayName ? `Hi ${displayName}` : labels.manageAccount, manageAccount: labels.manageAccount, signOut: labels.signOut}}
-      links={[
-        ...bookingLinks,
-        {id: 'manage', label: labels.manageAccount, href: `${accountSiteUrl}/profile`},
-        ...(canOpenAdmin ? [{id: 'admin', label: labels.adminManagement, href: siteConfig.apps.admin}] : [])
-      ]}
+    <ProductAccountMenu
+      labels={{menu: menuLabel ?? labels.menu, greeting: displayName || labels.manageAccount, manageAccount: labels.manageAccount, signOut: labels.signOut}}
+      destinations={{
+        website: {label: labels.website, href: `/${locale}`},
+        account: {label: labels.manageAccount, href: `${accountSiteUrl}/profile`},
+        booking: bookingUrl ? {label: labels.booking, href: bookingUrl} : undefined,
+        admin: adminUrl ? {label: labels.adminManagement, href: adminUrl} : undefined
+      }}
       onSignOut={() => void signOut()}
       user={{name: displayName, email: user?.email ?? '', avatarUrl: user ? user.avatar_url : '/assets/brand/account-placeholder.svg'}}
     />

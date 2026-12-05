@@ -248,6 +248,7 @@
       "public": "교회 정보"
     },
     "account": {
+      "website": "공식 사이트",
       "menu": "계정 메뉴",
       "projectionSystem": "프로젝션 시스템",
       "projectionWindowLabel": "새 창에서 열기",

@@ -41,7 +41,7 @@ describe('locales', () => {
       '@hallelujahhomechurch/hhc-web-client': '1.1.48',
       '@hallelujahhomechurch/operations-client': '1.1.50',
       '@hallelujahhomechurch/preferences': '1.0.47',
-      '@hallelujahhomechurch/ui': '1.1.53'
+      '@hallelujahhomechurch/ui': '1.1.54'
     });
   });
 
@@ -57,6 +57,7 @@ describe('locales', () => {
   it('defines account product labels in every locale', () => {
     for (const messages of [zhHant, zhHans, en, ja, ko]) {
       expect(messages.site.account.projectionSystem).toBeTruthy();
+      expect(messages.site.account.website).toBeTruthy();
       expect(messages.site.account.adminManagement).toBeTruthy();
     }
   });

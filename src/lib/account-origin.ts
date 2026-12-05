@@ -16,8 +16,22 @@ export function accountSessionBaseUrlForBrowser() {
   return '/api/account/v1';
 }
 
-export function bookingSiteUrlForBrowser(hostname = typeof window === 'undefined' ? '' : window.location.hostname) {
-  if (hostname === 'www.alive.org.tw') return 'https://booking.alive.org.tw/';
-  if (['www-test.alive.org.tw', 'localhost', '127.0.0.1', '[::1]'].includes(hostname)) return 'https://booking-test.alive.org.tw/';
+export function bookingSiteUrlForBrowser(hostname = browserHostname()) {
+  return productSiteUrl('booking', process.env.NEXT_PUBLIC_BOOKING_SITE_URL, hostname);
+}
+
+export function adminSiteUrlForBrowser(hostname = browserHostname()) {
+  return productSiteUrl('admin', process.env.NEXT_PUBLIC_ADMIN_SITE_URL, hostname);
+}
+
+function browserHostname() {
+  return typeof window === 'undefined' ? '' : window.location.hostname;
+}
+
+function productSiteUrl(product: 'booking' | 'admin', configured: string | undefined, hostname: string) {
+  if (hostname === 'www.alive.org.tw') return `https://${product}.alive.org.tw/`;
+  if (hostname === 'www-test.alive.org.tw') return `https://${product}-test.alive.org.tw/`;
+  if (configured) return `${configured.replace(/\/$/, '')}/`;
+  if (['localhost', '127.0.0.1', '[::1]'].includes(hostname)) return `https://${product}-test.alive.org.tw/`;
   return null;
 }
