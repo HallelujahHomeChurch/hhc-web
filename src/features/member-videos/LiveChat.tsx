@@ -6,6 +6,7 @@ import '@hallelujahhomechurch/ui/player.css';
 import type {createMemberVideoApi} from './api';
 import styles from './LiveChat.module.css';
 import {chatLabels} from './chat-labels';
+import {useDiscussionViewport} from './use-discussion-viewport';
 import {CommentAvatar} from './CommentAvatar';
 
 type Api = Pick<ReturnType<typeof createMemberVideoApi>, 'chatEvents' | 'postChat'>;
@@ -166,6 +167,16 @@ export function LiveChat({
     if (open && following.current && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [open, messages, frozen, times]);
 
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (!open || !element || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (following.current) element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [open, available, terminal]);
+
   function jump() {
     following.current = true;
     setFrozen(null);
@@ -199,6 +210,7 @@ export function LiveChat({
     }
   }
 
+  useDiscussionViewport(list, Boolean(open && available && !terminal));
   if (!available || terminal) return null;
 
   const latestMessage = messages.at(-1);

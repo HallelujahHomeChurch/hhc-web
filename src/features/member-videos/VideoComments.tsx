@@ -1,12 +1,13 @@
 'use client';
 import {createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction} from 'react';
-import {ArrowDownWideNarrow, ArrowLeft, ChevronDown, ChevronRight, ChevronUp, MoreVertical, RefreshCw, ThumbsDown, ThumbsUp, X} from 'lucide-react';
+import {ArrowDownWideNarrow, ArrowLeft, ChevronDown, ChevronRight, ChevronUp, MoreVertical, RefreshCw, SendHorizontal, ThumbsDown, ThumbsUp, X} from 'lucide-react';
 import {Button, Menu} from '@hallelujahhomechurch/ui';
 import {MediaTeaserCard} from '@hallelujahhomechurch/ui/player';
 import type {RecordingComment} from '@hallelujahhomechurch/hhc-web-client';
 import type {createMemberVideoApi} from './api';
 import {useAccountAuth} from '@/components/layout/AccountControl';
 import {prepareCommentAvatars} from './comment-avatar-cache';
+import {useDiscussionViewport} from './use-discussion-viewport';
 import {CommentAvatar, type CommentProfile} from './CommentAvatar';
 import {videoLabels, type VideoLabels as Labels} from './video-labels';
 import {relativeVideoTime} from './video-format';
@@ -45,40 +46,28 @@ export function VideoComments({api,id,locale,count,enabled,onChanged,recommendat
  },[api,id]);
  const [mobile,setMobile]=useState(false),[open,setOpen]=useState(false),[thread,setThread]=useState<string|null>(null),[composer,setComposer]=useState<string|null>(null);
  const setScrollNode=useCallback((node:HTMLDivElement|null)=>{scrollRef.current=node;},[]);
- const [rootRevision,setRootRevision]=useState(0),[preview,setPreview]=useState(''),[composerHeight,setComposerHeight]=useState(64),[geometry,setGeometry]=useState({top:0,bottom:0});
+ const [rootRevision,setRootRevision]=useState(0),[preview,setPreview]=useState<RecordingComment>(),[composerHeight,setComposerHeight]=useState(64);
  const user=auth.status==='authenticated'?auth.session?.user:undefined;
  const viewer=useMemo(()=>({displayName:user?.display_name??'',avatarUrl:user?.avatar_url??undefined}),[user?.display_name,user?.avatar_url]);
  useEffect(()=>{const query=window.matchMedia('(max-width:767px)');const change=()=>setMobile(query.matches);change();query.addEventListener('change',change);return()=>query.removeEventListener('change',change);},[]);
  const showThread=useCallback((next:string|null)=>{positions.current.set(thread,scrollRef.current?.scrollTop??0);setThread(next);setComposer(next);},[thread]);
- const close=useCallback(()=>{positions.current.set(thread,scrollRef.current?.scrollTop??0);setOpen(false);trigger.current?.focus();},[thread]);
+ const close=useCallback(()=>{positions.current.set(thread,scrollRef.current?.scrollTop??0);setOpen(false);trigger.current?.focus({preventScroll:true});},[thread]);
  useLayoutEffect(()=>{if(scrollRef.current)scrollRef.current.scrollTop=positions.current.get(thread)??0;},[thread,open,mobile]);
- const updateGeometry=useCallback(()=>{
-  const node=dialog.current;if(!node)return;
-  const viewport=window.visualViewport,height=viewport?.height??window.innerHeight,offset=viewport?.offsetTop??0;
-  const player=node.closest('[data-video-watch]')?.firstElementChild;
-  const playerBottom=player?.getBoundingClientRect().bottom??height*.25;
-  // Keep controls stationary while a draft loses focus to Back, Cancel or Send.
-  const editing=Boolean(node.querySelector('form:not([hidden])[data-editing=true]'))||node.contains(document.activeElement)&&document.activeElement instanceof HTMLTextAreaElement;
-  const top=editing?offset:Math.max(offset,Math.min(playerBottom,offset+height-240)),bottom=Math.max(0,window.innerHeight-height-offset);
-  setGeometry(previous=>previous.top===top&&previous.bottom===bottom?previous:{top,bottom});
- },[]);
- useLayoutEffect(()=>{if(mobile&&open)updateGeometry();},[mobile,open,thread,composer,composerHeight,updateGeometry]);
+ useDiscussionViewport(dialog, mobile && open);
  useEffect(()=>{
   const node=dialog.current;if(!node)return;
   node.toggleAttribute('open',!mobile||open);
   if(!mobile||!open)return;
   const overflow=document.body.style.overflow;document.body.style.overflow='hidden';
-  updateGeometry();window.addEventListener('resize',updateGeometry);node.addEventListener('focusin',updateGeometry);node.addEventListener('focusout',updateGeometry);
-  window.visualViewport?.addEventListener('resize',updateGeometry);window.visualViewport?.addEventListener('scroll',updateGeometry);
-  node.querySelector<HTMLButtonElement>('[data-comments-close]')?.focus();
-  return()=>{document.body.style.overflow=overflow;window.removeEventListener('resize',updateGeometry);node.removeEventListener('focusin',updateGeometry);node.removeEventListener('focusout',updateGeometry);window.visualViewport?.removeEventListener('resize',updateGeometry);window.visualViewport?.removeEventListener('scroll',updateGeometry);};
- },[mobile,open,updateGeometry]);
+  node.querySelector<HTMLButtonElement>('[data-comments-close]')?.focus({preventScroll:true});
+  return()=>{document.body.style.overflow=overflow;};
+ },[mobile,open]);
  const heading=`${count===undefined?'—':new Intl.NumberFormat(locale).format(count)} ${t.comments}`;
  const presentation={deferBlur,readComments,mobile,thread,composer,viewer,setScrollNode,showThread,selectComposer:setComposer,close,measureComposer:setComposerHeight};
  return <PresentationContext.Provider value={presentation}>
-  <MediaTeaserCard buttonRef={trigger} className={styles.mobileEntry} title={heading} avatar={<CommentAvatar comment={viewer} size="preview"/>} previewText={preview||(enabled?t.add:t.closed)} isPlaceholder={!preview&&enabled} onClick={()=>setOpen(true)}/>
+  <MediaTeaserCard buttonRef={trigger} className={styles.mobileEntry} title={heading} ariaExpanded={open} avatar={preview && <CommentAvatar comment={preview} size="preview"/>} previewText={preview?.text||(enabled?(count===0?t.firstComment:t.add):t.closed)} onClick={()=>setOpen(true)}/>
   {recommendations}
-  <dialog ref={dialog} onPointerDownCapture={()=>{pointerActive.current=true;}} className={styles.surface} data-mobile={mobile} data-thread={Boolean(thread)} style={{top:geometry.top,bottom:geometry.bottom,'--comments-composer-height':`${composerHeight}px`,'--comments-bottom':`${geometry.bottom}px`} as CSSProperties} aria-label={heading} role={mobile?'dialog':'region'} onCancel={e=>{e.preventDefault();close();}} onKeyDown={e=>{if(mobile&&e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();close();}}}>
+  <dialog data-comments-panel ref={dialog} onPointerDownCapture={()=>{pointerActive.current=true;}} className={styles.surface} data-mobile={mobile} data-thread={Boolean(thread)} style={{'--comments-composer-height':`${composerHeight}px`} as CSSProperties} aria-label={heading} role={mobile?'dialog':'region'} onCancel={e=>{e.preventDefault();close();}} onKeyDown={e=>{if(mobile&&e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();close();}}}>
    <CommentList api={api} id={id} t={t} locale={locale} enabled={enabled} revision={rootRevision} heading={heading} onPreview={setPreview} onCountChanged={onChanged}>
     {enabled?<CommentComposer api={api} id={id} t={t} active={!mobile||composer===null&&thread===null} onDone={()=>{setRootRevision(v=>v+1);onChanged();}}/>:<p>{t.closed}</p>}
    </CommentList>
@@ -108,9 +97,9 @@ function CommentComposer({api,id,t,parent,replyTo,active=true,focusOnOpen=true,o
   <span><CommentAvatar comment={presentation.viewer} size={parent?'reply':'composer'}/></span>
   <div className={styles.composerBody}>
    <label className={styles.inputLine}>{replyTo?<span className={styles.replyTarget}>{t.replying} {replyTo.displayName}</span>:null}<span className="sr-only">{parent?t.reply:t.add}</span><textarea ref={textarea} value={text} maxLength={2000} rows={1} placeholder={parent?t.reply:t.add} disabled={busy||uncertain} onFocus={()=>setFocused(true)} onChange={e=>setText(e.target.value)}/></label>
-   <div className={styles.composerActions} hidden={!engaged}>
-    {engaged?<button type="button" disabled={busy||uncertain} onClick={cancel}>{t.cancel}</button>:null}
-    <button className={styles.submit} type="submit" disabled={busy||!text.trim()}>{error?t.retry:parent?t.reply:t.send}</button>
+   <div className={styles.composerActions} hidden={!engaged&&!mobile}>
+    {engaged?<button type="button" disabled={busy||uncertain} aria-label={t.cancel} onClick={cancel}>{mobile?<X size={18} aria-hidden="true"/>:t.cancel}</button>:null}
+    <button className={styles.submit} type="submit" disabled={busy||!text.trim()} aria-label={error?t.retry:parent?t.reply:t.send}>{mobile?<SendHorizontal size={18} aria-hidden="true"/>:error?t.retry:parent?t.reply:t.send}</button>
    </div>
    {error?<p role="alert">{t.error}</p>:null}
   </div>
@@ -126,7 +115,7 @@ function checkThreadPage(items:RecordingComment[],parent:string|undefined,ancest
  }
 }
 
-function CommentList({api,id,t,locale,parent,ancestors=[],enabled,revision,heading,onCountChanged,onPreview,children}:{api:Api;id:string;t:Labels;locale:string;parent?:string;ancestors?:string[];enabled:boolean;revision:number;heading?:string;onCountChanged?:()=>void;onPreview?:(text:string)=>void;children?:ReactNode}) {
+function CommentList({api,id,t,locale,parent,ancestors=[],enabled,revision,heading,onCountChanged,onPreview,children}:{api:Api;id:string;t:Labels;locale:string;parent?:string;ancestors?:string[];enabled:boolean;revision:number;heading?:string;onCountChanged?:()=>void;onPreview?:(comment:RecordingComment|undefined)=>void;children?:ReactNode}) {
  const {setScrollNode,readComments,...presentation}=useContext(PresentationContext);
  const [items,setItems]=useState<RecordingComment[]>([]),[cursor,setCursor]=useState<string>(),[order,setOrder]=useState<'top'|'newest'>('top'),[error,setError]=useState(false),[loading,setLoading]=useState(true),[refresh,setRefresh]=useState(0);
  const request=useRef<AbortController|null>(null),[failedCursor,setFailedCursor]=useState<string>(),[expired,setExpired]=useState(false),[limited,setLimited]=useState(false);
@@ -143,7 +132,7 @@ function CommentList({api,id,t,locale,parent,ancestors=[],enabled,revision,headi
   };
   return collect().then(async page=>{
    const prepared=await prepareCommentAvatars(page.items);if(controller.signal.aborted)return;
-   setItems(old=>next&&retain===undefined?[...old,...prepared.filter(item=>!old.some(v=>v.id===item.id))]:prepared);setCursor(page.nextCursor);if(!next)onPreview?.(page.items.find(item=>!item.deleted&&!item.hidden)?.text??'');setError(false);setExpired(false);setLimited(false);
+   setItems(old=>next&&retain===undefined?[...old,...prepared.filter(item=>!old.some(v=>v.id===item.id))]:prepared);setCursor(page.nextCursor);if(!next)onPreview?.(prepared.find(item=>!item.deleted&&!item.hidden));setError(false);setExpired(false);setLimited(false);
   }).catch(error=>{if(!controller.signal.aborted){setError(true);setLimited(error?.code==='recording_comment_thread_too_large');setExpired(error?.code==='recording_comment_cursor_expired'||error?.status===400);setFailedCursor(next);}}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
  },[readComments,parent,order,onPreview,ancestry]);
  useEffect(()=>{void load();return()=>request.current?.abort();},[load]);

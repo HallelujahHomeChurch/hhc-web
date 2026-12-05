@@ -127,7 +127,7 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
     measure();const observer=typeof ResizeObserver==='function'?new ResizeObserver(measure):null;observer?.observe(chrome);
     return()=>{observer?.disconnect();window.removeEventListener('resize',measure);window.visualViewport?.removeEventListener('resize',measure);document.documentElement.style.removeProperty('--site-top-chrome-height');document.documentElement.style.removeProperty('--site-watch-position');};
   },[]);
-  const {visible: mobileChromeVisible} = useScrollChrome({resetKey: pathname, blocked: searchOpen});
+  const {visible: mobileChromeVisible} = useScrollChrome({resetKey: pathname, blocked: searchOpen, watchPlayback: videoWatchPage});
   const iphoneStandalone = useSyncExternalStore(
     subscribeToStandaloneMode,
     getIPhoneStandaloneSnapshot,
