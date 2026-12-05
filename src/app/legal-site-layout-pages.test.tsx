@@ -60,7 +60,7 @@ describe('standalone legal page site layout', () => {
     getLegalPage.mockImplementation((key: 'privacy-policy' | 'terms-of-use') => Promise.resolve(legalPage(key)));
     renderLegalPage(await page());
 
-    expect(await screen.findByRole('button', {name: '帳號選單'})).toBeInTheDocument();
+    expect(await screen.findByRole('button', {name: '登入'})).not.toHaveAttribute('aria-haspopup');
     expect(within(screen.getByRole('banner')).getByRole('link', {name: /CMS 法律站名/})).toHaveAttribute('href', '/zh-Hant');
     expect(getSiteLayout).toHaveBeenCalledWith('zh-Hant');
   });

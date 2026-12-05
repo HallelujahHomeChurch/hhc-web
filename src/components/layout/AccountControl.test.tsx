@@ -1,4 +1,4 @@
-import {bookingSiteUrlForBrowser} from '@/lib/account-origin';
+import {accountSiteUrlForBrowser, adminSiteUrlForBrowser, bookingSiteUrlForBrowser} from '@/lib/account-origin';
 import {Dialog} from '@hallelujahhomechurch/ui';
 import {OrganizationsGate} from '@/features/organizations/OrganizationsGate';
 import {messages as organizationMessages} from '@/features/organizations/messages';
@@ -21,7 +21,7 @@ vi.mock('@/features/weekly-reader/offline-session', () => offline);
 vi.mock('@/lib/observability', () => ({captureHandledError}));
 
 const labels = {
-  menu: 'Account menu', booking: 'Resource booking', projectionSystem: 'Projection system', projectionWindowLabel: 'Open in a new window', projectionPopupBlocked: 'Popup blocked.', adminManagement: 'Admin console',
+  menu: 'Account menu', website: 'Website', booking: 'Resource booking', projectionSystem: 'Projection system', projectionWindowLabel: 'Open in a new window', projectionPopupBlocked: 'Popup blocked.', adminManagement: 'Admin console',
   manageAccount: 'Manage account', organizationManagement: 'Small group management', signIn: 'Sign in', signOut: 'Sign out', signOutBlocked: 'Close other tabs to continue signing out.', signOutError: 'Unable to sign out. Try again.', unsyncedWarning: 'Unsynced changes will be removed. Continue?'
 };
 
@@ -33,21 +33,97 @@ const managedAccessSnapshot = {
   version: 'a'.repeat(64)
 };
 
-afterEach(() => { sessionStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); captureHandledError.mockClear(); });
+afterEach(() => {
+  document.cookie = 'hhc_sso_hint=; Path=/; Max-Age=0';
+  sessionStorage.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  captureHandledError.mockClear();
+});
 
 describe('AccountControl', () => {
-  it('keeps the test site in the isolated booking tier', () => {
-    expect(bookingSiteUrlForBrowser('www.alive.org.tw')).toBe('https://booking.alive.org.tw/');
-    expect(bookingSiteUrlForBrowser('www.alive.org.tw.invalid')).toBeNull();
-    for (const local of ['127.0.0.1', 'localhost', '[::1]']) expect(bookingSiteUrlForBrowser(local)).toBe('https://booking-test.alive.org.tw/');
-    expect(bookingSiteUrlForBrowser('www-test.alive.org.tw')).toBe('https://booking-test.alive.org.tw/');
+  it.each([
+    ['www.alive.org.tw', 'https://account.alive.org.tw', 'https://booking.alive.org.tw/', 'https://admin.alive.org.tw/'],
+    ['www-test.alive.org.tw', 'https://account-test.alive.org.tw', 'https://booking-test.alive.org.tw/', 'https://admin-test.alive.org.tw/']
+  ])('uses the matching product tier from %s', (hostname, account, booking, admin) => {
+    vi.stubGlobal('location', {...window.location, hostname});
+    expect(accountSiteUrlForBrowser()).toBe(account);
+    expect(bookingSiteUrlForBrowser()).toBe(booking);
+    expect(adminSiteUrlForBrowser()).toBe(admin);
   });
 
-  it.each(['guest', 'member'])('opens resource booking from the %s avatar', async (kind) => {
-    render(<AccountControl client={kind === 'guest' ? anonymousClient() : sessionClient([])} labels={labels} accountSiteUrl="https://account.alive.org.tw" />);
+  it('requires an explicit destination on a custom hostname and keeps the local test mappings', () => {
+    expect(bookingSiteUrlForBrowser('www.alive.org.tw.invalid')).toBeNull();
+    expect(adminSiteUrlForBrowser('www.alive.org.tw.invalid')).toBeNull();
+    for (const local of ['127.0.0.1', 'localhost', '[::1]']) {
+      expect(bookingSiteUrlForBrowser(local)).toBe('https://booking-test.alive.org.tw/');
+      expect(adminSiteUrlForBrowser(local)).toBe('https://admin-test.alive.org.tw/');
+    }
+    vi.stubEnv('NEXT_PUBLIC_BOOKING_SITE_URL', 'http://booking.hhc.test:5173/');
+    vi.stubEnv('NEXT_PUBLIC_ADMIN_SITE_URL', 'http://admin.hhc.test:5174');
+    expect(bookingSiteUrlForBrowser('www.hhc.test')).toBe('http://booking.hhc.test:5173/');
+    expect(adminSiteUrlForBrowser('www.hhc.test')).toBe('http://admin.hhc.test:5174/');
+  });
+
+  it('starts interactive OAuth directly for a guest and preserves the return path', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', {...window.location, pathname: '/ja/news', search: '?page=2', hash: '#latest', assign});
+    render(<AccountControl client={anonymousClient()} labels={labels} />);
+    const signIn = await screen.findByRole('button', {name: labels.signIn});
+    expect(signIn).not.toHaveAttribute('aria-haspopup');
+    await userEvent.click(signIn);
+    await waitFor(() => expect(assign).toHaveBeenCalledOnce());
+    expect(new URL(assign.mock.calls[0][0]).searchParams.has('prompt')).toBe(false);
+    expect(JSON.parse(sessionStorage.getItem('hhc:oauth:www-web') ?? '{}')).toMatchObject({returnTo: '/ja/news?page=2#latest'});
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('hides a scoped Admin entry immediately on refresh and on failed revalidation', async () => {
+    const scopedAccess = {...managedAccessSnapshot, responsibilities: [], orgRoles: [{assignmentId: 'role-1', orgUnit: {id: 'unit-1', kind: 'church', name: 'Church'}, role: 'resource_manager'}]};
+    const pendingAccess = Promise.withResolvers<Response>();
+    const fetcher = vi.fn().mockImplementation(async () => Response.json(scopedAccess));
+    vi.stubGlobal('fetch', fetcher);
+    const client = sessionClient([]);
+    const currentSession = await client.getSession();
+    const pendingSession = Promise.withResolvers<typeof currentSession>();
+    render(<AccountControl client={client} labels={labels} />);
     await userEvent.click(await screen.findByRole('button', {name: labels.menu}));
-    expect(screen.getByRole('menuitem', {name: labels.booking})).toHaveAttribute('href', 'https://booking-test.alive.org.tw/');
-    if (kind === 'guest') expect(screen.getByRole('menuitem', {name: labels.signIn})).toBeVisible();
+    expect(await screen.findByRole('menuitem', {name: labels.adminManagement})).toHaveAttribute('href', 'https://admin-test.alive.org.tw/');
+    fetcher.mockImplementation(() => pendingAccess.promise);
+    vi.mocked(client.getSession).mockReturnValueOnce(pendingSession.promise);
+    fireEvent(window, new Event('focus'));
+    expect(screen.queryByRole('menuitem', {name: labels.adminManagement})).not.toBeInTheDocument();
+    expect(fetcher).toHaveBeenCalledOnce();
+    await act(async () => pendingSession.resolve(currentSession));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('menuitem', {name: labels.adminManagement})).not.toBeInTheDocument();
+    await act(async () => pendingAccess.resolve(new Response(null, {status: 503})));
+    expect(screen.queryByRole('menuitem', {name: labels.adminManagement})).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', {name: labels.signOut})).toBeInTheDocument();
+  });
+
+  it('ignores late scoped Admin qualification after the active account changes', async () => {
+    const previousAccess = Promise.withResolvers<Response>();
+    const fetcher = vi.fn().mockReturnValueOnce(previousAccess.promise).mockImplementation(async () => Response.json({
+      ...managedAccessSnapshot, responsibilities: []
+    }));
+    vi.stubGlobal('fetch', fetcher);
+    const client = sessionClient([]);
+    render(<AccountControl client={client} labels={labels} />);
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    vi.mocked(client.getSession).mockResolvedValue({
+      authenticated: true,
+      user: {id: 'u2', email: 'new@example.test', display_name: 'New account', avatar_url: null},
+      permissions: [],
+      permission_availability: {status: 'available'}
+    });
+    fireEvent(window, new Event('focus'));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    await act(async () => previousAccess.resolve(Response.json(managedAccessSnapshot)));
+    await userEvent.click(await screen.findByRole('button', {name: labels.menu}));
+    expect(await screen.findByText('new@example.test')).toBeVisible();
+    expect(screen.queryByRole('menuitem', {name: labels.adminManagement})).not.toBeInTheDocument();
   });
 
   it('removes management from the avatar even for a delegated manager', async () => {
@@ -161,8 +237,7 @@ describe('AccountControl', () => {
     expect(logoutAll).not.toHaveBeenCalled();
     storage.resolve(false);
     await waitFor(() => expect(logoutAll).toHaveBeenCalledOnce());
-    await userEvent.click(screen.getByRole('button', {name: labels.menu}));
-    expect(await screen.findByRole('menuitem', {name: labels.signIn})).toBeVisible();
+    expect(await screen.findByRole('button', {name: labels.signIn})).toBeVisible();
     expect(screen.queryByText(labels.signOutBlocked)).not.toBeInTheDocument();
   });
   it('keeps a stale SSO hint from restarting authorization after explicit sign-out', async () => {
@@ -173,8 +248,7 @@ describe('AccountControl', () => {
       render(<AccountControl client={sessionClient([], {status: 'available'}, logoutAll)} labels={labels} />);
       await userEvent.click(await screen.findByRole('button', {name: labels.menu}));
       await userEvent.click(screen.getByRole('menuitem', {name: labels.signOut}));
-      await userEvent.click(await screen.findByRole('button', {name: labels.menu}));
-      expect(await screen.findByRole('menuitem', {name: labels.signIn})).toBeVisible();
+      expect(await screen.findByRole('button', {name: labels.signIn})).toBeVisible();
       expect(logoutAll).toHaveBeenCalledOnce();
       expect(sessionStorage.getItem(webPassiveSsoAttemptKey)).toBeNull();
     } finally {
@@ -210,7 +284,7 @@ describe('AccountControl', () => {
     render(<AccountControl client={sessionClient([], {status: 'available'}, logoutAll)} labels={labels}/>);
     await userEvent.click(await screen.findByRole('button', {name: 'Account menu'}));
     await userEvent.click(screen.getByRole('menuitem', {name: 'Sign out'}));
-    await screen.findByRole('button', {name: labels.menu});
+    await screen.findByRole('button', {name: labels.signIn});
     expect(offline.forgetOfflineAccount).toHaveBeenCalledWith('u1');
     expect(offline.forgetOfflineAccount.mock.invocationCallOrder.at(-1)).toBeLessThan(logoutAll.mock.invocationCallOrder[0]);
   });
@@ -287,7 +361,7 @@ describe('AccountControl', () => {
     member.unmount();
     fetcher.mockClear();
     render(<AccountControlProvider client={anonymousClient()} labels={labels}><AccountControlView /><BulletinAccessGate><span>Anonymous content</span></BulletinAccessGate></AccountControlProvider>);
-    await waitFor(() => expect(screen.getByRole('button', {name: labels.menu})).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', {name: labels.signIn})).toBeInTheDocument());
     expect(screen.queryByText('Anonymous content')).not.toBeInTheDocument();
     expect(fetcher).not.toHaveBeenCalled();
   });
@@ -328,16 +402,20 @@ describe('AccountControl', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it('only changes to anonymous after logout succeeds', async () => {
-    const logoutAll = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({memberships: [], orgRoles: [], qualifications: [], entitlements: [], version: 'a'.repeat(64)})));
+  it('keeps the authenticated menu after a failed logout and returns to sign-in after retry', async () => {
+    const logoutAll = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json(managedAccessSnapshot)));
     render(<AccountControl client={sessionClient([], {status: 'available'}, logoutAll)} labels={labels} />);
 
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', {name: 'Account menu'}));
-    await user.click(screen.getByRole('menuitem', {name: 'Sign out'}));
-    expect(logoutAll).toHaveBeenCalledOnce();
-    expect(await screen.findByRole('button', {name: labels.menu})).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', {name: labels.menu}));
+    await user.click(screen.getByRole('menuitem', {name: labels.signOut}));
+    expect(await screen.findByText(labels.signOutError)).toBeVisible();
+    expect(screen.queryByRole('button', {name: labels.signIn})).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', {name: labels.menu}));
+    await user.click(screen.getByRole('menuitem', {name: labels.signOut}));
+    expect(await screen.findByRole('button', {name: labels.signIn})).toBeInTheDocument();
+    expect(logoutAll).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -365,11 +443,24 @@ function sessionClient(permissions: string[], permissionAvailability: {status: '
   };
 }
 
-it('orders account, organizations, admin before sign-out and hides the current website',async()=>{
- vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json(managedAccessSnapshot)));
- render(<AccountControl client={sessionClient(['*'])} labels={labels} accountSiteUrl="https://account.alive.org.tw"/>);
- await userEvent.click(await screen.findByRole('button',{name:'Account menu'}));
- expect((await screen.findAllByRole('menuitem')).map(item=>item.textContent)).toEqual(['Resource booking','Manage account','Admin console','Sign out']);
+it('orders Website, Account, Booking, Admin, and sign-out with verified global permission when Operations fails', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Operations offline')));
+  const user = userEvent.setup();
+  render(<AccountControlProvider client={sessionClient(['*'])} labels={labels} accountSiteUrl="https://account.alive.org.tw">
+    <AccountControlView locale="ja" />
+  </AccountControlProvider>);
+  const trigger = await screen.findByRole('button', {name: labels.menu});
+  await user.click(trigger);
+  await waitFor(() => expect(captureHandledError).toHaveBeenCalled());
+  const items = screen.getAllByRole('menuitem');
+  expect(items.map(item => item.textContent)).toEqual(['Website', 'Manage account', 'Resource booking', 'Admin console', 'Sign out']);
+  expect(items[0]).toHaveAttribute('href', '/ja');
+  expect(items[1]).toHaveAttribute('href', 'https://account.alive.org.tw/profile');
+  expect(items[2]).toHaveAttribute('href', 'https://booking-test.alive.org.tw/');
+  expect(items[3]).toHaveAttribute('href', 'https://admin-test.alive.org.tw/');
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  expect(trigger).toHaveFocus();
 });
 
 it('hides cached Admin access when current permissions are unavailable', async () => {
@@ -378,6 +469,26 @@ it('hides cached Admin access when current permissions are unavailable', async (
   render(<AccountControl client={sessionClient(['*'], {status: 'unavailable', code: 'permission_unavailable'})} labels={labels} />);
   await userEvent.click(await screen.findByRole('button', {name: 'Account menu'}));
   expect(screen.queryByRole('menuitem', {name: 'Admin console'})).not.toBeInTheDocument();
+});
+
+it.each([
+  {responsibilities: [null], orgRoles: [], globalGrant: false},
+  {responsibilities: [{responsibilityId: 'responsibility-1'}], orgRoles: [], globalGrant: false},
+  {responsibilities: [], orgRoles: [{role: 'resource_manager'}], globalGrant: false},
+  {responsibilities: [null], orgRoles: [], globalGrant: true}
+])('ignores malformed Operations grants and keeps global grant $globalGrant', async ({responsibilities, orgRoles, globalGrant}) => {
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json({
+    ...managedAccessSnapshot, responsibilities, orgRoles
+  })));
+  function Access() { return <output>{`Bulletin access ${useBulletinAccess().status}`}</output>; }
+  render(<AccountControlProvider client={sessionClient(globalGrant ? ['*'] : [])} labels={labels}>
+    <AccountControlView />
+    <Access />
+  </AccountControlProvider>);
+  await screen.findByText('Bulletin access available');
+  await userEvent.click(await screen.findByRole('button', {name: labels.menu}));
+  if (globalGrant) expect(screen.getByRole('menuitem', {name: labels.adminManagement})).toBeVisible();
+  else expect(screen.queryByRole('menuitem', {name: labels.adminManagement})).not.toBeInTheDocument();
 });
 
 it.each([

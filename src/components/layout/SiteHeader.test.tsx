@@ -32,6 +32,7 @@ const anonymousSessionClient: AccountSessionClient = {
 
 const accountLabels = {
   menu: '帳號選單',
+  website: '官網',
   booking: '資源預約', projectionSystem: '投影系統', projectionWindowLabel: '另開視窗', projectionPopupBlocked: '瀏覽器阻擋開啟視窗。',
   adminManagement: '後台管理',
   organizationManagement: '小家',
@@ -75,6 +76,18 @@ afterEach(() => {
 });
 
 describe('SiteHeader', () => {
+  it('offers Booking on both guest navigations and a direct mobile sign-in', async () => {
+    render(<NextIntlClientProvider locale="zh-Hant" messages={zhHant}>
+      <SiteHeader layout={layout} locale="zh-Hant" pathname="/zh-Hant" sessionClient={anonymousSessionClient} />
+    </NextIntlClientProvider>);
+    const desktop = within(screen.getByRole('navigation', {name: '主要導覽'}));
+    const mobile = within(screen.getByRole('navigation', {name: '選單'}));
+    expect(await desktop.findByRole('link', {name: '預約'})).toHaveAttribute('href', 'https://booking-test.alive.org.tw/');
+    expect(mobile.getByRole('link', {name: '預約'})).toHaveAttribute('href', 'https://booking-test.alive.org.tw/');
+    expect(mobile.getByRole('button', {name: '登入'})).not.toHaveAttribute('aria-haspopup');
+    expect(mobile.getByText('登入')).toBeVisible();
+  });
+
   it.each(['zh-Hant', 'en', 'ja', 'ko'])('clears video search via the %s library brand', (locale) => {
     const messages = { 'zh-Hant': zhHant, en, ja, ko }[locale]!;
     render(<NextIntlClientProvider locale={locale} messages={messages}><SiteHeader layout={layout} locale={locale as 'en'} pathname={`/${locale}/member-videos`} searchQuery="主日" sessionClient={anonymousSessionClient} /></NextIntlClientProvider>);
@@ -212,7 +225,7 @@ describe('SiteHeader', () => {
     expect(within(desktopNavigation).queryByRole('link', {name: '文字事工'})).not.toBeInTheDocument();
     expect(aboutLink).toHaveAttribute('aria-current', 'page');
     expect(aboutLink).toHaveAttribute('data-active', 'true');
-    const accountEntry = await screen.findByRole('button', {name: '帳號選單'});
+    const accountEntry = await within(screen.getByRole('banner')).findByRole('button', {name: '登入'});
     expect(accountEntry).toBeInTheDocument();
     expect(accountEntry.closest('.site-header-account')).toHaveClass('site-header-account');
     expect(screen.getByRole('banner').firstElementChild).toHaveClass('max-[767px]:px-4');
@@ -226,7 +239,7 @@ describe('SiteHeader', () => {
     expect(aboutLink.className).toContain('data-[active=true]:after:scale-x-100');
   });
 
-  it('keeps two public destinations and the account last for anonymous visitors', async () => {
+  it('keeps three public destinations and the account last for anonymous visitors', async () => {
     vi.stubEnv('NEXT_PUBLIC_MEMBER_VIDEO_NAV_ENABLED', 'true');
     const getSession = vi.fn().mockResolvedValue({authenticated: false});
 
@@ -236,12 +249,13 @@ describe('SiteHeader', () => {
       </NextIntlClientProvider>
     );
 
-    expect(await screen.findByRole('button', {name: '帳號選單'})).toBeInTheDocument();
+    expect(await within(screen.getByRole('banner')).findByRole('button', {name: '登入'})).toBeInTheDocument();
     const mobileNavigation = screen.getByRole('navigation', {name: '選單'});
     expect(mobileNavigation).toHaveClass('site-mobile-tab-bar');
     expect(within(mobileNavigation).getAllByRole('link').map((link) => link.textContent)).toEqual([
       '最新消息',
-      '關於我們'
+      '關於我們',
+      '預約'
     ]);
     expect(screen.queryByRole('button', {name: '開啟選單'})).not.toBeInTheDocument();
     expect(getSession).toHaveBeenCalledOnce();
@@ -320,7 +334,7 @@ describe('SiteHeader', () => {
       </NextIntlClientProvider>
     );
 
-    await screen.findByRole('button', {name: '帳號選單'});
+    await within(screen.getByRole('banner')).findByRole('button', {name: '登入'});
     rerender(
       <NextIntlClientProvider locale="zh-Hant" messages={zhHant}>
         <AccountControlProvider client={anonymousSessionClient} labels={accountLabels}>
@@ -329,7 +343,7 @@ describe('SiteHeader', () => {
       </NextIntlClientProvider>
     );
 
-    expect(screen.getByRole('button', {name: '帳號選單'})).toBeInTheDocument();
+    expect(within(screen.getByRole('banner')).getByRole('button', {name: '登入'})).toBeInTheDocument();
   });
 
   it('does not select a bottom destination on the locale root', async () => {
@@ -339,9 +353,9 @@ describe('SiteHeader', () => {
       </NextIntlClientProvider>
     );
 
-    await screen.findByRole('button', {name: '帳號選單'});
+    await within(screen.getByRole('banner')).findByRole('button', {name: '登入'});
     const mobileNavigation = screen.getByRole('navigation', {name: '選單'});
-    expect(within(mobileNavigation).getByRole('button', {name: '我的'})).toHaveAttribute('aria-haspopup', 'true');
+    expect(within(mobileNavigation).getByRole('button', {name: '登入'})).not.toHaveAttribute('aria-haspopup');
     expect(within(mobileNavigation).queryByRole('link', {name: '首頁'})).not.toBeInTheDocument();
 
     rerender(
@@ -358,7 +372,7 @@ describe('SiteHeader', () => {
     const frame = vi.spyOn(window, 'requestAnimationFrame');
     const view = (pathname: string) => <NextIntlClientProvider locale="zh-Hant" messages={zhHant}><SiteHeader layout={layout} locale="zh-Hant" pathname={pathname} sessionClient={anonymousSessionClient}/></NextIntlClientProvider>;
     const {container, rerender} = render(view('/zh-Hant/news'));
-    await screen.findByRole('button', {name: '帳號選單'});
+    await within(screen.getByRole('banner')).findByRole('button', {name: '登入'});
     const navigation = within(screen.getByRole('navigation', {name: '選單'}));
     const news = navigation.getByRole('link', {name: '最新消息'});
     const about = navigation.getByRole('link', {name: '關於我們'});
@@ -385,7 +399,7 @@ describe('SiteHeader', () => {
     const brandLink = screen.getByRole('link', {name: /哈利路亞家教會/});
     expect(brandLink).toHaveClass('max-[767px]:min-w-0', 'max-[767px]:flex-1');
     expect(screen.getByText('哈利路亞家教會')).toHaveClass('truncate');
-    expect((await screen.findByRole('button', {name: '帳號選單'})).closest('.site-header-account')).toHaveClass('shrink-0');
+    expect((await within(screen.getByRole('banner')).findByRole('button', {name: '登入'})).closest('.site-header-account')).toHaveClass('shrink-0');
   });
 
   it('marks the mobile navigation only for an installed iPhone PWA', async () => {
@@ -466,7 +480,7 @@ describe('SiteHeader', () => {
     );
 
     expect(screen.getByRole('navigation', {name: navigationName})).toBeInTheDocument();
-    expect(await screen.findByRole('button', {name: messages.site.account.menu})).toBeInTheDocument();
+    expect(await within(screen.getByRole('banner')).findByRole('button', {name: messages.site.account.signIn})).toBeInTheDocument();
   });
 
   it('renders projected branding and visible navigation while retaining i18n navigation labels', async () => {
@@ -495,7 +509,7 @@ describe('SiteHeader', () => {
     expect(screen.queryByRole('link', {name: 'CMS 隱藏消息'})).not.toBeInTheDocument();
     expect(screen.getByRole('navigation', {name: '主要導覽'})).toBeInTheDocument();
     expect(screen.getByRole('navigation', {name: '選單'})).toBeInTheDocument();
-    expect(await screen.findByRole('button', {name: '帳號選單'})).toBeInTheDocument();
+    expect(await within(screen.getByRole('banner')).findByRole('button', {name: '登入'})).toBeInTheDocument();
   });
 
   it('sizes the mobile navigation from the visible projected items', async () => {
@@ -510,9 +524,9 @@ describe('SiteHeader', () => {
       </NextIntlClientProvider>
     );
 
-    await screen.findByRole('button', {name: '帳號選單'});
+    await within(screen.getByRole('banner')).findByRole('button', {name: '登入'});
     expect(screen.getByRole('navigation', {name: '選單'})).toHaveStyle({
-      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))'
+      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))'
     });
   });
 
@@ -528,12 +542,21 @@ describe('SiteHeader', () => {
       </NextIntlClientProvider>
     );
 
-    await screen.findByRole('button', {name: '帳號選單'});
+    await within(screen.getByRole('banner')).findByRole('button', {name: '登入'});
     const mobileNavigation = screen.getByRole('navigation', {name: '選單'});
-    expect(within(mobileNavigation).queryAllByRole('link')).toHaveLength(0);
-    expect(within(mobileNavigation).getByRole('button', {name: '我的'})).toHaveAttribute('aria-haspopup', 'true');
+    expect(within(mobileNavigation).getAllByRole('link').map(link => link.textContent)).toEqual(['預約']);
+    expect(within(mobileNavigation).getByRole('button', {name: '登入'})).not.toHaveAttribute('aria-haspopup');
     expect(within(mobileNavigation).queryByRole('link', {name: '首頁'})).not.toBeInTheDocument();
-    expect(mobileNavigation).toHaveStyle({gridTemplateColumns: 'repeat(1, minmax(0, 1fr))'});
+    expect(mobileNavigation).toHaveStyle({gridTemplateColumns: 'repeat(2, minmax(0, 1fr))'});
+  });
+
+  it('keeps direct guest sign-in in the compact legal header', async () => {
+    render(<NextIntlClientProvider locale="zh-Hant" messages={zhHant}>
+      <SiteHeader layout={layout} locale="zh-Hant" pathname="/zh-Hant/privacy-policy" sessionClient={anonymousSessionClient} showNavigation={false} />
+    </NextIntlClientProvider>);
+    expect(await screen.findByRole('button', {name: '登入'})).not.toHaveAttribute('aria-haspopup');
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', {name: '預約'})).not.toBeInTheDocument();
   });
 
   it('keeps account access and branding while navigation is disabled', async () => {

@@ -45,6 +45,10 @@ NEXT_PUBLIC_ACCOUNT_AUTHORIZE_BASE_URL=http://account.hhc.test:5173/api/account/
 local same-origin Account API proxying; production routing belongs to
 `api-gateway`.
 
+Set `NEXT_PUBLIC_BOOKING_SITE_URL` and `NEXT_PUBLIC_ADMIN_SITE_URL` when
+using a custom development hostname such as `www.hhc.test`. Hosted production
+and test sites use their matching Booking and Admin hosts automatically.
+
 Online bulletin reading is disabled by default. Set the build-time
 `NEXT_PUBLIC_WEEKLY_READER_ENABLED=true` only after private-interaction/offline
 acceptance and human approval of watermark readability. This gate does not grant

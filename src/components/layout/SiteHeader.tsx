@@ -5,7 +5,7 @@ import {mobileBarRef, useScrollChrome} from './useScrollChrome';
 import Link from 'next/link';
 import {NavigationPendingIndicator} from '@/components/ui/NavigationPendingIndicator';
 import Image from 'next/image';
-import {BookOpenText, Newspaper, PlaySquare, UsersRound} from 'lucide-react';
+import {BookOpenText, CalendarDays, Newspaper, PlaySquare, UsersRound} from 'lucide-react';
 import {useTranslations} from 'next-intl';
 import {VideoSearchField} from '@/features/member-videos/VideoSearchField';
 import {videoPublicIdPattern} from '@/features/member-videos/share';
@@ -15,8 +15,9 @@ import type {AccountSessionClient} from '@hallelujahhomechurch/account-client';
 import type {SiteLayout} from '@/features/site-layout/types';
 import type {Locale} from '@/i18n/locales';
 import {isIPhoneDevice, isStandaloneWebApp} from '@/lib/pwa-capabilities';
+import {bookingSiteUrlForBrowser} from '@/lib/account-origin';
 import {StatementStrip} from '@/components/statements/StatementStrip';
-import {AccountControlScope, AccountControlView, useNavigationPresentation, useAccountIdentity} from './AccountControl';
+import {AccountControlScope, AccountControlView, useNavigationPresentation, useAccountAuth, useAccountIdentity} from './AccountControl';
 
 export type SiteHeaderProps = {
   layout: SiteLayout;
@@ -42,6 +43,7 @@ export function SiteHeader(props: SiteHeaderProps) {
   const t = useTranslations('site');
   const accountLabels = {
     menu: t('account.menu'),
+    website: t('account.website'),
     booking: t('account.booking'),
     projectionSystem: t('account.projectionSystem'),
     projectionWindowLabel: t('account.projectionWindowLabel'),
@@ -64,6 +66,9 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
   const navigation = useNavigationPresentation();
   const canManageOrganizations = navigation.sources.operations?.ids.includes('organizations') === true;
   const owner = useAccountIdentity();
+  const isGuest = useAccountAuth().status === 'anonymous';
+  const bookingUrl = isGuest ? bookingSiteUrlForBrowser() : null;
+  const mobileAccountLabel = t(isGuest ? 'account.signIn' : 'nav.my');
   const canReadBulletin = navigation.sources.operations?.ids.includes('literature-ministry') === true;
   const canWatchVideo = navigation.sources.operations?.ids.includes('member-videos') === true;
   const navItems = [
@@ -76,6 +81,7 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
     navItems.find(item => item.key === 'member-videos') ?? navItems.find(item => item.key === 'about'),
     navItems.find(item => item.key === 'organizations')
   ].filter((item): item is typeof navItems[number] => Boolean(item));
+  const accountColumn = mobileNavItems.length + (bookingUrl ? 2 : 1);
   const videoRoot = `/${locale}/member-videos`;
   const shortVideoPage = pathname.startsWith('/video/') && videoPublicIdPattern.test(pathname.slice('/video/'.length));
   const videoWatchPage = shortVideoPage || (pathname.startsWith(`${videoRoot}/`) && pathname !== `${videoRoot}/`) || ((pathname === videoRoot || pathname === `${videoRoot}/`) && Boolean(searchQuery.trim()));
@@ -104,8 +110,10 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
     window.addEventListener('resize', measure);
     void document.fonts?.ready.then(measure);
     return () => {active = false; observer?.disconnect(); window.removeEventListener('resize', measure);};
-  }, [locale, navItems.length]);
+  }, [locale, navItems.length, bookingUrl]);
 
+  const bookingLabel = t('account.booking');
+  const desktopNavLinkClassName = 'relative inline-flex items-center px-4 font-semibold tracking-[0.02em] after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:origin-left after:scale-x-0 after:bg-primary hover:text-primary hover:after:scale-x-100';
   const isActive = (href: string) => pathname === href || (href !== homeHref && pathname.startsWith(`${href}/`));
   const chromeRef=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{
@@ -156,24 +164,25 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
                     href={item.href}
                     aria-current={isActive(item.href) ? 'page' : undefined}
                     data-active={isActive(item.href) ? 'true' : undefined}
-                    className="relative inline-flex items-center px-4 font-semibold tracking-[0.02em] after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:origin-left after:scale-x-0 after:bg-primary hover:text-primary hover:after:scale-x-100 data-[active=true]:text-primary data-[active=true]:after:scale-x-100"
+                    className={`${desktopNavLinkClassName} data-[active=true]:text-primary data-[active=true]:after:scale-x-100`}
                   >
                     {item.label}
                     {item.href.startsWith('/')&&!item.href.startsWith('//')?<NavigationPendingIndicator/>:null}
                   </Link>
                 ))}
+                {bookingUrl ? <a href={bookingUrl} className={desktopNavLinkClassName}>{bookingLabel}</a> : null}
             </nav> : null}
             <div className="site-header-controls ml-auto flex shrink-0 items-center gap-4">
               <div className="site-header-search">
                 {pathname === `/${locale}/organizations` || pathname.startsWith(`/${locale}/organizations/`) ? <OrganizationsSearch key={`${owner}:${searchKey}`} onExpandedChange={open => setSearchState({pathname: searchKey, open})} /> : videoSearchEnabled ? <VideoSearchField key={searchKey} locale={locale} query={searchQuery} isLibrary={pathname===videoRoot} label={t('search.video.label')} submitLabel={t('search.submit')} clearLabel={t('search.clear')} closeLabel={t('search.close')} placeholder={t('search.video.placeholder')} onExpandedChange={open=>setSearchState({pathname:searchKey,open})}/> : <ExpandableSearchField label={t('search.unavailable')} submitLabel={t('search.submit')} clearLabel={t('search.clear')} isDisabled/>}
               </div>
-              <div ref={accountRef} className="site-header-account shrink-0" data-mobile-retained={!showNavigation}><AccountControlView /></div>
+              <div ref={accountRef} className="site-header-account shrink-0" data-mobile-retained={!showNavigation}><AccountControlView locale={locale} /></div>
             </div>
           </div>
         </header>
         <StatementStrip />
       </div>
-      {showNavigation ? <nav ref={mobileBarRef} className="site-mobile-tab-bar" style={{gridTemplateColumns: `repeat(${mobileNavItems.length + 1}, minmax(0, 1fr))`}} aria-label={t('nav.menu')} data-mobile-hidden={!mobileChromeVisible} data-iphone-standalone={iphoneStandalone || undefined}>
+      {showNavigation ? <nav ref={mobileBarRef} className="site-mobile-tab-bar" style={{gridTemplateColumns: `repeat(${accountColumn}, minmax(0, 1fr))`}} aria-label={t('nav.menu')} data-mobile-hidden={!mobileChromeVisible} data-iphone-standalone={iphoneStandalone || undefined}>
         {mobileNavItems.map((item, index) => {
           const Icon = item.icon;
           const active = isActive(item.href);
@@ -185,9 +194,13 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
             </Link>
           );
         })}
-        <div className="site-mobile-account" data-label={t('nav.my')} style={{gridColumn: mobileNavItems.length + 1, gridRow: 1}}>
-          <AccountControlView menuLabel={t('nav.my')} />
-          <span aria-hidden="true">{t('nav.my')}</span>
+        {bookingUrl ? <a href={bookingUrl} style={{gridColumn: accountColumn - 1, gridRow: 1}}>
+          <CalendarDays aria-hidden="true" />
+          <span>{bookingLabel}</span>
+        </a> : null}
+        <div className="site-mobile-account" data-label={mobileAccountLabel} style={{gridColumn: accountColumn, gridRow: 1}}>
+          <AccountControlView locale={locale} menuLabel={mobileAccountLabel} />
+          <span aria-hidden="true">{mobileAccountLabel}</span>
         </div>
       </nav> : null}
     </>

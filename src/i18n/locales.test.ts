@@ -57,6 +57,7 @@ describe('locales', () => {
   it('defines account product labels in every locale', () => {
     for (const messages of [zhHant, zhHans, en, ja, ko]) {
       expect(messages.site.account.projectionSystem).toBeTruthy();
+      expect(messages.site.account.website).toBeTruthy();
       expect(messages.site.account.adminManagement).toBeTruthy();
     }
   });
