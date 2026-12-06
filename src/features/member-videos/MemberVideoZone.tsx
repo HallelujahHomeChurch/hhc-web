@@ -18,6 +18,7 @@ import {createMemberVideoApi} from './api';
 import {videoSearchHref,videoSearchRefreshEvent,type VideoSearchLabels} from './search';
 import {useMediaQuery} from './use-media-query';
 import {releaseWatchSlot} from './PlaybackHost';
+import {CardActions,CardStats} from './MobileCard';
 import {VideoInformation} from './VideoInformation';
 import {LiveChat} from './LiveChat';
 import {VideoInteractions} from './VideoInteractions';
@@ -117,7 +118,8 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
   const [upcomingPresent,setUpcomingPresent]=useState<boolean|null>(null);
   const [upcomingSources,setUpcomingSources]=useState<import('./PlaybackProvider').SourceItem[]>([]);
   const [hoveredRecording,setHoveredRecording]=useState<string|null>(null);
-  const mobileWatch = useMediaQuery('(max-width:767px)') && view === 'watch';
+  const phone = useMediaQuery('(max-width:767px)');
+  const mobileWatch = phone && view === 'watch';
   const [selectedFilter,setFilter]=useState<'all'|'live'|'vod'>('all');
   const [viewerCountState,setViewerCountState]=useState<{id:string;count:number|null}|null>(null);
  const [upcomingState,setUpcomingState]=useState<{ids:string[];complete:boolean;initialState:'loading'|'ready'|'error'}>({ids:[],complete:false,initialState:'loading'});
@@ -319,10 +321,13 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
   const startPersistent = persistent?.start;
   const closePersistent = persistent?.close;
   const registerPersistentSlot = persistent?.setSlot;
+  const discussionHost=useRef<HTMLElement|null>(null);
   const slotRef = useCallback((element: HTMLDivElement | null) => {
     if (!element || !activeKey) return;
+    discussionHost.current=element.closest('[data-video-watch]');
     registerPersistentSlot?.(activeKey, element);
     return () => {
+      discussionHost.current=null;
       element.dispatchEvent(new Event(releaseWatchSlot));
       registerPersistentSlot?.(activeKey, null);
     };
@@ -345,7 +350,9 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
     const navigate = () => {
       const target = returnToLibrary?.(fallback);
       if (target?.method === 'back') router.back(); else router.replace(target?.href ?? fallback, {scroll: false});
+      discussionHost.current?.dispatchEvent(new Event('hhc:minimize'));
     };
+
     if (commitMinimize) commitMinimize(navigate); else navigate();
   }, [router, locale, returnToLibrary, commitMinimize]);
   useEffect(() => {
@@ -417,6 +424,8 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
   };
   const filter = mobileWatch ? 'all' : selectedFilter;
   const watchRecommendations = Boolean(recordingId && watch && !resolver.denied);
+  const homeCard=phone && view==='list' && !searchMode;
+  const mobileCard=homeCard || (mobileWatch && Boolean(recordingId));
   const cardVariant = recordingId ? 'responsive-recommendation' : 'grid';
   const filteredLiveItems = filter === 'vod' ? [] : liveItems;
   const upcomingReady = filter === 'vod' ? upcomingState.initialState !== 'loading' : upcomingState.complete;
@@ -450,7 +459,7 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
             {filteredEmpty ? <p className="rounded-[14px] border border-panel-border bg-panel p-8 text-center text-muted">{emptyLiveFilter ? messages.filters?.emptyLive ?? messages.empty : messages.empty}</p> : null}
             <div className={recordingId ? zoneStyles.recommendations : searchMode ? zoneStyles.searchList : zoneStyles.grid}>
               {recordingId&&watch&&recommendationsPending?<VideoRecommendationsSkeleton/>:null}
-              {filteredLiveItems.map(item=><MediaCard id={`recording-${item.id}`} key={item.captureId} variant={cardVariant}
+              {filteredLiveItems.map(item=><MediaCard className={homeCard?zoneStyles.homeItem:mobileCard?zoneStyles.watchItem:undefined} id={`recording-${item.id}`} key={item.captureId} variant={cardVariant}
                 thumbnail={<Link href={cardLink(item)} onNavigate={()=>rememberLibrary(cardLink(item))} className={zoneStyles.thumbnailLink} tabIndex={-1} aria-label={`${messages.select}: ${item.title}`}>
                   <ThumbnailPreview api={api} recording={item} labels={messages} enabled={active&&view==='list'&&!persistent?.activeKey} activeId={hoveredRecording} onActive={setHoveredRecording}>
                   <LiveRecordingCover api={api} recording={item}/>
@@ -464,13 +473,14 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
                 }
                 channelName={resolvedChannelName}
                 title={<Link href={cardLink(item)} onNavigate={()=>rememberLibrary(cardLink(item))} aria-label={`${item.title} — ${liveBadge(item)}`}>{item.title}</Link>}
-                meta={(messages.liveStartedDate??'{date}').replace('{date}',formatDate(item.startedAt??item.createdAt,locale))}
+                meta={<>{mobileWatch&&<span>{resolvedChannelName}</span>}{(messages.liveStartedDate??'{date}').replace('{date}',formatDate(item.startedAt??item.createdAt,locale))}</>}
+                action={mobileCard?<CardActions home={false} item={item} locale={locale} save={api.setLike}/>:undefined}
                 summary={searchMode&&item.description?item.description:null}
               />)}
               {view==='list'&&!invalidQuery&&!loadError&&livePending?<VideoListSkeleton label={messages.loading} search={searchMode}/>:null}
-              {(view==='list'&&!invalidQuery||watchRecommendations)?<UpcomingBroadcasts variant={cardVariant} visible={filter!=='vod'} channelName={resolvedChannelName} onSourceItems={setUpcomingSources} onNavigate={rememberLibrary} active={active} api={api} locale={locale} onPresenceChange={setUpcomingPresent} query={query} excludeIds={recordingId?[recordingId,...liveItems.map(item=>item.id)]:liveItems.map(item=>item.id)} onPageState={setUpcomingState} loadMoreLabel={messages.loadMore??'Load more'} loading={messages.loading} retry={messages.retry}/>:null}
+              {(view==='list'&&!invalidQuery||watchRecommendations)?<UpcomingBroadcasts mobileCard={mobileCard} variant={cardVariant} visible={filter!=='vod'} channelName={resolvedChannelName} onSourceItems={setUpcomingSources} onNavigate={rememberLibrary} active={active} api={api} locale={locale} onPresenceChange={setUpcomingPresent} query={query} excludeIds={recordingId?[recordingId,...liveItems.map(item=>item.id)]:liveItems.map(item=>item.id)} onPageState={setUpcomingState} loadMoreLabel={messages.loadMore??'Load more'} loading={messages.loading} retry={messages.retry}/>:null}
               {view==='list'&&!invalidQuery&&!loadError&&!livePending&&(!recordings||upcomingState.initialState==='loading')?<VideoListSkeleton label={messages.loading} search={searchMode}/>:null}
-              {filteredVodItems.map(item=><MediaCard id={`recording-${item.id}`} key={item.id} variant={cardVariant}
+              {filteredVodItems.map(item=><MediaCard className={homeCard?zoneStyles.homeItem:mobileCard?zoneStyles.watchItem:undefined} id={`recording-${item.id}`} key={item.id} variant={cardVariant}
                 thumbnail={<Link href={cardLink(item)} onNavigate={()=>rememberLibrary(cardLink(item))} className={zoneStyles.thumbnailLink} tabIndex={-1} aria-label={`${messages.select}: ${item.title}`}>
                   <ThumbnailPreview api={api} recording={item} labels={messages} enabled={active&&view==='list'&&!persistent?.activeKey} activeId={hoveredRecording} onActive={setHoveredRecording}>
                   <RecordingCover api={api} id={item.id} title={item.title} expiresAt={item.expiresAt} revision={coverRevision(item)}/>
@@ -484,9 +494,9 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
                 }
                 channelName={resolvedChannelName}
                 title={view==='list'||recordingId ? <Link href={cardLink(item)} onNavigate={()=>rememberLibrary(cardLink(item))}>{item.title}</Link>:item.title}
-                meta={formatDate(item.uploadedAt,locale)}
+                meta={mobileCard?<>{mobileWatch&&<span>{resolvedChannelName}</span>}<CardStats item={item} locale={locale}/></>:formatDate(item.uploadedAt,locale)}
                 summary={searchMode&&item.description?item.description:null}
-                action={view!=='list'&&!recordingId ? <button type="button" className="min-h-11 justify-self-start text-primary underline focus-visible:outline-2 focus-visible:outline-primary" onClick={()=>select(item.id)}>{messages.select}</button>:null}
+                action={mobileCard?<CardActions remember={rememberLibrary} home={homeCard} item={item} locale={locale} save={api.setLike}/>:view!=='list'&&!recordingId ? <button type="button" className="min-h-11 justify-self-start text-primary underline focus-visible:outline-2 focus-visible:outline-primary" onClick={()=>select(item.id)}>{messages.select}</button>:null}
               />)}
             </div>
             {active&&view==='list'&&filter!=='live'&&vodBoundaryReady ? <LoadMoreTrigger hasMore={nextCursor!==null} loading={moreLoading} error={moreError} onLoadMore={loadMore} labels={{loadMore:messages.loadMore??'Load more',loading:messages.loading,retry:messages.retry}}/>:null}

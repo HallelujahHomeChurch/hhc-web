@@ -1,5 +1,6 @@
 'use client';
 
+import {DiscussionSession,createDiscussionSession} from './discussion-session';
 import {Suspense, createContext, useCallback, useContext, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type ReactNode} from 'react';
 import {usePathname, useSearchParams, useRouter} from 'next/navigation';
 import Link from 'next/link';
@@ -71,7 +72,7 @@ function PlaybackHistoryObserver({navigation}: {navigation: ReturnType<typeof cr
 function MemberPlaybackProvider({children, labels, member}: Props & {member: string | null}) {
   const router = useRouter();
   const invalidPull = useRef(false);
-  const [owner, setOwner] = useState(() => ({member, generation: 0, cardProgress: createCardProgressStore()}));
+  const [owner, setOwner] = useState(() => ({member, generation: 0, discussion:createDiscussionSession(), cardProgress: createCardProgressStore()}));
   const currentOwner = useRef(owner);
   const sourceGeneration = useRef(0);
   const pendingSource = useRef<(SourceSnapshot & {member: string | null; targetHref: string}) | null>(null);
@@ -149,7 +150,7 @@ function MemberPlaybackProvider({children, labels, member}: Props & {member: str
     return () => window.clearTimeout(timer);
   }, [minimizing, librarySlot]);
   if (member !== owner.member) {
-    setOwner({member, generation: owner.generation + 1, cardProgress: createCardProgressStore()});
+    setOwner({member, generation: owner.generation + 1, discussion:createDiscussionSession(), cardProgress: createCardProgressStore()});
     setSourceExpanded(false);
     setPlayback(null);
     setWatchSlot(null);
@@ -250,7 +251,7 @@ function MemberPlaybackProvider({children, labels, member}: Props & {member: str
       if (method === 'forward') router.forward(); else router[method](activeHref);  } }, [activeHref, router, cancelTransition, navigation]);
   const controls = useMemo(() => ({cardProgress, activeKey, activeLive, activeHref, captureSource, markStarted, start, setSlot, close, labels, inWatch, miniCompact, expand, minimize, setMinimizeOffset: updateMinimizeOffset, registerPlayback, currentTime, rememberLibrary, returnToLibrary, takeLibraryScroll, retainLibrary, prepareLibrary}), [cardProgress, activeKey, activeLive, activeHref, captureSource, markStarted, start, setSlot, close, labels, inWatch, miniCompact, expand, minimize, updateMinimizeOffset, registerPlayback, currentTime, rememberLibrary, returnToLibrary, takeLibraryScroll, retainLibrary, prepareLibrary]);
 
-  return <Context.Provider value={member ? controls : null}>
+  return <DiscussionSession.Provider value={member?owner.discussion:null}><Context.Provider value={member ? controls : null}>
     <Suspense fallback={null}><PlaybackHistoryObserver navigation={navigation}/></Suspense>
     {children}
     {member && <RetainedLibrary surface={librarySurface} slot={librarySlot?.element ?? null} visible={pullTracking || Boolean(minimizing)}
@@ -282,5 +283,5 @@ function MemberPlaybackProvider({children, labels, member}: Props & {member: str
         </nav>}
       </>}
     </PlaybackHost>}
-  </Context.Provider>;
+  </Context.Provider></DiscussionSession.Provider>;
 }

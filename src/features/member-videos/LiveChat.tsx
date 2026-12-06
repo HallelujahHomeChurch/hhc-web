@@ -1,11 +1,12 @@
 'use client';
 
-import {useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {useContext,useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {LiveChatFrame, LiveChatMessageRow} from '@hallelujahhomechurch/ui/player';
 import '@hallelujahhomechurch/ui/player.css';
 import type {createMemberVideoApi} from './api';
 import styles from './LiveChat.module.css';
 import {chatLabels} from './chat-labels';
+import {DiscussionSession,useDraft} from './discussion-session';
 import {useDiscussionViewport} from './use-discussion-viewport';
 import {CommentAvatar} from './CommentAvatar';
 
@@ -86,7 +87,8 @@ export function LiveChat({
   const [retrying, setRetrying] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [frozen, setFrozen] = useState<Message[] | null>(null);
-  const [draft, setDraft] = useState('');
+  const session=useContext(DiscussionSession);
+  const [draft,setDraft]=useDraft('live:'+room);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [times, setTimes] = useState(false);
@@ -94,7 +96,7 @@ export function LiveChat({
   const following = useRef(true);
   const list = useRef<HTMLDivElement>(null);
   const sendController = useRef<AbortController | null>(null);
-  const lastAttempt = useRef<{text: string; key: string} | null>(null);
+  const lastAttempt = useRef<{text: string; key: string} | null>(session?.attempts.get('live:'+room)??null);
   const probeDone = useRef(false);
 
   useEffect(() => () => sendController.current?.abort(), []);
@@ -161,7 +163,7 @@ export function LiveChat({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [api, room, open, terminal, visible]);
+  }, [api, room, open, terminal, visible,setDraft]);
 
   useLayoutEffect(() => {
     if (open && following.current && list.current) list.current.scrollTop = list.current.scrollHeight;
@@ -189,6 +191,7 @@ export function LiveChat({
     const attempt =
       lastAttempt.current?.text === text ? lastAttempt.current : {text, key: crypto.randomUUID()};
     lastAttempt.current = attempt;
+    session?.attempts.set('live:'+room,attempt);
     const ctrl = new AbortController();
     sendController.current = ctrl;
     setSending(true);
@@ -198,6 +201,7 @@ export function LiveChat({
       if (ctrl.signal.aborted) return;
       if (res.ok) {
         setDraft('');
+        session?.attempts.delete('live:'+room);
         lastAttempt.current = null;
       } else {
         setError(res.status === 429 ? t.limited : res.status === 403 ? t.muted : t.failed);
@@ -210,7 +214,18 @@ export function LiveChat({
     }
   }
 
-  useDiscussionViewport(list, Boolean(open && available && !terminal));
+  useDiscussionViewport(list, Boolean(open && available && !terminal),mini=>{
+    if(mini&&!following.current)session?.panels.set('live:'+room,{scroll:list.current?.scrollTop??0,anchor:frozen?.at(-1)?.id});
+    setOpen(false);
+  });
+  useLayoutEffect(()=>{
+    const saved=session?.panels.get('live:'+room);
+    if(!saved||!list.current||!messages.length)return;
+    if(saved.anchor && !messages.some(message=>message.id===saved.anchor) && messages.length<300)return;
+    session?.panels.delete('live:'+room);
+    following.current=false;
+    list.current.scrollTop=saved.scroll;
+  },[room,session,messages]);
   if (!available || terminal) return null;
 
   const latestMessage = messages.at(-1);

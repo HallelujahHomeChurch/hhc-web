@@ -1,3 +1,4 @@
+import {createDiscussionSession,DiscussionSession} from './discussion-session';
 import {beforeEach,it,expect,vi} from 'vitest';
 import {render,screen,fireEvent,waitFor,act,within} from '@testing-library/react';
 import {VideoComments} from './VideoComments';
@@ -314,4 +315,39 @@ it('does not treat hasChildren as a replacement for a nonroot direct count',asyn
  const api=fixture();api.comments.mockImplementation(async(_id,options)=>({items:options.parentId?[{...reply,directChildCount:undefined,hasChildren:true}]:[root]}));
  render(<VideoComments api={api as unknown as ReturnType<typeof createMemberVideoApi>} id="r" locale="en" enabled onChanged={()=>{}}/>);
  fireEvent.click(await screen.findByRole('button',{name:'1 Replies'}));await screen.findByRole('button',{name:'Retry'});expect(screen.queryByText('Reply text')).toBeNull();
+});
+
+it('dismisses the discussion when the player commits to mini',async()=>{
+ mobile=true;
+ render(<div data-video-watch><div/><VideoComments api={fixture() as unknown as ReturnType<typeof createMemberVideoApi>} id="r" locale="en" enabled onChanged={()=>{}}/></div>);
+ fireEvent.click(document.querySelector('button')!);
+ const panel=await screen.findByRole('dialog');
+ fireEvent(panel.closest('[data-video-watch]')!,new Event('hhc:minimize'));
+ expect(panel.hasAttribute('open')).toBe(false);
+});
+
+it('restores an unsent draft after mini only within the same account and recording',async()=>{
+ mobile=true;
+ const session=createDiscussionSession();
+ const api=fixture();
+ const mount=(owner:typeof session,id:string)=>render(<DiscussionSession.Provider value={owner}>
+  <div data-video-watch><div/><VideoComments api={api as unknown as ReturnType<typeof createMemberVideoApi>} id={id} locale="en" enabled count={2} onChanged={()=>{}}/></div>
+ </DiscussionSession.Provider>);
+ const first=mount(session,'r');
+ fireEvent.click(screen.getByRole('button',{name:/2 Comments/}));
+ const field=screen.getByPlaceholderText('Add a comment');
+ fireEvent.change(field,{target:{value:'Draft'}});
+ fireEvent(field.closest('[data-video-watch]')!,new Event('hhc:minimize'));
+ first.unmount();
+ const restored=mount(session,'r');
+ expect(await screen.findByRole('dialog')).toBeVisible();
+ expect(screen.getByPlaceholderText('Add a comment')).toHaveValue('Draft');
+ expect(document.activeElement).not.toBe(screen.getByPlaceholderText('Add a comment'));
+ restored.unmount();
+ for(const [owner,id] of [[session,'other'],[createDiscussionSession(),'r']] as const){
+   const next=mount(owner,id);
+   fireEvent.click(screen.getByRole('button',{name:/2 Comments/}));
+   expect(screen.getByPlaceholderText('Add a comment')).toHaveValue('');
+   next.unmount();
+ }
 });
