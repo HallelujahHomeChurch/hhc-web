@@ -1,4 +1,6 @@
 'use client';
+import {useContext} from 'react';
+import {DiscussionSession} from './discussion-session';
 import {videoWatchPath} from './share';
 import {useEffect, useEffectEvent, useRef, useState, type ReactNode} from 'react';
 import {Share2, ThumbsUp} from 'lucide-react';
@@ -54,6 +56,7 @@ export function VideoInteractions({
   const t = videoLabels(locale);
   const mobile = useMediaQuery('(max-width:767px)');
   const channel = channelName ?? t.channelName;
+  const session=useContext(DiscussionSession);
   const [summary, setSummary] = useState<RecordingInteractionSummary | null>(null);
   const [metrics, setMetrics] = useState<RecordingMemberMetrics | null>(null);
   const [error, setError] = useState(false);
@@ -77,6 +80,7 @@ export function VideoInteractions({
         api.interactions(id, abort.signal).then(
           (value) => {
             if (abort.signal.aborted || version !== likeVersion.current || desired.current !== null) return;
+            session?.likes.set(id,value.liked);
             setSummary(value);
             setError(false);
             setDisabled(false);
@@ -115,7 +119,7 @@ export function VideoInteractions({
       abort.abort();
       window.clearTimeout(timer);
     };
-  }, [api, id, revision]);
+  }, [api, id, revision,session]);
 
   const like = async () => {
     if (!summary || busy) return;
@@ -124,7 +128,9 @@ export function VideoInteractions({
     likeVersion.current++;
     desired.current ??= !summary.liked;
     try {
-      setSummary(await api.setLike(id, {liked: desired.current}));
+      const result=await api.setLike(id, {liked: desired.current});
+      session?.likes.set(id,result.liked);
+      setSummary(result);
       desired.current = null;
     } catch {
       setError(true);
@@ -142,7 +148,7 @@ export function VideoInteractions({
     <div className={styles.informationGroup} data-information-group>
       <VideoInformation description={description} date={date} dateKind={dateKind} metrics={metrics}
         loadingMetrics={metricsPending} locale={locale} live={liveMetrics ?? live}
-        mobileSummary={mobile ? {channel} : undefined}/>
+        mobileSummary={mobile ? {channel,likes:disabled?undefined:summary?.likes} : undefined}/>
       {children}
     </div>
   );
@@ -161,13 +167,13 @@ export function VideoInteractions({
           <>
             {!disabled ? (
               <MediaActionPill disabled={!summary || busy} pressed={summary?.liked ?? false} onClick={() => void like()}>
-                <ThumbsUp size={18} aria-hidden="true" />
-                {summary ? <span>{new Intl.NumberFormat(locale).format(summary.likes)}</span> : !mobile && t.like}
+                <ThumbsUp size={mobile?22:18} aria-hidden="true" />
+                {!mobile && (summary ? <span>{new Intl.NumberFormat(locale).format(summary.likes)}</span> : t.like)}
                 <span className="sr-only">{t.like}</span>
               </MediaActionPill>
             ) : null}
             <MediaActionPill onClick={() => void share()}>
-              <Share2 size={18} aria-hidden="true" />
+              <Share2 size={mobile?22:18} aria-hidden="true" />
               <span className={mobile ? 'sr-only' : undefined}>{t.share}</span>
             </MediaActionPill>
           </>

@@ -37,7 +37,7 @@ export function useScrollChrome({root, blocked = false, resetKey, watchPlayback 
     let playingWatch: Element | null = null;
     const playing = (event: Event) => {
       const video = event.target;
-      const watch = video instanceof HTMLVideoElement && video.closest('[data-vod-watch]');
+      const watch = video instanceof HTMLVideoElement && video.closest('[data-video-watch],[data-vod-watch]');
       if (!watch || playingWatch === watch || !window.matchMedia('(max-width:767px)').matches) return;
       playingWatch = watch;
       if (!isBlocked()) {
@@ -48,7 +48,7 @@ export function useScrollChrome({root, blocked = false, resetKey, watchPlayback 
     // At the document top a downward finger swipe cannot produce a scroll event.
     let touchStartY: number | undefined;
     const startTouch = (event: TouchEvent) => {
-      touchStartY = playingWatch && position() === 0 && event.touches.length === 1 &&
+      touchStartY = playingWatch && !(event.target instanceof Node && playingWatch.firstElementChild?.contains(event.target)) && position() === 0 && event.touches.length === 1 &&
         !playingWatch.hasAttribute('data-discussion-open') ? event.touches[0].clientY : undefined;
     };
     const moveTouch = (event: TouchEvent) => {

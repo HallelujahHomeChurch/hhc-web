@@ -7,6 +7,7 @@ import type {RecordingComment} from '@hallelujahhomechurch/hhc-web-client';
 import type {createMemberVideoApi} from './api';
 import {useAccountAuth} from '@/components/layout/AccountControl';
 import {prepareCommentAvatars} from './comment-avatar-cache';
+import {DiscussionSession,useDraft} from './discussion-session';
 import {useDiscussionViewport} from './use-discussion-viewport';
 import {CommentAvatar, type CommentProfile} from './CommentAvatar';
 import {videoLabels, type VideoLabels as Labels} from './video-labels';
@@ -18,6 +19,8 @@ import styles from './VideoComments.module.css';
 type Api = ReturnType<typeof createMemberVideoApi>;
 type CommentOptions = NonNullable<Parameters<Api['comments']>[1]>;
 type Presentation = {
+ reading:{order:'top'|'newest';counts:Map<string,number>};
+ setReadingOrder:(order:'top'|'newest')=>void;
  deferBlur: (action: () => void) => void;
  readComments: (options: CommentOptions) => ReturnType<Api['comments']>;
  mobile: boolean; thread: string | null; composer: string | null; viewer: CommentProfile;
@@ -30,7 +33,11 @@ const PresentationContext = createContext<Presentation>(null!);
 export function VideoComments({api,id,locale,count,enabled,onChanged,recommendations}:{recommendations?:ReactNode;api:Api;id:string;locale:string;count?:number;enabled:boolean;onChanged:()=>void}) {
  const t=videoLabels(locale), auth=useAccountAuth();
  const dialog=useRef<HTMLDialogElement>(null), trigger=useRef<HTMLButtonElement>(null), scrollRef=useRef<HTMLDivElement>(null);
- const positions=useRef(new Map<string|null,number>());
+ const session=useContext(DiscussionSession);
+ const [saved]=useState(()=>session?.panels.get('vod:'+id));
+ const [reading,setReading]=useState(()=>({order:saved?.order??'top',counts:saved?.counts??new Map<string,number>()}));
+ const positions=useRef(new Map<string|null,number>(saved?[[saved.thread??null,saved.scroll]]:[]));
+ useEffect(()=>{session?.panels.delete('vod:'+id);},[session,id]);
  const pointerActive=useRef(false),deferredBlur=useRef<(() => void)[]>([]),pointerTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
  const deferBlur=useCallback((action:()=>void)=>{if(pointerActive.current)deferredBlur.current.push(action);else action();},[]);
  useEffect(()=>{
@@ -44,7 +51,17 @@ export function VideoComments({api,id,locale,count,enabled,onChanged,recommendat
   const result=readTail.current.then(()=>{options.signal?.throwIfAborted();return api.comments(id,options);});
   readTail.current=result.catch(()=>undefined);return result;
  },[api,id]);
- const [mobile,setMobile]=useState(false),[open,setOpen]=useState(false),[thread,setThread]=useState<string|null>(null),[composer,setComposer]=useState<string|null>(null);
+ const [mobile,setMobile]=useState(false),[open,setOpen]=useState(Boolean(saved)),[thread,setThread]=useState<string|null>(saved?.thread??null),[composer,setComposer]=useState<string|null>(saved?.composer??null);
+ useLayoutEffect(()=>{
+  const node=scrollRef.current;
+  if(!saved?.scroll||!node||!mobile||!open||thread!==(saved.thread??null))return;
+  const restore=()=>{node.scrollTop=saved.scroll;if(node.scrollTop>=saved.scroll-1)observer.disconnect();};
+  const observer=new MutationObserver(restore);
+  observer.observe(node,{childList:true,subtree:true});
+  node.addEventListener('touchstart',stop,{once:true});
+  function stop(){observer.disconnect();}
+  return ()=>{observer.disconnect();node.removeEventListener('touchstart',stop);};
+ },[saved,mobile,open,thread]);
  const setScrollNode=useCallback((node:HTMLDivElement|null)=>{scrollRef.current=node;},[]);
  const [rootRevision,setRootRevision]=useState(0),[preview,setPreview]=useState<RecordingComment>(),[composerHeight,setComposerHeight]=useState(64);
  const user=auth.status==='authenticated'?auth.session?.user:undefined;
@@ -53,7 +70,11 @@ export function VideoComments({api,id,locale,count,enabled,onChanged,recommendat
  const showThread=useCallback((next:string|null)=>{positions.current.set(thread,scrollRef.current?.scrollTop??0);setThread(next);setComposer(next);},[thread]);
  const close=useCallback(()=>{positions.current.set(thread,scrollRef.current?.scrollTop??0);setOpen(false);trigger.current?.focus({preventScroll:true});},[thread]);
  useLayoutEffect(()=>{if(scrollRef.current)scrollRef.current.scrollTop=positions.current.get(thread)??0;},[thread,open,mobile]);
- useDiscussionViewport(dialog, mobile && open);
+ useDiscussionViewport(dialog, mobile && open,mini=>{
+   if(!mini){close();return;}
+   session?.panels.set('vod:'+id,{scroll:scrollRef.current?.scrollTop??0,thread,composer,...reading});
+   setOpen(false);
+ });
  useEffect(()=>{
   const node=dialog.current;if(!node)return;
   node.toggleAttribute('open',!mobile||open);
@@ -63,7 +84,7 @@ export function VideoComments({api,id,locale,count,enabled,onChanged,recommendat
   return()=>{document.body.style.overflow=overflow;};
  },[mobile,open]);
  const heading=`${count===undefined?'—':new Intl.NumberFormat(locale).format(count)} ${t.comments}`;
- const presentation={deferBlur,readComments,mobile,thread,composer,viewer,setScrollNode,showThread,selectComposer:setComposer,close,measureComposer:setComposerHeight};
+ const presentation={reading,setReadingOrder:(order:'top'|'newest')=>setReading(previous=>({...previous,order})),deferBlur,readComments,mobile,thread,composer,viewer,setScrollNode,showThread,selectComposer:setComposer,close,measureComposer:setComposerHeight};
  return <PresentationContext.Provider value={presentation}>
   <MediaTeaserCard buttonRef={trigger} className={styles.mobileEntry} title={heading} ariaExpanded={open} avatar={preview && <CommentAvatar comment={preview} size="preview"/>} previewText={preview?.text||(enabled?(count===0?t.firstComment:t.add):t.closed)} onClick={()=>setOpen(true)}/>
   {recommendations}
@@ -79,19 +100,28 @@ function CommentComposer({api,id,t,parent,replyTo,active=true,focusOnOpen=true,o
  const presentation=useContext(PresentationContext);
  const {mobile,measureComposer}=presentation;
 
- const [text,setText]=useState(''),[focused,setFocused]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(false),[uncertain,setUncertain]=useState(false);
+ const session=useContext(DiscussionSession);
+ const draftKey='vod:'+id+':'+(replyTo?.id??'root');
+ const [text,setText]=useDraft(draftKey),[focused,setFocused]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(false),[uncertain,setUncertain]=useState(false);
  const textarea=useRef<HTMLTextAreaElement>(null),form=useRef<HTMLFormElement>(null);
  const intent=useRef<{clientMutationId:string;parentId?:string;replyToId?:string;text:string}|null>(null);
- useLayoutEffect(()=>{const field=textarea.current;if(!active||!field)return;field.style.height='auto';field.style.height=`${Math.min(field.scrollHeight||20,160)}px`;if(mobile)measureComposer(Math.max(64,form.current?.getBoundingClientRect().height??64));},[text,focused,active,mobile,measureComposer]);
+ useLayoutEffect(()=>{const field=textarea.current;if(!active||!field)return;field.style.height='auto';field.style.height=`${Math.min(field.scrollHeight||20,mobile?88:160)}px`;if(mobile)measureComposer(Math.max(64,form.current?.getBoundingClientRect().height??64));},[text,focused,active,mobile,measureComposer]);
  useLayoutEffect(()=>{if(parent&&active&&focusOnOpen)textarea.current?.focus({preventScroll:true});},[parent,active,focusOnOpen]);
  const send=async()=>{
   if(busy||!text.trim())return;setBusy(true);setError(false);
-  const input=intent.current??{clientMutationId:crypto.randomUUID(),parentId:parent,replyToId:replyTo?.id,text};intent.current=input;setUncertain(true);
-  try{await api.createComment(id,input);intent.current=null;setUncertain(false);setText('');setFocused(false);onDone();}
+  const saved=session?.attempts.get(draftKey);
+  const input=intent.current??{clientMutationId:saved?.text===text?saved.key:crypto.randomUUID(),parentId:parent,replyToId:replyTo?.id,text};
+  session?.attempts.set(draftKey,{text,key:input.clientMutationId});
+  intent.current=input;setUncertain(true);
+  try{await api.createComment(id,input);intent.current=null;setUncertain(false);
+  if(!session||session.attempts.get(draftKey)?.key===input.clientMutationId){
+   session?.attempts.delete(draftKey);
+   if(!session||session.drafts.get(draftKey)===input.text)setText('');
+  }setFocused(false);onDone();}
   catch(e){if((e as {status?:number}).status&&[400,403,404,409].includes((e as {status:number}).status)){intent.current=null;setUncertain(false);}setError(true);}
   finally{setBusy(false);}
  };
- const cancel=()=>{setText('');setFocused(false);onCancel?.();};
+ const cancel=()=>{session?.attempts.delete(draftKey);setText('');setFocused(false);onCancel?.();};
  const engaged=focused||Boolean(text)||Boolean(parent);
  return <form ref={form} className={`${styles.composer} ${parent?styles.replyComposer:''}`} hidden={!active} data-engaged={engaged} data-editing={focused} onFocus={()=>setFocused(true)} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))presentation.deferBlur(()=>{if(!form.current?.contains(document.activeElement))setFocused(false);});}} onSubmit={e=>{e.preventDefault();void send();}}>
   <span><CommentAvatar comment={presentation.viewer} size={parent?'reply':'composer'}/></span>
@@ -117,7 +147,7 @@ function checkThreadPage(items:RecordingComment[],parent:string|undefined,ancest
 
 function CommentList({api,id,t,locale,parent,ancestors=[],enabled,revision,heading,onCountChanged,onPreview,children}:{api:Api;id:string;t:Labels;locale:string;parent?:string;ancestors?:string[];enabled:boolean;revision:number;heading?:string;onCountChanged?:()=>void;onPreview?:(comment:RecordingComment|undefined)=>void;children?:ReactNode}) {
  const {setScrollNode,readComments,...presentation}=useContext(PresentationContext);
- const [items,setItems]=useState<RecordingComment[]>([]),[cursor,setCursor]=useState<string>(),[order,setOrder]=useState<'top'|'newest'>('top'),[error,setError]=useState(false),[loading,setLoading]=useState(true),[refresh,setRefresh]=useState(0);
+ const [items,setItems]=useState<RecordingComment[]>([]),[cursor,setCursor]=useState<string>(),[order,setOrder]=useState<'top'|'newest'>(presentation.reading.order),[error,setError]=useState(false),[loading,setLoading]=useState(true),[refresh,setRefresh]=useState(0);
  const request=useRef<AbortController|null>(null),[failedCursor,setFailedCursor]=useState<string>(),[expired,setExpired]=useState(false),[limited,setLimited]=useState(false);
  const ancestry=ancestors.join(':');
  const load=useCallback((next?:string,fresh=false,retain?:number)=>{
@@ -135,7 +165,11 @@ function CommentList({api,id,t,locale,parent,ancestors=[],enabled,revision,headi
    setItems(old=>next&&retain===undefined?[...old,...prepared.filter(item=>!old.some(v=>v.id===item.id))]:prepared);setCursor(page.nextCursor);if(!next)onPreview?.(prepared.find(item=>!item.deleted&&!item.hidden));setError(false);setExpired(false);setLimited(false);
   }).catch(error=>{if(!controller.signal.aborted){setError(true);setLimited(error?.code==='recording_comment_thread_too_large');setExpired(error?.code==='recording_comment_cursor_expired'||error?.status===400);setFailedCursor(next);}}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
  },[readComments,parent,order,onPreview,ancestry]);
- useEffect(()=>{void load();return()=>request.current?.abort();},[load]);
+ const {reading}=presentation;
+ useLayoutEffect(()=>{
+  if(items.length)reading.counts.set(parent??'',items.length);
+ },[reading,order,parent,items]);
+ useEffect(()=>{void load(undefined,false,reading.counts.get(parent??''));return()=>request.current?.abort();},[load,reading,parent]);
  const previousRevision=useRef(revision);
  useEffect(()=>{
   if(!refresh&&previousRevision.current===revision)return;
@@ -154,9 +188,9 @@ function CommentList({api,id,t,locale,parent,ancestors=[],enabled,revision,headi
   {cursor&&!limited?<button className={styles.loadMore} type="button" disabled={loading} onClick={()=>{setLoading(true);void load(cursor);}}>{t.load}</button>:null}
  </div>;
  if(parent)return list;
- const changeOrder=(next:string)=>{if((next==='top'||next==='newest')&&next!==order){setLoading(true);setOrder(next);}};
+ const changeOrder=(next:string)=>{if((next==='top'||next==='newest')&&next!==order){setLoading(true);reading.counts.clear();presentation.setReadingOrder(next);setOrder(next);}};
  return <div className={styles.discussion}>
-  <header className={styles.heading}>
+  <header data-discussion-handle className={styles.heading}>
    {presentation.mobile&&presentation.thread?<button className={styles.back} type="button" aria-label={t.back} onClick={()=>presentation.showThread(null)}><ArrowLeft aria-hidden="true"/></button>:null}
    <h3>{presentation.mobile&&presentation.thread?t.reply:heading}</h3>
    <span className={styles.desktopSort}><Menu label={t.sort} items={[{id:'top',label:t.top,isSelected:order==='top'},{id:'newest',label:t.newest,isSelected:order==='newest'}]} onAction={changeOrder} trigger={<Button className={styles.sortButton} variant="ghost"><ArrowDownWideNarrow size={24} aria-hidden="true"/>{t.sort}</Button>}/></span>
@@ -173,7 +207,7 @@ function CommentItem({api,id,t,locale,comment,ancestors,enabled,onChanged}:{api:
  const [reaction,setReaction]=useState(comment.reaction??null),[likes,setLikes]=useState(comment.likes??0),[reactionBusy,setReactionBusy]=useState(false),[expanded,setExpanded]=useState(false);
  const desiredReaction=useRef<{reaction:'like'|'dislike'|null}|null>(null);
  useEffect(()=>{if(desiredReaction.current)return;setReaction(comment.reaction??null);setLikes(comment.likes??0);},[comment]);
- const [mode,setMode]=useState<'none'|'edit'|'reply'|'report'|'delete'>('none'),[text,setText]=useState(comment.text),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(false),[replies,setReplies]=useState(false),[loaded,setLoaded]=useState(false),[replyRevision,setReplyRevision]=useState(0),[reported,setReported]=useState(false);
+ const [mode,setMode]=useState<'none'|'edit'|'reply'|'report'|'delete'>('none'),[text,setText]=useState(comment.text),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(false),[replies,setReplies]=useState(presentation.thread===comment.id),[loaded,setLoaded]=useState(presentation.thread===comment.id),[replyRevision,setReplyRevision]=useState(0),[reported,setReported]=useState(false);
  const attempted=useRef<{mode:string;text:string;revision:number}|null>(null);
  useEffect(()=>{const prior=attempted.current;if(!prior||comment.revision===prior.revision)return;if(prior.mode==='edit'&&comment.text===prior.text||prior.mode==='delete'&&comment.deleted){setMode('none');setError(false);}attempted.current=null;},[comment.revision,comment.text,comment.deleted]);
  const react=async(value:'like'|'dislike')=>{
@@ -203,7 +237,7 @@ function CommentItem({api,id,t,locale,comment,ancestors,enabled,onChanged}:{api:
      </div>
     </>:null}
     {error&&mode==='none'?<p role="alert">{t.error}<button type="button" onClick={()=>desiredReaction.current?void react(desiredReaction.current.reaction??'like'):onChanged()}>{t.retry}</button></p>:null}
-    {(mode==='reply'||isRoot&&loaded)&&!removed?<CommentComposer api={api} id={id} t={t} parent={root} replyTo={comment} focusOnOpen={mode==='reply'} active={presentation.mobile?presentation.composer===comment.id&&presentation.thread===root:mode==='reply'} onCancel={()=>{setMode('none');presentation.selectComposer(presentation.thread);}} onDone={()=>{setMode('none');presentation.selectComposer(current=>current===comment.id?root:current);setReplies(true);setLoaded(true);setReplyRevision(v=>v+1);onChanged();}}/>:null}
+    {(mode==='reply'||isRoot&&loaded||presentation.composer===comment.id)&&!removed?<CommentComposer api={api} id={id} t={t} parent={root} replyTo={comment} focusOnOpen={mode==='reply'} active={presentation.mobile?presentation.composer===comment.id&&presentation.thread===root:mode==='reply'} onCancel={()=>{setMode('none');presentation.selectComposer(presentation.thread);}} onDone={()=>{setMode('none');presentation.selectComposer(current=>current===comment.id?root:current);setReplies(true);setLoaded(true);setReplyRevision(v=>v+1);onChanged();}}/>:null}
     {['edit','report','delete'].includes(mode)&&!removed?<form className={styles.editForm} onSubmit={e=>{e.preventDefault();void action();}}>{mode==='delete'?<p>{t.confirm}</p>:<label>{mode==='edit'?t.edit:t.reason}<textarea disabled={busy} maxLength={mode==='edit'?2000:500} value={mode==='edit'?text:reason} onChange={e=>mode==='edit'?setText(e.target.value):setReason(e.target.value)}/></label>}<div className={styles.composerActions}><button type="button" disabled={busy} onClick={()=>setMode('none')}>{t.cancel}</button><button className={mode==='edit'?styles.submit:undefined} type="submit" disabled={busy||mode==='edit'&&!text.trim()||mode==='report'&&!reason.trim()}>{mode==='delete'?t.remove:mode==='report'?t.report:t.save}</button></div>{error?<p role="alert">{t.error}</p>:null}</form>:null}
    </div>
    {!removed?<details className={styles.more}><summary aria-label={t.actions}><MoreVertical size={20}/></summary><div>{comment.mine?<><button type="button" onClick={()=>{setText(comment.text);setMode('edit');}}>{t.edit}</button><button type="button" onClick={()=>setMode('delete')}>{t.remove}</button></>:<button type="button" disabled={reported} onClick={()=>setMode('report')}>{reported?t.reported:t.report}</button>}</div></details>:null}

@@ -3,6 +3,7 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import Link from 'next/link';
 import {LoadMoreTrigger} from '@hallelujahhomechurch/ui';
+import {CardActions} from './MobileCard';
 import {MediaCard} from '@hallelujahhomechurch/ui/player';
 import '@hallelujahhomechurch/ui/player.css';
 import type {RecordingWatchView} from '@hallelujahhomechurch/hhc-web-client';
@@ -15,6 +16,7 @@ import {videoWatchPath} from './share';
 import {videoLabels} from './video-labels';
 
 export function UpcomingBroadcasts({
+  mobileCard,
   onSourceItems,
   onNavigate,
   active = true,
@@ -31,6 +33,7 @@ export function UpcomingBroadcasts({
   loadMoreLabel = 'Load more',
   onPresenceChange,
 }: {
+  mobileCard?:boolean;
   onSourceItems?: (items: import('./PlaybackProvider').SourceItem[]) => void;
   onNavigate?: (href: string) => void;
   active?: boolean;
@@ -182,6 +185,8 @@ export function UpcomingBroadcasts({
         const href = videoWatchPath(locale, item.recordingId, item.publicId);
         return (
           <MediaCard
+            className={mobileCard?(variant==='grid'?styles.homeItem:styles.watchItem):undefined}
+            action={mobileCard?<CardActions home={false} item={{id:item.recordingId,publicId:item.publicId,title:item.title}} locale={locale} save={api.setLike}/>:undefined}
             key={item.recordingId}
             variant={variant}
             thumbnail={
@@ -213,8 +218,8 @@ export function UpcomingBroadcasts({
                 {item.title}
               </Link>
             }
-            meta={
-              item.scheduledAt ? (
+            meta={<>{mobileCard&&variant!=='grid'&&<span>{resolvedChannelName}</span>}
+              {item.scheduledAt ? (
                 <time dateTime={item.scheduledAt}>
                   {new Intl.DateTimeFormat(locale, {
                     dateStyle: 'medium',
@@ -222,7 +227,7 @@ export function UpcomingBroadcasts({
                     timeZone: 'Asia/Taipei',
                   }).format(new Date(item.scheduledAt))}
                 </time>
-              ) : null
+              ) : null}</>
             }
           />
         );
