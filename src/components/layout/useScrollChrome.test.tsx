@@ -16,7 +16,7 @@ it('hides on downward scroll, reveals upward, and ignores programmatic reader ju
   unmount(); vi.restoreAllMocks();
 });
 
-it('collapses on first mobile VOD playing and lets an upward scroll reveal chrome through subsequent playing events', () => {
+it('collapses on first mobile VOD playing and ignores short upward scrolls through subsequent playing events', () => {
   vi.stubGlobal('matchMedia', () => ({matches:true}));
   vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {callback(0); return 0;});
   const root = document.createElement('div');
@@ -33,6 +33,8 @@ it('collapses on first mobile VOD playing and lets an upward scroll reveal chrom
   expect(result.current.visible).toBe(false);
   act(() => {root.dispatchEvent(new Event('wheel')); root.scrollTop = 40; root.dispatchEvent(new Event('scroll'));});
   act(() => video.dispatchEvent(new Event('playing')));
+  expect(result.current.visible).toBe(false);
+  act(() => {root.scrollTop = 0; root.dispatchEvent(new Event('scroll'));});
   expect(result.current.visible).toBe(true);
   unmount();
   root.remove();

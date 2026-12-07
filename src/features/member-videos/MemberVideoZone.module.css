@@ -96,6 +96,7 @@
 }
 
 @media(max-width:767px) and (orientation:portrait) {
+  .watch .results {isolation:isolate;}
   /* The whole watch section contains the sticky player, including recommendations. */
   .watch .video {display:contents;}
   .watch .video > :first-child:not(:fullscreen):not([data-fullscreen="viewport"]) {position:var(--site-watch-position,sticky);top:var(--site-watch-offset,0px);z-index:1;margin-inline:0;transition:top 220ms cubic-bezier(.22,1,.36,1);}
@@ -192,6 +193,9 @@
  :global(body):has(.watch [data-discussion-open]) {overflow:hidden;}
  :global(body):has(.watch [data-discussion-open]) :global(.site-top-chrome) {visibility:hidden;}
  :global(body):has(.watch [data-discussion-open]) :global(.hhc-toast-region) {top:max(8px,env(safe-area-inset-top));bottom:auto;}
+ .watch .video[data-discussion-open]:has([data-comments-panel])::before {
+   content:"";display:block;grid-row:1;width:100%;aspect-ratio:16/9;
+ }
  .watch [data-discussion-open] {
    --player-strip:min(56.25vw, 50dvh);
    --sheet-top:calc(var(--discussion-top,0px) + var(--player-strip));
@@ -205,6 +209,10 @@
  .watch .video[data-discussion-open] :is([data-comments-panel],:global(.hhc-live-chat__panel),:global(.hhc-live-chat__panel[data-keyboard])) {
    position:fixed;inset:var(--sheet-top) 0 auto;width:100%;height:calc(var(--discussion-height,100dvh) - var(--player-strip));
    min-height:0;margin:0;z-index:52;background:var(--video-canvas);
+ }
+ .watch .video[data-writing]:has([data-comments-panel])>:first-child:not(:fullscreen):not([data-fullscreen="viewport"]) {
+   width:calc(var(--player-strip) * 16 / 9);margin-inline:auto;
+   box-shadow:0 0 0 100vw #000;clip-path:inset(0 -100vw);
  }
  .watch [data-writing]>:first-child::after,
  .watch [data-writing] :is([data-comments-panel],:global(.hhc-live-chat__panel))::after {
