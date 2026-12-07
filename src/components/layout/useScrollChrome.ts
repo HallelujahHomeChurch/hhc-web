@@ -25,10 +25,11 @@ export function useScrollChrome({root, blocked = false, resetKey, watchPlayback 
       frame = requestAnimationFrame(() => {
         const current = position(), delta = current - previous, next = Math.sign(delta);
         previous = current;
-        if (ignored.current || isBlocked()) {direction = 0; distance = 0; frame = 0; return;}
+        if (ignored.current || isBlocked() || playingWatch?.hasAttribute("data-discussion-open")) {direction = 0; distance = 0; frame = 0; return;}
         if (next && next !== direction) {direction = next; distance = 0;}
         distance += Math.abs(delta);
-        if (current <= 16 || distance >= 16) {
+        const threshold = playingWatch?.isConnected && direction < 0 ? 80 : 16;
+        if (current <= 16 || distance >= threshold) {
           setState({key: resetKey, visible: current <= 16 || direction < 0}); distance = 0;
         }
         frame = 0;

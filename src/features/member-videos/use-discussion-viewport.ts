@@ -10,6 +10,7 @@ export function useDiscussionViewport(
   useLayoutEffect(() => {
     const watch = anchor.current?.closest<HTMLElement>('[data-video-watch]');
     if (!watch || !open) return;
+    const savedY = anchor.current?.matches("[data-comments-panel]") ? window.scrollY : undefined;
     const viewport = window.visualViewport;
     let readingHeight = viewport?.height ?? window.innerHeight;
     let lastWidth = window.innerWidth;
@@ -103,6 +104,8 @@ export function useDiscussionViewport(
       watch.style.removeProperty('--discussion-top');
       watch.style.removeProperty('--discussion-reading-top');
       watch.style.removeProperty('--discussion-bottom');
+      if (savedY !== undefined && watch.isConnected && window.scrollY !== savedY)
+        window.scrollTo({top:savedY, behavior:'instant'});
     };
   }, [anchor, open]);
 }
