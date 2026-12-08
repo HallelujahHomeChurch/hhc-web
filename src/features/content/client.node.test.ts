@@ -1,7 +1,7 @@
 import {createServer} from 'node:http';
 import {createPatchedFetcher} from 'next/dist/server/lib/patch-fetch';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {publicContentClient} from './client';
+import {homeContentClient, publicContentClient} from './client';
 import {contentRequestObservation} from './request-diagnostics';
 
 const constructor = vi.hoisted(() => vi.fn());
@@ -21,6 +21,18 @@ function fetcher(fresh = false): typeof fetch {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); constructor.mockClear(); requestCache.clear(); });
 
 describe('public content transport', () => {
+  it('shares a four second deadline across homepage reads', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}')));
+    homeContentClient();
+    homeContentClient();
+    expect(constructor).toHaveBeenCalledOnce();
+    const read = constructor.mock.lastCall![0].fetcher;
+    await read('https://example.test/page');
+    await read('https://example.test/home');
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(4000);
+  });
+
   it.each(['headers', 'body'] as const)('keeps a later %s failure visible after a projection404 fallback', async stage => {
     const output = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const observation = contentRequestObservation(); observation.activate();

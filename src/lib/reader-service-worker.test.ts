@@ -4,9 +4,9 @@ import {expect, it, vi} from 'vitest';
 
 function worker() {
   const listeners = new Map<string, (event: unknown) => void>();
-  const cache = {match: vi.fn(), put: vi.fn().mockResolvedValue(undefined)};
+  const cache = {match: vi.fn().mockResolvedValue(undefined), put: vi.fn().mockResolvedValue(undefined)};
   const fetcher = vi.fn().mockRejectedValue(new TypeError('offline'));
-  vm.runInNewContext(readFileSync('public/sw.js', 'utf8'), {self: {location: {origin: 'https://www.alive.org.tw'}, addEventListener: (name: string, listener: (event: unknown) => void) => listeners.set(name, listener)}, URL, Promise, Request, Response, fetch: fetcher, caches: {open: async () => cache}});
+  vm.runInNewContext(readFileSync('public/sw.js', 'utf8'), {self: {location: {origin: 'https://www.alive.org.tw'}, addEventListener: (name: string, listener: (event: unknown) => void) => listeners.set(name, listener)}, AbortController, setTimeout, clearTimeout, URL, Promise, Request, Response, fetch: fetcher, caches: {open: async () => cache}});
   const request = async (url: string, options: RequestInit = {}, navigate = false) => {
     const req = new Request(`https://www.alive.org.tw${url}`, options);
     if (navigate) Object.defineProperty(req, 'mode', {value: 'navigate'});
@@ -18,9 +18,22 @@ function worker() {
 }
 it('keeps member requests and all Authorization-bearing requests outside Cache Storage', async () => {
   const w = worker();
-  await expect(w.request('/api/member/bulletins/online')).rejects.toThrow('offline');
-  await expect(w.request('/_next/static/chunk.js', {headers: {Authorization: 'Bearer test-only'}})).rejects.toThrow('offline');
+  await expect(w.request('/api/member/bulletins/online')).resolves.toBeUndefined();
+  await expect(w.request('/_next/static/chunk.js', {headers: {Authorization: 'Bearer test-only'}})).resolves.toBeUndefined();
+  expect(w.fetcher).not.toHaveBeenCalled();
   expect(w.cache.match).not.toHaveBeenCalled(); expect(w.cache.put).not.toHaveBeenCalled();
+});
+it('bounds a stalled home navigation and keeps the offline launch path', async () => {
+  vi.useFakeTimers();
+  try {
+    const w = worker();
+    w.fetcher.mockImplementation((_request, init) => new Promise((_, reject) => {
+      init?.signal.addEventListener('abort', () => reject(new Error('timeout')));
+    }));
+    const pending = w.request('/zh-Hant', {}, true);
+    await vi.advanceTimersByTimeAsync(12000);
+    expect((await pending)?.status).toBe(503);
+  } finally { vi.useRealTimers(); }
 });
 it('falls back only to the exact UI-locale no-content shell, never another bulletin HTML', async () => {
   const w = worker();
@@ -39,6 +52,13 @@ it('caches only public code responses without private/no-store headers', async (
   await w.request('/_next/static/chunk.js'); expect(w.cache.put).toHaveBeenCalledOnce();
   w.cache.put.mockClear(); w.fetcher.mockResolvedValueOnce(new Response('private', {headers: {'Cache-Control': 'private, no-store'}}));
   await w.request('/_next/static/other.js'); expect(w.cache.put).not.toHaveBeenCalled();
+});
+it('loads public scripts from the network when cache reads fail', async () => {
+  const w = worker();
+  w.cache.match.mockRejectedValueOnce(new Error('unavailable'));
+  w.fetcher.mockResolvedValueOnce(new Response('online code'));
+  expect(await (await w.request('/_next/static/chunk.js'))?.text()).toBe('online code');
+  expect(w.cache.put).not.toHaveBeenCalled();
 });
 it('does not break online code loading when browser cache storage is full', async () => {
   const w = worker();

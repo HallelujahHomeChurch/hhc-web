@@ -191,15 +191,21 @@ export function AccountControlProvider({
     const visible = () => {
       if (document.visibilityState === 'visible') retryOperationsAccess();
     };
-    window.addEventListener('focus', retryOperationsAccess);
-    window.addEventListener('pageshow', retryOperationsAccess);
+    const online = () => {
+      const current = authRuntime.getSnapshot();
+      if (current.status === 'unavailable' && current.error.status === 0) visible();
+    };
+    window.addEventListener('online', online);
+    window.addEventListener('focus', visible);
+    window.addEventListener('pageshow', visible);
     document.addEventListener('visibilitychange', visible);
     return () => {
-      window.removeEventListener('focus', retryOperationsAccess);
-      window.removeEventListener('pageshow', retryOperationsAccess);
+      window.removeEventListener('online', online);
+      window.removeEventListener('focus', visible);
+      window.removeEventListener('pageshow', visible);
       document.removeEventListener('visibilitychange', visible);
     };
-  }, [retryOperationsAccess]);
+  }, [authRuntime, retryOperationsAccess]);
   const logoutPending = useRef(false);
   const suppressPassiveSso = useRef(false);
   const [logoutBlocked, setLogoutBlocked] = useState(false);
@@ -251,8 +257,18 @@ export function AccountControlProvider({
         && previous?.subject === next.session.user.id ? previous : null);
       setAuth(next);
     });
-    void authRuntime.start();
-    return () => { unsubscribe(); authRuntime.dispose(); };
+    const start = () => {
+      if (document.visibilityState !== 'visible') return;
+      document.removeEventListener('visibilitychange', start);
+      void authRuntime.start();
+    };
+    document.addEventListener('visibilitychange', start);
+    start();
+    return () => {
+      document.removeEventListener('visibilitychange', start);
+      unsubscribe();
+      authRuntime.dispose();
+    };
   }, [authRuntime, presentation]);
 
   useEffect(() => {

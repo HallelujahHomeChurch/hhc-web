@@ -7,9 +7,10 @@ import {LocationSection} from '@/components/home/LocationSection';
 import {NewsSection} from '@/components/home/NewsSection';
 import {VideoSection} from '@/components/home/VideoSection';
 import {WeeklyCard} from '@/components/home/WeeklyCard';
-import {SiteFooterServer} from '@/components/layout/SiteFooterServer';
-import {SiteHeaderServer} from '@/components/layout/SiteHeaderServer';
+import {SiteFooter} from '@/components/layout/SiteFooter';
+import {SiteHeader} from '@/components/layout/SiteHeader';
 import {SectionCard} from '@/components/ui/SectionCard';
+import {homeContentClient} from '@/features/content/client';
 import {getHomeContent} from '@/features/home/api';
 import {getLocations} from '@/features/locations/api';
 import {getHomePage, PageNotFoundError} from '@/features/pages/api';
@@ -47,10 +48,10 @@ export default async function HomePage({params}: HomePageProps) {
   const locale = await getLocale(params);
   setRequestLocale(locale);
   const messages = getMessages(locale);
-  const [page, home, layout] = await Promise.all([homePage(locale), getHomeContent(locale), getSiteLayout(locale, undefined, {allowFallback: false})]);
+  const [page, home, layout] = await Promise.all([homePage(locale), getHomeContent(locale, homeContentClient()), getSiteLayout(locale, undefined, {allowFallback: false})]);
   const locations = page.template === 'home.v2'
     ? page.content.locations.toSorted((left, right) => left.sortOrder - right.sortOrder).map(({key, name, address, mapHref}) => ({id: key, name, address, mapHref}))
-    : await getLocations(locale);
+    : await getLocations(locale, homeContentClient());
   const content = page.template === 'home.v2' ? {
     heroTitle: page.content.heroTitle,
     heroSubtitle: page.content.heroSubtitle,
@@ -70,7 +71,7 @@ export default async function HomePage({params}: HomePageProps) {
 
   return (
     <>
-      <SiteHeaderServer locale={locale} pathname={`/${locale}`} />
+      <SiteHeader layout={layout} locale={locale} pathname={`/${locale}`} />
       <main data-cms-fallback={page.source === 'migration-fallback' ? 'home' : undefined}>
         <HomeHero locale={locale} title={content.heroTitle} subtitle={content.heroSubtitle} imageUrl={page.template === 'home.v2' ? page.content.bannerImageUrl : undefined} />
         <div className="relative z-[3] bg-[image:var(--hhc-page-gradient)] py-8 pb-11">
@@ -100,14 +101,14 @@ export default async function HomePage({params}: HomePageProps) {
           <LocationSection scheduleLink={{href: `/${locale}/meetings`, label: messages.meetings.title}} title={content.locationsTitle} mapLabel={content.mapLink} items={locations} />
         </div>
       </main>
-      <SiteFooterServer locale={locale} pathname={`/${locale}`} />
+      <SiteFooter layout={layout} locale={locale} pathname={`/${locale}`} />
     </>
   );
 }
 
 async function homePage(locale: Locale) {
   try {
-    return await getHomePage(locale);
+    return await getHomePage(locale, homeContentClient());
   } catch (error) {
     if (error instanceof PageNotFoundError) notFound();
     throw error;

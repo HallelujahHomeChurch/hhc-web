@@ -4,6 +4,7 @@ import {useEffect, useId, useRef, useState} from 'react';
 import {Bell, BellOff, LoaderCircle, X} from 'lucide-react';
 import {IconButton} from '@hallelujahhomechurch/ui';
 import type {Locale} from '@/i18n/locales';
+import {afterPageLoad, onRecovery, registerSiteWorker} from '@/lib/site-worker';
 import {getSharedPushConfig} from '@/lib/browser-bootstrap';
 import {useAccountAuth} from './AccountControl';
 import {isIOSDevice, isStandaloneWebApp} from '@/lib/pwa-capabilities';
@@ -210,10 +211,10 @@ async function reconcileSubscription(
   return anonymousCleanup ?? bindInstallationToAccount(account);
 }
 
-function capturePushError(error: unknown, operation: string, locale: Locale) {
+function capturePushError(error: unknown, operation: string, locale: Locale, phase?: string) {
   const aborted = (error !== null && typeof error === 'object' && 'name' in error && error.name === 'AbortError')
     || (typeof error === 'string' && error.startsWith('AbortError:'));
-  captureHandledError(error, {operation, ...(aborted ? {level: 'warning' as const} : {}), tags: {locale}});
+  captureHandledError(error, {operation, ...(aborted ? {level: 'warning' as const} : {}), tags: {locale, ...(phase ? {phase} : {})}});
 }
 
 export function WebPushControl({labels, locale, autoPrompt = false}: WebPushControlProps) {
@@ -228,16 +229,15 @@ export function WebPushControl({labels, locale, autoPrompt = false}: WebPushCont
 
   useEffect(() => {
     let active = true;
-    Promise.resolve().then(async () => {
+    const cancelLoad = afterPageLoad(async () => {
       if (!('serviceWorker' in navigator) || !('PushManager' in globalThis) || !('Notification' in globalThis)) {
         if (active) setState('unsupported');
         return;
       }
+      let phase = 'registration';
       try {
-        const [serviceWorker, config] = await Promise.all([
-          navigator.serviceWorker.register('/sw.js'),
-          getSharedPushConfig()
-        ]);
+        const serviceWorker = await registerSiteWorker();
+        if (!active) return;
         if (!serviceWorker?.pushManager
           || typeof serviceWorker.pushManager.getSubscription !== 'function'
           || typeof serviceWorker.pushManager.subscribe !== 'function') {
@@ -245,9 +245,14 @@ export function WebPushControl({labels, locale, autoPrompt = false}: WebPushCont
           if (active) setState('unsupported');
           return;
         }
+        phase = 'config';
+        const config = await getSharedPushConfig();
+        if (!active) return;
         registration.current = serviceWorker;
         vapidPublicKey.current = config.vapidPublicKey;
+        phase = 'subscription';
         const subscription = await serviceWorker.pushManager.getSubscription();
+        if (!active) return;
         if (subscription) {
           void reconcileSubscription(subscription, locale, account, () => active).then((synced) => {
             if (active) setBindingPending(!synced);
@@ -256,7 +261,7 @@ export function WebPushControl({labels, locale, autoPrompt = false}: WebPushCont
         if (active) setState(Notification.permission === 'denied' ? 'denied' : subscription ? 'on' : 'off');
       } catch (error) {
         if (active) {
-          capturePushError(error, 'push.setup', locale);
+          capturePushError(error, 'push.setup', locale, phase);
           setState('error');
         }
       }
@@ -264,8 +269,14 @@ export function WebPushControl({labels, locale, autoPrompt = false}: WebPushCont
 
     return () => {
       active = false;
+      cancelLoad();
     };
   }, [account, locale, setupAttempt]);
+
+  useEffect(() => {
+    if (state !== 'error' || setupAttempt !== 0 || registration.current) return;
+    return onRecovery(() => setSetupAttempt(1));
+  }, [state, setupAttempt]);
 
   useEffect(() => {
     if (!autoPrompt || state !== 'off' || Notification.permission !== 'default') return;

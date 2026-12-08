@@ -27,9 +27,15 @@ function cacheableCode(response) {
   return response.ok && response.type !== 'opaque' && !response.redirected && /\bpublic\b/i.test(policy) && !/\b(private|no-store)\b/i.test(policy);
 }
 async function codeResponse(request, required = false) {
-  const cache = await caches.open(readerCodeCache);
-  const cached = await cache.match(request.url);
-  if (cached) return cached;
+  let cache;
+  try {
+    cache = await caches.open(readerCodeCache);
+    const cached = await cache.match(request.url);
+    if (cached) return cached;
+  } catch (error) {
+    if (required) throw error;
+    return fetch(new Request(request, {credentials: 'omit'}));
+  }
   const response = await fetch(new Request(request, {credentials: 'omit'}));
   if (cacheableCode(response)) {
     try {await cache.put(request.url, response.clone());}
@@ -45,14 +51,24 @@ async function readerNavigation(request, locale) {
   }
 }
 async function offlineLaunch(request, preferredLocale) {
-  try {return await fetch(request);}
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  const cancel = () => controller.abort();
+  request.signal.addEventListener('abort', cancel, {once: true});
+  try {
+    if (request.signal.aborted) cancel();
+    return await fetch(request, {signal: controller.signal});
+  }
   catch {
-    const cache = await caches.open(readerCodeCache);
+    const cache = await caches.open(readerCodeCache).catch(() => null);
     const locales = [...new Set([preferredLocale, ...readerLocales].filter(Boolean))];
     for (const locale of locales) {
-      if (await cache.match(readerShell(locale))) return Response.redirect(`${self.location.origin}/${locale}/literature-ministry/offline`, 302);
+      if (await cache?.match(readerShell(locale)).catch(() => null)) return Response.redirect(`${self.location.origin}/${locale}/literature-ministry/offline`, 302);
     }
-    return new Response('Connect to open the website.', {status: 503, headers: {'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store'}});
+    return new Response(controller.signal.aborted ? 'Loading timed out. Please reload. 載入逾時，請重新整理。' : 'Connect to open the website.', {status: 503, headers: {'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store'}});
+  } finally {
+    clearTimeout(timeout);
+    request.signal.removeEventListener('abort', cancel);
   }
 }
 self.addEventListener('fetch', event => {
@@ -60,7 +76,7 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || request.headers.has('Authorization')) {
-    event.respondWith(fetch(request)); return;
+    return;
   }
   if (request.method !== 'GET') return;
   const route = url.pathname.match(readerRoute);

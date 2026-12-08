@@ -123,13 +123,24 @@ describe('WebPushControl', () => {
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/push-subscriptions/bind'))).toBe(false);
   });
 
+  it('shares registration and retries a failed startup once when connectivity returns', async () => {
+    const register = vi.mocked(navigator.serviceWorker.register);
+    register.mockRejectedValueOnce(new TypeError('cannot start'));
+    render(<><WebPushControl locale="en" labels={labels} /><WebPushControl locale="en" labels={labels} /></>);
+    await waitFor(() => expect(screen.getAllByRole('button', {name: labels.error})).toHaveLength(2));
+    expect(register).toHaveBeenCalledTimes(1);
+    act(() => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(screen.getAllByRole('button', {name: labels.enable})).toHaveLength(2));
+    expect(register).toHaveBeenCalledTimes(2);
+  });
+
   it('reports an initialization failure', async () => {
     vi.mocked(navigator.serviceWorker.register).mockRejectedValue(new Error('registration failed'));
 
     render(<WebPushControl locale="en" labels={labels} />);
 
     expect(await screen.findByRole('button', {name: labels.error})).toBeInTheDocument();
-    expect(captureHandledError).toHaveBeenCalledWith(expect.anything(), {operation: 'push.setup', tags: {locale: 'en'}});
+    expect(captureHandledError).toHaveBeenCalledWith(expect.anything(), {operation: 'push.setup', tags: {locale: 'en', phase: 'registration'}});
   });
 
   it.each([
@@ -144,7 +155,7 @@ describe('WebPushControl', () => {
 
     expect(await screen.findByRole('button', {name: labels.enable})).toBeInTheDocument();
     expect(captureHandledError).toHaveBeenCalledWith(error, {
-      operation: 'push.setup', level: 'warning', tags: {locale: 'en'}
+      operation: 'push.setup', level: 'warning', tags: {locale: 'en', phase: 'registration'}
     });
     expect(requestPermission).not.toHaveBeenCalled();
     expect(subscribe).not.toHaveBeenCalled();
@@ -162,7 +173,7 @@ describe('WebPushControl', () => {
     expect(requestPermission).not.toHaveBeenCalled();
     expect(subscribe).not.toHaveBeenCalled();
     expect(captureHandledError).toHaveBeenCalledWith(error, {
-      operation: 'push.setup', level: 'warning', tags: {locale: 'en'}
+      operation: 'push.setup', level: 'warning', tags: {locale: 'en', phase: 'subscription'}
     });
   });
 
