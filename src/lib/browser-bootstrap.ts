@@ -2,6 +2,7 @@
 
 import {createAccountSessionClient, type AccountSessionClient} from '@hallelujahhomechurch/account-client';
 import {accountSessionBaseUrlForBrowser} from './account-origin';
+import {resetSiteWorker} from './site-worker';
 import {observeAccountFetch} from './account-observability';
 
 export type PushConfig = {vapidPublicKey: string};
@@ -10,6 +11,7 @@ let accountSessionClient: AccountSessionClient | undefined;
 let pushConfigRequest: Promise<PushConfig> | undefined;
 
 export function resetBrowserBootstrap() {
+  resetSiteWorker();
   accountSessionClient = undefined;
   pushConfigRequest = undefined;
 }

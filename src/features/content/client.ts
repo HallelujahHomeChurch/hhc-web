@@ -1,4 +1,5 @@
 import {createHhcWebClient} from '@hallelujahhomechurch/hhc-web-client';
+import {cache} from 'react';
 import {startSpan} from '@sentry/nextjs';
 import {publicContentBaseUrl} from './config';
 import {contentRequestObservation} from './request-diagnostics';
@@ -9,7 +10,7 @@ import {contentRequestObservation} from './request-diagnostics';
 // incident, and holding it longer only queues render work on a 0.5 vCPU replica.
 const contentTimeoutMs = 10_000;
 
-function contentFetch(fresh: boolean): typeof fetch {
+function contentFetch(fresh: boolean, timeoutMs = contentTimeoutMs): typeof fetch {
   // One resolution may try a legacy projection; it shares the original budget.
   let deadline: AbortSignal | undefined;
   return async (input, init) => {
@@ -17,7 +18,7 @@ function contentFetch(fresh: boolean): typeof fetch {
     const finishHeaders = observation.start('fetch_headers');
     const progress: {phase: 'fetch_headers' | 'fetch_body'} = {phase: 'fetch_headers'};
     let failed = false;
-    deadline ??= AbortSignal.timeout(contentTimeoutMs);
+    deadline ??= AbortSignal.timeout(timeoutMs);
     const signals = [deadline];
     if (input instanceof Request) signals.push(input.signal);
     if (init?.signal) signals.push(init.signal);
@@ -68,10 +69,13 @@ function contentFetch(fresh: boolean): typeof fetch {
   };
 }
 
-export function publicContentClient(fresh = false, baseUrl = publicContentBaseUrl()) {
+export function publicContentClient(fresh = false, baseUrl = publicContentBaseUrl(), timeoutMs = contentTimeoutMs) {
   return createHhcWebClient({
     baseUrl,
     getAccessToken: () => null,
-    fetcher: contentFetch(fresh)
+    fetcher: contentFetch(fresh, timeoutMs)
   });
 }
+
+// React scopes this deadline to one render, including metadata and legacy locations.
+export const homeContentClient = cache(() => publicContentClient(false, publicContentBaseUrl(), 4000));

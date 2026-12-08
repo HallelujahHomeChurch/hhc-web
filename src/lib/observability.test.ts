@@ -132,3 +132,17 @@ it('does not report an expected cancelled request as a handled failure',()=>{
  captureHandledError(new DOMException('cancelled','AbortError'),{operation:'home.content'});
  expect(sentry.captureException).not.toHaveBeenCalled();
 });
+
+it('bounds only session reads and preserves caller cancellation', async () => {
+  const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null))
+  const read = observeAccountFetch(fetcher)
+  const caller = new AbortController()
+  await read('/api/account/v1/session', {signal: caller.signal})
+  const signal = fetcher.mock.calls[0][1]?.signal
+  expect(signal).toBeDefined()
+  expect(signal).not.toBe(caller.signal)
+  caller.abort()
+  expect(signal?.aborted).toBe(true)
+  await read('/api/account/v1/session/logout', {method: 'POST'})
+  expect(fetcher.mock.calls[1][1]?.signal).toBeUndefined()
+})

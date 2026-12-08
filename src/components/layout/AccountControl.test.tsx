@@ -43,6 +43,21 @@ afterEach(() => {
 });
 
 describe('AccountControl', () => {
+  it('defers hidden startup and restores an unavailable session when online', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    try {
+      const client = sessionClient([]);
+      vi.mocked(client.getSession).mockRejectedValueOnce(new TypeError('offline'));
+      render(<AccountControl client={client} labels={labels} />);
+      expect(client.getSession).not.toHaveBeenCalled();
+      visibility.mockReturnValue('visible');
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+      expect(client.getSession).toHaveBeenCalledOnce();
+      await act(async () => { window.dispatchEvent(new Event('online')); });
+      expect(client.getSession).toHaveBeenCalledTimes(2);
+    } finally { visibility.mockRestore(); }
+  });
+
   it.each([
     ['www.alive.org.tw', 'https://account.alive.org.tw', 'https://booking.alive.org.tw/', 'https://admin.alive.org.tw/'],
     ['www-test.alive.org.tw', 'https://account-test.alive.org.tw', 'https://booking-test.alive.org.tw/', 'https://admin-test.alive.org.tw/']

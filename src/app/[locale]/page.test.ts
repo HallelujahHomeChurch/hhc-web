@@ -70,8 +70,8 @@ describe('home page metadata', () => {
     expect(markup).toContain('CMS About heading');
     expect(markup).toContain('CMS Locations heading');
     expect(markup).not.toContain('data-cms-fallback');
-    expect(mocks.getHomeContent).toHaveBeenCalledWith('ja');
-    expect(mocks.getLocations).toHaveBeenCalledWith('ja');
+    expect(mocks.getHomeContent).toHaveBeenCalledWith('ja', expect.any(Object));
+    expect(mocks.getLocations).toHaveBeenCalledWith('ja', expect.any(Object));
   });
 
   it('renders Home v2 aggregate data without standalone Locations and keeps labels in i18n', async () => {
@@ -94,7 +94,7 @@ describe('home page metadata', () => {
     expect(markup).toContain('Locations');
     expect(markup).toContain('%2Fapi%2Fassets%2Fhome-banner%2Foriginal');
     expect(mocks.getLocations).not.toHaveBeenCalled();
-    expect(mocks.getHomeContent).toHaveBeenCalledWith('en');
+    expect(mocks.getHomeContent).toHaveBeenCalledWith('en', expect.any(Object));
   });
 
   it('renders the backend-selected Home arrays in order', async () => {
