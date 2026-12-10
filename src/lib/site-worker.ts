@@ -31,7 +31,10 @@ export function onRecovery(retry: () => void) {
     cleanup();
     retry();
   };
+  // A transient script fetch can fail while the page stays online and visible.
+  const timer = window.setTimeout(resume, 5000);
   function cleanup() {
+    window.clearTimeout(timer);
     window.removeEventListener('online', resume);
     document.removeEventListener('visibilitychange', resume);
   }
