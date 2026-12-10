@@ -1,4 +1,6 @@
 'use client';
+import {retryInterruptedRead} from '@/lib/retry-interrupted-read';
+
 
 import {useEffect, useRef, useState} from 'react';
 import {ProgressBar, Toast} from '@hallelujahhomechurch/ui';
@@ -57,6 +59,8 @@ function DownloadButtonWorkflow({
   const controller = useRef<AbortController | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const attempt = useRef<PersistedDownloadAttempt | null>(null);
+  const replacementUsed = useRef(false);
+  const polling = useRef<AbortController | null>(null);
   const objectURL = useRef<string | null>(null);
 
   useEffect(() => {
@@ -93,11 +97,14 @@ function DownloadButtonWorkflow({
 
   async function pollJob(request: AbortController) {
     const jobId = attempt.current?.jobId;
-    if (!jobId || request.signal.aborted || document.visibilityState === 'hidden') return;
+    if (!jobId || polling.current === request || request.signal.aborted || document.visibilityState === 'hidden') return;
+    polling.current = request;
     try {
-      await handleJob(await workflow.getDownloadJob(bulletin, jobId, request.signal), request);
+      await handleJob(await retryInterruptedRead(() => workflow.getDownloadJob(bulletin, jobId, request.signal), request.signal), request);
     } catch (error) {
       handleFailure(error, request);
+    } finally {
+      if (polling.current === request) polling.current = null;
     }
   }
 
@@ -115,8 +122,10 @@ function DownloadButtonWorkflow({
       return;
     }
 
-    const response = await workflow.downloadPreparedBulletin(bulletin, job.id, request.signal);
-    const blob = await response.blob();
+    const {response, blob} = await retryInterruptedRead(async () => {
+      const response = await workflow.downloadPreparedBulletin(bulletin, job.id, request.signal);
+      return {response, blob: await response.blob()};
+    }, request.signal);
     request.signal.throwIfAborted();
     const url = URL.createObjectURL(blob);
     // Keep the URL readable during Android's download/preview handoff; release it on replacement or unmount.
@@ -138,6 +147,14 @@ function DownloadButtonWorkflow({
 
   function handleFailure(error: unknown, request: AbortController) {
     if (request.signal.aborted) return;
+    if (!replacementUsed.current && attempt.current?.jobId && error && typeof error === 'object' && 'code' in error && error.code === 'bulletin_changed') {
+      replacementUsed.current = true;
+      const next = {idempotencyKey: crypto.randomUUID()};
+      clearPollTimer();
+      localStorage.setItem(storageKey, JSON.stringify(next));
+      void runAttempt(next);
+      return;
+    }
     if (isTerminalJobError(error)) clearAttempt();
     captureHandledError(error, {operation: 'weekly.download'});
     setPreparing(false);
@@ -159,21 +176,28 @@ function DownloadButtonWorkflow({
     setFailed(false);
     try {
       if (persisted.jobId) {
-        await handleJob(await workflow.getDownloadJob(bulletin, persisted.jobId, request.signal), request);
+        const jobId = persisted.jobId;
+        polling.current = request;
+        await handleJob(await retryInterruptedRead(() => workflow.getDownloadJob(bulletin, jobId, request.signal), request.signal), request);
         return;
       }
       const job = await workflow.createDownloadJob(bulletin, persisted.idempotencyKey, request.signal);
       const next = {...persisted, jobId: job.id};
+      request.signal.throwIfAborted();
       attempt.current = next;
       localStorage.setItem(storageKey, JSON.stringify(next));
+      polling.current = request;
       await handleJob(job, request);
     } catch (error) {
       handleFailure(error, request);
+    } finally {
+      if (polling.current === request) polling.current = null;
     }
   }
 
   function startDownload() {
     if (preparing) return;
+    replacementUsed.current = false;
     const persisted = readAttempt(storageKey) ?? {idempotencyKey: crypto.randomUUID()};
     localStorage.setItem(storageKey, JSON.stringify(persisted));
     void runAttempt(persisted);

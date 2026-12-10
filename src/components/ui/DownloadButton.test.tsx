@@ -90,6 +90,37 @@ describe('DownloadButton', () => {
     expect(click.mock.instances[0]).toHaveProperty('download', '1737-週報.pdf');
   });
 
+  it('re-reads a ready PDF if its body is interrupted after HTTP 200', async () => {
+    const ready = {id: 'job-1', operationProgress: {status: 'ready', percent: 100}};
+    const workflow = {
+      createDownloadJob: vi.fn().mockResolvedValue(ready), getDownloadJob: vi.fn(),
+      downloadPreparedBulletin: vi.fn()
+        .mockResolvedValueOnce({blob: async () => {throw new TypeError('interrupted');}})
+        .mockResolvedValueOnce(new Response('complete PDF'))
+    };
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:complete');
+    render(<DownloadButton bulletin={bulletin} workflow={workflow} label="Download" />);
+    fireEvent.click(screen.getByRole('button', {name: 'Download'}));
+    await waitFor(() => expect(click).toHaveBeenCalledOnce());
+    expect(workflow.createDownloadJob).toHaveBeenCalledOnce();
+    expect(workflow.downloadPreparedBulletin).toHaveBeenCalledTimes(2);
+  });
+
+  it('replaces an obsolete persisted job with a fresh idempotency key', async () => {
+    const key = `weekly-download-job:anonymous:${bulletin.issueId}:${bulletin.series}:${bulletin.locale}`;
+    localStorage.setItem(key, JSON.stringify({idempotencyKey: 'old-key', jobId: 'old-job'}));
+    const workflow = {
+      getDownloadJob: vi.fn().mockRejectedValue({status: 409, code: 'bulletin_changed'}),
+      createDownloadJob: vi.fn().mockResolvedValue({id: 'new-job', operationProgress: {status: 'running', percent: 10, retryAfterMs: 10000}}),
+      downloadPreparedBulletin: vi.fn()
+    };
+    render(<DownloadButton bulletin={bulletin} workflow={workflow} label="Download" />);
+    await screen.findByRole('progressbar');
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({jobId: 'new-job'}));
+    expect(workflow.createDownloadJob).toHaveBeenCalledOnce();
+    expect(workflow.createDownloadJob.mock.calls[0][1]).not.toBe('old-key');
+  });
   it('keeps a failed protected download recoverable', async () => {
     const workflow = {createDownloadJob: vi.fn().mockRejectedValue(new Error('unavailable')), getDownloadJob: vi.fn(), downloadPreparedBulletin: vi.fn()};
     render(<DownloadButton bulletin={bulletin} workflow={workflow} label="下載週報" errorLabel="暫時無法下載" />);

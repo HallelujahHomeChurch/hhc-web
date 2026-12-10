@@ -12,7 +12,7 @@ type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Respons
 export type WeeklyBulletinApi = ReturnType<typeof createWeeklyBulletinApi>;
 
 export class WeeklyApiError extends Error {
-  constructor(readonly code: string, message: string) {
+  constructor(readonly code: string, message: string, readonly status?: number) {
     super(message);
     this.name = 'WeeklyApiError';
   }
@@ -104,7 +104,11 @@ export function createWeeklyBulletinApi(authorization: BulletinAuthorization, fe
         headers: {accept: 'application/pdf'},
         signal
       });
-      if (!response.ok) throw new WeeklyApiError(`http_${response.status}`, 'Prepared bulletin download is unavailable.');
+      if (!response.ok) {
+        const conflict = response.status === 409 ? await response.json().catch(() => null) : null;
+        const code = conflict?.error?.code === 'bulletin_changed' ? 'bulletin_changed' : `http_${response.status}`;
+        throw new WeeklyApiError(code, 'Prepared bulletin download is unavailable.', response.status);
+      }
       return response;
     }
   };

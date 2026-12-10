@@ -502,11 +502,26 @@ describe('member video gate', () => {
     const video=await screen.findByLabelText('Sunday');
     Object.defineProperty(video,'error',{configurable:true,value:{code:3,message:'Decode failed'}});fireEvent.error(video); fireEvent.error(video);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    expect(captureHandledError).toHaveBeenCalledExactlyOnceWith(new Error('Member video media playback failed'), {operation:'member-videos.media'});
+    expect(captureHandledError).toHaveBeenCalledExactlyOnceWith(new Error('Member video media playback failed'), {operation:'member-videos.media', tags: {media_code:3, ready_state:0, online:true}});
     fireEvent.click(screen.getByRole('button',{name:'Retry'}));
     const retried=await screen.findByLabelText('Sunday');
     Object.defineProperty(retried,'error',{configurable:true,value:{code:3,message:'Decode failed'}});fireEvent.error(retried);
     expect(captureHandledError).toHaveBeenCalledTimes(2);
+  });
+  it('requests a fresh grant when the network returns after a playback network error', async () => {
+    state.auth='authenticated'; state.access='available';
+    list.mockResolvedValue([{id:'r1',title:'Sunday',packageId}]);
+    videoApi.grant.mockResolvedValue({packageId,expiresAt:new Date(Date.now()+3600000).toISOString()});
+    videoApi.exchange.mockResolvedValue(playbackUrl);
+    render(<MemberVideoZone locale="en" messages={messages} hero={null}/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Play'}));
+    const video=await screen.findByLabelText('Sunday');
+    Object.defineProperty(video,'error',{value:{code:2},configurable:true});
+    fireEvent.error(video);
+    await screen.findByRole('button',{name:'Retry'});
+    fireEvent(window,new Event('online'));
+    await waitFor(()=>expect(videoApi.exchange).toHaveBeenCalledTimes(2));
+    expect(videoApi.grant).toHaveBeenCalledTimes(2);
   });
   it('allows another play after changing selection during a pending grant', async () => {
     state.auth='authenticated';state.access='available';

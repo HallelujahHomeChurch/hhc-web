@@ -62,6 +62,7 @@ export function useVodPlayback({api, identity, locale, messages, selected, recor
     return operation;
   },[diagnostic]);
   const mediaFailureReported = useRef(false);
+  const networkRecoveryEligible = useRef(false);
   const vodBookmark=useRef<PlayerBookmark|undefined>(undefined), bookmarkFrozen=useRef(false);
   const rememberVod=useCallback((value:PlayerBookmark)=>{if(!bookmarkFrozen.current)vodBookmark.current={...value,mediaOriginSeconds:mediaOrigin??0};},[mediaOrigin]);
   const [preparing, setPreparing] = useState(false);
@@ -248,13 +249,35 @@ export function useVodPlayback({api, identity, locale, messages, selected, recor
       // Keep transport fallback separate from authority so in-flight renewal is not aborted.
       failedAudioScope.current=current.scopeId;setAudioFailureScope(current.scopeId);return;
     }
+    const element = media.current ?? video.current;
+    const mediaCode = element?.error?.code;
+    networkRecoveryEligible.current = !mediaCode || mediaCode === 2;
     setFatalScope(current?.scopeId??null);
     setPlayError(messages.playError);
     if (!mediaFailureReported.current) {
       mediaFailureReported.current = true;
-      captureHandledError(new Error('Member video media playback failed'), {operation: 'member-videos.media'});
+      captureHandledError(new Error('Member video media playback failed'), {operation: 'member-videos.media', tags: {media_code: mediaCode ?? 0, ready_state: element?.readyState, online: navigator.onLine}});
     }
   }, [messages.playError,mediaOrigin,diagnostic,pausePlayback]);
+
+  useEffect(() => {
+    if (!fatalScope || !networkRecoveryEligible.current) return;
+    let reconnected = false;
+    const resume = () => {
+      const current = playbackRef.current;
+      if (!reconnected || document.visibilityState !== 'visible' || !navigator.onLine ||
+          current?.scopeId !== fatalScope || current.recordingId !== selected?.id) return;
+      reconnected = false;
+      void start(vodBookmark.current);
+    };
+    const online = () => { reconnected = true; resume(); };
+    window.addEventListener('online', online);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      window.removeEventListener('online', online);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [fatalScope, selected?.id, start]);
 
   return {playback, video, media, playbackPause, vodResume, preparing, playError,
     playerSection, automaticAttempt, vodBookmark, fatalMedia:Boolean(playback&&fatalScope===playback.scopeId),terminal,backgroundAudio, audioUrl, rememberVod, mediaError, start, stop};
