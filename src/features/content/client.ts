@@ -12,17 +12,25 @@ const contentTimeoutMs = 10_000;
 
 function contentFetch(fresh: boolean, timeoutMs = contentTimeoutMs): typeof fetch {
   // One resolution may try a legacy projection; it shares the original budget.
-  let deadline: AbortSignal | undefined;
+  let expiresAt: number | undefined;
   return async (input, init) => {
     const observation = contentRequestObservation();
     const finishHeaders = observation.start('fetch_headers');
     const progress: {phase: 'fetch_headers' | 'fetch_body'} = {phase: 'fetch_headers'};
     let failed = false;
-    deadline ??= AbortSignal.timeout(timeoutMs);
-    const signals = [deadline];
+    const now = performance.now();
+    expiresAt ??= now + timeoutMs;
+    const remaining = expiresAt - now;
+    // A native timeout signal can keep the entire Next request context alive
+    // through its finalizer. Own the timer only while this read is pending.
+    const deadline = new AbortController();
+    const expire = () => deadline.abort(new DOMException('Content deadline exceeded', 'TimeoutError'));
+    if (remaining <= 0) expire();
+    const signals = [deadline.signal];
     if (input instanceof Request) signals.push(input.signal);
     if (init?.signal) signals.push(init.signal);
     const signal = AbortSignal.any(signals);
+    const timer = setTimeout(expire, Math.ceil(remaining));
     try {
       signal.throwIfAborted();
       const noStore = fresh || (init?.cache ?? (input instanceof Request ? input.cache : undefined)) === 'no-store';
@@ -63,9 +71,12 @@ function contentFetch(fresh: boolean, timeoutMs = contentTimeoutMs): typeof fetc
       }));
     } catch (error) {
       failed = true;
-      observation.fail(deadline.aborted ? 'local_deadline' : signal.aborted ? 'caller_canceled' : progress.phase === 'fetch_body' ? 'fetch_body_error' : 'fetch_headers_error');
+      observation.fail(deadline.signal.aborted ? 'local_deadline' : signal.aborted ? 'caller_canceled' : progress.phase === 'fetch_body' ? 'fetch_body_error' : 'fetch_headers_error');
       throw error;
-    } finally { finishHeaders(failed); }
+    } finally {
+      clearTimeout(timer);
+      finishHeaders(failed);
+    }
   };
 }
 
