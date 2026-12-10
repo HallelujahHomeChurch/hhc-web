@@ -5,7 +5,7 @@ import {messages as organizationMessages} from '@/features/organizations/message
 import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {createNavigationPresentation} from '@hallelujahhomechurch/account-client';
+import {AccountSessionError, createNavigationPresentation} from '@hallelujahhomechurch/account-client';
 import type {AccountSessionClient} from '@hallelujahhomechurch/account-client';
 import {AccountControl, AccountControlProvider, AccountControlView, BulletinAccessGate, useBulletinAccess, useOrganizationsAccess, useAccountIdentity, webOAuthConfigForBrowser, webPassiveSsoAttemptKey} from './AccountControl';
 
@@ -56,6 +56,19 @@ describe('AccountControl', () => {
       await act(async () => { window.dispatchEvent(new Event('online')); });
       expect(client.getSession).toHaveBeenCalledTimes(2);
     } finally { visibility.mockRestore(); }
+  });
+
+  it('retries a malformed session response once while the page remains visible', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = sessionClient([]);
+      vi.mocked(client.getSession).mockRejectedValue(new AccountSessionError(200, 'INVALID_RESPONSE'));
+      render(<AccountControl client={client} labels={labels} />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+      expect(client.getSession).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
   });
 
   it.each([

@@ -1,4 +1,6 @@
 'use client';
+import {retryInterruptedRead} from '@/lib/retry-interrupted-read';
+import {onRecovery} from '@/lib/site-worker';
 
 import {PrivateCoverProvider} from '@/lib/use-private-cover';
 import {privateCoverCache} from '@/lib/private-cover-cache';
@@ -206,6 +208,20 @@ export function AccountControlProvider({
       document.removeEventListener('visibilitychange', visible);
     };
   }, [authRuntime, retryOperationsAccess]);
+  const sessionRetryUsed = useRef(false);
+  useEffect(() => {
+    if (auth.status !== 'unavailable') {
+      sessionRetryUsed.current = false;
+      return;
+    }
+    const {status, code} = auth.error;
+    if (sessionRetryUsed.current || !(status === 0 || (status === 200 && code === 'INVALID_RESPONSE') || [502, 503, 504].includes(status))) return;
+    return onRecovery(() => {
+      if (authRuntime.getSnapshot() !== auth) return;
+      sessionRetryUsed.current = true;
+      void authRuntime.revalidate();
+    });
+  }, [auth, authRuntime]);
   const logoutPending = useRef(false);
   const suppressPassiveSso = useRef(false);
   const [logoutBlocked, setLogoutBlocked] = useState(false);
@@ -281,7 +297,7 @@ export function AccountControlProvider({
     }
 
     const commitNavigation = presentation.capture(auth.session.user.id);
-    void operationsClient.getMyAccess(controller.signal)
+    void retryInterruptedRead(() => operationsClient.getMyAccess(controller.signal), controller.signal)
       .then((snapshot) => {
         if (controller.signal.aborted || authRuntime.getSnapshot() !== auth) return;
         const entitlements = new Set(snapshot.entitlements.map(({entitlementCode}) => entitlementCode));

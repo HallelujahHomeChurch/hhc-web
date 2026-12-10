@@ -1,4 +1,5 @@
 import type {Metadata} from 'next';
+import {cache} from 'react';
 import {publicContentBaseUrl} from '@/features/content/config';
 import type {Locale} from '@/i18n/locales';
 import {getMessages} from '@/i18n/messages';
@@ -10,14 +11,15 @@ export const recordingIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]
 import {videoPublicIdPattern} from './share';
 export {videoPublicIdPattern} from './share';
 
-export async function legacyVideoPath(id: string): Promise<string | undefined> {
+export const legacyVideoPath = cache(async (id: string): Promise<string | undefined> => {
   if (!recordingIdPattern.test(id)) return;
   const response = await fetch(`${publicContentBaseUrl().replace(/\/$/, '')}/recording-previews/${id}`, {
     cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(3000)
   });
+  if (response.status >= 500) throw new Error('Recording preview service unavailable');
   if (!response.ok) return;
   return response.headers.get('Link')?.match(/^<(\/video\/[A-Za-z0-9_-]{11})>; rel="canonical"$/)?.[1];
-}
+});
 
 export function recordingShareMetadata(locale: Locale, id: string): Promise<Metadata> {
   return shareMetadata(locale, id, false);

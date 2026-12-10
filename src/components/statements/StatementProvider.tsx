@@ -74,7 +74,8 @@ export function StatementProvider({children, locale, labels}: {children: ReactNo
     }
     const visibleRefresh = () => {if (document.visibilityState === 'visible') void refresh();};
     const recheck = () => setReevaluate((value) => value + 1);
-    void refresh();
+    visibleRefresh();
+    window.addEventListener('online', visibleRefresh);
     const interval = setInterval(visibleRefresh, 60_000);
     window.addEventListener('focus', visibleRefresh);
     document.addEventListener('visibilitychange', visibleRefresh);
@@ -82,6 +83,7 @@ export function StatementProvider({children, locale, labels}: {children: ReactNo
     document.addEventListener('focusout', recheck);
     return () => {
       controller.abort(); clearInterval(interval); clearTimeout(boundaryTimer);
+      window.removeEventListener('online', visibleRefresh);
       window.removeEventListener('focus', visibleRefresh);
       document.removeEventListener('visibilitychange', visibleRefresh);
       window.removeEventListener('storage', recheck);
