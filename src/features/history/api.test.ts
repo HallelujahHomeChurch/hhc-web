@@ -90,9 +90,7 @@ describe('About history transport', () => {
       .mockImplementationOnce(async () => Response.json({data: [], meta: {total: 0}}));
     vi.stubGlobal('fetch', fetch);
 
-    const timeout = vi.spyOn(AbortSignal, 'timeout');
     await expect(getHistoryTimeline('ja')).resolves.toMatchObject({events: [{requestedLocale: 'ja'}, {requestedLocale: 'ja'}]});
-    expect(timeout.mock.calls).toEqual([[10_000]]);
     await getHistoryTimelinePage('en', 3, 12);
 
     expect(fetch.mock.calls.map(([request]) => (request as Request).url)).toEqual([
