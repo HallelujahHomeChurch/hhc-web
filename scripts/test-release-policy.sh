@@ -52,7 +52,7 @@ scan_line="$(grep -nF 'name: Scan immutable image' "$workflow" | cut -d: -f1)"
 what_if_line="$(grep -nF 'name: Preview infrastructure change' "$workflow" | cut -d: -f1)"
 test "$scan_line" -lt "$what_if_line"
 grep -q '^  set -eu;' Dockerfile
-grep -Fq 'FROM gcr.io/distroless/nodejs22-debian13@sha256:6f5d43e96551e0240e604d3b2068fd0584d9f58b64ff868cbf14fa7abc3521b4 AS runtime' Dockerfile
+grep -Fq 'FROM gcr.io/distroless/nodejs22-debian13@sha256:18cfb30cddc42315df630272b093422e18cc692168fc5c0d46b201a1735c250b AS runtime' Dockerfile
 grep -Fq 'CMD ["/nodejs/bin/node", "-e", "fetch(' Dockerfile
 grep -q 'az deployment group what-if' "$workflow"
 ! grep -q 'containerapp exec' "$workflow"

@@ -13,16 +13,16 @@ vi.mock('react', async original => ({...await original<typeof import('react')>()
 }}));
 vi.mock('@hallelujahhomechurch/hhc-web-client', () => ({createHhcWebClient: constructor}));
 
-function fetcher(fresh = false): typeof fetch {
-  publicContentClient(fresh);
+function fetcher(fresh = false, timeoutMs = 10_000): typeof fetch {
+  publicContentClient(fresh, undefined, timeoutMs);
   return constructor.mock.lastCall![0].fetcher;
 }
 
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); constructor.mockClear(); requestCache.clear(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); constructor.mockClear(); requestCache.clear(); });
 
 describe('public content transport', () => {
   it('shares a four second deadline across homepage reads', async () => {
-    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    vi.useFakeTimers();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}')));
     homeContentClient();
     homeContentClient();
@@ -30,7 +30,9 @@ describe('public content transport', () => {
     const read = constructor.mock.lastCall![0].fetcher;
     await read('https://example.test/page');
     await read('https://example.test/home');
-    expect(timeout).toHaveBeenCalledExactlyOnceWith(4000);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(4000);
+    await expect(read('https://example.test/legacy')).rejects.toMatchObject({name: 'TimeoutError'});
   });
 
   it.each(['headers', 'body'] as const)('keeps a later %s failure visible after a projection404 fallback', async stage => {
@@ -106,15 +108,20 @@ describe('public content transport', () => {
   it.each(['caller_canceled', 'local_deadline'] as const)('classifies real wrapper %s without replacing cancellation', async reason => {
     const output = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const observation = contentRequestObservation(); observation.activate();
-    const caller = new AbortController(), deadline = new AbortController();
-    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+    vi.useFakeTimers();
+    const caller = new AbortController();
     vi.stubGlobal('fetch', vi.fn((_input, init) => new Promise((_resolve, reject) => {
       init.signal.addEventListener('abort', () => reject(init.signal.reason), {once: true});
     })));
     const result = fetcher()('http://content.test', {signal: caller.signal});
     const error = new DOMException('private abort detail', reason === 'local_deadline' ? 'TimeoutError' : 'AbortError');
-    (reason === 'local_deadline' ? deadline : caller).abort(error);
-    await expect(result).rejects.toBe(error);
+    if (reason === 'local_deadline') {
+      vi.advanceTimersByTime(10_000);
+      await expect(result).rejects.toMatchObject({name: 'TimeoutError'});
+    } else {
+      caller.abort(error);
+      await expect(result).rejects.toBe(error);
+    }
     observation.finish();
     const value = JSON.parse(output.mock.calls[0][0]);
     expect(value.failure_reason).toBe(reason);
@@ -193,33 +200,30 @@ describe('public content transport', () => {
   });
 
   it('shares one lazy deadline with fallback requests and rejects expired work before sending', async () => {
-    const controller = new AbortController();
-    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
+    vi.useFakeTimers();
     const transport = vi.fn().mockResolvedValue(new Response('{}'));
     vi.stubGlobal('fetch', transport);
     const read = fetcher();
-    expect(timeout).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(20_000);
     await read('http://content.test');
-    controller.abort(new DOMException('deadline', 'TimeoutError'));
+    vi.advanceTimersByTime(10_000);
     await expect(read('http://content.test/legacy')).rejects.toMatchObject({name: 'TimeoutError'});
-    expect(timeout).toHaveBeenCalledExactlyOnceWith(10_000);
+    expect(vi.getTimerCount()).toBe(0);
     expect(transport).toHaveBeenCalledTimes(1);
   });
 
   it.each([false, true])('bounds framework work that ignores cancellation (body=%s)', async (body) => {
-    const controller = new AbortController();
-    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
+    vi.useFakeTimers();
     vi.stubGlobal('fetch', vi.fn(() => body
       ? Promise.resolve(new Response(new ReadableStream()))
       : new Promise(() => {})));
     const result = fetcher()('http://content.test');
-    controller.abort(new DOMException('deadline', 'TimeoutError'));
+    vi.advanceTimersByTime(10_000);
     await expect(result).rejects.toMatchObject({name: 'TimeoutError'});
   });
 
   it.each([false, true])('bounds real Next foreground revalidation with a detached signal (body=%s)', async (body) => {
-    const deadline = new AbortController();
-    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+    vi.useFakeTimers();
     let finishHeaders!: (response: Response) => void;
     let finishBody!: () => void;
     const upstream = vi.fn<typeof fetch>(() => body
@@ -249,7 +253,7 @@ describe('public content transport', () => {
     const rejected = expect(result).rejects.toMatchObject({name: 'TimeoutError'});
     await vi.waitFor(() => expect(upstream).toHaveBeenCalledTimes(1));
     expect(workStore.incrementalCache.get).toHaveBeenCalledTimes(1);
-    deadline.abort(new DOMException('deadline', 'TimeoutError'));
+    vi.advanceTimersByTime(10_000);
     await rejected;
     expect(upstream.mock.lastCall![1]?.signal).toBeUndefined();
     expect((upstream.mock.lastCall![0] as Request).signal.aborted).toBe(false);
@@ -259,8 +263,6 @@ describe('public content transport', () => {
   });
 
   it.each([false, true])('aborts a real stalled response, including after headers (headers=%s)', async (headers) => {
-    const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
-    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => nativeTimeout(500));
     const server = createServer((_request, response) => {
       if (headers) { response.writeHead(200, {'Content-Type': 'application/json'}); response.write('{'); }
     });
@@ -268,7 +270,7 @@ describe('public content transport', () => {
     try {
       const address = server.address();
       if (!address || typeof address === 'string') throw new Error('missing test address');
-      const read = fetcher();
+      const read = fetcher(false, 500);
       const result = read(`http://127.0.0.1:${address.port}`).then((response) => response.json());
       await expect(result).rejects.toMatchObject({name: 'TimeoutError'});
     } finally {
