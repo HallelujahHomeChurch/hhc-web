@@ -32,7 +32,9 @@ export function StatementProvider({children, locale, labels}: {children: ReactNo
   useEffect(() => {
     if (statementsSuppressed) return;
     const controller = new AbortController();
-    const client = createHhcWebClient({baseUrl: `${window.location.origin}/api`, ...authorization});
+    const baseUrl = `${window.location.origin}/api`;
+    const publicClient = createHhcWebClient({baseUrl, getAccessToken: () => null});
+    const client = createHhcWebClient({baseUrl, ...authorization});
     scope.current = {controller, client, subject, key: scope.current?.subject === subject ? scope.current.key : null};
     let pending = false;
     let boundaryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -40,7 +42,7 @@ export function StatementProvider({children, locale, labels}: {children: ReactNo
       if (pending || controller.signal.aborted) return;
       pending = true;
       try {
-        const result = await client.getActiveStatement(locale, controller.signal);
+        const result = await publicClient.getActiveStatement(locale, controller.signal);
         if (controller.signal.aborted) return;
         offset.current = Date.parse(result.serverNow) - Date.now();
         setActive({...result, statement: result.statement && statementIsActive(result.statement, Date.parse(result.serverNow)) ? result.statement : null});

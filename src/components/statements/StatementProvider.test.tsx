@@ -23,6 +23,21 @@ beforeEach(() => {
 });
 afterEach(() => {cleanup(); vi.unstubAllGlobals();});
 describe('statement entry', () => {
+ it('loads the public statement when account credentials are unavailable', async () => {
+  const token = vi.spyOn(authorization, 'getAccessToken').mockRejectedValue(new Error('session unavailable'));
+  const fetcher = vi.fn(async (request: Request) => {
+   expect(request.headers.has('Authorization')).toBe(false);
+   return Response.json({data: payload('public-without-session')});
+  });
+  vi.stubGlobal('fetch', fetcher);
+  try {
+   mount();
+   expect(await screen.findByRole('dialog')).toBeInTheDocument();
+   expect(token).not.toHaveBeenCalled();
+   expect(captureHandledError).not.toHaveBeenCalled();
+  } finally { token.mockRestore(); }
+ });
+
  it('removes both the dialog and header strip at the expiry boundary', async () => {
   const id = `00000000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`;
   const response = payload(id);
