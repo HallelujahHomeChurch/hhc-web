@@ -74,6 +74,12 @@ it('accepts only eligible exact relative canonical Link headers for legacy redir
   expect(await legacyVideoPath(id)).toBeUndefined();
 });
 
+it('keeps a temporary preview failure retryable instead of declaring the legacy link missing', async () => {
+  const {legacyVideoPath} = await import('./share-metadata');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, {status: 503})));
+  await expect(legacyVideoPath(id)).rejects.toThrow('Recording preview service unavailable');
+});
+
 it('records bounded failure reasons without retaining source titles or URLs', async () => {
  const warn=vi.spyOn(console,'warn').mockImplementation(()=>{});
  try {
