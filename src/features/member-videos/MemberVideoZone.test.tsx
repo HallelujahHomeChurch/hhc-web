@@ -1318,3 +1318,22 @@ it('filters between All, Live, and Videos in the library while displaying church
  expect(screen.getByRole('link',{name:'Prayer Night Scheduled'})).toBeVisible();
  expect(screen.getByRole('link',{name:'Sunday Sermon VOD'})).toBeVisible();
 });
+
+it('reads the watch catalog once on entry and refreshes it on the next live poll', async () => {
+  state.auth = 'authenticated'; state.access = 'available';
+  list.mockResolvedValue([{id: 'r1', title: 'Watch catalog', packageId}]);
+  let poll: (() => void) | undefined;
+  const schedule = globalThis.setTimeout.bind(globalThis);
+  vi.spyOn(window, 'setTimeout').mockImplementation((callback, delay, ...args) => {
+    if (delay === 30000) {
+      poll = callback as () => void;
+      return schedule(() => {}, delay);
+    }
+    return schedule(callback, delay, ...args);
+  });
+  render(<MemberVideoZone locale="en" messages={messages} hero={null} recordingId="r1" view="watch" />);
+  await waitFor(() => expect(poll).toBeDefined());
+  expect(videoApi.list).toHaveBeenCalledTimes(1);
+  await act(async () => poll!());
+  expect(videoApi.list).toHaveBeenCalledTimes(2);
+});

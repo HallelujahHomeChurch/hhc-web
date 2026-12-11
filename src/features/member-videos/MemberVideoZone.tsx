@@ -256,7 +256,7 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
   useEffect(()=>{
     if(view==='list'&&(invalidQuery || !active && liveLoaded.current))return;
     const controller=new AbortController();let timer=0;
-    const load=async()=>{
+    const load=async(refreshWatchCatalog: boolean)=>{
       try{
         const items=await api.liveList(controller.signal,view==='list'?query||undefined:undefined);
         if(controller.signal.aborted)return;
@@ -278,16 +278,17 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
         const current=items.find(item=>item.id===recordingId);
         // Keep a stopped event mounted for its already registered viewer scope.
         if(current&&!vodChosen)setSelectedLive(previous=>previous&&previous.captureId!==current.captureId?previous:current);
-        if(recordingId){
+        if(recordingId && refreshWatchCatalog){
           const recordings=await api.list(controller.signal);
           if(controller.signal.aborted)return;
           setRecordings(newestFirst(recordings));
           setSelectedId(recordings.some(item=>item.id===recordingId)?recordingId:null);
         }
       }catch{if(!controller.signal.aborted)setLiveError(true);}
-      finally{if(!controller.signal.aborted){liveLoaded.current=true;setLivePending(false);if(active)timer=window.setTimeout(()=>void load(),30000);}}
+      finally{if(!controller.signal.aborted){liveLoaded.current=true;setLivePending(false);if(active)timer=window.setTimeout(()=>void load(true),30000);}}
     };
-    void load();return()=>{controller.abort();window.clearTimeout(timer);};
+    // The initial catalog read is owned by the list effect above.
+    void load(false);return()=>{controller.abort();window.clearTimeout(timer);};
   },[api,recordingId,retry,view,query,invalidQuery,vodChosen,active]);
 
   const selected = resolver.denied ? undefined : recordingId ? watch?.recording??undefined : recordings?.find((recording) => recording.id === selectedId);
