@@ -7,6 +7,9 @@ const sensitiveValue = /\b(code|token|access_token|refresh_token|id_token|verifi
 const email = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi
 const absoluteUrl = /https?:\/\/[^\s"'<>]+/gi
 
+// Extract only React's fixed type argument before URL queries are scrubbed.
+const react130Type = /^Minified React error #130; visit https:\/\/react\.dev\/errors\/130\?args\[\]=(undefined|null|object|boolean|number|string|symbol|bigint|function)(?=&|\s|$)/
+
 function sanitizeText(value: string) {
   return value
     .replace(absoluteUrl, (candidate) => {
@@ -55,6 +58,17 @@ export function sanitizeSentryEvent(event: Record<string, unknown>): Record<stri
     delete sanitized.extra
     sanitized.transaction = (sanitized.tags as Record<string, unknown>).operation
     return sanitized
+  }
+
+  const exceptions = (event.exception as {values?: unknown} | undefined)?.values
+  if (Array.isArray(exceptions)) {
+    for (const exception of exceptions) {
+      const type = typeof exception?.value === 'string' && react130Type.exec(exception.value)?.[1]
+      if (type) {
+        sanitized.tags = {...sanitized.tags as Record<string, unknown>, react_invalid_element_type: type}
+        break
+      }
+    }
   }
 
   const request = event.request

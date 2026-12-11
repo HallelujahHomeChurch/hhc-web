@@ -34,6 +34,15 @@ describe('observability privacy boundary', () => {
     expect(JSON.stringify(event)).not.toContain('member@example.com')
   })
 
+  it.each(['undefined', 'object', 'private-value', 'object-secret'])('projects only a bounded React #130 decoder type (%s)', type => {
+    const value = `Minified React error #130; visit https://react.dev/errors/130?args[]=${type}&args[]=private-detail for the full message`
+    const event = sanitizeSentryEvent({exception: {values: [{value}]}, tags: {existing: true}})
+    expect(event.tags).toEqual(['undefined', 'object'].includes(type)
+      ? {existing: true, react_invalid_element_type: type} : {existing: true})
+    expect(JSON.stringify(event)).not.toContain('args[]')
+    expect(JSON.stringify(event)).not.toContain('private')
+  })
+
   it('captures handled failures with bounded scalar context', () => {
     const error = new Error('Weekly request failed')
 
