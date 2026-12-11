@@ -967,6 +967,7 @@ it('resolves the short locator while retaining the UUID for playback',async()=>{
  expect(videoApi.watch).toHaveBeenCalledWith('FA0AoBO02uU',expect.any(AbortSignal));
  await waitFor(()=>expect(videoApi.grant).toHaveBeenCalled());
  expect(videoApi.grant.mock.calls.every(call=>call[0]==='r1')).toBe(true);
+ expect(videoApi.list).toHaveBeenCalledTimes(1);
 });
 
 it.each([false,true])('preserves lock handoff unless an authority expiry intervenes: %s',async expire=>{

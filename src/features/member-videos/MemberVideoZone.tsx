@@ -131,6 +131,7 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
   const resolver=useBroadcastWatch(api,publicId ?? internalRecordingId,retry);
   const watch=resolver.watch;
   const recordingId=publicId ? watch?.recordingId ?? publicId : internalRecordingId;
+  const waitingForCanonicalId = Boolean(publicId && !watch?.recordingId);
   const mediaOrigin=watch?.mediaStartSeconds??null,mediaDuration=watch?.durationSeconds??null;
   const persistent = usePersistentPlayback();
   const retainedLive = recordingId && persistent?.activeLive?.id === recordingId ? persistent.activeLive : null;
@@ -165,6 +166,7 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
   }, [api, locale, router, recordingId, view]);
 
   useEffect(() => {
+    if (waitingForCanonicalId) return;
     if(view==='list'&&(invalidQuery || loadedList.current?.api === api && loadedList.current.retry === retry))return;
     const controller = new AbortController();
     const generation = ++listGeneration.current;
@@ -186,7 +188,7 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
       setLoadError(true);
     });
     return () => {controller.abort();moreAttempt.current?.abort();morePending.current=false;};
-  }, [api, locale, retry, router, recordingId, view, query, invalidQuery]);
+  }, [api, locale, retry, router, recordingId, view, query, invalidQuery, waitingForCanonicalId]);
 
   const loadMore=useCallback(async()=>{
     if(nextCursor===null||morePending.current)return;
