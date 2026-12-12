@@ -169,3 +169,15 @@ test('rejects prerendered HTML that baked in CMS fallback content', async (t) =>
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Prerendered en\/about\.html contains CMS fallback content/);
 });
+
+test('only current chunks contribute to delivery budgets, and old chunks cannot satisfy them', async t => {
+  const root = await fixture({cssBytes: 300_000});
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const chunks = path.join(root, '.next/static/chunks');
+  await writeFile(path.join(chunks, 'old.css'), Buffer.alloc(300_000));
+  await writeFile(path.join(chunks, 'old.js'), 'docProps/core.xml');
+  await writeFile(path.join(root, 'retained-static.json'), JSON.stringify(['chunks/old.css', 'chunks/old.js']));
+  assert.match(run(root, '--require-build').stderr, /Production JavaScript chunks missing/);
+  await writeFile(path.join(chunks, 'current.js'), 'docProps/core.xml');
+  assert.equal(run(root, '--require-build').status, 0);
+});

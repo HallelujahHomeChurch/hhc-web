@@ -35,11 +35,16 @@ describe('weekly reader release gate', () => {
       const flag = readerFlag(configured);
       const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', `
 docker() { if [[ "$1" == build ]]; then printf '%s\\n' "$@"; fi; }
-az() { return 0; }
+az() {
+  if [[ "$1 $2 $3" == "containerapp revision list" ]]; then
+    printf '%s' '[{"image":"alive.azurecr.io/alive/hhc-web@sha256:${'a'.repeat(64)}","weight":100}]'
+  elif [[ "$1 $2" != "acr login" ]]; then return 97; fi
+}
 ${releaseScript('Build and push image')}`], {encoding: 'utf8', env: {...releaseEnvironment(flag),
         RUNNER_TEMP: root, GITHUB_TOKEN: 'test-only-not-a-credential', SENTRY_AUTH_TOKEN: '',
         ACR_NAME: 'test-acr', ACR_LOGIN_SERVER: 'registry.test', IMAGE_REPOSITORY: 'test/web', IMAGE_TAG: 'test'}});
       expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout.split('\n')).toContain(`HISTORY_1=alive.azurecr.io/alive/hhc-web@sha256:${'a'.repeat(64)}`);
       expect(result.stdout.split('\n')).toContain(`NEXT_PUBLIC_WEEKLY_READER_ENABLED=${configured ?? 'false'}`);
     } finally {
       rmSync(root, {recursive: true, force: true});

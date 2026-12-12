@@ -75,3 +75,27 @@ it('opens the generic offline list from the installed root start URL only if a s
   w.cache.match.mockResolvedValue(undefined);
   expect((await w.request('/', {}, true))?.status).toBe(503);
 });
+
+it('keeps offline access to deployment-tagged Next code without caching arbitrary query strings', async () => {
+  const w = worker();
+  const path = '/_next/static/chunks/2djq6w9497hcc.js';
+  const version = '?dpl=' + 'a'.repeat(40);
+  w.cache.match.mockResolvedValue(new Response('offline module'));
+  expect(await (await w.request(path + version))?.text()).toBe('offline module');
+  expect(await w.request(path + version + '&extra=1')).toBeUndefined();
+  expect(await w.request(path + '?dpl=invalid')).toBeUndefined();
+  expect(await w.request('/api/member' + version)).toBeUndefined();
+  expect(await w.request(path + version, {headers: {Authorization: 'Bearer fixture'}})).toBeUndefined();
+  expect(w.cache.match).toHaveBeenCalledOnce();
+});
+
+it('leaves ordinary tagged assets in HTTP cache and stores exact reader dependencies', async () => {
+  const w = worker();
+  const path = '/_next/static/chunks/0em7nnxgw6_yl.css?dpl=' + 'a'.repeat(40);
+  const headers = {'Cache-Control': 'public, max-age=31536000, immutable'};
+  w.fetcher.mockImplementation(async () => new Response('css', {headers}));
+  await w.request(path);
+  expect(w.cache.put).not.toHaveBeenCalled();
+  await w.request(path, {referrer: 'https://www.alive.org.tw/zh-Hant/literature-ministry/1739/read/general/zh-Hant'});
+  expect(w.cache.put).toHaveBeenCalledWith('https://www.alive.org.tw' + path, expect.any(Response));
+});
