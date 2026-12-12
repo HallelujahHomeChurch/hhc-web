@@ -158,6 +158,19 @@ existing resources; release does not redeploy them.
 
 ## Production image handoff
 
+The release SHA doubles as the Next.js deployment ID. The private ingress marks
+Flight responses (including prefetches) private and no-store. Versioned reader
+assets keep exact cache keys for offline use. Ordinary tagged website assets use
+the browser HTTP cache. Older saved reader shells and their assets stay intact.
+
+The build reads the serving revision and up to two more recent distinct healthy
+runtime digests. It adds only their original hashed JS, CSS, images and fonts.
+Current files win. A private file list outside the static tree prevents recursive
+retention and separates the 24 MiB history limit from current delivery budgets.
+An unavailable selected image blocks the build. No previous application code
+runs during assembly. For acceptance, check a previous chunk over HTTPS and
+navigate from an older page to confirm a fresh document on version mismatch.
+
 The main Release runs full verification and `prepare_image` in parallel. Image
 preparation compiles once with production flags and secret mounts, injects debug
 IDs locally, and scans the immutable runtime image. Source maps are stripped in a

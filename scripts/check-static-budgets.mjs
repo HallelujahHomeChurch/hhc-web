@@ -50,7 +50,12 @@ if (heroSize > maxHeroBytes) {
 }
 
 const chunksPath = path.join(root, '.next/static/chunks');
-const scripts = await readdir(chunksPath).then(names => names.filter(name => name.endsWith('.js'))).catch(() => []);
+// Historical chunks are separately bounded at image assembly. Never count them as current code.
+const retained = new Set(await readFile(path.join(root, 'retained-static.json'), 'utf8').then(JSON.parse, error => {
+  if (error.code === 'ENOENT') return [];
+  throw error;
+}));
+const scripts = await readdir(chunksPath).then(names => names.filter(name => !retained.has('chunks/' + name) && name.endsWith('.js'))).catch(() => []);
 if (process.argv.includes('--require-build') && scripts.length === 0) {
   failures.push('Production JavaScript chunks missing from build');
 }
@@ -98,7 +103,7 @@ for (const name of prerendered) {
 }
 const generatedCssBytes = await readdir(chunksPath, {withFileTypes: true})
   .then(async (entries) => {
-    const sizes = await Promise.all(entries.filter((entry) => entry.isFile() && entry.name.endsWith('.css')).map((entry) => stat(path.join(chunksPath, entry.name)).then(({size}) => size)));
+    const sizes = await Promise.all(entries.filter((entry) => entry.isFile() && !retained.has('chunks/' + entry.name) && entry.name.endsWith('.css')).map((entry) => stat(path.join(chunksPath, entry.name)).then(({size}) => size)));
     return sizes.reduce((total, size) => total + size, 0);
   })
   .catch(() => 0);

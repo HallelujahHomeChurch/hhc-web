@@ -1,4 +1,8 @@
 # syntax=docker/dockerfile:1.7
+# PR and local builds use their own stripped output as a no-op history.
+ARG HISTORY_1=stripped_build
+ARG HISTORY_2=stripped_build
+ARG HISTORY_3=stripped_build
 FROM node:22.23.4-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914 AS build
 
 WORKDIR /app
@@ -41,6 +45,15 @@ COPY --from=build /app/.next/static/ /
 FROM build AS stripped_build
 RUN find .next -type f -name '*.map' -delete
 
+FROM ${HISTORY_1} AS previous_1
+FROM ${HISTORY_2} AS previous_2
+FROM ${HISTORY_3} AS previous_3
+FROM stripped_build AS site
+RUN --mount=from=previous_1,source=/app,target=/previous_1 \
+    --mount=from=previous_2,source=/app,target=/previous_2 \
+    --mount=from=previous_3,source=/app,target=/previous_3 \
+    node scripts/retain-static.mjs /previous_1 /previous_2 /previous_3
+
 FROM gcr.io/distroless/nodejs22-debian13@sha256:18cfb30cddc42315df630272b093422e18cc692168fc5c0d46b201a1735c250b AS runtime
 
 WORKDIR /app
@@ -50,7 +63,8 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0
 
 COPY --from=stripped_build --chown=nonroot:nonroot /app/.next/standalone ./
-COPY --from=stripped_build --chown=nonroot:nonroot /app/.next/static ./.next/static
+COPY --from=site --chown=nonroot:nonroot /app/.next/static ./.next/static
+COPY --from=site --chown=nonroot:nonroot /app/retained-static.json ./
 COPY --from=stripped_build --chown=nonroot:nonroot /app/public ./public
 
 COPY --chown=nonroot:nonroot scripts/internal-ingress.mjs scripts/start-ingress.mjs ./

@@ -117,7 +117,9 @@ test('deploy executes the actual prepared-artifact guard before any Azure action
 });
 
 test('runtime changes stay after verify/image preparation with existing preview smoke and rollback', () => {
-  assert.doesNotMatch(job('prepare_image'), /az deployment group|az containerapp/);
+  const inventory = 'az containerapp revision list -g alive -n hhc-web --all --only-show-errors';
+  assert.ok(job('prepare_image').includes(inventory));
+  assert.doesNotMatch(job('prepare_image').replace(inventory, ''), /az deployment group|az containerapp/);
   const deploy = job('deploy');
   for (const name of ['Capture current state', 'Preview infrastructure change', 'Deploy', 'Wait for revision', 'Verify public website', 'Roll back failed update']) {
     step(deploy, name);
@@ -298,4 +300,17 @@ test('website readback rejects any remaining Dapr binding or wrong readiness pro
     });
     assert.equal(result.status, expected, result.stderr);
   }
+});
+
+test('release pins serving and prior distinct website digests, ignoring failed revisions', () => {
+  const digest = digit => 'alive.azurecr.io/alive/hhc-web@sha256:' + digit.repeat(64);
+  const record = (image, created, weight = 0, health = 'Healthy') => ({image, created, weight, health});
+  const revisions = [record(digest('a'), 1, 100), record(digest('b'), 5),
+    record(digest('c'), 4), record(digest('b'), 3), record(digest('d'), 6, 0, 'Unhealthy'), record(digest('e'), 2)];
+  const select = rows => spawnSync('node', ['scripts/static-history.mjs'], {input: JSON.stringify(rows), encoding: 'utf8'});
+  const result = select(revisions);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.stdout.trim().split('\n'), [digest('a'), digest('b'), digest('c')]);
+  assert.notEqual(select([record('other.example/site:latest', 1, 100)]).status, 0);
+  assert.notEqual(select([]).status, 0);
 });

@@ -76,6 +76,11 @@ test('internal ingress preserves wire contracts and rejects untrusted credential
   const cancellation = new Promise(resolve => { cancelled = resolve; });
   const upstream = createServer((req, res) => {
     received = req.headers;
+    if (req.url === '/segment') {
+      res.writeHead(200, {'Content-Type': 'text/x-component', 'Cache-Control': 's-maxage=60', 'x-nextjs-deployment-id': 'new'});
+      res.end('segment');
+      return;
+    }
     if (req.url === '/stream') {
       res.writeHead(200);
       res.write('started');
@@ -139,6 +144,10 @@ test('internal ingress preserves wire contracts and rejects untrusted credential
     assert.equal(response.headers.get('cache-control'), 'no-store');
     await response.arrayBuffer();
   }
+  const segment = await fetch(origin + '/segment', {headers: {'x-hhc-web-gateway-token': current, rsc: '1'}});
+  assert.equal(await segment.text(), 'segment');
+  assert.equal(segment.headers.get('x-nextjs-deployment-id'), 'new');
+  assert.equal(segment.headers.get('cache-control'), 'private, no-store');
   for (const token of [current, next]) {
     const response = await fetch(origin + '/wire%2Fpath?a=%2B&b=two', {
       method: 'POST', body: 'body-bytes',

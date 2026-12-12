@@ -59,7 +59,12 @@ export async function startInternalIngress() {
     }, response => {
       upstreamStatus = response.statusCode;
       headerMs = Math.round(performance.now() - started);
-      res.writeHead(response.statusCode, forwardingHeaders(response.headers));
+      const headers = forwardingHeaders(response.headers);
+      // Keep deployment-specific Flight responses out of HTTP caches, including prefetches.
+      if (req.headers.rsc === '1' || headers['content-type']?.startsWith('text/x-component')) {
+        headers['cache-control'] = 'private, no-store';
+      }
+      res.writeHead(response.statusCode, headers);
       response.on('error', () => {
         upstreamError = true;
         res.destroy();

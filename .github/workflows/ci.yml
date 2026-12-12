@@ -130,7 +130,14 @@ jobs:
             --secret id=sentry_auth_token,src="$RUNNER_TEMP/sentry-fixture"
             --build-arg SENTRY_ORG=fixture --build-arg SENTRY_PROJECT=fixture
             --build-arg NEXT_PUBLIC_SENTRY_RELEASE="$GITHUB_SHA")
-          docker build "${image_args[@]}" --target runtime -t hhc-web:verify .
+          # Exercise the release-only history mount without pulling private production images.
+          mkdir "$RUNNER_TEMP/history"
+          printf '// older release' > "$RUNNER_TEMP/history/fixture123456.js"
+          printf 'FROM scratch\nCOPY fixture123456.js /app/.next/static/chunks/fixture123456.js\n' | \
+            docker build -t hhc-web:history -f - "$RUNNER_TEMP/history"
+          docker build "${image_args[@]}" --build-arg HISTORY_1=hhc-web:history --target runtime -t hhc-web:verify .
+          docker run --rm --network none --entrypoint /nodejs/bin/node hhc-web:verify -e \
+            'require("node:assert/strict").equal(require("node:fs").readFileSync(".next/static/chunks/fixture123456.js","utf8"),"// older release")'
           docker build "${image_args[@]}" --target source_maps -t hhc-web:sourcemaps-verify .
           maps_dir="$(mktemp -d "$RUNNER_TEMP/hhc-sourcemaps-test.XXXXXX")"
           map_container="$(docker create hhc-web:sourcemaps-verify /unused)"

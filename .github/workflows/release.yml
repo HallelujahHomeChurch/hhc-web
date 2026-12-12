@@ -168,6 +168,15 @@ jobs:
             --build-arg NEXT_PUBLIC_WEEKLY_READER_ENABLED="$WEEKLY_READER_ENABLED" \
             --build-arg SENTRY_ORG="${{ vars.SENTRY_ORG }}" \
             --build-arg SENTRY_PROJECT="${{ vars.SENTRY_PROJECT }}")
+          az containerapp revision list -g alive -n hhc-web --all --only-show-errors \
+            --query '[].{image:properties.template.containers[0].image,created:properties.createdTime,weight:properties.trafficWeight,health:properties.healthState}' -o json \
+            | node scripts/static-history.mjs > "$RUNNER_TEMP/website-history"
+          i=0
+          while IFS= read -r image; do
+            i=$((i+1))
+            image_args+=(--build-arg "HISTORY_$i=$image")
+          done < "$RUNNER_TEMP/website-history"
+          [[ "$i" -ge 1 && "$i" -le 3 ]]
           docker build "${image_args[@]}" --target runtime -t "$image_ref" .
           docker push "$image_ref"
           if [[ ${#sentry_args[@]} -gt 0 ]]; then

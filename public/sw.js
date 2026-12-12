@@ -19,8 +19,9 @@ const readerLocales = ['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'];
 const readerRoute = /^\/(zh-Hant|zh-Hans|en|ja|ko)\/literature-ministry\/[1-9]\d{0,8}\/read\/(general|children)\/(zh-Hant|zh-Hans|en)$/;
 function readerShell(locale) {return `/${locale}/literature-ministry/offline/reader-shell`;}
 function publicCode(url) {
-  return url.origin === self.location.origin && !url.search &&
-    (url.pathname.startsWith('/_next/static/') || /^\/assets\/weekly\/v[1-9]\d*\/[a-z-]+-[a-f0-9]{64}\.(woff2|png|svg|txt)$/.test(url.pathname));
+  if (url.origin !== self.location.origin) return false;
+  if (url.pathname.startsWith('/_next/static/')) return !url.search || /^\?dpl=[a-f0-9]{40}$/.test(url.search);
+  return !url.search && /^\/assets\/weekly\/v[1-9]\d*\/[a-z-]+-[a-f0-9]{64}\.(woff2|png|svg|txt)$/.test(url.pathname);
 }
 function cacheableCode(response) {
   const policy = response.headers.get('Cache-Control') || '';
@@ -37,7 +38,12 @@ async function codeResponse(request, required = false) {
     return fetch(new Request(request, {credentials: 'omit'}));
   }
   const response = await fetch(new Request(request, {credentials: 'omit'}));
-  if (cacheableCode(response)) {
+  // A deployment tag changes every release. Persist tagged code only for the
+  // offline shell and reader, leaving ordinary page loads to the HTTP cache.
+  const referrer = request.referrer && new URL(request.referrer);
+  const reader = referrer && referrer.origin === self.location.origin &&
+    (readerRoute.test(referrer.pathname) || referrer.pathname.includes('/literature-ministry/offline'));
+  if ((required || reader || !new URL(request.url).search) && cacheableCode(response)) {
     try {await cache.put(request.url, response.clone());}
     catch (error) {if (required) throw error;}
   }
