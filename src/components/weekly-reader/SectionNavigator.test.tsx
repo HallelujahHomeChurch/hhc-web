@@ -19,3 +19,31 @@ it('places the speaker section after chapters and jumps to the visible heading',
   expect(screen.getByRole('button', {name: '內容1。 ～ Speaker A'})).toBeVisible();
   expect(screen.queryByRole('button', {name: m.backSummary})).toBeNull();
 });
+
+it.each(['zh-Hant', 'zh-Hans'] as const)('links only mapped cover entries, songs and back matter in %s', locale => {
+  const document = {...readerFixture(locale).document.content, contentLocale: locale, sourcePageCount: 4};
+  const blocks = document.components.map(component => component.type === 'backSummary' ? component.items[0].blocks[0] : null!);
+  const item = {id: 'question', blocks: [blocks[0]]};
+  document.components[0] = {id: 'c0', type: 'cover', cover: {
+    welcome: [], worship: [], work: [], wordQuestions: [item], weeklyVerses: [blocks[1]]
+  }};
+  document.layoutManifest.pages[1].slots[0].componentId = 'c0';
+  document.components[1] = {id: 'c2', type: 'hymnLyrics', hymnLyrics: {hymns: [
+    {id: 'missing', title: blocks[0], sections: []},
+    {id: 'song', title: blocks[2], sections: []}
+  ]}};
+  document.components.splice(2, 1);
+  const m = getMessages(locale).weeklyReader, onSection = vi.fn();
+  const labels = {cover: m.chapterCover, body: m.chapterBody, worship: m.chapterWorship, back: m.chapterBack};
+  render(<SectionNavigator document={document} messages={m} onSection={onSection}
+    continuous={{chapters: [{id: 'cover'}, {id: 'worship'}, {id: 'back'}], labels, current: 'worship', onChapter: vi.fn()}}/>);
+  expect(screen.queryByRole('button', {name: 'Welcome'})).toBeNull();
+  expect(screen.queryByRole('button', {name: '內容0。'})).toBeNull();
+  for (const name of ['Word', locale === 'zh-Hans' ? '本周金句' : '本週金句', '內容2。', m.backSummary]) {
+    fireEvent.click(screen.getByRole('button', {name}));
+  }
+  expect(onSection.mock.calls).toEqual([
+    [{kind: 'sentence', id: 's0'}], [{kind: 'sentence', id: 's1'}],
+    [{kind: 'sentence', id: 's2'}], [{kind: 'component', id: 'c3'}],
+  ]);
+});

@@ -41,3 +41,47 @@ export function bulletinSectionIndex(document: BulletinRenderableDocument & {top
   }
   return {sections, speakers: [...speakers.values()]};
 }
+
+type ChapterLink = {label: string; anchor: SectionAnchor};
+type BackLabels = Record<'backSummary' | 'announcements' | 'victoriesAndPrayers', string>;
+
+// Only link to the actual start of a section. Never substitute a later lyric,
+// a neighbouring question or a page number when the source mapping is missing.
+export function bulletinChapterLinks(document: BulletinRenderableDocument, labels: BackLabels) {
+  const links: Record<'cover' | 'worship' | 'back', ChapterLink[]> = {cover: [], worship: [], back: []};
+  const pages = new Set(document.pages.map(page => page.id));
+  const slots = document.layoutManifest.pages.filter(page => pages.has(page.pageId)).flatMap(page => page.slots);
+  type Item = Extract<BulletinRenderableDocument['components'][number], {type: 'backSummary' | 'announcements' | 'victoriesAndPrayers'}>['items'][number];
+  const firstItem = (items: Item[]) => items[0]?.title ?? items[0]?.blocks[0];
+  for (const component of document.components) {
+    const placed = slots.filter(slot => slot.componentId === component.id);
+    function add(group: 'cover' | 'worship', label: string, block?: Block) {
+      const sentence = block?.sentences.find(entry => entry.spans.some(span => span.text.trim()));
+      if (label && sentence && placed.some(slot => slot.blockId === block?.id &&
+        slot.fragments.some(fragment => fragment.sentenceId === sentence.id && fragment.start === 0 && fragment.end > 0))) {
+        links[group].push({label, anchor: {kind: 'sentence', id: sentence.id}});
+      }
+    }
+    switch (component.type) {
+      case 'cover': {
+        const {welcome, worship, work, wordQuestions, weeklyVerses} = component.cover;
+        add('cover', 'Welcome', welcome[0]);
+        add('cover', 'Worship', firstItem(worship));
+        add('cover', 'Work', firstItem(work));
+        add('cover', 'Word', firstItem(wordQuestions));
+        add('cover', document.contentLocale === 'zh-Hans' ? '本周金句' : '本週金句', weeklyVerses[0]);
+        break;
+      }
+      case 'hymnLyrics':
+        for (const hymn of component.hymnLyrics.hymns) add('worship', text(hymn.title), hymn.title);
+        break;
+      case 'announcements':
+      case 'backSummary':
+      case 'victoriesAndPrayers':
+        if (component.items.length && placed.some(slot => slot.fragments.length)) {
+          links.back.push({label: labels[component.type], anchor: {kind: 'component', id: component.id}});
+        }
+    }
+  }
+  return links;
+}

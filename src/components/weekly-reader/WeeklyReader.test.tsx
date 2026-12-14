@@ -436,7 +436,7 @@ describe('protected weekly reader', () => {
     expect(document.documentElement).toHaveAttribute('data-theme', 'light');
     localStorage.removeItem('hhc-reader-theme');
   });
-  it.each(['speaker', 'chapter', 'chapter-reordered', 'next', 'page', 'search', 'resume', 'resume-cover', 'pull', 'pull-selection', 'pull-pinch'])('switches mobile chapters via %s while preserving source anchors', async route => {
+  it.each(['song-link', 'speaker', 'chapter', 'chapter-reordered', 'next', 'page', 'search', 'resume', 'resume-cover', 'pull', 'pull-selection', 'pull-pinch'])('switches mobile chapters via %s while preserving source anchors', async route => {
     Object.defineProperty(Range.prototype, 'getBoundingClientRect', {configurable: true, value: () => new DOMRect(0, 500, 300, 30)});
     vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
     vi.stubGlobal('matchMedia', vi.fn(() => ({matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn()})));
@@ -476,6 +476,19 @@ describe('protected weekly reader', () => {
       expect(container.querySelector('.reader-chapter-title')).toBeNull();
       await act(async () => {fireEvent.click(screen.getByRole('button', {name: props.messages.contents}));});
       await act(async () => {fireEvent.click(within(screen.getByRole('navigation', {name: props.messages.chapters})).getByRole('button', {name: props.messages.chapterBody}));});
+    }
+    if (route === 'song-link') {
+      const root = container.querySelector('.reader-viewport')!;
+      const verse = container.querySelector('[data-chapter="worship"]')!.parentElement!;
+      vi.spyOn(verse, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 320, 300));
+      fireEvent.scroll(root);
+      await act(async () => {await new Promise(resolve => requestAnimationFrame(resolve));});
+      await act(async () => {fireEvent.click(screen.getByRole('button', {name: props.messages.contents}));});
+      const menu = within(screen.getByRole('navigation', {name: props.messages.chapters}));
+      expect(menu.getByRole('button', {name: props.messages.chapterWorship})).toHaveAttribute('aria-current', 'location');
+      await act(async () => {fireEvent.click(menu.getByRole('button', {name: '內容2。'}));});
+      expect(screen.queryByRole('dialog', {name: props.messages.contents})).not.toBeInTheDocument();
+      expect(sessionStorage.getItem(`weekly-reader-position:account-a:${fixture.document.documentId}:1:anchor`)).toBe(JSON.stringify({kind:'sentence', id:'s2'}));
     }
     if (route === 'speaker') {
       await act(async () => {fireEvent.click(screen.getByRole('button',{name:props.messages.contents}));});
