@@ -319,6 +319,7 @@ describe('protected weekly reader', () => {
     });
     Object.defineProperty(Range.prototype,'getBoundingClientRect',{configurable:true,value:()=>new DOMRect(0,500,300,30)});
     const fixture=readerFixture(contentLocale,rendererVersion);
+    if (!mobile) sessionStorage.setItem(`weekly-reader-position:account-a:${fixture.document.documentId}:1:mode`, 'paper');
     const first=fixture.document.content.components[0],second=fixture.document.content.components[1];
     if(first.type!=='backSummary'||second.type!=='backSummary')throw new Error('fixture');
     const welcome=first.items[0].blocks[0],paragraph=second.items[0].blocks[0];
@@ -348,7 +349,8 @@ describe('protected weekly reader', () => {
       await waitFor(()=>expect(container.querySelector(`[data-bulletin-mode="${mobile?'mobile':'paper'}"]`)).not.toBeNull());
       const paper=container.querySelector('.reader-paper-with-notes')!;
       if(!mobile)expect(paper.querySelector('.reader-scaled-page')).toHaveAttribute('data-reader-renderer',rendererVersion);
-      for(const [,text] of rows)expect(within(paper as HTMLElement).getByText(text)).toBeInTheDocument();
+      if (mobile) expect(paper.querySelector('[data-fixed-element=visionMission]')).toHaveTextContent(contentLocale==='zh-Hans'?'异象使命':'異象使命');
+      else for(const [,text] of rows)expect(within(paper as HTMLElement).getByText(text)).toBeInTheDocument();
       if(mobile){
         for(const element of ['welcomeLabel','worshipLabel','workLabel','wordLabel'])expect(paper.querySelector(`[data-fixed-element="${element}"]`)?.textContent).not.toMatch(/[：:]\s*$/);
         expect(paper.querySelector('[data-sentence-id="credit-sentence"]')).toBeNull();
@@ -366,7 +368,7 @@ describe('protected weekly reader', () => {
       expect(screen.queryByRole('complementary',{name:props.messages.contents})).not.toBeInTheDocument();
       if(mobile){
         expect(container.querySelector('[data-chapter="body"]')).toBeInTheDocument();
-        expect(container.querySelector('[data-chapter="cover"]')).toBeNull();
+        expect(container.querySelector('[data-chapter="cover"]')).toBeInTheDocument();
         expect(container.querySelector('[data-sentence-id="credit-sentence"]')).toBeNull();
         await waitFor(()=>expect(container.querySelector('.reader-viewport')!.scrollTop).toBeGreaterThanOrEqual(364));
       }
@@ -466,7 +468,7 @@ describe('protected weekly reader', () => {
     if (route === 'page') await choosePage(2);
     if (route === 'next') {
       container.querySelector('.reader-viewport')!.scrollTop = 600;
-      await act(async () => {fireEvent.click(screen.getByRole('button', {name: props.messages.next}));});
+      fireEvent.click(container.querySelectorAll('.hhc-reading-edition > nav button')[1]);
     }
     if (route.startsWith('pull')) {
       const viewport = container.querySelector('.reader-viewport')!;
@@ -487,9 +489,9 @@ describe('protected weekly reader', () => {
       fireEvent.pointerUp(text, {pointerType: 'touch', pointerId: 1});
       {
         expect(container.querySelector('[data-chapter="cover"]')).toBeInTheDocument();
-        expect(container.querySelector('[data-chapter="body"]')).toBeNull();
+        expect(container.querySelector('[data-chapter="body"]')).toBeInTheDocument();
         fireEvent.keyDown(document, {key: 'Escape'});
-        await act(async () => {fireEvent.click(screen.getByRole('button', {name: props.messages.next}));});
+      fireEvent.click(container.querySelectorAll('.hhc-reading-edition > nav button')[1]);
       }
     }
     if (route === 'search') {
@@ -501,22 +503,17 @@ describe('protected weekly reader', () => {
     await waitFor(() => expect(container.querySelector('[data-chapter="body"] [data-sentence-id="s1"]')).toBeInTheDocument());
     if (route.startsWith('chapter')) expect(container.querySelector('[data-active-page]')).toHaveAttribute('data-active-page', 'p1');
     expect(container.querySelector('[data-sentence-id="credit-sentence"]')).toBeNull();
-    expect(container.querySelector('[data-chapter="cover"]')).toBeNull();
-    expect(container.querySelector('[data-chapter="worship"]')).toBeNull();
-    if (route === 'next') {
-      const viewport = container.querySelector('.reader-viewport')!;
-      Object.defineProperties(viewport, {scrollHeight: {value: 1000}, clientHeight: {value: 400}});
-      await waitFor(() => expect(viewport.scrollTop).toBe(0));
-      viewport.scrollTop = 900;
-      await act(async () => {fireEvent.click(screen.getByRole('button', {name: props.messages.previous}));});
-      expect(container.querySelector('[data-chapter="cover"]')).toBeInTheDocument();
-      await waitFor(() => expect(viewport.scrollTop).toBe(0));
-      await act(async () => {fireEvent.click(screen.getByRole('button', {name: props.messages.next}));});
+    expect(container.querySelector('[data-chapter="cover"]')).toBeInTheDocument();
+    expect(container.querySelector('[data-chapter="worship"]')).toBeInTheDocument();
+    await act(async () => {await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));});
+    const links = () => container.querySelectorAll('.hhc-reading-edition > nav button');
+    expect(links()).toHaveLength(4);
+    for (const i of [0,1,2,3]) {
+      fireEvent.click(links()[i]);
+      expect(links()[i]).toHaveAttribute('aria-current','location');
     }
-    await act(async () => {fireEvent.click(screen.getByRole('button', {name: props.messages.next}));});
-    expect(container.querySelector('[data-chapter="worship"] [data-sentence-id="s2"]')).toBeInTheDocument();
-    await act(async () => {fireEvent.click(screen.getByRole('button', {name: props.messages.next}));});
-    expect(screen.queryByRole('button', {name: props.messages.next})).not.toBeInTheDocument();
+    expect(container.querySelectorAll('[data-sentence-id="s2"]')).toHaveLength(1);
+
     expect(container.querySelector('.reader-chapter-actions')).toBeNull();
     await act(async () => {fireEvent.click(screen.getByRole('button', {name: props.messages.contents}));});
     await act(async () => {fireEvent.click(within(screen.getByRole('navigation', {name: props.messages.chapters})).getByRole('button', {name: props.messages.chapterWorship}));});
@@ -590,6 +587,7 @@ describe('protected weekly reader', () => {
     expect(state.mutate.mock.calls[0][2][0]).toMatchObject({kind: 'setProgress', payload: {pageId: 'p1', sentenceId: 's1'}});
   });
   it('announces the current reading direction after each toggle', async () => {
+    sessionStorage.setItem(`weekly-reader-position:account-a:${readerFixture().document.documentId}:1:mode`, 'paper');
     render(<WeeklyReader {...props}/>);
     const toggle = await screen.findByRole('button', {name: 'Reading direction: Vertical scrolling'});
     fireEvent.click(toggle);
@@ -675,6 +673,7 @@ describe('protected weekly reader', () => {
     expect(screen.queryByRole('button', {name: props.messages.syncSyncing})).not.toBeInTheDocument();
   });
   it.each(['hide', 'home'])('settles continuous paper position on %s and clears an older search anchor', async exit => {
+    sessionStorage.setItem(`weekly-reader-position:account-a:${readerFixture().document.documentId}:1:mode`, 'paper');
     const fixture = readerFixture(), key = `weekly-reader-position:account-a:${fixture.document.documentId}:1`;
     sessionStorage.setItem(`${key}:anchor`, JSON.stringify({kind: 'sentence', id: 's0'}));
     const cloud = (await state.privateState()).state;
@@ -700,6 +699,7 @@ describe('protected weekly reader', () => {
     expect(sessionStorage.getItem(key)).toBe('p2');
   });
   it('starts continuous and switches direction without losing the current source page', async () => {
+    sessionStorage.setItem(`weekly-reader-position:account-a:${readerFixture().document.documentId}:1:mode`, 'paper');
     const {container} = render(<WeeklyReader {...props}/>);
     await screen.findByText('Private weekly');
     await waitFor(() => expect(container.querySelectorAll('[data-paper-index]')).toHaveLength(4));
@@ -799,6 +799,7 @@ describe('protected weekly reader', () => {
   });
 
   it('closes the toolbar immediately, preserving the optimistic highlight until acknowledgement', async () => {
+
     Object.defineProperty(Range.prototype, 'getClientRects', {configurable: true, value: () => [new DOMRect(0, 100, 300, 20)]});
     const cloud = (await state.privateState()).state;
     let acknowledge!: () => void;
@@ -891,6 +892,7 @@ describe('protected weekly reader', () => {
   });
 
   it('does not clear a newer selection when an older highlight acknowledgement arrives', async () => {
+
     const cloud = (await state.privateState()).state;
     let acknowledge!: () => void;
     state.mutate.mockImplementation((_selector, _value, mutations) => new Promise(resolve => {
@@ -910,6 +912,7 @@ describe('protected weekly reader', () => {
   });
 
   it('keeps native pinch-zoom panning from turning the paper page', async () => {
+    sessionStorage.setItem(`weekly-reader-position:account-a:${readerFixture().document.documentId}:1:mode`, 'paper');
     const visual = Object.assign(new EventTarget(), {scale: 1});
     vi.stubGlobal('visualViewport', visual);
     const {container} = render(<WeeklyReader {...props}/>);
@@ -931,6 +934,7 @@ describe('protected weekly reader', () => {
     expect(container.querySelector('[data-active-page]')).toHaveAttribute('data-active-page', 'p1');
   });
   it('returns focus to the inline note marker after closing its associated notes', async () => {
+
     const cloud = (await state.privateState()).state;
     state.privateState.mockResolvedValue({state: {...cloud, notes: [{id: 'note-a', sentenceIds: ['s0'], text: 'Anchored note', quote: 'Quote', version: 1, deleted: false, inactiveAnchors: [], reanchorRequired: false, createdAt: '', updatedAt: ''}]}});
     render(<WeeklyReader {...props}/>);
@@ -1111,6 +1115,7 @@ describe('protected weekly reader', () => {
     expect(screen.getByText('This bulletin is unavailable.')).toBeInTheDocument();
   });
   it('searches loaded text and jumps without requesting another receipt', async () => {
+    sessionStorage.setItem(`weekly-reader-position:account-a:${readerFixture().document.documentId}:1:mode`, 'paper');
     const {container} = render(<WeeklyReader {...props}/>);
     await screen.findByText('Private weekly');
     fireEvent.click(screen.getByRole('button', {name: 'Search this bulletin'}));
@@ -1216,6 +1221,7 @@ describe('protected weekly reader', () => {
     expect(state.open).not.toHaveBeenCalled();
   });
   it('renders only the active paper page and supports thumbnails and keyboard navigation', async () => {
+    sessionStorage.setItem(`weekly-reader-position:account-a:${readerFixture().document.documentId}:1:mode`, 'paper');
     const {container} = render(<WeeklyReader {...props}/>);
     await screen.findByText('Private weekly');
     chooseDirection('Horizontal paging');
@@ -1253,7 +1259,7 @@ describe('protected weekly reader', () => {
     expect(container.querySelector('[data-active-page]')).toHaveAttribute('data-active-page', 'p2');
     expect(screen.queryByRole('complementary', {name: 'Thumbnails'})).not.toBeInTheDocument();
   });
-  it('supports backward mobile chapters and reserves note space only in the note chapter', async () => {
+  it('keeps note space stable during continuous reading', async () => {
     vi.stubGlobal('matchMedia', vi.fn(query => ({matches: query === '(max-width: 767px)', addEventListener: vi.fn(), removeEventListener: vi.fn()})));
     const fixture = readerFixture();
     const first = fixture.document.content.components[0];
@@ -1265,15 +1271,15 @@ describe('protected weekly reader', () => {
     const {container} = render(<WeeklyReader {...props}/>);
     await screen.findByRole('heading', {level: 1, name: 'Private weekly'});
     await waitFor(() => expect(container.querySelector('[data-chapter="cover"]')).not.toBeNull());
-    expect(container.querySelector('.reader-paper-with-notes')).not.toHaveAttribute('data-has-notes');
+    expect(container.querySelector('.reader-paper-with-notes')).toHaveAttribute('data-has-notes');
     expect(screen.queryByRole('button', {name: props.messages.previous})).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', {name: props.messages.next}));
+    fireEvent.click(container.querySelectorAll('.hhc-reading-edition > nav button')[1]);
     await waitFor(() => expect(container.querySelector('[data-chapter="back"]')).not.toBeNull());
     await waitFor(() => expect(container.querySelector('.reader-paper-with-notes')).toHaveAttribute('data-has-notes'));
     expect(screen.queryByRole('button', {name: props.messages.next})).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', {name: props.messages.previous}));
+    fireEvent.click(container.querySelectorAll('.hhc-reading-edition > nav button')[0]);
     await waitFor(() => expect(container.querySelector('[data-chapter="cover"]')).not.toBeNull());
-    expect(container.querySelector('.reader-paper-with-notes')).not.toHaveAttribute('data-has-notes');
+    expect(container.querySelector('.reader-paper-with-notes')).toHaveAttribute('data-has-notes');
   });
   it('collapses production credits in mobile views without removing article text or stored anchors', async () => {
     vi.stubGlobal('matchMedia', vi.fn(query => ({matches: query === '(max-width: 767px)', addEventListener: vi.fn(), removeEventListener: vi.fn()})));
@@ -1324,6 +1330,7 @@ describe('protected weekly reader', () => {
     expect(sessionStorage.getItem(`weekly-reader-position:account-a:${readerFixture().document.documentId}:1`)).toBe('p0');
   });
   it('persists a section anchor and restores it only within the same account/revision', async () => {
+    sessionStorage.setItem(`weekly-reader-position:account-a:${readerFixture().document.documentId}:1:mode`, 'paper');
     const fixture = readerFixture();
     const section = fixture.document.content.components[2];
     if (section.type !== 'backSummary') throw new Error('fixture');
@@ -1473,14 +1480,14 @@ it.each([false,true])('separates reading mode from the device shell (mobile=%s)'
   const {container}=render(<WeeklyReader {...props}/>);
   await waitFor(()=>expect(screen.getByRole('button',{name:props.messages.myNotes})).toBeEnabled());
   const shell=container.querySelector('.reader-document')!;
-  expect(shell).toHaveAttribute('data-reading-mode',mobile?'easy':'paper');
+  expect(shell).toHaveAttribute('data-reading-mode','easy');
   fireEvent.click(screen.getByRole('button',{name:props.messages.typography}));
-  await act(async()=>fireEvent.click(screen.getByRole('button',{name:mobile?props.messages.paperMode:props.messages.easyMode})));
-  expect(shell).toHaveAttribute('data-reading-mode',mobile?'paper':'easy');
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:props.messages.paperMode})));
+  expect(shell).toHaveAttribute('data-reading-mode','paper');
   expect(shell.hasAttribute('data-mobile')).toBe(mobile);
-  expect(container.querySelector('[data-bulletin-mode="mobile"]')!==null).toBe(!mobile);
+  expect(container.querySelector('[data-bulletin-mode="mobile"]')).toBeNull();
   const key=`weekly-reader-position:account-a:${readerFixture().document.documentId}:1:mode`;
-  expect(sessionStorage.getItem(key)).toBe(mobile?'paper':'easy');
+  expect(sessionStorage.getItem(key)).toBe('paper');
   expect(state.mutate).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:props.messages.close}));
   const event=new KeyboardEvent('keydown',{key:'+',ctrlKey:true,bubbles:true,cancelable:true});
@@ -1488,6 +1495,7 @@ it.each([false,true])('separates reading mode from the device shell (mobile=%s)'
 });
 
 it('keeps a dirty note and mode when closing is cancelled', async()=>{
+    sessionStorage.setItem(`weekly-reader-position:account-a:${readerFixture().document.documentId}:1:mode`, 'paper');
   const {container}=render(<WeeklyReader {...props}/>);
   await waitFor(()=>expect(screen.getByRole('button',{name:props.messages.myNotes})).toBeEnabled());
   selectText(container.querySelector('[data-sentence-id="s0"]')!);
@@ -1524,6 +1532,7 @@ it('does not expose legacy annotations or send a history mutation when opening M
 });
 
 it('keeps export modal keyboard navigation separate from horizontal reader paging', async () => {
+    sessionStorage.setItem(`weekly-reader-position:account-a:${readerFixture().document.documentId}:1:mode`, 'paper');
  const cloud=(await state.privateState()).state;
  const note={id:'export-note',text:'Own text',quote:'source',sentenceIds:['s0'],inactiveAnchors:[],version:1,deleted:false,reanchorRequired:false,createdAt:'',updatedAt:''};
  state.privateState.mockResolvedValue({state:{...cloud,notes:[note]}});

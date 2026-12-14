@@ -265,9 +265,6 @@ body:has(.weekly-reader) {padding-bottom: 0;}
 .reader-type-grid .reader-icon-control, .reader-type-grid button {width: 100%;}
 .reader-type-grid button {min-height: 48px; border-radius: 999px;}
 .reader-type-grid output {grid-column: 1 / -1; display: flex; justify-content: center; align-items: center; gap: 8px; color: var(--hhc-text-muted);}
-.reader-chapter-boundary {display: flex; align-items: center; justify-content: center; padding: 8px 0; background: var(--hhc-surface);}
-.weekly-reader .reader-chapter-boundary button {width: 48px; height: 44px; border: 0; border-radius: 0; background: transparent; box-shadow: none;}
-.weekly-reader[data-theme='dark'] .reader-chapter-boundary {background: #141B21;}
 .reader-document[data-reading-mode='easy'] .hhc-bulletin-ebook {font-size: var(--reader-font-size, 18px); line-height: var(--reader-line-height, 1.8);}
 /* Override inline PDF size ratios only in reflow; keep paper source styles intact. */
 .reader-document[data-reading-mode='easy'] .hhc-bulletin-ebook [data-font-role] {font-size: inherit !important;}
@@ -466,3 +463,10 @@ body:has(.weekly-reader) {padding-bottom: 0;}
 .reader-document[data-mobile] .reader-paper-with-notes [data-sentence-id][data-selected] {background: transparent; outline: none; box-shadow: none;}
 
 .reader-selection-layer {mix-blend-mode: normal;}
+
+/* Keep quick navigation clear of the phone's fixed tab bar. */
+@media (max-width: 767px) {
+  .reader-document[data-mobile-hidden='false'] .hhc-reading-edition {
+    --hhc-reader-top: calc(52px + env(safe-area-inset-top));
+  }
+}
