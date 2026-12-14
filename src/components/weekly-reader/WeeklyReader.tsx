@@ -426,6 +426,38 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
   const [viewport, setViewport] = useState({width: 900, height: 700});
   const viewportRef = useRef<HTMLDivElement>(null);
   const [typography, setTypography] = useState(readTypography);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [roomForContents, setRoomForContents] = useState(false);
+  const showContents = reflow && !mobile && roomForContents;
+  const [visibleChapter, setVisibleChapter] = useState(chapter);
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || typeof ResizeObserver === 'undefined') return;
+    // Measure the stage, not the pane that shrinks when the menu opens.
+    const observer = new ResizeObserver(([entry]) => setRoomForContents(entry.contentRect.width > 1130));
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    const root = viewportRef.current;
+    if (!showContents || !root || !fontsReady) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const edge = root.getBoundingClientRect().top + 32;
+      const end = root.scrollTop > 0 && root.scrollHeight - root.clientHeight - root.scrollTop <= 1;
+      let current = chapters[0]?.id;
+      for (const item of chapters) {
+        const bounds = root.querySelector(`[data-chapter="${item.id}"]`)?.parentElement?.getBoundingClientRect();
+        if (bounds?.height && (end || bounds.top <= edge)) current = item.id;
+      }
+      if (current) setVisibleChapter(current);
+    };
+    const schedule = () => {if (!frame) frame = requestAnimationFrame(update);};
+    schedule();
+    root.addEventListener('scroll', schedule);
+    return () => {root.removeEventListener('scroll', schedule); cancelAnimationFrame(frame);};
+  }, [showContents, fontsReady, chapters, viewport, typography, chapter]);
   const iphoneStandalone = useSyncExternalStore(subscribeStandalone, iphoneStandaloneSnapshot, serverStandaloneSnapshot);
   const {visible: chromeVisible, reveal: revealChrome} = useScrollChrome({root: viewportRef, blocked: !mobile || !!panel || !!notes || selected.length > 0 || suspended});
   const readingInset = useCallback(() => Math.max(viewportRef.current?.getBoundingClientRect().top ?? 0, mobile && chromeVisible ? chromeRef.current?.querySelector('.reader-tabbar')?.getBoundingClientRect().bottom ?? 0 : 0) + (paperRef.current?.querySelector<HTMLElement>('.hhc-reading-edition > nav')?.offsetHeight ?? 0) + 8, [mobile, chromeVisible]);
@@ -855,7 +887,15 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
     </div>
     {value.document.metadataSyncPending ? <p role="status">{m.metadataPending}</p> : null}
     {!notes ? feedback : null}
-    <div className="reader-stage" inert={!!panel}>
+    <div ref={stageRef} className="reader-stage" inert={!!panel}>
+    {showContents ? <aside className="reader-contents" aria-label={m.contents}>
+      <h2>{m.contents}</h2>
+      <nav aria-label={m.chapters}>{chapters.map((entry, index) =>
+        <button key={entry.id} type="button" aria-current={entry.id === visibleChapter ? 'location' : undefined}
+          onClick={() => {void onChapter(index);}}>{chapterLabels[entry.id]}</button>
+      )}</nav>
+      <SectionNavigator document={document} messages={m} onSection={anchor => {void onAnchor(anchor);}}/>
+    </aside> : null}
     <div ref={viewportRef} className="reader-viewport" aria-description={mobile ? m.clauseKeyboardHelp : undefined} data-mobile={mobile || undefined} data-direction={reflow ? undefined : direction} data-active-page={active.id} style={{touchAction: mobile || reflow || notes || nativeZoomed ? 'auto' : direction === 'horizontal' && !zoomed ? 'pan-y' : 'pan-x pan-y'}} tabIndex={0} onContextMenu={event => {if (!(event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable="true"]'))) event.preventDefault();}} onClick={event => {
       if (mobile && !(event.target instanceof Element && event.target.closest('button,a,input,textarea,select,[contenteditable]'))) revealChrome();
     }} onPointerDown={event => {

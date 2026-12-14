@@ -71,6 +71,27 @@ it('returns directly to the bookmark list when deletion is cancelled', async () 
   fireEvent.click(screen.getByRole('button', {name: props.messages.noteClose}));
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
 });
+it('keeps a separate desktop contents menu only when the stage has room', async () => {
+  let resize!: (width: number) => void;
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private callback: (entries: {contentRect: {width: number}}[]) => void) {}
+    observe(element: HTMLElement) {
+      if (element.classList.contains('reader-stage')) resize = width => this.callback([{contentRect: {width}}]);
+    }
+    disconnect() {}
+  });
+  const {container} = render(<WeeklyReader {...props}/>);
+  await screen.findByText('Private weekly');
+  const viewport = container.querySelector('.reader-viewport');
+  act(() => resize(1440));
+  const menu = container.querySelector('.reader-contents')!;
+  expect(menu).toBeInTheDocument();
+  expect(menu.querySelectorAll('nav[aria-label] button').length).toBeGreaterThan(0);
+  expect(viewport?.contains(menu)).toBe(false);
+  act(() => resize(1130));
+  expect(container.querySelector('.reader-contents')).toBeNull();
+  expect(container.querySelector('.reader-viewport')).toBe(viewport);
+});
 it('preserves the notes category and search when the sheet becomes a side panel', async () => {
   let resize!: (width: number) => void;
   vi.stubGlobal('ResizeObserver', class {
