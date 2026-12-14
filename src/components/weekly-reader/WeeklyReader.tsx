@@ -2,12 +2,12 @@
 
 import {useCallback, useEffect, useEffectEvent, useLayoutEffect, useSyncExternalStore, useMemo, useRef, useState, type ReactNode} from 'react';
 import {flushSync} from 'react-dom';
-import {NotebookPen, Search, ALargeSmall, ArrowUp, ArrowDown, X, ChevronsUpDown, ChevronsLeftRight, ChevronLeft, ChevronRight, PanelLeft, Moon, Sun} from 'lucide-react';
+import {NotebookPen, Search, ALargeSmall, X, ChevronsUpDown, ChevronsLeftRight, ChevronLeft, ChevronRight, PanelLeft, Moon, Sun} from 'lucide-react';
 import {mobileBarRef, useScrollChrome} from '@/components/layout/useScrollChrome';
 import {isIPhoneDevice, isStandaloneWebApp} from '@/lib/pwa-capabilities';
 import {ReaderTypography, readTypography, type Typography} from './ReaderTypography';
 import {useReaderTheme} from './useReaderTheme';
-import {AlertDialog, Dialog, BulletinEbook, bulletinChapters, bulletinChapterForAnchor, bulletinMobileDetails, Button, ReaderWatermark} from '@hallelujahhomechurch/ui';
+import {AlertDialog, Dialog, ReadingEdition, bulletinChapters, bulletinChapterForAnchor, bulletinMobileDetails, Button, ReaderWatermark} from '@hallelujahhomechurch/ui';
 import {ReaderIconButton as IconButton} from './ReaderIconButton';
 import type {OnlineBulletinAccess, BulletinReaderMutation, BulletinReaderNote, BulletinReaderBookmark} from '@hallelujahhomechurch/hhc-web-client';
 import type {BulletinLocale, BulletinSeries} from '@hallelujahhomechurch/preferences';
@@ -155,7 +155,7 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
   const paperRef = useRef<HTMLDivElement>(null);
   const [mobile, setMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches);
   const [readingMode, setReadingMode] = useState<ReadingMode | null>(() => readReadingMode(storageKey));
-  const reflow = readingMode ? readingMode === 'easy' : mobile;
+  const reflow = readingMode !== 'paper';
   const currentReflow = useRef(reflow);
   useLayoutEffect(() => {currentReflow.current = reflow;}, [reflow]);
   const modeRequest = useRef(0);
@@ -367,6 +367,7 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
   const [direction, setDirection] = useState<ReadingDirection>(view.direction);
   useEffect(() => {writePaperView(storageKey, {zoom, direction});}, [storageKey, zoom, direction]);
   const [paperJump, setPaperJump] = useState(0);
+  const [songReset, setSongReset] = useState(0);
   const [panel, setPanel] = useState<'pages' | 'search' | 'type' | null>(null);
   const chromeRef = useRef<HTMLDivElement>(null);
   const readerHeader = useRef<HTMLElement>(null);
@@ -415,8 +416,7 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
   }
   const chapters = useMemo(() => bulletinChapters(document), [document]);
   const [chapter, setChapter] = useState(chapters[0]?.id ?? 'cover');
-  const chapterIndex = chapters.findIndex(entry => entry.id === chapter);
-  const hasNotes = privateReader.state?.notes.some(note => !note.deleted && (!reflow || note.ranges?.some(range => bulletinChapterForAnchor(document, {kind: 'sentence', id: range.sentenceId}) === chapter) || note.sentenceIds.some(id => bulletinChapterForAnchor(document, {kind: 'sentence', id}) === chapter))) ?? false;
+  const hasNotes = privateReader.state?.notes.some(note => !note.deleted);
   const chapterLabels = {cover: m.chapterCover, body: m.chapterBody, worship: m.chapterWorship, back: m.chapterBack};
   const chapterHeading = useRef<HTMLDivElement>(null);
   const [nativeZoomed, setNativeZoomed] = useState(false);
@@ -428,7 +428,7 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
   const [typography, setTypography] = useState(readTypography);
   const iphoneStandalone = useSyncExternalStore(subscribeStandalone, iphoneStandaloneSnapshot, serverStandaloneSnapshot);
   const {visible: chromeVisible, reveal: revealChrome} = useScrollChrome({root: viewportRef, blocked: !mobile || !!panel || !!notes || selected.length > 0 || suspended});
-  const readingInset = useCallback(() => Math.max(viewportRef.current?.getBoundingClientRect().top ?? 0, mobile && chromeVisible ? chromeRef.current?.querySelector('.reader-tabbar')?.getBoundingClientRect().bottom ?? 0 : 0) + 8, [mobile, chromeVisible]);
+  const readingInset = useCallback(() => Math.max(viewportRef.current?.getBoundingClientRect().top ?? 0, mobile && chromeVisible ? chromeRef.current?.querySelector('.reader-tabbar')?.getBoundingClientRect().bottom ?? 0 : 0) + (paperRef.current?.querySelector<HTMLElement>('.hhc-reading-edition > nav')?.offsetHeight ?? 0) + 8, [mobile, chromeVisible]);
   function changeTypography(next: Typography) {
     const root = viewportRef.current;
     const anchor = Array.from(paperRef.current?.querySelectorAll<HTMLElement>('[data-sentence-id]') ?? []).find(node => node.getBoundingClientRect().bottom > readingInset());
@@ -477,6 +477,7 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
     const target = Math.max(0, Math.min(document.pages.length - 1, Math.floor(next)));
     setPage(target);
     setPaperJump(value => value + 1);
+    if (paperRef.current?.querySelector("[data-singing]")) setSongReset(value => value + 1);
     if (reflow) {
       setSourceJump({page: target, focus: record});
       const first = sourcePageStart(value.document.content, target, reflow ? productionSentenceIds : undefined);
@@ -514,7 +515,7 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
   }, []);
   useEffect(() => {
     const query = window.matchMedia('(max-width: 767px)');
-    const changed = () => {if (query.matches !== mobile && !readingMode && paperRef.current) modeAnchor.current = visibleReadingAnchor(paperRef.current, value.document.content, readingInset(), page); setMobile(query.matches);};
+    const changed = () => setMobile(query.matches);
     changed(); query.addEventListener('change', changed);
     const root = viewportRef.current;
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(entries => {
@@ -526,7 +527,7 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
     });
     if (root) observer?.observe(root);
     return () => {query.removeEventListener('change', changed); observer?.disconnect();};
-  }, [hasNotes, mobile, readingMode, document, value.document.content, page, readingInset]);
+  }, [hasNotes, mobile, document, page]);
   async function changeReadingMode(next: ReadingMode) {
     if (next === (reflow ? 'easy' : 'paper') || !allowAction() || suspended) return;
     const before = generation.current, previous = reflow, request = ++modeRequest.current;
@@ -560,9 +561,10 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
     if (reflow) {
       if (chapterStart.current) {
         // Imperative scrolling of a DOM element, not a React state mutation.
-        viewport.scrollTop = 0;
+        const panel = chapterHeading.current?.querySelector<HTMLElement>(`[data-chapter="${chapter}"]`)?.parentElement;
+        panel?.scrollIntoView?.({block: 'start'});
         chapterStart.current = false; pendingAnchor.current = null;
-        chapterHeading.current?.focus({preventScroll: true});
+        panel?.focus({preventScroll: true});
         return;
       }
       const anchor = pendingAnchor.current;
@@ -671,35 +673,39 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
     });
     return () => cancelAnimationFrame(frame);
   }, [sourceJump, reflow, fontsReady, value.document.content, chapter, productionSentenceIds, readingInset]);
+  const saveVisibleSentence = useEffectEvent(() => {
+    if (!allowAction() || suppressModeProgress.current) return;
+    const top = readingInset();
+    const sentence = Array.from(viewportRef.current?.querySelectorAll<HTMLElement>('[data-sentence-id]') ?? []).find(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.bottom > top && rect.top < window.innerHeight;
+    });
+    const id = sentence?.dataset.sentenceId;
+    if (!id) return;
+    const index = sourcePageForSentence(viewportRef.current!, value.document.content, id, top, window.innerHeight);
+    if (index < 0) return;
+    setResumeResolved(true); setPage(index);
+    try {sessionStorage.setItem(`${storageKey}:anchor`, JSON.stringify({kind: 'sentence', id}));} catch { /* Optional restoration. */ }
+    recordProgress(value.document.content.pages[index].id, id);
+  });
+  const flushVisibleSentence = useEffectEvent(() => void flushProgress());
   useEffect(() => {
     if (!reflow || !fontsReady || notes) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const settled = () => {
       timer = undefined;
-      if (!allowAction() || suppressModeProgress.current) return;
-      const top = readingInset();
-      const sentence = Array.from(viewportRef.current?.querySelectorAll<HTMLElement>('[data-sentence-id]') ?? []).find(element => {
-        const rect = element.getBoundingClientRect();
-        return rect.bottom > top && rect.top < window.innerHeight;
-      });
-      const id = sentence?.dataset.sentenceId;
-      if (!id) return;
-      const index = sourcePageForSentence(viewportRef.current!, value.document.content, id, top, window.innerHeight);
-      if (index < 0) return;
-      setResumeResolved(true); setPage(index);
-      try {sessionStorage.setItem(`${storageKey}:anchor`, JSON.stringify({kind: 'sentence', id}));} catch { /* Optional restoration. */ }
-      recordProgress(value.document.content.pages[index].id, id);
+      saveVisibleSentence();
     };
     const scroll = () => {clearTimeout(timer); timer = setTimeout(settled, 250);};
     const hide = () => {
       if (globalThis.document.visibilityState !== 'hidden' || timer === undefined) return;
-      clearTimeout(timer); settled(); void flushProgress();
+      clearTimeout(timer); settled(); flushVisibleSentence();
     };
     const scrollRoot = viewportRef.current;
     scrollRoot?.addEventListener('scroll', scroll, {passive: true});
     globalThis.document.addEventListener('visibilitychange', hide);
     return () => {clearTimeout(timer); scrollRoot?.removeEventListener('scroll', scroll); globalThis.document.removeEventListener('visibilitychange', hide);};
-  }, [reflow, fontsReady, notes, allowAction, value.document, storageKey, recordProgress, flushProgress, chapter, readingInset]);
+  }, [reflow, fontsReady, notes, value.document, storageKey]);
   async function onAnchor(anchor: Anchor, record = true, preferredPage?: number) {
     const matches = document.layoutManifest.pages.filter(layout => layout.slots.some(slot => anchor.kind === 'component' ? slot.componentId === anchor.id : slot.fragments.some(fragment => fragment.sentenceId === anchor.id && (anchor.start === undefined || fragment.start <= anchor.start && fragment.end > anchor.start))) || anchor.kind === 'sentence' && layout.fixedSlots?.some(slot => `canonical-${slot.element}` === anchor.id));
     const layout = matches.find(layout => layout.pageId === document.pages[preferredPage ?? -1]?.id) ?? matches[0];
@@ -865,15 +871,13 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
       const delta = swipeDirection({...start, dx: event.clientX - start.x, dy: event.clientY - start.y, zoomed: zoomed || (window.visualViewport?.scale ?? 1) > 1, hasSelection: !!window.getSelection()?.toString()});
       if (!reflow && direction === 'horizontal' && delta) void onPage(page + delta);
   }}>
-      {reflow && chapterIndex > 0 ? <div className="reader-chapter-boundary"><IconButton variant="ghost" aria-label={m.previous} isDisabled={suspended} onPress={() => {void onChapter(chapterIndex - 1);}} icon={<ArrowUp size={20} aria-hidden="true"/>}/></div> : null}
       {!fontsReady ? fontsFailed ? <div className="reader-font-error" role="alert"><p>{m.unavailable}</p><Button variant="secondary" onPress={() => {setFontsFailed(false); setFontAttempt(attempt => attempt + 1);}}>{m.retry}</Button></div> : <ReaderLoading label={m.loading} overlay/> : null}
       <div ref={paperRef} className="reader-paper-with-notes" data-has-notes={hasNotes || undefined} inert={!fontsReady} aria-hidden={!fontsReady || undefined} style={{visibility: fontsReady ? 'visible' : 'hidden', width: reflow ? undefined : Math.max(...document.pages.map(entry => entry.width * 4 / 3 * pageScale(zoom, {width: entry.width * 4 / 3, height: entry.height * 4 / 3}, viewport))) + (hasNotes ? 44 : 0)}}>
-      {reflow ? <div ref={chapterHeading} tabIndex={-1} role="group" aria-label={chapterLabels[chapter]} className="reader-watermarked" style={{"--reader-font-size": `${typography.size}px`, "--reader-line-height": typography.line} as React.CSSProperties}><BulletinEbook document={document} chapter={chapter} canonicalMetadata={value.document.canonicalMetadata} sentenceState={sentenceState} selectable={mobile && !notes && !suspended}/><ReaderWatermark traceCode={value.access.traceCode} tone={theme}/></div> :
+      {reflow ? <div ref={chapterHeading} tabIndex={-1} role="group" aria-label={chapterLabels[chapter]} className="reader-watermarked" style={{"--reader-font-size": `${typography.size}px`, "--reader-line-height": typography.line} as React.CSSProperties}><ReadingEdition key={songReset} document={document} onNavigate={setChapter} canonicalMetadata={value.document.canonicalMetadata} sentenceState={sentenceState} selectable={mobile && !notes && !suspended}/><ReaderWatermark traceCode={value.access.traceCode} tone={theme}/></div> :
         <PaperViewport selectable={mobile && !notes && !suspended} document={document} metadata={value.document.canonicalMetadata} sentenceState={sentenceState} traceCode={value.access.traceCode} theme={theme} page={page} direction={direction} zoom={zoom} viewport={viewport}/>}
       <NoteIndicators root={paperRef} notes={privateReader.state?.notes ?? []} layoutKey={reflow ? `${chapter}:${fontsReady}:${typography.size}:${typography.line}` : `${active.id}:${scale}:${fontsReady}:${direction}`} label={m.myNotes} onOpen={(ids, trigger) => {void openNotesList(ids, trigger);}} mobile={reflow}/>
       <RangeHighlights selectedRanges={mobile ? selectionRanges : undefined} root={paperRef} highlights={savedHighlights} layoutKey={reflow ? `${chapter}:${fontsReady}:${typography.size}:${typography.line}` : `${active.id}:${scale}:${fontsReady}:${direction}`} onSelect={mobile ? undefined : selectExisting}/>
       </div>
-      {reflow && chapterIndex < chapters.length - 1 ? <div className="reader-chapter-boundary"><IconButton variant="ghost" aria-label={m.next} isDisabled={suspended} onPress={() => {void onChapter(chapterIndex + 1);}} icon={<ArrowDown size={20} aria-hidden="true"/>}/></div> : null}
     </div>
     </div>
     {!reflow && direction === 'horizontal' ? <div className="reader-page-controls" role="group" aria-label={m.originalPages}>
