@@ -438,13 +438,16 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
     observer.observe(stage);
     return () => observer.disconnect();
   }, []);
+  const iphoneStandalone = useSyncExternalStore(subscribeStandalone, iphoneStandaloneSnapshot, serverStandaloneSnapshot);
+  const {visible: chromeVisible, reveal: revealChrome} = useScrollChrome({root: viewportRef, blocked: !mobile || !!panel || !!notes || selected.length > 0 || suspended});
+  const readingInset = useCallback(() => Math.max(viewportRef.current?.getBoundingClientRect().top ?? 0, mobile && chromeVisible ? chromeRef.current?.querySelector('.reader-tabbar')?.getBoundingClientRect().bottom ?? 0 : 0) + (paperRef.current?.querySelector<HTMLElement>('.hhc-reading-edition > nav')?.offsetHeight ?? 0) + 8, [mobile, chromeVisible]);
   useEffect(() => {
     const root = viewportRef.current;
-    if (!showContents || !root || !fontsReady) return;
+    if (!reflow || !root || !fontsReady) return;
     let frame = 0;
     const update = () => {
       frame = 0;
-      const edge = root.getBoundingClientRect().top + 32;
+      const edge = readingInset() + 24;
       const end = root.scrollTop > 0 && root.scrollHeight - root.clientHeight - root.scrollTop <= 1;
       let current = chapters[0]?.id;
       for (const item of chapters) {
@@ -457,10 +460,7 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
     schedule();
     root.addEventListener('scroll', schedule);
     return () => {root.removeEventListener('scroll', schedule); cancelAnimationFrame(frame);};
-  }, [showContents, fontsReady, chapters, viewport, typography, chapter]);
-  const iphoneStandalone = useSyncExternalStore(subscribeStandalone, iphoneStandaloneSnapshot, serverStandaloneSnapshot);
-  const {visible: chromeVisible, reveal: revealChrome} = useScrollChrome({root: viewportRef, blocked: !mobile || !!panel || !!notes || selected.length > 0 || suspended});
-  const readingInset = useCallback(() => Math.max(viewportRef.current?.getBoundingClientRect().top ?? 0, mobile && chromeVisible ? chromeRef.current?.querySelector('.reader-tabbar')?.getBoundingClientRect().bottom ?? 0 : 0) + (paperRef.current?.querySelector<HTMLElement>('.hhc-reading-edition > nav')?.offsetHeight ?? 0) + 8, [mobile, chromeVisible]);
+  }, [reflow, readingInset, fontsReady, chapters, viewport, typography, chapter]);
   function changeTypography(next: Typography) {
     const root = viewportRef.current;
     const anchor = Array.from(paperRef.current?.querySelectorAll<HTMLElement>('[data-sentence-id]') ?? []).find(node => node.getBoundingClientRect().bottom > readingInset());
@@ -823,9 +823,11 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
           {reflow ? <ReaderTypography value={typography} onChange={changeTypography} messages={m}/> : <><ReaderToolbar messages={m} zoom={zoom} setZoom={changeZoom}/><button type="button" aria-label={`${m.readingDirection}: ${m[direction]}`} onClick={() => setDirection(current => current === 'vertical' ? 'horizontal' : 'vertical')}>{m[direction]}</button></>}
         </div> : null}
         {panel === 'pages' ? <>
-          {reflow ? <nav className="reader-chapters" aria-label={m.chapters}>{chapters.map((entry, index) => <Button key={entry.id} variant="ghost" aria-current={entry.id === chapter ? 'location' : undefined} onPress={() => {void onChapter(index).then(allowed => {if (allowed) closePanel(false);});}}>{chapterLabels[entry.id]}</Button>)}</nav> : null}
+          <SectionNavigator document={document} messages={m}
+            onSection={anchor => {void onAnchor(anchor).then(allowed => {if (allowed) closePanel(!mobile);});}}
+            continuous={reflow ? {chapters, labels: chapterLabels, current: visibleChapter,
+              onChapter: index => {void onChapter(index).then(allowed => {if (allowed) closePanel(false);});}} : undefined}/>
           {reflow ? <details className="reader-original-pages"><summary>{m.originalPages}</summary><PageNavigator document={document} metadata={value.document.canonicalMetadata} traceCode={value.access.traceCode} theme={theme} page={page} onPage={target => {void onPage(target).then(allowed => {if (allowed) closePanel(false);});}} messages={m}/></details> : <PageNavigator document={document} metadata={value.document.canonicalMetadata} traceCode={value.access.traceCode} theme={theme} page={page} onPage={target => {void onPage(target).then(allowed => {if (allowed) closePanel();});}} messages={m}/>}
-          <SectionNavigator document={document} onSection={anchor => {void onAnchor(anchor).then(allowed => {if (allowed) closePanel(!mobile);});}} messages={m}/>
         </> : null}
   </div>;
   return <section ref={documentRef} className="reader-document" data-mobile={mobile || undefined} data-reading-mode={reflow ? 'easy' : 'paper'} data-mobile-hidden={!chromeVisible} data-iphone-standalone={iphoneStandalone || undefined} data-panel-open={!!panel || undefined} data-notes-panel={notes && wideNotes || undefined} aria-label={m.title} role="region" onWheelCapture={() => {suppressModeProgress.current = false;}} onTouchMoveCapture={() => {suppressModeProgress.current = false;}} onPointerDownCapture={() => {suppressModeProgress.current = false;}} onKeyDown={event => {
@@ -890,11 +892,8 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
     <div ref={stageRef} className="reader-stage" inert={!!panel}>
     {showContents ? <aside className="reader-contents" aria-label={m.contents}>
       <h2>{m.contents}</h2>
-      <nav aria-label={m.chapters}>{chapters.map((entry, index) =>
-        <button key={entry.id} type="button" aria-current={entry.id === visibleChapter ? 'location' : undefined}
-          onClick={() => {void onChapter(index);}}>{chapterLabels[entry.id]}</button>
-      )}</nav>
-      <SectionNavigator document={document} messages={m} onSection={anchor => {void onAnchor(anchor);}}/>
+      <SectionNavigator document={document} messages={m} onSection={anchor => {void onAnchor(anchor);}}
+        continuous={{chapters, labels: chapterLabels, current: visibleChapter, onChapter: index => {void onChapter(index);}}}/>
     </aside> : null}
     <div ref={viewportRef} className="reader-viewport" aria-description={mobile ? m.clauseKeyboardHelp : undefined} data-mobile={mobile || undefined} data-direction={reflow ? undefined : direction} data-active-page={active.id} style={{touchAction: mobile || reflow || notes || nativeZoomed ? 'auto' : direction === 'horizontal' && !zoomed ? 'pan-y' : 'pan-x pan-y'}} tabIndex={0} onContextMenu={event => {if (!(event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable="true"]'))) event.preventDefault();}} onClick={event => {
       if (mobile && !(event.target instanceof Element && event.target.closest('button,a,input,textarea,select,[contenteditable]'))) revealChrome();
