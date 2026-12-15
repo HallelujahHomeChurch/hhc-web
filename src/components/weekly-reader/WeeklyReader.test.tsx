@@ -71,26 +71,16 @@ it('returns directly to the bookmark list when deletion is cancelled', async () 
   fireEvent.click(screen.getByRole('button', {name: props.messages.noteClose}));
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
 });
-it('keeps a separate desktop contents menu only when the stage has room', async () => {
-  let resize!: (width: number) => void;
-  vi.stubGlobal('ResizeObserver', class {
-    constructor(private callback: (entries: {contentRect: {width: number}}[]) => void) {}
-    observe(element: HTMLElement) {
-      if (element.classList.contains('reader-stage')) resize = width => this.callback([{contentRect: {width}}]);
-    }
-    disconnect() {}
-  });
+it('keeps one toolbar contents menu without a permanent desktop sidebar', async () => {
   const {container} = render(<WeeklyReader {...props}/>);
   await screen.findByText('Private weekly');
-  const viewport = container.querySelector('.reader-viewport');
-  act(() => resize(1440));
-  const menu = container.querySelector('.reader-contents')!;
-  expect(menu).toBeInTheDocument();
-  expect(menu.querySelectorAll('nav[aria-label] button').length).toBeGreaterThan(0);
-  expect(viewport?.contains(menu)).toBe(false);
-  act(() => resize(1130));
   expect(container.querySelector('.reader-contents')).toBeNull();
-  expect(container.querySelector('.reader-viewport')).toBe(viewport);
+  const opener = screen.getByRole('button', {name: props.messages.contents});
+  fireEvent.click(opener);
+  const menu = screen.getByRole('dialog', {name: props.messages.contents});
+  expect(within(menu).getByRole('navigation', {name: props.messages.chapters})).toBeVisible();
+  expect(within(menu).getByText(props.messages.speakers, {selector: 'summary'})).toBeVisible();
+  expect(within(menu).getByText(props.messages.originalPages, {selector: 'summary'})).toBeVisible();
 });
 it('preserves the notes category and search when the sheet becomes a side panel', async () => {
   let resize!: (width: number) => void;
@@ -697,9 +687,10 @@ describe('protected weekly reader', () => {
     const {container} = render(<WeeklyReader {...props}/>);
     await screen.findByText('Private weekly');
     await waitFor(() => expect(screen.getByRole('button', {name: 'My notes'})).not.toBeDisabled());
-    fireEvent.click(screen.getByRole('button', {name: 'Thumbnails'}));
+    fireEvent.click(screen.getByRole('button', {name: props.messages.contents}));
+    fireEvent.click(screen.getByText(props.messages.originalPages, {selector: 'summary'}));
     fireEvent.click(screen.getByRole('button', {name: 'Page 2'}));
-    expect(screen.queryByRole('complementary', {name: 'Thumbnails'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('complementary', {name: props.messages.contents})).not.toBeInTheDocument();
     expect(container.querySelector('[data-active-page]')).toHaveAttribute('data-active-page', 'p1');
     await waitFor(() => expect(state.mutate).toHaveBeenCalled());
     expect(screen.queryByText(props.messages.confirmRetryHelp)).not.toBeInTheDocument();
@@ -905,7 +896,7 @@ describe('protected weekly reader', () => {
     const native = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const {container} = render(<WeeklyReader {...props}/>);
     await waitFor(() => expect(screen.getByRole('button', {name: 'My notes'})).toBeEnabled());
-    const next = screen.getByRole('button', {name: 'Thumbnails'});
+    const next = screen.getByRole('button', {name: props.messages.contents});
     selectText(container.querySelector('[data-sentence-id="s0"]')!, 1, 3);
     fireEvent.click(screen.getByRole('button', {name: 'Note'}));
     const textbox = screen.getByRole('textbox', {name: props.messages.noteText});
@@ -1291,7 +1282,7 @@ describe('protected weekly reader', () => {
     expect(screen.queryByRole('button', {name: 'Reading direction'})).not.toBeInTheDocument();
     await choosePage(3);
     expect(container.querySelector('[data-active-page]')).toHaveAttribute('data-active-page', 'p2');
-    expect(screen.queryByRole('complementary', {name: 'Thumbnails'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('complementary', {name: props.messages.contents})).not.toBeInTheDocument();
   });
   it('keeps note space stable during continuous reading', async () => {
     vi.stubGlobal('matchMedia', vi.fn(query => ({matches: query === '(max-width: 767px)', addEventListener: vi.fn(), removeEventListener: vi.fn()})));
@@ -1357,7 +1348,8 @@ describe('protected weekly reader', () => {
     const {container} = render(<WeeklyReader {...props}/>);
     await screen.findByText('Private weekly');
     await waitFor(() => expect(container.querySelector('[data-active-page]')).toHaveAttribute('data-active-page', 'p2'));
-    fireEvent.click(screen.getByRole('button', {name: 'Thumbnails'}));
+    fireEvent.click(screen.getByRole('button', {name: props.messages.contents}));
+    fireEvent.click(screen.getByText(props.messages.originalPages, {selector: 'summary'}));
     expect(container.querySelectorAll('[inert][aria-hidden="true"]')).toHaveLength(4);
     fireEvent.click(screen.getByRole('button', {name: 'Page 1'}));
     expect(container.querySelector('[data-active-page]')).toHaveAttribute('data-active-page', 'p0');
@@ -1684,7 +1676,7 @@ it.each([false, true])('keeps contents for navigation and exposes separate setti
   vi.stubGlobal('matchMedia', vi.fn(() => ({matches: mobile, addEventListener: vi.fn(), removeEventListener: vi.fn()})));
   render(<WeeklyReader {...props}/>);
   await waitFor(() => expect(screen.getByRole('button', {name: props.messages.myNotes})).toBeEnabled());
-  const title = mobile ? props.messages.contents : props.messages.thumbnails;
+  const title = props.messages.contents;
   fireEvent.click(screen.getByRole('button', {name: title}));
   const contents = screen.getByRole('dialog', {name: title});
   expect(within(contents).queryByRole('group', {name: props.messages.readingMode})).not.toBeInTheDocument();
@@ -1712,10 +1704,10 @@ it('focuses search during its opening gesture and keeps clear within the input',
 it('cycles desktop contents focus through visible controls without entering closed details', async () => {
   render(<WeeklyReader {...props}/>);
   await waitFor(() => expect(screen.getByRole('button', {name: props.messages.myNotes})).toBeEnabled());
-  fireEvent.click(screen.getByRole('button', {name: props.messages.thumbnails}));
-  const dialog = screen.getByRole('dialog', {name: props.messages.thumbnails});
+  fireEvent.click(screen.getByRole('button', {name: props.messages.contents}));
+  const dialog = screen.getByRole('dialog', {name: props.messages.contents});
   const close = within(dialog).getByRole('button', {name: props.messages.close});
-  const visible = [close, ...within(dialog).getAllByRole('button', {name: /^Page /}), ...dialog.querySelectorAll<HTMLElement>('summary')];
+  const visible = [close, ...within(dialog).getAllByRole('button').filter(button => button !== close && !button.closest('details:not([open]), [hidden]')), ...dialog.querySelectorAll<HTMLElement>('summary')];
   for (const control of visible) vi.spyOn(control, 'getClientRects').mockReturnValue([new DOMRect(0, 0, 44, 44)] as unknown as DOMRectList);
   const last = visible.at(-1)!;
   last.focus(); fireEvent.keyDown(last, {key: 'Tab'}); expect(close).toHaveFocus();

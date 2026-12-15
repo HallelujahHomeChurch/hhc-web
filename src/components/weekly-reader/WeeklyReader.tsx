@@ -426,18 +426,8 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
   const [viewport, setViewport] = useState({width: 900, height: 700});
   const viewportRef = useRef<HTMLDivElement>(null);
   const [typography, setTypography] = useState(readTypography);
-  const stageRef = useRef<HTMLDivElement>(null);
-  const [roomForContents, setRoomForContents] = useState(false);
-  const showContents = reflow && !mobile && roomForContents;
   const [visibleChapter, setVisibleChapter] = useState(chapter);
-  useEffect(() => {
-    const stage = stageRef.current;
-    if (!stage || typeof ResizeObserver === 'undefined') return;
-    // Measure the stage, not the pane that shrinks when the menu opens.
-    const observer = new ResizeObserver(([entry]) => setRoomForContents(entry.contentRect.width > 1130));
-    observer.observe(stage);
-    return () => observer.disconnect();
-  }, []);
+  const navigationLabel = mobile || reflow ? m.contents : m.thumbnails;
   const iphoneStandalone = useSyncExternalStore(subscribeStandalone, iphoneStandaloneSnapshot, serverStandaloneSnapshot);
   const {visible: chromeVisible, reveal: revealChrome} = useScrollChrome({root: viewportRef, blocked: !mobile || !!panel || !!notes || selected.length > 0 || suspended});
   const readingInset = useCallback(() => Math.max(viewportRef.current?.getBoundingClientRect().top ?? 0, mobile && chromeVisible ? chromeRef.current?.querySelector('.reader-tabbar')?.getBoundingClientRect().bottom ?? 0 : 0) + (paperRef.current?.querySelector<HTMLElement>('.hhc-reading-edition > nav')?.offsetHeight ?? 0) + 8, [mobile, chromeVisible]);
@@ -866,7 +856,7 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
         return true;
       }} search={<IconButton variant="ghost" aria-label={m.search} title={m.search} aria-expanded={panel === 'search'} onPress={event => {void openPanel('search', event.target);}} icon={<Search size={20} aria-hidden="true"/>}/>}/>
       <header ref={mobile ? mobileBarRef : undefined} className={mobile ? "reader-topbar site-mobile-tab-bar" : "reader-topbar"} data-mobile-hidden={!chromeVisible} data-iphone-standalone={iphoneStandalone || undefined} aria-label={m.title}>
-        <IconButton variant="ghost" aria-label={mobile ? m.contents : m.thumbnails} title={mobile ? m.contents : m.thumbnails} aria-expanded={panel === 'pages'} onPress={event => {void openPanel('pages', event.target);}} icon={<PanelLeft size={20} aria-hidden="true"/>}/>
+        <IconButton variant="ghost" aria-label={navigationLabel} title={navigationLabel} aria-expanded={panel === 'pages'} onPress={event => {void openPanel('pages', event.target);}} icon={<PanelLeft size={20} aria-hidden="true"/>}/>
         <IconButton variant="ghost" aria-label={m.typography} aria-expanded={panel === 'type'} onPress={event => {void openPanel('type', event.target);}} icon={<ALargeSmall size={20} aria-hidden="true"/>}/>
         <IconButton variant="ghost" aria-label={theme === 'dark' ? m.lightMode : m.darkMode} title={theme === 'dark' ? m.lightMode : m.darkMode} aria-pressed={theme === 'dark'} onPress={toggleTheme} icon={theme === 'dark' ? <Sun size={20} aria-hidden="true"/> : <Moon size={20} aria-hidden="true"/>}/>
         <IconButton buttonRef={notesButton} variant="ghost" aria-label={m.myNotes} aria-description={m.savedHighlights} title={m.myNotes} isDisabled={!privateReader.state} onPress={() => {revealChrome(); setPanel(null); void openNotesList(null);}} icon={<NotebookPen size={20} aria-hidden="true"/>}/>
@@ -878,8 +868,8 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
       </header>
       </div>
       {panel && (!mobile || panel === 'search') ? <div className="reader-panel-backdrop" aria-hidden="true" onClick={() => closePanel()}/> : null}
-      {!mobile ? <aside className="reader-navigation-panel" role="dialog" aria-modal={Boolean(!mobile && panel && panel !== 'search') || undefined} data-panel={panel} hidden={mobile || !panel || panel === 'search'} aria-label={panel === 'pages' ? mobile ? m.contents : m.thumbnails : m.typography}>
-        <header><h2>{panel === 'pages' ? mobile ? m.contents : m.thumbnails : m.typography}</h2><IconButton variant="ghost" aria-label={m.close} onPress={() => closePanel()} icon={<X size={20} aria-hidden="true"/>}/></header>
+      {!mobile ? <aside className="reader-navigation-panel" role="dialog" aria-modal={Boolean(!mobile && panel && panel !== 'search') || undefined} data-panel={panel} hidden={mobile || !panel || panel === 'search'} aria-label={panel === 'pages' ? navigationLabel : m.typography}>
+        <header><h2>{panel === 'pages' ? navigationLabel : m.typography}</h2><IconButton variant="ghost" aria-label={m.close} onPress={() => closePanel()} icon={<X size={20} aria-hidden="true"/>}/></header>
         {navigationBody}
       </aside> : null}
       {mobile ? <ReaderPrivateState compact={panel === 'type'} isOpen={panel === 'pages' || panel === 'type'} wide={false} title={panel === 'pages' ? m.contents : m.typography} headerRef={readerHeader} theme={theme} messages={m} onClose={() => closePanel()} suspended={suspended}>{panel === 'pages' || panel === 'type' ? navigationBody : null}</ReaderPrivateState> : null}
@@ -889,12 +879,7 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
     </div>
     {value.document.metadataSyncPending ? <p role="status">{m.metadataPending}</p> : null}
     {!notes ? feedback : null}
-    <div ref={stageRef} className="reader-stage" inert={!!panel}>
-    {showContents ? <aside className="reader-contents" aria-label={m.contents}>
-      <h2>{m.contents}</h2>
-      <SectionNavigator document={document} messages={m} onSection={anchor => {void onAnchor(anchor);}}
-        continuous={{chapters, labels: chapterLabels, current: visibleChapter, onChapter: index => {void onChapter(index);}}}/>
-    </aside> : null}
+    <div className="reader-stage" inert={!!panel}>
     <div ref={viewportRef} className="reader-viewport" aria-description={mobile ? m.clauseKeyboardHelp : undefined} data-mobile={mobile || undefined} data-direction={reflow ? undefined : direction} data-active-page={active.id} style={{touchAction: mobile || reflow || notes || nativeZoomed ? 'auto' : direction === 'horizontal' && !zoomed ? 'pan-y' : 'pan-x pan-y'}} tabIndex={0} onContextMenu={event => {if (!(event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable="true"]'))) event.preventDefault();}} onClick={event => {
       if (mobile && !(event.target instanceof Element && event.target.closest('button,a,input,textarea,select,[contenteditable]'))) revealChrome();
     }} onPointerDown={event => {

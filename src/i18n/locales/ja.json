@@ -24,6 +24,7 @@
     "lightMode": "ライトモードに切り替える",
     "chapterCover": "表紙",
     "chapterWorship": "小グループの賛美",
+    "toggleChapter": "{chapter}の開閉",
     "chapters": "章",
     "chapterBody": "メッセージへの応答",
     "chapterBack": "裏表紙",
