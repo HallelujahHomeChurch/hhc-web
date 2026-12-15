@@ -1,6 +1,6 @@
 import {createHhcWebClient, HhcWebApiError, type BulletinDownloadJob, type ProtectedBulletin, type OnlineBulletinDiscovery} from '@hallelujahhomechurch/hhc-web-client';
 import {bulletinLocales, type BulletinLocale, type BulletinSeries} from '@hallelujahhomechurch/preferences';
-import type {WeeklyBulletin, WeeklyIssue, WeeklyIssuePage} from './types';
+import type {WeeklyBulletin, WeeklyIssue, WeeklyIssuePage, WeeklyIssuePageParams} from './types';
 
 type BulletinAuthorization = {
   getAccessToken: () => Promise<string | null>;
@@ -27,13 +27,13 @@ export function createWeeklyBulletinApi(authorization: BulletinAuthorization, fe
   });
 
   return {
-    async fetchLatest(series: BulletinSeries, locales: readonly BulletinLocale[], signal?: AbortSignal): Promise<WeeklyIssue | null> {
+    async fetchLatest(series: BulletinSeries, locales: readonly BulletinLocale[], signal?: AbortSignal, mode?: WeeklyIssuePageParams['mode']): Promise<WeeklyIssue | null> {
       if (!locales.length) return null;
       let result: OnlineBulletinDiscovery;
       try {
-        result = await client.listOnlineBulletinDiscovery({series, locales, offset: 0, limit: 1, signal});
+        result = await client.listOnlineBulletinDiscovery({series, locales, offset: 0, limit: 1, mode, signal});
       } catch (error) {
-        if (!isTransient(error) || signal?.aborted) throw error;
+        if (mode === 'online' || !isTransient(error) || signal?.aborted) throw error;
         const versions = await Promise.all(locales.map(locale => client.getLatestProtectedBulletin(locale, series, signal)));
         const issue = groupBulletins(versions.map(fromPDF).sort((a, b) => b.date.localeCompare(a.date)))[0];
         return issue ? {...issue, pdfFallback: true} : null;
@@ -44,7 +44,7 @@ export function createWeeklyBulletinApi(authorization: BulletinAuthorization, fe
     async fetchArchive(
       series: BulletinSeries,
       locales: readonly BulletinLocale[],
-      {page = 1, pageSize = 12, issueNumber}: {page?: number; pageSize?: number; issueNumber?: number} = {},
+      {page = 1, pageSize = 12, issueNumber, year, mode}: WeeklyIssuePageParams = {},
       signal?: AbortSignal
     ): Promise<WeeklyIssuePage> {
       const normalizedPage = Math.max(1, Math.floor(page));
@@ -54,11 +54,11 @@ export function createWeeklyBulletinApi(authorization: BulletinAuthorization, fe
       let totalItems = 0;
       let discovery: OnlineBulletinDiscovery | undefined;
       try {
-        const result = await client.listOnlineBulletinDiscovery({series, locales, offset: (normalizedPage - 1) * normalizedPageSize, limit: normalizedPageSize, issueNumber, signal});
+        const result = await client.listOnlineBulletinDiscovery({series, locales, offset: (normalizedPage - 1) * normalizedPageSize, limit: normalizedPageSize, issueNumber, year, mode, signal});
         discovery = result;
       } catch (error) {
-        // The legacy PDF API cannot page a multi-language union authoritatively.
-        if (!isTransient(error) || signal?.aborted || locales.length !== 1) throw error;
+        // The PDF fallback cannot honor a year, online availability or a multi-language total.
+        if (mode === 'online' || year !== undefined || !isTransient(error) || signal?.aborted || locales.length !== 1) throw error;
         const result = await client.listProtectedBulletins({series, locale: locales[0], page: normalizedPage, pageSize: normalizedPageSize, issueNumber, signal});
         items = groupBulletins(result.data.map(fromPDF)).map(issue => ({...issue, pdfFallback: true}));
         totalItems = result.meta.total;
@@ -75,6 +75,7 @@ export function createWeeklyBulletinApi(authorization: BulletinAuthorization, fe
         items,
         page: normalizedPage,
         pageSize: normalizedPageSize,
+        availableYears: discovery?.availableYears,
         totalItems,
         totalPages: Math.max(1, Math.ceil(totalItems / normalizedPageSize))
       };

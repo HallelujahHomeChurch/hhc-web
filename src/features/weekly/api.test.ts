@@ -10,6 +10,36 @@ const discovery = {issueId:bulletin.issueId,issueDate:bulletin.issueDate,issueNu
 const pageEnvelope = {data:{items:[discovery],total:1,offset:0,limit:1},meta:{},error:null};
 
 describe('member weekly API', () => {
+  it('requests the exact mode and year and uses the server’s filtered total and available years', async () => {
+    const data = {...pageEnvelope.data, total: 13, offset: 12, limit: 12, availableYears: [2026, 2025]};
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({...pageEnvelope, data}));
+    const api = createWeeklyBulletinApi({getAccessToken: async () => 'token', refreshAfterUnauthorized: vi.fn()}, fetcher);
+    const result = await api.fetchArchive('general', ['zh-Hant'], {mode: 'online', year: 2026, page: 2});
+    expect(result).toMatchObject({page: 2, totalItems: 13, totalPages: 2, availableYears: [2026, 2025]});
+    const query = new URL((fetcher.mock.calls[0]![0] as Request).url).searchParams;
+    expect(Object.fromEntries(query)).toMatchObject({mode: 'online', year: '2026', offset: '12', limit: '12'});
+  });
+
+  it('keeps latest and exact number searches scoped to their mode', async () => {
+    const reply = () => Response.json({...pageEnvelope, data: {...pageEnvelope.data, availableYears: [2026]}});
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => reply());
+    const api = createWeeklyBulletinApi({getAccessToken: async () => 'token', refreshAfterUnauthorized: vi.fn()}, fetcher);
+    await api.fetchLatest('general', ['zh-Hant'], undefined, 'online');
+    await api.fetchArchive('general', ['zh-Hant'], {mode: 'pdf', issueNumber: 1737, year: 2026, pageSize: 1});
+    const params = fetcher.mock.calls.map(([request]) => Object.fromEntries(new URL((request as Request).url).searchParams));
+    expect(params[0]).toMatchObject({mode: 'online', limit: '1'});
+    expect(params[1]).toMatchObject({mode: 'pdf', issueNumber: '1737', year: '2026'});
+  });
+
+  it('never substitutes unfiltered PDFs for unavailable online or year-filtered results', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({}, {status: 503}));
+    const api = createWeeklyBulletinApi({getAccessToken: async () => 'token', refreshAfterUnauthorized: vi.fn()}, fetcher);
+    await expect(api.fetchLatest('general', ['zh-Hant'], undefined, 'online')).rejects.toMatchObject({status: 503});
+    await expect(api.fetchArchive('general', ['zh-Hant'], {mode: 'online'})).rejects.toMatchObject({status: 503});
+    await expect(api.fetchArchive('general', ['zh-Hant'], {mode: 'pdf', year: 2025})).rejects.toMatchObject({status: 503});
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
   it('retains the exact issue selector when discovery falls back to the protected PDF list', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({}, {status: 503})).mockResolvedValueOnce(Response.json({data: [bulletin], meta: {total: 1}, error: null}));
     const api = createWeeklyBulletinApi({getAccessToken: async () => 'token', refreshAfterUnauthorized: vi.fn()}, fetcher);

@@ -2,6 +2,8 @@ import {act, render, screen, waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {WeeklyArchive} from './WeeklyArchive';
+import {WeeklyPagination} from './WeeklyArchiveControls';
+import * as weeklyApi from '@/features/weekly/api';
 import {getMessages} from '@/i18n/messages';
 import type {Locale} from '@/i18n/locales';
 
@@ -9,6 +11,7 @@ const captureHandledError = vi.hoisted(() => vi.fn());
 const authorization = vi.hoisted(() => ({getAccessToken: vi.fn().mockResolvedValue('token'), refreshAfterUnauthorized: vi.fn()}));
 const bulletinAccess = vi.hoisted((): {status: 'available'; editions: Array<{series: 'general' | 'children'; locale: 'zh-Hant' | 'zh-Hans' | 'en'}>} => ({status: 'available', editions: [{series: 'general', locale: 'zh-Hant'}]}));
 const search = vi.hoisted(() => ({value: ''}));
+const push = vi.hoisted(() => vi.fn());
 const replace = vi.hoisted(() => vi.fn());
 vi.mock('@/components/layout/AccountControl', () => ({
   useAccountIdentity: () => null,
@@ -16,24 +19,22 @@ vi.mock('@/components/layout/AccountControl', () => ({
   useBulletinAuthorization: () => authorization
 }));
 vi.mock('@/lib/observability', () => ({captureHandledError}));
-vi.mock('next/navigation', () => ({useSearchParams: () => new URLSearchParams(search.value), useRouter: () => ({replace})}));
+vi.mock('next/navigation', () => ({useSearchParams: () => new URLSearchParams(search.value), useRouter: () => ({replace, push})}));
 
 const baseMessages = {
   eyebrow: 'Weekly Paper', archiveTitle: 'Downloads', archiveIntro: 'Available languages', latestLabel: 'Latest',
   general: 'General bulletin', children: "Children's bulletin",
   allIssuesTitle: 'History', paginationNote: 'Newest first', paginationLabel: 'Pages', previousPage: 'Previous',
-  nextPage: 'Next', pageLabel: 'Page', loading: 'Loading', loadError: 'Unavailable', retry: 'Retry', empty: 'No bulletins',
+  nextPage: 'Next', pageLabel: 'Page {page}', loading: 'Loading', loadError: 'Unavailable', retry: 'Retry', empty: 'No bulletins',
   downloading: 'Preparing download', downloadReady: 'Ready', downloadError: 'Download unavailable', readOnline:'Read online'
 };
-const messagesFor = (locale: Locale) => {
-  const {downloadPdf, onlineUnavailable, pdfUnavailable, pdfFallback} = getMessages(locale).literatureMinistry;
-  return {...baseMessages, downloadPdf, onlineUnavailable, pdfUnavailable, pdfFallback};
-};
+const messagesFor = (locale: Locale) => ({...getMessages(locale).literatureMinistry, ...baseMessages});
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
   search.value = '';
   bulletinAccess.editions = [{series: 'general', locale: 'zh-Hant'}];
 });
@@ -84,7 +85,7 @@ describe('WeeklyArchive', () => {
     expect(screen.getByRole('link', {name: 'History'})).toHaveAttribute('href', '/en/literature-ministry');
   });
 
-  it('defaults to PDF on the left and preserves explicit online selection without refetching', async () => {
+  it('defaults to PDF on the left and requests the selected mode for both latest and history', async () => {
     bulletinAccess.editions = [{series: 'general', locale: 'zh-Hant'}, {series: 'children', locale: 'zh-Hant'}];
     const fetcher = vi.fn(async () => {
       const payload = await discoveryResponse(bulletin, 36).json();
@@ -103,7 +104,7 @@ describe('WeeklyArchive', () => {
     search.value = 'series=general&mode=online';
     view.rerender(<WeeklyArchive locale="en" messages={messagesFor("en")}/>);
     expect(screen.getByRole('tab', {name: 'Read online'})).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getAllByRole('link', {name: 'Read online: 繁中'})).toHaveLength(2);
+    expect(await screen.findAllByRole('link', {name: 'Read online: 繁中'})).toHaveLength(2);
     expect(screen.getByRole('link', {name: "Children's bulletin"})).toHaveAttribute('href', '/en/literature-ministry?series=children&mode=online');
     expect(screen.getByRole('link', {name: 'Next'})).toHaveAttribute('href', '/en/literature-ministry?series=general&page=2&mode=online');
     await userEvent.click(screen.getByRole('tab', {name: 'Download PDF'}));
@@ -111,7 +112,7 @@ describe('WeeklyArchive', () => {
     search.value = 'series=general';
     view.rerender(<WeeklyArchive locale="en" messages={messagesFor("en")}/>);
     expect(screen.getByRole('tab', {name: 'Download PDF'})).toHaveAttribute('aria-selected', 'true');
-    expect(fetcher).toHaveBeenCalledTimes(requestCount);
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(requestCount + 4));
   });
 
   it('shows entitled children PDFs under the children series tab with PDF selected by default', async () => {
@@ -146,7 +147,7 @@ describe('WeeklyArchive', () => {
     expect(screen.getByRole('tab', {name: 'Download PDF'})).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('link', {name: /Read online:/})).not.toBeInTheDocument();
     for (const label of ['English', '繁中']) {
-      const buttons = screen.getAllByRole('button', {name: `Download PDF: ${label}`});
+      const buttons = await screen.findAllByRole('button', {name: `Download PDF: ${label}`});
       expect(buttons).toHaveLength(2);
       for (const button of buttons) {
         expect(button).toBeVisible();
@@ -167,7 +168,7 @@ describe('WeeklyArchive', () => {
     expect((await screen.findAllByRole('button', {name: 'Download PDF: 繁中'})).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', {name: 'English'})).not.toBeInTheDocument();
     expect(screen.queryByRole('link', {name: '繁中'})).not.toBeInTheDocument();
-    expect(fetcher.mock.calls.map(([input]) => (input as Request).url)).toContainEqual(expect.stringContaining('/api/member/bulletins/online?series=general&offset=0&limit=12&locales=zh-Hant'));
+    expect(fetcher.mock.calls.map(([input]) => (input as Request).url)).toContainEqual(expect.stringContaining('/api/member/bulletins/online?series=general&offset=0&limit=12&mode=pdf&locales=zh-Hant'));
   });
 
   it('keeps an unavailable protected archive empty without rendering download controls', async () => {
@@ -196,15 +197,15 @@ describe('WeeklyArchive', () => {
     const view = render(<WeeklyArchive locale="en" messages={messagesFor("en")} />);
     expect((await screen.findAllByText('Issue 1300')).length).toBeGreaterThan(0);
     expect(fetcher.mock.calls.map(([input]) => (input as Request).url)).toEqual(expect.arrayContaining([
-      expect.stringContaining('series=children&offset=0&limit=1&locales=zh-Hant'),
-      expect.stringContaining('series=children&offset=12&limit=12&locales=zh-Hant')
+      expect.stringContaining('series=children&offset=0&limit=1&mode=pdf&locales=zh-Hant'),
+      expect.stringContaining('series=children&offset=12&limit=12&mode=pdf&locales=zh-Hant')
     ]));
     expect(screen.getByRole('link', {name: 'General bulletin'})).toHaveAttribute('href', '/en/literature-ministry?series=general');
     expect(screen.getByRole('link', {name: 'Next'})).toHaveAttribute('href', '/en/literature-ministry?series=children&page=3');
 
     search.value = 'series=children&page=3&mode=pdf';
     view.rerender(<WeeklyArchive locale="en" messages={messagesFor("en")} />);
-    await waitFor(() => expect(fetcher.mock.calls.some(([input]) => (input as Request).url.includes('series=children&offset=24&limit=12&locales=zh-Hant'))).toBe(true));
+    await waitFor(() => expect(fetcher.mock.calls.some(([input]) => (input as Request).url.includes('series=children&offset=24&limit=12&mode=pdf&locales=zh-Hant'))).toBe(true));
     expect(fetcher.mock.calls.filter(([input]) => new URL((input as Request).url).searchParams.get('limit')==='1')).toHaveLength(1);
     expect(screen.getAllByText('Issue 1300').length).toBeGreaterThan(0);
   });
@@ -225,7 +226,7 @@ describe('WeeklyArchive', () => {
     expect(screen.queryByRole('link', {name: /Read online:/})).not.toBeInTheDocument();
     search.value = 'mode=pdf';
     view.rerender(<WeeklyArchive locale="en" messages={messagesFor("en")}/>);
-    expect(screen.getAllByRole('button', {name: 'Download PDF: 繁中'})).toHaveLength(2);
+    expect(await screen.findAllByRole('button', {name: 'Download PDF: 繁中'})).toHaveLength(2);
   });
 
   it('does not invent PDF actions for an online-only issue in PDF mode', async () => {
@@ -276,4 +277,104 @@ it('settles the latest issue independently while the archive remains a skeleton'
  expect(view.container.querySelector('[data-loading-layout="weekly-archive"]')).not.toBeNull();
  await act(async()=>finish(discoveryResponse(bulletin)));
  await waitFor(()=>expect(view.container.querySelector('[data-loading-layout="weekly-archive"]')).toBeNull());
+});
+
+describe('weekly archive controls', () => {
+  function renderPage(page: number, total: number) {
+    return render(<WeeklyPagination page={page} total={total} messages={messagesFor('en')}
+      href={n => '?page=' + n} onNavigate={vi.fn()} onJump={vi.fn()}/>);
+  }
+
+  it.each([0, 1])('skips paging for %i pages', total => {
+    renderPage(1, total);
+    expect(screen.queryByRole('navigation')).toBeNull();
+  });
+
+  it.each([
+    [1, 2, '12'], [1, 40, '12345…40'], [4, 40, '12345…40'], [5, 40, '1…456…40'],
+    [20, 40, '1…192021…40'], [37, 40, '1…3637383940'], [100, 100, '1…96979899100']
+  ] as const)('limits the wide pager to seven slots on page %i of %i', (page, total, sequence) => {
+    const {container} = renderPage(page, total);
+    const current = container.querySelector('[aria-current="page"]')!;
+    expect(current).toHaveTextContent(String(page));
+    expect(current.parentElement?.textContent).toBe(sequence);
+    expect(screen.getAllByRole('option')).toHaveLength(total);
+    if (page === 1) expect(screen.getByRole('button', {name: 'Previous'})).toBeDisabled();
+    if (page === total) expect(screen.getByRole('button', {name: 'Next'})).toBeDisabled();
+    expect(screen.queryByRole('link', {name: '…'})).toBeNull();
+  });
+
+  function mockPages(total = 476, availableYears?: number[]) {
+    const api = weeklyApi.createWeeklyBulletinApi(authorization);
+    const fetchArchive = vi.fn<typeof api.fetchArchive>(async (_series, _locales, params) => ({
+      page: params?.page ?? 1, pageSize: 12, totalPages: Math.max(1, Math.ceil(total / 12)),
+      totalItems: total, items: [], availableYears
+    }));
+    const fetchLatest = vi.fn<typeof api.fetchLatest>().mockResolvedValue(null);
+    vi.spyOn(weeklyApi, 'createWeeklyBulletinApi').mockReturnValue({...api, fetchArchive, fetchLatest});
+    return {fetchArchive, fetchLatest};
+  }
+
+  const archive = () => <WeeklyArchive locale="en" messages={messagesFor('en')}/>;
+
+  it('keeps year and issue search in the listing and resets paging on a mode switch', async () => {
+    const {fetchArchive, fetchLatest} = mockPages(0, [2026, 2025]);
+    search.value = 'series=general&mode=online&year=2025&issue=1730';
+    render(archive());
+    expect(await screen.findByText('No matching bulletins.')).toBeVisible();
+    expect(fetchArchive).toHaveBeenCalledWith('general', ['zh-Hant'], {
+      page: 1, pageSize: 12, mode: 'online', year: 2025, issueNumber: 1730
+    }, expect.any(AbortSignal));
+    expect(fetchLatest).toHaveBeenCalledWith('general', ['zh-Hant'], expect.any(AbortSignal), 'online');
+    const year = screen.getByRole('combobox', {name: 'Publication year'});
+    expect(year).toHaveValue('2025');
+    await userEvent.selectOptions(year, '2026');
+    expect(push).toHaveBeenCalledWith('/en/literature-ministry?series=general&mode=online&year=2026&issue=1730', {scroll: false});
+    await userEvent.click(screen.getByRole('button', {name: 'Clear filters'}));
+    expect(push).toHaveBeenCalledWith('/en/literature-ministry?series=general&mode=online', {scroll: false});
+    await userEvent.click(screen.getByRole('tab', {name: 'Download PDF'}));
+    expect(replace).toHaveBeenCalledWith('/en/literature-ministry?series=general&year=2025&issue=1730', {scroll: false});
+  });
+
+  it('allows clearing a year missing from the server and blocks invalid issue searches', async () => {
+    mockPages(0);
+    search.value = 'year=2010';
+    render(archive());
+    await screen.findByText('No matching bulletins.');
+    const input = screen.getByRole('searchbox');
+    await userEvent.type(input, '2147483648{Enter}');
+    expect(input).toBeInvalid();
+    expect(push).not.toHaveBeenCalled();
+    await userEvent.clear(input);
+    await userEvent.type(input, '1730{Enter}');
+    expect(push).toHaveBeenCalledWith('/en/literature-ministry?series=general&year=2010&issue=1730', {scroll: false});
+    await userEvent.click(screen.getByRole('button', {name: 'Clear filters'}));
+    expect(push).toHaveBeenCalledWith('/en/literature-ministry?series=general', {scroll: false});
+  });
+
+  it('preserves the filtered URL, focuses the history title after a jump and restores scroll on return', async () => {
+    mockPages(476, [2026]);
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    search.value = 'page=20&year=2026';
+    const view = render(archive());
+    expect(await screen.findByRole('link', {name: 'Next'})).toHaveAttribute('href', '/en/literature-ministry?series=general&page=21&year=2026');
+    await userEvent.selectOptions(screen.getByRole('combobox', {name: 'Go to page'}), '40');
+    expect(push).toHaveBeenCalledWith('/en/literature-ministry?series=general&page=40&year=2026', {scroll: false});
+    search.value = 'page=40&year=2026';
+    view.rerender(archive());
+    await waitFor(() => expect(screen.getByRole('heading', {name: 'History'})).toHaveFocus());
+    search.value = 'page=20&year=2026';
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    view.rerender(archive());
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, window.scrollY));
+    await userEvent.click(screen.getByRole('tab', {name: 'Read online'}));
+    expect(replace).toHaveBeenCalledWith('/en/literature-ministry?series=general&mode=online&year=2026', {scroll: false});
+  });
+
+  it('corrects a stale page URL to the last online page', async () => {
+    mockPages(13);
+    search.value = 'page=40&mode=online';
+    render(archive());
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/en/literature-ministry?series=general&page=2&mode=online', {scroll: false}));
+  });
 });

@@ -4,6 +4,7 @@ import {legalReturnURL} from './legal-return-url';
 it('preserves only supported bulletin content selectors through legal acceptance', () => {
   for (const suffix of [
     '/en/member-videos',
+    '/zh-Hant/literature-ministry?series=general&mode=online&year=2026&issue=1730',
     '/zh-Hant/literature-ministry?series=general&issueNumber=1733&contentLocale=en&mode=online',
     '/ja/literature-ministry?series=children&page=2&mode=pdf',
     '/ja/literature-ministry?series=children&contentLocale=en&mode=online',
@@ -14,6 +15,10 @@ it('preserves only supported bulletin content selectors through legal acceptance
   }
   for (const suffix of [
     '/en/member-videos?token=secret',
+    '/en/literature-ministry?year=99',
+    '/en/literature-ministry?issue=0',
+    '/en/literature-ministry?issue=1&issue=2',
+    '/en/literature-ministry?series=general&issue=1730&contentLocale=en',
     '/en/literature-ministry?issueNumber=1733',
     '/en/literature-ministry?series=children&issueNumber=1733&contentLocale=zh-Hans',
     '/en/literature-ministry?series=general&series=children',

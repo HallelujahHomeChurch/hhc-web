@@ -22,12 +22,16 @@ export function legalReturnURL(value: string): string | undefined {
       series: value => value === 'general' || value === 'children',
       contentLocale: value => ['zh-Hant', 'zh-Hans', 'en'].includes(value),
       issueNumber: validIssueNumber,
+      issue: validIssueNumber,
+      year: value => /^[1-9]\d{3}$/.test(value),
       page: value => /^[1-9]\d{0,5}$/.test(value),
       mode: value => value === 'online' || value === 'pdf'
     };
     for (const [key, entry] of url.searchParams) {
       if (!Object.hasOwn(allowed, key) || url.searchParams.getAll(key).length !== 1 || !allowed[key](entry)) return undefined;
     }
-    return weeklyEntryTarget(url.searchParams) === null ? undefined : url.href;
+    const target = weeklyEntryTarget(url.searchParams);
+    if (target === null || (target && (url.searchParams.has('year') || url.searchParams.has('issue')))) return undefined;
+    return url.href;
   } catch { return undefined; }
 }
