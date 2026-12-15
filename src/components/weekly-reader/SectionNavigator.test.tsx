@@ -39,6 +39,14 @@ it.each(['zh-Hant', 'zh-Hans'] as const)('links only mapped cover entries, songs
     continuous={{chapters: [{id: 'cover'}, {id: 'worship'}, {id: 'back'}], labels, current: 'worship', onChapter: vi.fn()}}/>);
   expect(screen.queryByRole('button', {name: 'Welcome'})).toBeNull();
   expect(screen.queryByRole('button', {name: '內容0。'})).toBeNull();
+  const toggle = (name: string) => screen.getByRole('button', {name: m.toggleChapter.replace('{chapter}', name)});
+  expect(toggle(m.chapterCover)).toHaveAttribute('aria-expanded', 'false');
+  expect(toggle(m.chapterWorship)).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.queryByRole('button', {name: 'Word'})).toBeNull();
+  fireEvent.click(toggle(m.chapterCover));
+  fireEvent.click(toggle(m.chapterBack));
+  expect(toggle(m.chapterWorship)).toHaveAttribute('aria-expanded', 'true');
+  expect(onSection).not.toHaveBeenCalled();
   for (const name of ['Word', locale === 'zh-Hans' ? '本周金句' : '本週金句', '內容2。', m.backSummary]) {
     fireEvent.click(screen.getByRole('button', {name}));
   }

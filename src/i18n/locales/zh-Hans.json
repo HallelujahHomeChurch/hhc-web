@@ -24,6 +24,7 @@
     "lightMode": "切换浅色模式",
     "chapterCover": "封面",
     "chapterWorship": "小组诗歌",
+    "toggleChapter": "展开或收起{chapter}",
     "chapters": "章节",
     "chapterBody": "信息回应",
     "chapterBack": "封底",

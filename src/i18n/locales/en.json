@@ -24,6 +24,7 @@
     "lightMode": "Switch to light mode",
     "chapterCover": "Cover",
     "chapterWorship": "Small-group songs",
+    "toggleChapter": "Toggle {chapter}",
     "chapters": "Chapters",
     "chapterBody": "Message response",
     "chapterBack": "Back cover",
