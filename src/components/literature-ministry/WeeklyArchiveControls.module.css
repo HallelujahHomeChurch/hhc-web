@@ -1,0 +1,57 @@
+.filters, .pagination, .numbers, .scope, .search {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-width: 0;
+}
+.filters, .pagination {container-type: inline-size;}
+.filters {flex-wrap: wrap; margin-bottom: 1.25rem;}
+.filters :is(input, button, select), .pagination :is(a, button, select), .numbers > span {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: max(44px, 2.75rem);
+  min-width: 44px;
+  padding-inline: 1rem;
+  border-radius: 999px;
+  background: var(--color-paper);
+  border: 1px solid var(--hhc-control-border);
+  color: var(--hhc-control);
+}
+.filters :is(button, select), .pagination :is(select, a) {cursor: pointer; font-weight: 600;}
+.filters :is(input, select) {max-width: 100%;}
+.filters select:disabled {opacity: .65; cursor: default;}
+.search {flex: 0 1 17rem;}
+.search input {width: 100%; min-width: 0;}
+.search button {flex: none;}
+.filters button[type=button] {padding-inline: .5rem; background: transparent; border-color: transparent;}
+.pagination {justify-content: center; margin-top: 1.5rem; font-variant-numeric: tabular-nums;}
+.pagination .direction {width: 7rem;}
+.direction svg, .pagination select {display: none;}
+.numbers > :is(span, a) {padding: 0; width: max(44px, 2.75rem);}
+.numbers > span[aria-hidden] {background: transparent; border: 0;}
+.numbers [aria-current], .filters button[type=submit] {
+  color: var(--color-primary-foreground);
+  background: var(--color-primary-solid);
+  border-color: var(--color-primary-solid);
+  font-weight: 600;
+}
+.pagination button:disabled {opacity: .45;}
+:is(.pagination, .filters) :is(a, button:enabled):hover {background: var(--color-primary-solid-hover); color: var(--color-primary-foreground);}
+:is(.pagination, .filters) :is(input, select, button, a):focus-visible {outline: 2px solid var(--color-primary); outline-offset: 2px;}
+@container (max-width: 40rem) {
+  .numbers {display: none;}
+  .pagination .direction {width: auto; padding-inline: .75rem;}
+  .pagination select {display: block; padding-inline: .5rem; text-align: center;}
+  .search {flex: 1 1 13rem;}
+}
+@container (max-width: 32rem) {
+  .scope:has(button), .scope:has(button) + .search {flex-basis: 100%;}
+  .scope:has(button) select {flex: 1 1 auto;}
+  .scope button {max-width: 58%; overflow-wrap: anywhere;}
+}
+@container (max-width: 21rem) {
+  .direction span {display: none;}
+  .direction svg {display: block;}
+  .pagination .direction {padding-inline: 0;}
+}

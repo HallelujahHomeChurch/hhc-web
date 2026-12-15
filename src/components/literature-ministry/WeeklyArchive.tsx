@@ -1,7 +1,8 @@
 'use client';
 
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {useRouter, useSearchParams} from 'next/navigation';
+import {WeeklyFilters, WeeklyPagination, type ArchiveControlsMessages, type ArchiveFilters} from './WeeklyArchiveControls';
 import {WeeklyArchiveSkeleton, WeeklyLatestSkeleton} from './WeeklyLoading';
 import {Tabs} from '@hallelujahhomechurch/ui';
 import {Button} from '@/components/ui/Button';
@@ -9,7 +10,7 @@ import {DownloadButton} from '@/components/ui/DownloadButton';
 import {createWeeklyBulletinApi, type WeeklyBulletinApi} from '@/features/weekly/api';
 import {formatIssueNumber, resolveWeeklyCopy} from '@/features/weekly/format';
 import {readerUrl, resolveEdition} from '@/features/weekly/resolve-edition';
-import {weeklyEntryTarget, targetQuery, type WeeklyEntryTarget} from '@/features/weekly/entry-target';
+import {validIssueNumber, weeklyEntryTarget, targetQuery, type WeeklyEntryTarget} from '@/features/weekly/entry-target';
 import {isWeeklyReaderEnabled} from '@/features/weekly-reader/enabled';
 import {weeklyEditionLabels, type WeeklyIssue, type WeeklyIssuePage} from '@/features/weekly/types';
 import type {Locale} from '@/i18n/locales';
@@ -17,7 +18,7 @@ import {useAccountIdentity, useBulletinAccess, useBulletinAuthorization} from '@
 import {captureHandledError} from '@/lib/observability';
 import type {BulletinSeries} from '@hallelujahhomechurch/preferences';
 
-type WeeklyArchiveMessages = {
+type WeeklyArchiveMessages = ArchiveControlsMessages & {
   eyebrow: string;
   archiveTitle: string;
   archiveIntro: string;
@@ -26,10 +27,6 @@ type WeeklyArchiveMessages = {
   children: string;
   allIssuesTitle: string;
   paginationNote: string;
-  paginationLabel: string;
-  previousPage: string;
-  nextPage: string;
-  pageLabel: string;
   loading: string;
   downloading: string;
   downloadReady: string;
@@ -48,14 +45,15 @@ type WeeklyArchiveProps = {locale: Locale; messages: WeeklyArchiveMessages};
 type EntryMode = 'online' | 'pdf';
 
 function getPageValue(value: string | null) {
-  const page = Number(value);
-  return Number.isFinite(page) ? Math.max(1, Math.floor(page)) : 1;
+  return value && /^[1-9]\d{0,5}$/.test(value) ? Number(value) : 1;
 }
 
-function getPageHref(locale: Locale, series: BulletinSeries, page: number, mode: EntryMode, target?: WeeklyEntryTarget | null) {
+function getPageHref(locale: Locale, series: BulletinSeries, page: number, mode: EntryMode, target?: WeeklyEntryTarget | null, filters?: ArchiveFilters) {
   const params = target ? targetQuery(target) : new URLSearchParams({series});
   if (page > 1) params.set('page', String(page));
   if (mode === 'online') params.set('mode', mode);
+  if (!target && filters?.year) params.set('year', String(filters.year));
+  if (!target && filters?.issue) params.set('issue', String(filters.issue));
   return `/${locale}/literature-ministry?${params}`;
 }
 
@@ -80,9 +78,14 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
   const series = target?.series ?? (availableSeries.includes(requestedSeries as BulletinSeries) ? requestedSeries as BulletinSeries : availableSeries[0]);
   const locales = useMemo(() => editions.filter((edition) => edition.series === series && (!targetLocale || edition.locale === targetLocale)).map((edition) => edition.locale), [editions, series, targetLocale]);
   const page = target ? 1 : getPageValue(searchParams.get('page'));
+  const yearParam = searchParams.get('year');
+  const issueParam = searchParams.get('issue');
+  const year = !targeted && yearParam && /^[1-9]\d{3}$/.test(yearParam) ? Number(yearParam) : undefined;
+  const issue = !targeted && issueParam && validIssueNumber(issueParam) ? Number(issueParam) : undefined;
+  const filters = {year, issue};
   const [retryKey, setRetryKey] = useState(0);
-  const latestKey = `${accountId}:${series}:${locales.join(',')}:${retryKey}`;
-  const archiveKey = `${latestKey}:${page}:${targeted}:${targetIssueNumber ?? ''}`;
+  const latestKey = `${accountId}:${series}:${mode}:${locales.join(',')}:${retryKey}`;
+  const archiveKey = `${latestKey}:${page}:${targeted}:${targetIssueNumber ?? issue ?? ''}:${year ?? ''}`;
   const [latestResult, setLatestResult] = useState<{
     key: string;
     state: 'ready' | 'error';
@@ -101,7 +104,7 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
   useEffect(() => {
     if (!canRead || !series || !targetAvailable || targeted) return;
     const controller = new AbortController();
-    api.fetchLatest(series, locales, controller.signal)
+    api.fetchLatest(series, locales, controller.signal, mode)
       .then((value) => {
         if (controller.signal.aborted) return;
         setLatestResult({key: latestKey, state: 'ready', issue: value});
@@ -114,12 +117,15 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
         }
       });
     return () => controller.abort();
-  }, [api, canRead, latestKey, locale, locales, series, targetAvailable, targeted]);
+  }, [api, canRead, latestKey, locale, locales, mode, series, targetAvailable, targeted]);
 
   useEffect(() => {
     if (!canRead || !series || !targetAvailable) return;
     const controller = new AbortController();
-    api.fetchArchive(series, locales, {page, pageSize: targeted ? 1 : 12, issueNumber: targetIssueNumber}, controller.signal)
+    const query = targeted
+      ? {page, pageSize: 1, issueNumber: targetIssueNumber}
+      : {page, pageSize: 12, issueNumber: issue, mode, year};
+    api.fetchArchive(series, locales, query, controller.signal)
       .then((value) => {
         if (controller.signal.aborted) return;
         setArchiveResult({key: archiveKey, state: 'ready', archive: value});
@@ -132,11 +138,44 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
         }
       });
     return () => controller.abort();
-  }, [api, archiveKey, canRead, locale, locales, page, series, targetAvailable, targeted, targetIssueNumber]);
+  }, [api, archiveKey, canRead, issue, locale, locales, mode, page, series, targetAvailable, targeted, targetIssueNumber, year]);
+
+  const title = useRef<HTMLHeadingElement>(null);
+  const navigation = useRef<'list' | 'history' | null>(null);
+  const positions = useRef(new Map<string, number>());
+  const rememberList = () => {
+    positions.current.set(archiveKey, window.scrollY);
+    navigation.current = 'list';
+  };
+  useEffect(() => {
+    const onPopState = () => { navigation.current = 'history'; };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+  useEffect(() => {
+    if (!series || targeted || archiveState === 'loading') return;
+    if (archive && page > archive.totalPages) {
+      router.replace(getPageHref(locale, series, archive.totalPages, mode, null, {year, issue}), {scroll: false});
+      return;
+    }
+    const action = navigation.current;
+    navigation.current = null;
+    if (action === 'list') {
+      title.current?.focus({preventScroll: true});
+      title.current?.scrollIntoView?.({block: 'start'});
+    } else if (action === 'history' && positions.current.has(archiveKey)) {
+      window.scrollTo(0, positions.current.get(archiveKey)!);
+    }
+  }, [archive, archiveKey, archiveState, issue, locale, mode, page, router, series, targeted, year]);
 
   if (!canRead || !series) return null;
   if (!targetAvailable) return <section className="shell py-6"><p role="status">{messages.empty}</p><Button href={`/${locale}/literature-ministry`} variant="outline">{messages.allIssuesTitle}</Button></section>;
 
+  const navigate = (nextPage: number, nextFilters: ArchiveFilters) => {
+    if (nextPage === page && nextFilters.issue === issue && nextFilters.year === year) return;
+    rememberList();
+    router.push(getPageHref(locale, series, nextPage, mode, null, nextFilters), {scroll: false});
+  };
   const latestIssueLabel = formatIssueNumber(locale, latestIssue?.issueNumber);
   const latestCopy = latestIssue ? resolveEdition({uiLocale: locale, series, authorizedEditions: editions, publishedEditions: latestIssue.versions})?.version ?? resolveWeeklyCopy(latestIssue, locale) : null;
 
@@ -165,9 +204,10 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
 
       <div>
         <div className="mb-5 flex items-end justify-between gap-4 max-[620px]:grid">
-          <h3 className="text-2xl font-semibold text-ink">{target ? formatIssueNumber(locale, target.issueNumber) ?? messages.latestLabel : messages.allIssuesTitle}</h3>
+          <h3 ref={title} tabIndex={-1} className="scroll-mt-24 text-2xl font-semibold text-ink">{target ? formatIssueNumber(locale, target.issueNumber) ?? messages.latestLabel : messages.allIssuesTitle}</h3>
           {target ? <Button href={getPageHref(locale, series, 1, entryMode)} variant="outline">{messages.allIssuesTitle}</Button> : <p className="text-sm font-semibold text-muted">{messages.paginationNote}</p>}
         </div>
+        {!target ? <WeeklyFilters key={`${year}:${issue}`} filters={filters} years={archive?.availableYears} messages={messages} onApply={value => navigate(1, value)}/> : null}
         <div className="grid min-h-24 gap-3">
           {archiveState === 'ready' && archive?.items.length ? archive.items.map((issue) => {
             const issueLabel = formatIssueNumber(locale, issue.issueNumber);
@@ -182,16 +222,12 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
                 <VersionLinks labels={messages} mode={entryMode} locale={locale} readOnlineLabel={messages.readOnline} issue={issue} workflow={api} preparingLabel={messages.downloading} readyLabel={messages.downloadReady} errorLabel={messages.downloadError} />
               </article>
             ) : null;
-          }) : archiveState === 'ready' ? <p className="text-muted">{messages.empty}</p> : archiveState === 'error' ? <div><p role="alert" className="text-muted">{messages.loadError}</p><button type="button" className="mt-3 min-h-11 rounded-full border border-panel-border px-5" onClick={() => setRetryKey(value => value + 1)}>{messages.retry}</button></div> : <WeeklyArchiveSkeleton label={messages.loading}/>}
+          }) : archiveState === 'ready' ? <p role="status" className="text-muted">{year || issue ? messages.noResults : messages.empty}</p> : archiveState === 'error' ? <div><p role="alert" className="text-muted">{messages.loadError}</p><button type="button" className="mt-3 min-h-11 rounded-full border border-panel-border px-5" onClick={() => setRetryKey(value => value + 1)}>{messages.retry}</button></div> : <WeeklyArchiveSkeleton label={messages.loading}/>}
         </div>
-        {!target && archive && archive.totalPages > 1 ? (
-          <nav className="mt-6 flex flex-wrap items-center justify-end gap-2" aria-label={messages.paginationLabel}>
-            {archive.page > 1 ? <Button href={getPageHref(locale, series, archive.page - 1, entryMode)} variant="outline">{messages.previousPage}</Button> : null}
-            {Array.from({length: archive.totalPages}, (_, index) => index + 1).map((pageNumber) => (
-              <Button key={pageNumber} href={getPageHref(locale, series, pageNumber, entryMode)} variant={pageNumber === archive.page ? 'primary' : 'outline'} ariaLabel={`${messages.pageLabel} ${pageNumber}`}>{pageNumber}</Button>
-            ))}
-            {archive.page < archive.totalPages ? <Button href={getPageHref(locale, series, archive.page + 1, entryMode)} variant="outline">{messages.nextPage}</Button> : null}
-          </nav>
+        {!target && archive ? (
+          <WeeklyPagination page={page} total={archive.totalPages} messages={messages}
+            href={number => getPageHref(locale, series, number, entryMode, null, filters)}
+            onNavigate={rememberList} onJump={number => navigate(number, filters)}/>
         ) : null}
       </div>
     </div>
@@ -205,7 +241,7 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
         {availableSeries.length > 1 ? <nav aria-label={messages.eyebrow} className="mt-5 inline-flex rounded-full border border-panel-border bg-panel p-1">{availableSeries.map((value) => <a key={value} aria-current={series === value ? 'page' : undefined} className={`inline-flex min-h-11 items-center rounded-full px-4 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${series === value ? 'bg-primary text-primary-foreground' : 'text-muted hover:text-ink'}`} href={getPageHref(locale, value, 1, mode)}>{value === 'general' ? messages.general : messages.children}</a>)}</nav> : null}
       </header>
       {!readerEnabled && searchParams.get('mode') === 'online' ? <p role="status" className="text-muted">{messages.onlineUnavailable}</p> : null}
-      <Tabs label={messages.archiveTitle} selectedKey={mode} onSelectionChange={(key) => router.replace(getPageHref(locale, series, page, key === 'pdf' ? 'pdf' : 'online', target), {scroll: false})} items={[
+      <Tabs label={messages.archiveTitle} selectedKey={mode} onSelectionChange={(key) => router.replace(getPageHref(locale, series, 1, key === 'pdf' ? 'pdf' : 'online', target, filters), {scroll: false})} items={[
         {id: 'pdf', label: messages.downloadPdf, content: content('pdf')},
         ...(readerEnabled ? [{id: 'online', label: messages.readOnline, content: content('online')}] : [])
       ]}/>
