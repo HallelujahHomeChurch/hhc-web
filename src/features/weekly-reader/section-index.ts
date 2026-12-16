@@ -20,7 +20,9 @@ export function bulletinSectionIndex(document: BulletinRenderableDocument & {top
     const body = component.bodySection;
     const anchor = startOf(body.title);
     const inline = (body.contributors ?? []).filter(person => person.role === 'speaker').map(person => text(person.name)).filter(Boolean);
-    const header = (body.header?.contributors ?? []).filter(person => person.role === 'speaker');
+    // A production roster has no reliable per-person article mapping.
+    const header = (body.header?.contributors ?? []).filter(person =>
+      person.role === 'speaker' && !/[、，,／/；;]/u.test(text(person.name)));
     // Member payloads intentionally omit PDF coordinates. The producer verifies
     // the original mapping and supplies only the reliable semantic start.
     const headerStartsHere = sections.length === 0 && !inline.length && 'headerSpeakerStartComponentId' in document && document.headerSpeakerStartComponentId === component.id;

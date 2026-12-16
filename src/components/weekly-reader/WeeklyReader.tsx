@@ -502,7 +502,7 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
     if (paperRef.current?.querySelector("[data-singing]")) setSongReset(value => value + 1);
     if (reflow) {
       setSourceJump({page: target, focus: record});
-      const first = sourcePageStart(value.document.content, target, reflow ? productionSentenceIds : undefined);
+      const first = sourcePageStart(value.document.content, target, productionSentenceIds);
       setChapter(first ? bulletinChapterForAnchor(document, {kind: 'sentence', id: first.sentenceId}) ?? chapters[0].id : chapters[0].id);
 
     }
@@ -562,9 +562,9 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
   const applyReadingMode = useEffectEvent(() => {
     if (reflow === previousReflow.current) return;
     previousReflow.current = reflow; suppressModeProgress.current = true;
-    const saved = modeAnchor.current ?? {kind: 'sentence' as const, id: sourcePageStart(value.document.content, page)?.sentenceId ?? '', page};
+    const saved = modeAnchor.current ?? {kind: 'sentence' as const, id: sourcePageStart(value.document.content, page, productionSentenceIds)?.sentenceId ?? '', page};
     modeAnchor.current = null;
-    const target = resolveReadingAnchor(value.document.content, saved, reflow ? productionSentenceIds : undefined);
+    const target = resolveReadingAnchor(value.document.content, saved, productionSentenceIds);
     if (!target) {setNotice(m.modePositionUnavailable); return;}
     applyPage(target.anchor.page, false);
     const nextChapter = bulletinChapterForAnchor(document, target.anchor);
@@ -684,7 +684,7 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
   useEffect(() => {
     if (!reflow || !fontsReady || !sourceJump) return;
     const target = sourceJump.page;
-    const first = sourcePageStart(value.document.content, target, reflow ? productionSentenceIds : undefined);
+    const first = sourcePageStart(value.document.content, target, productionSentenceIds);
     const frame = requestAnimationFrame(() => {
       if (!paperRef.current) return;
       setSourceJump(null);
@@ -728,12 +728,24 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
     globalThis.document.addEventListener('visibilitychange', hide);
     return () => {clearTimeout(timer); scrollRoot?.removeEventListener('scroll', scroll); globalThis.document.removeEventListener('visibilitychange', hide);};
   }, [reflow, fontsReady, notes, value.document, storageKey]);
-  async function onAnchor(anchor: Anchor, record = true, preferredPage?: number) {
+  async function onAnchor(requested: Anchor, record = true, preferredPage?: number) {
+    let anchor = requested;
+    if (requested.kind === 'sentence' && productionSentenceIds.has(requested.id)) {
+      // Preserve the stored credit reference. Only redirect the reading position.
+      const owner = document.components.find(component => {
+        const header = component.type === 'bodySection' && component.bodySection.header;
+        return header && [header.lectureDate, ...header.contributors.map(person => person.name)]
+          .some(block => block.sentences.some(sentence => sentence.id === requested.id));
+      });
+      const title = owner?.type === 'bodySection' && owner.bodySection.title.sentences[0];
+      if (!title) {setNotice(m.bookmarkNeedsPosition); return false;}
+      anchor = {kind: 'sentence', id: title.id};
+    }
     const matches = document.layoutManifest.pages.filter(layout => layout.slots.some(slot => anchor.kind === 'component' ? slot.componentId === anchor.id : slot.fragments.some(fragment => fragment.sentenceId === anchor.id && (anchor.start === undefined || fragment.start <= anchor.start && fragment.end > anchor.start))) || anchor.kind === 'sentence' && layout.fixedSlots?.some(slot => `canonical-${slot.element}` === anchor.id));
     const layout = matches.find(layout => layout.pageId === document.pages[preferredPage ?? -1]?.id) ?? matches[0];
     const index = document.pages.findIndex(page => page.id === layout?.pageId);
     if (index < 0) return false;
-    const hidden = anchor.kind === 'sentence' && (productionSentenceIds.has(anchor.id) || anchor.id.startsWith('canonical-') && bulletinMobileDetails(document).fixedElements.has(anchor.id.slice('canonical-'.length)));
+    const hidden = anchor.kind === 'sentence' && anchor.id.startsWith('canonical-') && bulletinMobileDetails(document).fixedElements.has(anchor.id.slice('canonical-'.length));
     if (reflow && hidden) {
       if (!record) return false;
       if (!await confirmReaderAction(m.bookmarkPaperConfirm, m.title, m.paperMode) || notes && !await closeNotes(false) || !documentRef.current || !allowAction() || suspended) return false;
@@ -742,6 +754,7 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
     }
     if (record && notes && !await closeNotes(false)) return false;
     if (!applyPage(index, record)) return false;
+    if (anchor !== requested) setNotice(m.modePositionFallback);
     const targetChapter = bulletinChapterForAnchor(document, anchor);
     if (targetChapter) setChapter(targetChapter);
     setSourceJump(null);
@@ -902,6 +915,13 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
       <NoteIndicators root={paperRef} notes={privateReader.state?.notes ?? []} layoutKey={reflow ? `${chapter}:${fontsReady}:${typography.size}:${typography.line}` : `${active.id}:${scale}:${fontsReady}:${direction}`} label={m.myNotes} onOpen={(ids, trigger) => {void openNotesList(ids, trigger);}} mobile={reflow}/>
       <RangeHighlights selectedRanges={mobile ? selectionRanges : undefined} root={paperRef} highlights={savedHighlights} layoutKey={reflow ? `${chapter}:${fontsReady}:${typography.size}:${typography.line}` : `${active.id}:${scale}:${fontsReady}:${direction}`} onSelect={mobile ? undefined : selectExisting}/>
       </div>
+      {fontsReady && selector.series === 'general' && selector.issueNumber >= 1 && selector.issueNumber <= 1738 &&
+        (reflow || direction === 'vertical' || page === document.pages.length - 1) &&
+        <aside className="reader-back-excerpt" lang={selector.contentLocale}>
+          {selector.contentLocale === 'zh-Hans'
+            ? '封底节录。线上版仅保留经核对的非敏感内容，完整内容请参阅原版 PDF。若无简体原件，请以繁体中文原版 PDF 为准。'
+            : '封底節錄。線上版僅保留經核對的非敏感內容，完整內容請參閱原版 PDF。'}
+        </aside>}
     </div>
     </div>
     {!reflow && direction === 'horizontal' ? <div className="reader-page-controls" role="group" aria-label={m.originalPages}>

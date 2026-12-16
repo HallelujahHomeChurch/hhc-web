@@ -12,9 +12,9 @@ export function ReaderSearch({document, onJump, messages: m, mobile = false, clo
   const [query, setQuery] = useState('');
   const [submitted, setSubmitted] = useState('');
   const results = useMemo(() => {
-    const hidden = mobile ? bulletinMobileDetails(document.content).sentenceIds : new Set<string>();
+    const hidden = bulletinMobileDetails(document.content).sentenceIds;
     return searchSentences(document.content, submitted, document.canonicalMetadata).filter(result => !hidden.has(result.sentenceId));
-  }, [document, submitted, mobile]);
+  }, [document, submitted]);
   return <div className="reader-search">
     <header className="reader-search-header">{closeControl}
     <form role="search" aria-label={m.search} onSubmit={event => {event.preventDefault(); if (composing.current) return; setSubmitted(query.trim());}}>

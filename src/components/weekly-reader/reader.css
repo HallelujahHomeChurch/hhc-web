@@ -501,3 +501,14 @@ body:has(.weekly-reader) {padding-bottom: 0;}
 .reader-chapter-links button, .reader-chapter-links p {padding-inline-start: 28px; font-size: .9375rem; line-height: 1.5;}
 .reader-chapter-list button:hover, .reader-chapter-list button[aria-current="location"] {background: var(--hhc-primary-soft);}
 .reader-chapter-list button[aria-current="location"] {box-shadow: inset 3px 0 currentColor;}
+
+.reader-back-excerpt {
+  max-width: 40rem;
+  margin: 1rem auto;
+  padding: .875rem 1rem;
+  border-block-start: 1px solid var(--hhc-control-border);
+  color: var(--hhc-text-muted);
+  font-size: .9375rem;
+  line-height: 1.65;
+}
+.reader-viewport:has(.hhc-reading-edition[data-singing]) .reader-back-excerpt {display: none;}
