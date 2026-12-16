@@ -58,3 +58,11 @@ it('places an internal topic after its article and preserves the single speaker 
   expect(index.sections[1].anchor).toEqual({kind: 'sentence', id: 'first-body-sentence'});
   expect(index.speakers.filter(speaker => speaker.name === 'Alpha')).toHaveLength(1);
 });
+
+it('uses article bylines instead of indexing a combined production roster as one speaker', () => {
+  const {document, first, block} = fixture();
+  first.bodySection.header!.contributors[0].name = block('roster', 'Alpha/Beta、Gamma');
+  const index = bulletinSectionIndex(document);
+  expect(index.sections[0].names).toEqual([]);
+  expect(index.speakers.map(person => person.name)).toEqual(['Beta', 'Alpha']);
+});

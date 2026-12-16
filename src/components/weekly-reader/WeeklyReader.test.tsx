@@ -1306,9 +1306,28 @@ describe('protected weekly reader', () => {
     await waitFor(() => expect(container.querySelector('[data-chapter="cover"]')).not.toBeNull());
     expect(container.querySelector('.reader-paper-with-notes')).toHaveAttribute('data-has-notes');
   });
-  it('collapses production credits in mobile views without removing article text or stored anchors', async () => {
+  it.each([
+    {issueNumber: 1, contentLocale: 'zh-Hant', mode: 'easy', excerpt: '封底節錄'},
+    {issueNumber: 1738, contentLocale: 'zh-Hans', mode: 'paper', excerpt: '繁体中文原版 PDF'},
+    {issueNumber: 1739, contentLocale: 'zh-Hant', mode: 'easy', excerpt: ''}
+  ] as const)('shows a historical back excerpt outside measured content for $issueNumber in $mode', async ({issueNumber, contentLocale, mode, excerpt}) => {
+    const fixture = readerFixture(contentLocale);
+    fixture.document.canonicalMetadata.issueNumber = issueNumber;
+    state.open.mockResolvedValue(fixture);
+    sessionStorage.setItem(`weekly-reader-position:account-a:${fixture.document.documentId}:1:mode`, mode);
+    const {container} = render(<WeeklyReader {...props} issueNumber={issueNumber} contentLocale={contentLocale}/>);
+    await waitFor(() => expect(container.querySelector('[data-bulletin-mode="' + (mode === 'easy' ? 'mobile' : 'paper') + '"]')).toBeInTheDocument());
+    const footer = container.querySelector('.reader-viewport > .reader-back-excerpt');
+    if (!excerpt) expect(footer).toBeNull();
+    else {
+      expect(footer).toHaveTextContent(excerpt);
+      expect(footer).toHaveAttribute('lang', contentLocale);
+    }
+  });
+  it.each(['mobile', 'paper'])('excludes production credits from %s search and redirects old anchors', async mode => {
     vi.stubGlobal('matchMedia', vi.fn(query => ({matches: query === '(max-width: 767px)', addEventListener: vi.fn(), removeEventListener: vi.fn()})));
     const fixture = readerFixture();
+    if (mode === 'paper') sessionStorage.setItem(`weekly-reader-position:account-a:${fixture.document.documentId}:1:mode`, mode);
     const first = fixture.document.content.components[0];
     if (first.type !== 'backSummary') throw new Error('fixture');
     const title = first.items[0].blocks[0];
@@ -1321,27 +1340,24 @@ describe('protected weekly reader', () => {
     state.privateState.mockResolvedValue({state: {...cloud, notes: [{id: 'credit-note', inactiveAnchors: [], text: 'Remember this source', quote: 'Production credit', sentenceIds: ['credit-sentence'], ranges: [{sentenceId: 'credit-sentence', start: 0, end: 17, quote: 'Production credit'}], documentRevision: 1, version: 1, deleted: false, reanchorRequired: false, createdAt: '', updatedAt: ''}]}});
     const {container} = render(<WeeklyReader {...props}/>);
     await screen.findByText('Private weekly');
-    await waitFor(() => expect(container.querySelector('[data-bulletin-mode="mobile"]')).not.toBeNull());
+    await waitFor(() => expect(container.querySelector(`[data-bulletin-mode="${mode}"]`)).not.toBeNull());
     expect(container.querySelector('[data-sentence-id="s0"]')).toHaveTextContent('內容0。');
-    expect(screen.queryByText('Production credit')).not.toBeInTheDocument();
+    if (mode === 'mobile') expect(screen.queryByText('Production credit')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', {name: 'Speaker and production details'})).not.toBeInTheDocument();
     expect(fixture.document.content.components[0].bodySection?.header?.contributors).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', {name: props.messages.search}));
     fireEvent.change(screen.getByRole('searchbox'), {target: {value: 'Production credit'}});
     fireEvent.submit(screen.getByRole('search'));
     expect(screen.getByLabelText(props.messages.searchResults)).toHaveTextContent(props.messages.noResults);
-    expect(container.querySelector('[data-sentence-id="credit-sentence"]')).toBeNull();
+    if (mode === 'mobile') expect(container.querySelector('[data-sentence-id="credit-sentence"]')).toBeNull();
     fireEvent.click(screen.getByRole('button', {name: props.messages.close}));
     fireEvent.click(screen.getByRole('button', {name: props.messages.myNotes}));
     fireEvent.click(await screen.findByRole('button', {name: props.messages.noteJump}));
-    const confirmation = await screen.findByRole('alertdialog');
-    expect(confirmation).toHaveTextContent(props.messages.bookmarkPaperConfirm);
-    fireEvent.click(within(confirmation).getByRole('button', {name: props.messages.noteCancel}));
-    expect(container.querySelector('[data-bulletin-mode="mobile"]')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', {name: props.messages.noteJump}));
-    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', {name: props.messages.paperMode}));
-    await waitFor(() => expect(container.querySelector('[data-bulletin-mode="paper"]')).toBeInTheDocument());
-    expect(container.querySelector('[data-sentence-id="credit-sentence"]')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button', {name: props.messages.noteJump})).not.toBeInTheDocument());
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(container.querySelector(`[data-bulletin-mode="${mode}"]`)).toBeInTheDocument();
+    if (mode === 'mobile') expect(container.querySelector('[data-sentence-id="credit-sentence"]')).toBeNull();
+    expect(await screen.findByText(props.messages.modePositionFallback)).toBeInTheDocument();
   });
   it('restores the bound revision page and makes thumbnail copies inert', async () => {
     sessionStorage.setItem(`weekly-reader-position:account-a:${readerFixture().document.documentId}:1`, 'p2');
