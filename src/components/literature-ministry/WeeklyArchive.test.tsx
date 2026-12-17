@@ -41,6 +41,29 @@ afterEach(() => {
 beforeEach(() => vi.stubEnv('NEXT_PUBLIC_WEEKLY_READER_ENABLED', 'true'));
 
 describe('WeeklyArchive', () => {
+  it.each([
+    ['zh-Hant', '下載 PDF: 简中', '原版部分內容為繁體'],
+    ['zh-Hans', '下载 PDF: 简中', '原版部分内容为繁体']
+  ] as const)('describes the Simplified PDF in %s without changing the heading', async (locale, label, notice) => {
+    search.value = 'mode=pdf&series=general&contentLocale=zh-Hans&issueNumber=1253';
+    bulletinAccess.editions = [{series: 'general', locale: 'zh-Hans'}];
+    vi.stubGlobal('fetch', vi.fn(async () => discoveryResponse({...bulletin, locale: 'zh-Hans', issueNumber: 1253})));
+    render(<WeeklyArchive locale={locale} messages={messagesFor(locale)}/>);
+    const button = await screen.findByRole('button', {name: label});
+    expect(button).toHaveAccessibleDescription(notice);
+    expect(screen.getByText(notice)).toBeVisible();
+    expect(screen.getByRole('heading', {name: bulletin.title})).toBeInTheDocument();
+  });
+
+  it('does not annotate online reading of a mixed-script PDF issue', async () => {
+    search.value = 'mode=online&series=general&contentLocale=zh-Hans&issueNumber=1253';
+    bulletinAccess.editions = [{series: 'general', locale: 'zh-Hans'}];
+    vi.stubGlobal('fetch', vi.fn(async () => discoveryResponse({...bulletin, locale: 'zh-Hans', issueNumber: 1253}, 1, false)));
+    render(<WeeklyArchive locale="zh-Hant" messages={messagesFor('zh-Hant')}/>);
+    expect(await screen.findByRole('link', {name: 'Read online: 简中'})).toBeInTheDocument();
+    expect(screen.queryByText('原版部分內容為繁體')).not.toBeInTheDocument();
+  });
+
   it('keeps the requested edition for latest-issue returns from legal acceptance', async () => {
     search.value = 'series=general&contentLocale=en';
     bulletinAccess.editions = [{series: 'general', locale: 'en'}, {series: 'general', locale: 'zh-Hant'}];

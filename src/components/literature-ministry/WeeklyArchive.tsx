@@ -8,7 +8,7 @@ import {Tabs} from '@hallelujahhomechurch/ui';
 import {Button} from '@/components/ui/Button';
 import {DownloadButton} from '@/components/ui/DownloadButton';
 import {createWeeklyBulletinApi, type WeeklyBulletinApi} from '@/features/weekly/api';
-import {formatIssueNumber, resolveWeeklyCopy} from '@/features/weekly/format';
+import {formatIssueNumber, resolveWeeklyCopy, weeklyPdfNotice} from '@/features/weekly/format';
 import {readerUrl, resolveEdition} from '@/features/weekly/resolve-edition';
 import {validIssueNumber, weeklyEntryTarget, targetQuery, type WeeklyEntryTarget} from '@/features/weekly/entry-target';
 import {isWeeklyReaderEnabled} from '@/features/weekly-reader/enabled';
@@ -261,12 +261,12 @@ function VersionLinks({labels, mode, locale, readOnlineLabel, issue, workflow, p
     const href = readerUrl(locale, version);
     const label = weeklyEditionLabels[version.locale];
     return mode === 'pdf'
-      ? <DownloadButton key={`${version.series}/${version.locale}`} bulletin={version} workflow={workflow} className="whitespace-nowrap px-4 text-sm" label={label} ariaLabel={`${m.downloadPdf}: ${label}`} variant="outline" preparingLabel={preparingLabel} readyLabel={readyLabel} errorLabel={errorLabel}/>
+      ? <DownloadButton key={`${version.series}/${version.locale}`} bulletin={version} notice={weeklyPdfNotice(version, locale)} workflow={workflow} className="whitespace-nowrap px-4 text-sm" label={label} ariaLabel={`${m.downloadPdf}: ${label}`} variant="outline" preparingLabel={preparingLabel} readyLabel={readyLabel} errorLabel={errorLabel}/>
       : href ? <Button key={`${version.series}/${version.locale}`} href={href} variant="outline" className="px-4 text-sm" ariaLabel={`${readOnlineLabel}: ${label}`}>{label}</Button> : null;
   };
   return (
     <div className="grid gap-2.5">
-      <div className="flex flex-wrap justify-end gap-2 max-[860px]:justify-start">
+      <div className="flex flex-wrap items-start justify-end gap-2 max-[860px]:justify-start">
         {primary ? actions(primary) : null}
         {others.map(actions)}
         {!versions.length ? <p className="text-sm text-muted">{mode === 'online' ? m.onlineUnavailable : m.pdfUnavailable}</p> : null}
