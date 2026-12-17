@@ -6,7 +6,7 @@ import {BookOpen, FileText} from 'lucide-react';
 import {DownloadButton} from '@/components/ui/DownloadButton';
 import {Button} from '@/components/ui/Button';
 import {createWeeklyBulletinApi} from '@/features/weekly/api';
-import {formatIssueNumber} from '@/features/weekly/format';
+import {formatIssueNumber, weeklyPdfNotice} from '@/features/weekly/format';
 import {resolveEdition} from '@/features/weekly/resolve-edition';
 import {weeklyEditionLabels, type WeeklyIssue} from '@/features/weekly/types';
 import type {Locale} from '@/i18n/locales';
@@ -93,6 +93,7 @@ export function WeeklyCard({locale, ctaLabel, messages}: WeeklyCardProps) {
             {resolved.downloadVersion ? (
               <DownloadButton
                 bulletin={resolved.downloadVersion}
+                notice={weeklyPdfNotice(resolved.downloadVersion, locale)}
                 workflow={api}
                 label={resolved.downloadVersion.locale!==locale?`${downloadLabel} · ${weeklyEditionLabels[resolved.downloadVersion.locale]}`:downloadLabel}
                 variant={resolved.readUrl ? 'outline' : 'primary'}

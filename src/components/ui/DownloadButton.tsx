@@ -2,7 +2,7 @@
 import {retryInterruptedRead} from '@/lib/retry-interrupted-read';
 
 
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useId, useRef, useState} from 'react';
 import {ProgressBar, Toast} from '@hallelujahhomechurch/ui';
 import type {WeeklyBulletinApi} from '@/features/weekly/api';
 import type {WeeklyBulletin} from '@/features/weekly/types';
@@ -19,6 +19,7 @@ type DownloadButtonProps = {
   workflow: DownloadWorkflow;
   label: string;
   ariaLabel?: string;
+  notice?: string;
   className?: string;
   variant?: 'primary' | 'outline';
   preparingLabel?: string;
@@ -46,6 +47,7 @@ function DownloadButtonWorkflow({
   workflow,
   label,
   ariaLabel,
+  notice,
   className = '',
   variant = 'primary',
   preparingLabel = '正在準備下載週報 {progress} %。',
@@ -207,12 +209,19 @@ function DownloadButtonWorkflow({
   const content = <><span className={preparing ? 'opacity-0' : undefined}>{label}</span>{preparing ? <span data-download-spinner className="absolute size-4 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none" aria-hidden="true" /> : null}</>;
   const progressLabel = preparingLabel.replace('{progress}', String(Math.round(progress)));
 
-  return <>
-    {readyDownload ? (
-      <a href={readyDownload.url} download={readyDownload.filename} target="_blank" rel="noopener" aria-label={ariaLabel} className={classes}>{content}</a>
+  const noticeId = useId();
+  const action = readyDownload ? (
+      <a href={readyDownload.url} download={readyDownload.filename} target="_blank" rel="noopener" aria-label={ariaLabel} aria-describedby={notice ? noticeId : undefined} className={classes}>{content}</a>
     ) : (
-      <button type="button" aria-label={ariaLabel} aria-busy={preparing} disabled={preparing} className={classes} onClick={startDownload}>{content}</button>
-    )}
+      <button type="button" aria-label={ariaLabel} aria-describedby={notice ? noticeId : undefined} aria-busy={preparing} disabled={preparing} className={classes} onClick={startDownload}>{content}</button>
+    );
+  return <>
+    {notice ? (
+      <div className="grid max-w-44 justify-items-center gap-1 text-center">
+        {action}
+        <span id={noticeId} className="text-xs leading-relaxed text-muted">{notice}</span>
+      </div>
+    ) : action}
     {preparing || readyDownload || failed ? <div className="hhc-toast-region fixed bottom-4 right-4 z-50 max-w-[min(24rem,calc(100vw-2rem))]">
       {preparing ? <Toast><div className="grid gap-2"><ProgressBar value={progress} aria-label={progressLabel} size="sm"><ProgressBar.Track><ProgressBar.Fill /></ProgressBar.Track></ProgressBar><span>{progressLabel}</span></div></Toast> : null}
       {readyDownload ? <Toast>{readyLabel}</Toast> : null}

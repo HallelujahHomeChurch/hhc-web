@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {resolveWeeklyCopy} from './format';
+import {resolveWeeklyCopy, weeklyPdfNotice} from './format';
 import type {WeeklyIssue} from './types';
 
 const issue: WeeklyIssue = {
@@ -18,5 +18,23 @@ describe('resolveWeeklyCopy', () => {
     expect(resolveWeeklyCopy(issue, 'zh-Hans')?.locale).toBe('zh-Hant');
     expect(resolveWeeklyCopy(issue, 'ja')?.locale).toBe('zh-Hant');
     expect(resolveWeeklyCopy(issue, 'ko')?.locale).toBe('zh-Hant');
+  });
+});
+
+describe('weeklyPdfNotice', () => {
+  const edition = {...issue.versions[1], issueNumber: 1668, pdfPublished: true};
+
+  it('only annotates published general Simplified PDFs from the verified set', () => {
+    for (const issueNumber of [1668, 1253, 940]) {
+      expect(weeklyPdfNotice({...edition, issueNumber}, 'zh-Hant')).toBe('原版部分內容為繁體');
+    }
+    for (const issueNumber of [undefined, 1737, 1649, 1581, 1320]) {
+      expect(weeklyPdfNotice({...edition, issueNumber}, 'zh-Hant')).toBeUndefined();
+    }
+    expect(weeklyPdfNotice({...edition, series: 'children'}, 'zh-Hant')).toBeUndefined();
+    expect(weeklyPdfNotice({...edition, locale: 'zh-Hant'}, 'zh-Hant')).toBeUndefined();
+    expect(weeklyPdfNotice({...edition, locale: 'en'}, 'zh-Hans')).toBeUndefined();
+    expect(weeklyPdfNotice({...edition, pdfPublished: false, onlineRevision: 2}, 'zh-Hans')).toBeUndefined();
+    expect(weeklyPdfNotice({...edition, pdfPublished: undefined}, 'zh-Hans')).toBeUndefined();
   });
 });
