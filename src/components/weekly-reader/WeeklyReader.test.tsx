@@ -1295,6 +1295,7 @@ describe('protected weekly reader', () => {
       {id: 'q1', blocks: [question('start', '2016全新的開始'), question('continued', '接續')]},
       {id: 'q2', blocks: [question('printed', '2. 原題')]},
       {id: 'q3', blocks: [question('third', '分享')]},
+      ...Array.from({length: 7}, (_, i) => ({id: 'q' + (i + 4), blocks: [question('existing' + i, (i + 4) + '、分享')]})),
     ];
     fixture.document.content.components[0] = {id: first.id, type: 'cover', cover: {welcome: first.items[0].blocks, worship: [], work: [], wordQuestions, weeklyVerses: []}};
     state.open.mockResolvedValue(fixture);
@@ -1305,6 +1306,8 @@ describe('protected weekly reader', () => {
     expect(find('continued')).toHaveAttribute('data-word-number', '');
     expect(find('printed')).not.toHaveAttribute('data-word-number');
     expect(find('third')).toHaveAttribute('data-word-number', '3');
+    expect(find('existing6')).toHaveTextContent('10、分享');
+    expect(find('existing6')).not.toHaveAttribute('data-word-number');
     expect(container.querySelectorAll('[data-word-number]')).toHaveLength(3);
   });
   it('keeps note space stable during continuous reading', async () => {
@@ -1319,7 +1322,7 @@ describe('protected weekly reader', () => {
     const {container} = render(<WeeklyReader {...props}/>);
     await screen.findByRole('heading', {level: 1, name: 'Private weekly'});
     await waitFor(() => expect(container.querySelector('[data-chapter="cover"]')).not.toBeNull());
-    expect(container.querySelector('.reader-paper-with-notes')).toHaveAttribute('data-has-notes');
+    await waitFor(() => expect(container.querySelector('.reader-paper-with-notes')).toHaveAttribute('data-has-notes'));
     expect(screen.queryByRole('button', {name: props.messages.previous})).not.toBeInTheDocument();
     fireEvent.click(container.querySelectorAll('.hhc-reading-edition > nav button')[1]);
     await waitFor(() => expect(container.querySelector('[data-chapter="back"]')).not.toBeNull());
