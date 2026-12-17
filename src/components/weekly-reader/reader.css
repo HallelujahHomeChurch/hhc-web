@@ -512,3 +512,17 @@ body:has(.weekly-reader) {padding-bottom: 0;}
   line-height: 1.65;
 }
 .reader-viewport:has(.hhc-reading-edition[data-singing]) .reader-back-excerpt {display: none;}
+
+.reader-document .hhc-reading-edition [data-word-number] {
+  position: relative;
+  padding-inline-start: 2em !important;
+  text-indent: 0 !important;
+}
+.reader-document .hhc-reading-edition [data-word-number]:not([data-word-number=""])::before {
+  content: attr(data-word-number) ".";
+  position: absolute;
+  inset-inline-start: 0;
+  inline-size: 1.55em;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}

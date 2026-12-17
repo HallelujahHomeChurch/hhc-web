@@ -465,6 +465,25 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
   const gesture = useRef<{x: number; y: number; multiplePointers: boolean} | null>(null);
   const pointers = useRef(new Set<number>());
   const active = document.pages[page];
+  // Keep generated numbers outside sentence text and selection offsets.
+  useLayoutEffect(() => {
+    const root = chapterHeading.current;
+    if (!reflow || !root) return;
+    const cover = document.components.find(component => component.type === 'cover')?.cover;
+    if (!cover) return;
+    const nodes = new Map(Array.from(root.querySelectorAll<HTMLElement>('[data-chapter="cover"] [data-block-id]'),
+      node => [node.dataset.blockId, node] as const));
+    cover.wordQuestions.forEach((item, index) => {
+      const blocks = item.title ? [item.title, ...item.blocks] : item.blocks;
+      const first = nodes.get(blocks[0]?.id);
+      if (!first || /^\s*(?:[0-9０-９]{1,2}\s*[.．、)）](?![0-9０-９])|[（(][0-9０-９]{1,2}[）)]|[①-⑳])/.test(first.textContent ?? '')) return;
+      blocks.forEach((block, part) => {
+        const node = nodes.get(block.id);
+        if (node) node.dataset.wordNumber = part === 0 ? String(index + 1) : '';
+      });
+    });
+    return () => { for (const node of nodes.values()) delete node.dataset.wordNumber; };
+  }, [document, reflow, songReset]);
   useLayoutEffect(() => {
     if (reflow || !fontsReady || !paperRef.current) return;
     const headers = new Set(document.components.flatMap(component => {
