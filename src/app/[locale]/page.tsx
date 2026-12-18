@@ -1,3 +1,4 @@
+import {RegistrationPages} from '@/features/registrations/RegistrationPages';
 import type {Metadata} from 'next';
 import {setRequestLocale} from 'next-intl/server';
 import {notFound} from 'next/navigation';
@@ -96,6 +97,8 @@ export default async function HomePage({params}: HomePageProps) {
               }}
             />
           </SectionCard>
+          {process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_REGISTRATION_PILOT === '1' &&
+            <RegistrationPages locale={locale} labels={messages.registrations} home />}
           <VideoSection title={content.videosTitle} subtitle={content.videosSubtitle} ctaLabel={content.watchMore} channelHref={layout.links.musicYoutube} items={home.videos} errorMessage={home.videosFailed ? messages.home.videosLoadError : undefined} />
           <AboutTeaser locale={locale} title={content.aboutTitle} body={content.aboutBody} ctaLabel={`${content.aboutCta} →`} />
           <LocationSection scheduleLink={{href: `/${locale}/meetings`, label: messages.meetings.title}} title={content.locationsTitle} mapLabel={content.mapLink} items={locations} />

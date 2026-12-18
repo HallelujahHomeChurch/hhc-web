@@ -1,4 +1,17 @@
 {
+  "registrations": {
+    "title": "活動一覽",
+    "featured": "推薦活動",
+    "all": "查看所有活動",
+    "back": "回首頁",
+    "preview": "試辦預覽，僅提供活動資訊，尚未開放線上報名。",
+    "schedule": "時間",
+    "location": "地點",
+    "loading": "讀取活動中…",
+    "empty": "目前沒有活動。",
+    "missing": "這個活動連結無效或已失效。",
+    "failed": "暫時無法載入活動，請稍後再試。"
+  },
   "meetings": {
     "title": "聚會時間與場地",
     "empty": "近期沒有已排定的聚會。",

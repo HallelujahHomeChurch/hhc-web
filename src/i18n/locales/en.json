@@ -1,4 +1,17 @@
 {
+  "registrations": {
+    "title": "Events",
+    "featured": "Featured events",
+    "all": "View all events",
+    "back": "Home",
+    "preview": "Preview only. Online registration is not open yet.",
+    "schedule": "When",
+    "location": "Where",
+    "loading": "Loading events…",
+    "empty": "No events at the moment.",
+    "missing": "This event link is invalid or has expired.",
+    "failed": "Unable to load events. Please try again later."
+  },
   "meetings": {
     "title": "Meeting times and venues",
     "empty": "No upcoming meetings are scheduled.",
