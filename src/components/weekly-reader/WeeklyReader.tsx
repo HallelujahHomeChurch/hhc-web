@@ -14,6 +14,7 @@ import type {BulletinLocale, BulletinSeries} from '@hallelujahhomechurch/prefere
 import {useAccountAuth, useAccountIdentity, useAccountSignIn, useBulletinAccess, useBulletinAuthorization} from '@/components/layout/AccountControl';
 import {createReaderApi, verifyReaderAccess, type ReaderSelector} from '@/features/weekly-reader/api';
 import {keyboardPageDelta, pageScale, sourcePageStart, sourcePageForSentence, swipeDirection, visibleReadingAnchor, resolveReadingAnchor, renderedAnchorElement, type ReadingAnchor, type ReaderZoom} from '@/features/weekly-reader/navigation';
+import {excerptNotice, matchExcerpts, type ReaderExcerpts} from '@/features/weekly-reader/excerpts';
 import {fitPaperLines} from '@/features/weekly-reader/paper-lines';
 import {isWeeklyReaderEnabled} from '@/features/weekly-reader/enabled';
 import {getOfflineIdentity, supportsOfflineReader, reopenRetainedIntent, reopenHighlightHistory} from '@/features/weekly-reader/offline-store';
@@ -465,6 +466,38 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
   const gesture = useRef<{x: number; y: number; multiplePointers: boolean} | null>(null);
   const pointers = useRef(new Set<number>());
   const active = document.pages[page];
+  const [matched, setMatched] = useState<{source: OnlineBulletinAccess['document']; result: ReaderExcerpts}>();
+  const excerpts = matched?.source === value.document ? matched.result : undefined;
+  useEffect(() => {
+    const source = value.document;
+    let active = true;
+    void matchExcerpts(source).then(result => {
+      if (active && result) setMatched({source, result});
+    }).catch(() => { /* Without a verified digest, never infer omissions. */ });
+    return () => {active = false;};
+  }, [value.document]);
+  // Place notices next to the immutable renderer's blocks, outside selectable text.
+  useLayoutEffect(() => {
+    const root = chapterHeading.current;
+    if (!reflow || !root || !excerpts) return;
+    const notices: HTMLElement[] = [];
+    function insert(node: Element, part: 'body' | 'word') {
+      if (!excerpts) return;
+      const note = node.ownerDocument.createElement('aside');
+      note.className = 'reader-excerpt';
+      note.lang = excerpts.locale;
+      note.textContent = excerptNotice(excerpts.locale, part);
+      if (part === 'word') node.after(note);
+      else node.before(note);
+      notices.push(note);
+    }
+    const word = root.querySelector('[data-chapter="cover"] [data-fixed-element="wordLabel"]');
+    if (word && excerpts.word) insert(word, 'word');
+    for (const node of root.querySelectorAll<HTMLElement>('[data-chapter="body"] [data-block-id]')) {
+      if (node.dataset.blockId && excerpts.before.includes(node.dataset.blockId)) insert(node, 'body');
+    }
+    return () => {for (const notice of notices) notice.remove();};
+  }, [excerpts, reflow, songReset]);
   // Keep generated numbers outside sentence text and selection offsets.
   useLayoutEffect(() => {
     const root = chapterHeading.current;
@@ -473,17 +506,18 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
     if (!cover) return;
     const nodes = new Map(Array.from(root.querySelectorAll<HTMLElement>('[data-chapter="cover"] [data-block-id]'),
       node => [node.dataset.blockId, node] as const));
+    if (excerpts?.word && !excerpts.word.numbers) return;
     cover.wordQuestions.forEach((item, index) => {
       const blocks = item.title ? [item.title, ...item.blocks] : item.blocks;
       const first = nodes.get(blocks[0]?.id);
       if (!first || /^\s*(?:[0-9０-９]{1,2}\s*[.．、)）](?![0-9０-９])|[（(][0-9０-９]{1,2}[）)]|[①-⑳])/.test(first.textContent ?? '')) return;
       blocks.forEach((block, part) => {
         const node = nodes.get(block.id);
-        if (node) node.dataset.wordNumber = part === 0 ? String(index + 1) : '';
+        if (node) node.dataset.wordNumber = part === 0 ? (excerpts?.word?.numbers?.[index] ?? String(index + 1)) : '';
       });
     });
     return () => { for (const node of nodes.values()) delete node.dataset.wordNumber; };
-  }, [document, reflow, songReset]);
+  }, [document, reflow, songReset, excerpts]);
   useLayoutEffect(() => {
     if (reflow || !fontsReady || !paperRef.current) return;
     const headers = new Set(document.components.flatMap(component => {
@@ -930,7 +964,7 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
       {!fontsReady ? fontsFailed ? <div className="reader-font-error" role="alert"><p>{m.unavailable}</p><Button variant="secondary" onPress={() => {setFontsFailed(false); setFontAttempt(attempt => attempt + 1);}}>{m.retry}</Button></div> : <ReaderLoading label={m.loading} overlay/> : null}
       <div ref={paperRef} className="reader-paper-with-notes" data-has-notes={hasNotes || undefined} inert={!fontsReady} aria-hidden={!fontsReady || undefined} style={{visibility: fontsReady ? 'visible' : 'hidden', width: reflow ? undefined : Math.max(...document.pages.map(entry => entry.width * 4 / 3 * pageScale(zoom, {width: entry.width * 4 / 3, height: entry.height * 4 / 3}, viewport))) + (hasNotes ? 44 : 0)}}>
       {reflow ? <div ref={chapterHeading} tabIndex={-1} role="group" aria-label={chapterLabels[chapter]} className="reader-watermarked" style={{"--reader-font-size": `${typography.size}px`, "--reader-line-height": typography.line} as React.CSSProperties}><ReadingEdition key={songReset} document={document} onNavigate={setChapter} canonicalMetadata={value.document.canonicalMetadata} sentenceState={sentenceState} selectable={mobile && !notes && !suspended}/><ReaderWatermark traceCode={value.access.traceCode} tone={theme}/></div> :
-        <PaperViewport selectable={mobile && !notes && !suspended} document={document} metadata={value.document.canonicalMetadata} sentenceState={sentenceState} traceCode={value.access.traceCode} theme={theme} page={page} direction={direction} zoom={zoom} viewport={viewport}/>}
+        <PaperViewport excerpts={excerpts} selectable={mobile && !notes && !suspended} document={document} metadata={value.document.canonicalMetadata} sentenceState={sentenceState} traceCode={value.access.traceCode} theme={theme} page={page} direction={direction} zoom={zoom} viewport={viewport}/>}
       <NoteIndicators root={paperRef} notes={privateReader.state?.notes ?? []} layoutKey={reflow ? `${chapter}:${fontsReady}:${typography.size}:${typography.line}` : `${active.id}:${scale}:${fontsReady}:${direction}`} label={m.myNotes} onOpen={(ids, trigger) => {void openNotesList(ids, trigger);}} mobile={reflow}/>
       <RangeHighlights selectedRanges={mobile ? selectionRanges : undefined} root={paperRef} highlights={savedHighlights} layoutKey={reflow ? `${chapter}:${fontsReady}:${typography.size}:${typography.line}` : `${active.id}:${scale}:${fontsReady}:${direction}`} onSelect={mobile ? undefined : selectExisting}/>
       </div>
