@@ -2,7 +2,6 @@ import {act, render, screen, waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {WeeklyArchive} from './WeeklyArchive';
-import {WeeklyPagination} from './WeeklyArchiveControls';
 import * as weeklyApi from '@/features/weekly/api';
 import {getMessages} from '@/i18n/messages';
 import type {Locale} from '@/i18n/locales';
@@ -303,30 +302,6 @@ it('settles the latest issue independently while the archive remains a skeleton'
 });
 
 describe('weekly archive controls', () => {
-  function renderPage(page: number, total: number) {
-    return render(<WeeklyPagination page={page} total={total} messages={messagesFor('en')}
-      href={n => '?page=' + n} onNavigate={vi.fn()} onJump={vi.fn()}/>);
-  }
-
-  it.each([0, 1])('skips paging for %i pages', total => {
-    renderPage(1, total);
-    expect(screen.queryByRole('navigation')).toBeNull();
-  });
-
-  it.each([
-    [1, 2, '12'], [1, 40, '12345…40'], [4, 40, '12345…40'], [5, 40, '1…456…40'],
-    [20, 40, '1…192021…40'], [37, 40, '1…3637383940'], [100, 100, '1…96979899100']
-  ] as const)('limits the wide pager to seven slots on page %i of %i', (page, total, sequence) => {
-    const {container} = renderPage(page, total);
-    const current = container.querySelector('[aria-current="page"]')!;
-    expect(current).toHaveTextContent(String(page));
-    expect(current.parentElement?.textContent).toBe(sequence);
-    expect(screen.getAllByRole('option')).toHaveLength(total);
-    if (page === 1) expect(screen.getByRole('button', {name: 'Previous'})).toBeDisabled();
-    if (page === total) expect(screen.getByRole('button', {name: 'Next'})).toBeDisabled();
-    expect(screen.queryByRole('link', {name: '…'})).toBeNull();
-  });
-
   function mockPages(total = 476, availableYears?: number[]) {
     const api = weeklyApi.createWeeklyBulletinApi(authorization);
     const fetchArchive = vi.fn<typeof api.fetchArchive>(async (_series, _locales, params) => ({
@@ -349,14 +324,35 @@ describe('weekly archive controls', () => {
       page: 1, pageSize: 12, mode: 'online', year: 2025, issueNumber: 1730
     }, expect.any(AbortSignal));
     expect(fetchLatest).toHaveBeenCalledWith('general', ['zh-Hant'], expect.any(AbortSignal), 'online');
-    const year = screen.getByRole('combobox', {name: 'Publication year'});
-    expect(year).toHaveValue('2025');
-    await userEvent.selectOptions(year, '2026');
+    const year = screen.getByRole('button', {name: /Publication year/});
+    expect(year).toHaveTextContent('2025');
+    await userEvent.click(year);
+    await userEvent.click(screen.getByRole('option', {name: '2026'}));
     expect(push).toHaveBeenCalledWith('/en/literature-ministry?series=general&mode=online&year=2026&issue=1730', {scroll: false});
     await userEvent.click(screen.getByRole('button', {name: 'Clear filters'}));
     expect(push).toHaveBeenCalledWith('/en/literature-ministry?series=general&mode=online', {scroll: false});
     await userEvent.click(screen.getByRole('tab', {name: 'Download PDF'}));
     expect(replace).toHaveBeenCalledWith('/en/literature-ministry?series=general&year=2025&issue=1730', {scroll: false});
+  });
+
+  it('validates the draft issue before switching to all years and resets the page', async () => {
+    mockPages(476, [2026]);
+    search.value = 'page=2&year=2026';
+    render(archive());
+    await screen.findByRole('link', {name: 'Next'});
+    const input = screen.getByRole('searchbox');
+    const year = screen.getByRole('button', {name: /Publication year/});
+    const user = userEvent.setup();
+    await user.type(input, 'invalid');
+    await user.click(year);
+    await user.click(screen.getByRole('option', {name: 'All years'}));
+    expect(input).toBeInvalid();
+    expect(push).not.toHaveBeenCalled();
+    await user.clear(input);
+    await user.type(input, '1738');
+    await user.click(year);
+    await user.click(screen.getByRole('option', {name: 'All years'}));
+    expect(push).toHaveBeenCalledWith('/en/literature-ministry?series=general&issue=1738', {scroll: false});
   });
 
   it('allows clearing a year missing from the server and blocks invalid issue searches', async () => {
@@ -381,7 +377,8 @@ describe('weekly archive controls', () => {
     search.value = 'page=20&year=2026';
     const view = render(archive());
     expect(await screen.findByRole('link', {name: 'Next'})).toHaveAttribute('href', '/en/literature-ministry?series=general&page=21&year=2026');
-    await userEvent.selectOptions(screen.getByRole('combobox', {name: 'Go to page'}), '40');
+    await userEvent.click(screen.getByRole('button', {name: /Go to page/}));
+    await userEvent.click(screen.getByRole('option', {name: '40 / 40'}));
     expect(push).toHaveBeenCalledWith('/en/literature-ministry?series=general&page=40&year=2026', {scroll: false});
     search.value = 'page=40&year=2026';
     view.rerender(archive());

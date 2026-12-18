@@ -282,7 +282,9 @@
     "pagination": {
       "navigation": "內容分頁",
       "previous": "上一頁",
-      "next": "下一頁"
+      "next": "下一頁",
+      "pageLabel": "第 {page} 頁",
+      "jumpToPage": "選擇頁碼"
     },
     "copyrightHolder": "哈利路亞家教會",
     "allRightsReserved": "All rights reserved.",

@@ -1,0 +1,49 @@
+.pagination, .numbers {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-width: 0;
+}
+.pagination {
+  container-type: inline-size;
+  justify-content: center;
+  margin-top: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.direction, .numbers > :is(a, span) {
+  position: relative;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: max(44px, 2.75rem);
+  min-width: 44px;
+  padding-inline: 1rem;
+  border-radius: 999px;
+  background: var(--color-paper);
+  border: 1px solid var(--hhc-control-border);
+  color: var(--hhc-control);
+}
+.pagination a {cursor: pointer; font-weight: 600;}
+.direction {width: 7rem;}
+.direction svg, .pagination .jump {display: none;}
+.numbers > :is(span, a) {padding: 0; width: max(44px, 2.75rem);}
+.numbers > span[aria-hidden] {background: transparent; border: 0;}
+.numbers [aria-current] {
+  color: var(--color-primary-foreground);
+  background: var(--color-primary-solid);
+  border-color: var(--color-primary-solid);
+  font-weight: 600;
+}
+.direction:disabled {opacity: .45;}
+.pagination a:hover {background: var(--color-primary-solid-hover); color: var(--color-primary-foreground);}
+.pagination a:focus-visible {outline: 2px solid var(--color-primary); outline-offset: 2px;}
+@container (max-width: 40rem) {
+  .numbers {display: none;}
+  .direction {width: auto; padding-inline: .75rem;}
+  .pagination .jump {display: grid; min-width: 7rem;}
+}
+@container (max-width: 23rem) {
+  .direction > span:not([data-navigation-pending]) {display: none;}
+  .direction svg {display: block;}
+  .direction {padding-inline: 0;}
+}

@@ -282,7 +282,9 @@
     "pagination": {
       "navigation": "Content pagination",
       "previous": "Previous page",
-      "next": "Next page"
+      "next": "Next page",
+      "pageLabel": "Page {page}",
+      "jumpToPage": "Go to page"
     },
     "copyrightHolder": "Hallelujah Home Church",
     "allRightsReserved": "All rights reserved.",
