@@ -6,6 +6,7 @@ import {activateOfflineAccount} from '@/features/weekly-reader/offline-store';
 import userEvent from '@testing-library/user-event';
 import {readFileSync} from 'node:fs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import * as excerpts from '@/features/weekly-reader/excerpts';
 import {readerFixture} from '@/features/weekly-reader/test-fixture';
 import {getMessages} from '@/i18n/messages';
 import {WeeklyReader} from './WeeklyReader';
@@ -1283,6 +1284,29 @@ describe('protected weekly reader', () => {
     await choosePage(3);
     expect(container.querySelector('[data-active-page]')).toHaveAttribute('data-active-page', 'p2');
     expect(screen.queryByRole('complementary', {name: props.messages.contents})).not.toBeInTheDocument();
+  });
+  it('marks retained paragraphs and Word outside selectable text without inventing numbers', async () => {
+    const fixture = readerFixture();
+    const components = fixture.document.content.components;
+    const first = components[0];
+    if (first.type !== 'backSummary') throw new Error('fixture');
+    const block = (id: string) => ({...first.items[0].blocks[0], id,
+      sentences: [{id: 'sentence-' + id, spans: [{text: '原句', fontRole: 'body' as const}]}]});
+    components[0] = {id: 'c0', type: 'cover', cover: {weeklyVerses: [], welcome: [], work: [], worship: [],
+      wordQuestions: [{id: 'q', blocks: [block('q1')]}]}};
+    components[1] = {id: 'c1', type: 'bodySection', bodySection: {
+      kind: 'sermon', title: block('title'), blocks: [block('previous'), block('following')]}};
+    state.open.mockResolvedValue(fixture);
+    vi.spyOn(excerpts, 'matchExcerpts').mockResolvedValue({locale: 'zh-Hant', before: ['following'], word: {}, pages: new Map()});
+    sessionStorage.setItem('weekly-reader-position:account-a:' + fixture.document.documentId + ':1:mode', 'easy');
+    const {container} = render(<WeeklyReader {...props}/>);
+    await waitFor(() => expect(container.querySelectorAll('.reader-excerpt')).toHaveLength(2));
+    const target = container.querySelector('[data-block-id="following"]');
+    expect(target?.previousElementSibling).toHaveTextContent('信息節錄');
+    expect(target?.textContent).toBe('原句');
+    expect(container.querySelector('[data-fixed-element="wordLabel"]')?.nextElementSibling).toHaveTextContent('Word 節錄');
+    expect(container.querySelector('[data-block-id="q1"]')).not.toHaveAttribute('data-word-number');
+    expect(container.querySelector('[data-sentence-id] .reader-excerpt')).toBeNull();
   });
   it('numbers Word items once without modifying printed numbers or sentence text', async () => {
     vi.stubGlobal('matchMedia', vi.fn(() => ({matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn()})));
