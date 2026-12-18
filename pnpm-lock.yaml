@@ -34,8 +34,8 @@ importers:
         specifier: 1.0.47
         version: 1.0.47
       '@hallelujahhomechurch/ui':
-        specifier: 1.1.61
-        version: 1.1.61(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+        specifier: 1.1.66
+        version: 1.1.66(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@sentry/nextjs':
         specifier: 10.75.2
         version: 10.75.2(@opentelemetry/core@2.12.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.9.1))(next@16.4.6(@babel/core@7.29.7)(@opentelemetry/api@1.9.1)(@types/node@24.13.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react@19.2.7)(webpack@5.111.0)
@@ -352,8 +352,8 @@ packages:
   '@hallelujahhomechurch/preferences@1.0.47':
     resolution: {integrity: sha512-J2Pa5+gk3A3ww/O5nNj9/UAIpmS1eJod47ixeP32fPUOob1sXw9OLks/hPxhrGUryGzpUc78WECQP2CRe5LL+g==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/preferences/1.0.47/69a13e5cf0cca0c51738180b194a1cbfb5d59884}
 
-  '@hallelujahhomechurch/ui@1.1.61':
-    resolution: {integrity: sha512-FtiJjhEYGet0z6HOzOkuUAMXerR1v3rAGOReMX71VD3HDdrmcMtq8+YHQG4mGm1mnpWzqs2yDis7nW8mNOSwPg==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/ui/1.1.61/d2bd7aec76e88a648a0266fba9534b00cb6c4918}
+  '@hallelujahhomechurch/ui@1.1.66':
+    resolution: {integrity: sha512-lO89itkqRJZS13rdU3dHNXG87LJndlKIN3rw40fHoA85rk9p1OEkzwnbKYd/SE8vmmOg1qZhxIQ3Xf8cmdJofA==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/ui/1.1.66/fa378d4a1d269bf366e0efd5ccc37418550754e6}
     peerDependencies:
       react: ^19.0.0
       react-dom: ^19.0.0
@@ -4204,7 +4204,7 @@ snapshots:
 
   '@hallelujahhomechurch/preferences@1.0.47': {}
 
-  '@hallelujahhomechurch/ui@1.1.61(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
+  '@hallelujahhomechurch/ui@1.1.66(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
     dependencies:
       '@internationalized/date': 3.12.3
       hls.js: 1.7.3

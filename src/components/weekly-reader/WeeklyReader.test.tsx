@@ -1303,6 +1303,8 @@ describe('protected weekly reader', () => {
     const find = (id: string) => container.querySelector('[data-block-id="' + id + '"]');
     await waitFor(() => expect(find('start')).toHaveAttribute('data-word-number', '1'));
     expect(find('start')?.textContent).toBe('2016全新的開始');
+    expect(container.querySelector('[data-fixed-element="wordLabel"]')).toBeInTheDocument();
+    expect(container.querySelector('[data-fixed-element="verseLabel"]')).toBeNull();
     expect(find('continued')).toHaveAttribute('data-word-number', '');
     expect(find('printed')).not.toHaveAttribute('data-word-number');
     expect(find('third')).toHaveAttribute('data-word-number', '3');
