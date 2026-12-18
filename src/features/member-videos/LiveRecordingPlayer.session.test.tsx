@@ -219,11 +219,11 @@ it('141s outage recovers before grant expiry after fatal HLS error',async()=>{
  expect(api.exchangeLive).toHaveBeenCalledTimes(2);
  expect(screen.getByTestId('live-video')).not.toBe(original);expect(screen.queryByRole('alert')).toBeNull();
 });
-it('recovery while hidden restores playing intent on return',async()=>{
+it.each([true,false])('recovery while hidden defers the DVR restore until foreground, paused=%s',async paused=>{
  vi.useFakeTimers();const {api,props}=setup();
  render(<LiveRecordingPlayer {...props}/>);await act(async()=>{});
  const issue=api.liveGrant.getMockImplementation()!;
- const b={time:45,paused:false,rate:1,quality:'720p' as const,intent:'dvr' as const};
+ const b={time:45,paused,rate:1.5,quality:'720p' as const,intent:'dvr' as const};
  act(()=>player.props!.onBookmark!(b));
  api.liveGrant.mockRejectedValue(new HhcWebApiError(503,'unavailable','Unavailable'));
  const hidden=vi.spyOn(document,'hidden','get').mockReturnValue(true);
@@ -235,7 +235,8 @@ it('recovery while hidden restores playing intent on return',async()=>{
  expect(screen.queryByTestId('live-video')).toBeNull();
  hidden.mockReturnValue(false);visibility.mockReturnValue('visible');
  await act(async()=>{document.dispatchEvent(new Event('visibilitychange'));await vi.advanceTimersByTimeAsync(5000)});
- expect(screen.getByTestId('live-video')).toBeVisible();expect(player.props?.recoverForeground).toBe(true);
+ expect(screen.getByTestId('live-video')).toBeVisible();expect(player.props?.recoverForeground).toBe(!paused);
+ expect(player.props?.resume).toMatchObject(b);
  }finally{hidden.mockRestore();visibility.mockRestore();}
 });
 

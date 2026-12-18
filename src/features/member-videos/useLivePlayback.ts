@@ -150,7 +150,8 @@ export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,
      const replace=active&&remount.current?.(failures>0);
      const mount=replace?requestNumber:active?.mount??requestNumber;
      const resumePlaying=(!active||replace)?bookmark.current?.paused===false:active.resumePlaying;
-     const deferResume=resumePlaying&&document.hidden&&(!active||!!replace||active.deferResume);
+     // Mounting a paused DVR session while hidden can reset its restored seek to zero.
+     const deferResume=!!bookmark.current&&document.hidden&&(!active||!!replace||active.deferResume);
      active={grant,url,requestNumber,mount,resumePlaying,deferResume};
      activePlayback.current=active;expiry=nextExpiry;failures=0;preparations=0;
      const windowMs=expiry-requestedAt;
