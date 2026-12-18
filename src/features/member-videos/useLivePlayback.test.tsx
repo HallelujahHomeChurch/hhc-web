@@ -40,7 +40,9 @@ it('bounds transient retries, unloads at expiry and retries the same scope onlin
  const {api,result}=setup();await act(()=>result.current.start());const scope=api.liveGrant.mock.calls[0][2];
  api.liveGrant.mockRejectedValue(new Error('offline'));
  await act(()=>vi.advanceTimersByTimeAsync(300000));expect(result.current.playback).toBeNull();expect(api.liveGrant.mock.calls.length).toBeLessThan(8);
+ await act(()=>vi.advanceTimersByTimeAsync(240000));
  const calls=api.liveGrant.mock.calls.length;
+ expect(calls).toBe(10);expect(result.current.exhausted).toBe(true);
  await act(()=>vi.advanceTimersByTimeAsync(600000));expect(api.liveGrant).toHaveBeenCalledTimes(calls);
  await act(async()=>{window.dispatchEvent(new Event('online'));});expect(api.liveGrant.mock.calls.at(-1)?.[2]).toBe(scope);
 });
@@ -208,4 +210,70 @@ it('bounds a hung expiry DELETE before exchanging again in the same viewer scope
  expect(api.clearLive).toHaveBeenCalledTimes(1);
  expect(api.liveGrant).toHaveBeenCalledTimes(2);
  expect(result.current.playback?.url).toBe(original?.url);
+});
+
+it('recovers a cold entry after 141 seconds of service unavailability',async()=>{
+ const {api,result}=setup(),issue=api.liveGrant.getMockImplementation()!;
+ api.liveGrant.mockRejectedValue(new HhcWebApiError(503,'unavailable','Unavailable'));
+ await act(()=>result.current.start());
+ await act(()=>vi.advanceTimersByTimeAsync(141000));
+ expect(result.current.playback).toBeNull();
+ api.liveGrant.mockImplementation(issue);
+ await act(()=>vi.advanceTimersByTimeAsync(30500));
+ expect(result.current.playback).not.toBeNull();
+ expect(new Set(api.liveGrant.mock.calls.map(call=>call[2])).size).toBe(1);
+});
+
+it('stops scheduled recovery when a fresh authorization is denied',async()=>{
+ const {api,result}=setup();await act(()=>result.current.start());
+ api.liveGrant.mockRejectedValue(new HhcWebApiError(503,'unavailable','Unavailable'));
+ await act(()=>vi.advanceTimersByTimeAsync(300000));
+ expect(result.current.stopped).toBe(true);
+ api.liveGrant.mockRejectedValue(new HhcWebApiError(403,'forbidden','Denied'));
+ await act(()=>vi.advanceTimersByTimeAsync(31000));
+ expect(result.current.closed).toBe(true);
+ const count=api.liveGrant.mock.calls.length;
+ await act(async()=>{window.dispatchEvent(new Event('online'));await vi.advanceTimersByTimeAsync(300000);});
+ expect(api.liveGrant).toHaveBeenCalledTimes(count);expect(api.exchangeLive).toHaveBeenCalledTimes(1);
+});
+
+it('ends recovery at the replay deadline between retries',async()=>{
+ const {api,result}=setup(),issue=api.liveGrant.getMockImplementation()!;
+ api.liveGrant.mockImplementationOnce(async(...args)=>{
+  const grant=await issue(...args);
+  return {...grant,replayUntil:new Date(Date.parse(grant.serverNow)+310000).toISOString()};
+ });
+ await act(()=>result.current.start());
+ api.liveGrant.mockRejectedValue(new Error('offline'));
+ await act(()=>vi.advanceTimersByTimeAsync(310000));
+ expect(result.current.closed).toBe(true);expect(result.current.expired).toBe(true);
+ const count=api.liveGrant.mock.calls.length;
+ await act(()=>vi.advanceTimersByTimeAsync(300000));
+ expect(api.liveGrant).toHaveBeenCalledTimes(count);
+});
+
+it('aborts a renewal at expiry and ignores the forced pause before recovery',async()=>{
+ const playing={time:45,paused:false,rate:1,quality:'720p' as const,intent:'dvr' as const};
+ const {api,result}=setup(()=>result.current.remember({...playing,paused:true}));
+ await act(()=>result.current.start());
+ act(()=>result.current.remember(playing));
+ vi.setSystemTime(new Date(Date.now()+299000));
+ api.liveGrant.mockImplementationOnce(()=>new Promise(()=>{}));
+ await act(async()=>{window.dispatchEvent(new Event('online'));});
+ await act(()=>vi.advanceTimersByTimeAsync(1000));
+ expect(api.liveGrant.mock.calls[1][3]?.aborted).toBe(true);
+ expect(result.current.playback).toBeNull();
+ await act(()=>vi.advanceTimersByTimeAsync(5500));
+ expect(result.current.bookmark.current).toEqual(playing);
+ expect(result.current.playback?.resumePlaying).toBe(true);
+});
+
+it('cancels retry timers when leaving the page during recovery',async()=>{
+ const {api,result,unmount}=setup();await act(()=>result.current.start());
+ api.liveGrant.mockRejectedValue(new Error('offline'));
+ await act(()=>vi.advanceTimersByTimeAsync(300000));
+ const count=api.liveGrant.mock.calls.length;
+ unmount();
+ await act(()=>vi.advanceTimersByTimeAsync(300000));
+ expect(api.liveGrant).toHaveBeenCalledTimes(count);
 });

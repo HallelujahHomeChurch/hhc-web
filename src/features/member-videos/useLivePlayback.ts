@@ -7,9 +7,12 @@ import type {RenewalResult} from '@/lib/player-observability';
 import type {PlayerBookmark} from './live-player';
 
 type LiveApi=Pick<ReturnType<typeof createMemberVideoApi>,'liveGrant'|'exchangeLive'|'clearLive'>;
-type Playback={grant:MemberLivePlayback;url:string;requestNumber:number};
+type Playback={grant:MemberLivePlayback;url:string;requestNumber:number;resumePlaying:boolean};
 
 const attemptLimit=15000,retryBase=5000,jitterLimit=500;
+// Eight retries span at least 185s even for immediate 503s. Preparation
+// conflicts retain their own shorter budget.
+const transientRetries=8,preparationRetries=5;
 const retryDelay=(failures:number)=>Math.min(30000,retryBase*2**Math.min(failures,3));
 
 // Abort the actual DELETE before releasing the serialized cookie queue. An
@@ -47,11 +50,11 @@ export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,
  const runner=useRef<()=>Promise<boolean|undefined>>(async()=>false);
  const requests=useRef(0),freshRunner=useRef<()=>Promise<boolean|undefined>>(async()=>false);
  const revalidate=useCallback(async()=>{const required=requests.current+1;await freshRunner.current();return required;},[]);
- const remember=useCallback((value:PlayerBookmark)=>{bookmark.current=value;},[]);
+ const remember=useCallback((value:PlayerBookmark)=>{if(activePlayback.current)bookmark.current=value;},[]);
  const start=useCallback(()=>runner.current(),[]);
  useEffect(()=>{
   const controller=new AbortController();let active:Playback|null=null,terminal=false,expiry=0,hardEnd=Infinity,renewAt=0,failures=0;
-  let renewTimer=0,expiryTimer=0,inFlight:AbortController|undefined;
+  let renewTimer=0,expiryTimer=0,limitTimer=0,inFlight:AbortController|undefined;
   let serverLimit=Infinity,manualOnly=false;
   const clearCookie=(url:string)=>{
    cookieOperations.current=cookieOperations.current.then(()=>{
@@ -61,25 +64,33 @@ export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,
   };
   const clear=()=>{
    if(!active)return;
-   stopPlayback.current?.();
-   const url=active.url;if(activePlayback.current===active)activePlayback.current=null;active=null;setPlayback(null);
+   // Ignore pause/unmount bookmarks produced by this forced stop.
+   const url=active.url;if(activePlayback.current===active)activePlayback.current=null;
+   stopPlayback.current?.();active=null;setPlayback(null);
    clearCookie(url);
   };
   const stop=(isExpired=false)=>{
    if(terminal)return;
    if(expiry)report.current?.(isExpired?'expired':'denied');
-   setExpired(isExpired);terminal=true;inFlight?.abort();clear();window.clearTimeout(renewTimer);window.clearTimeout(expiryTimer);setClosed(true);setError(true);
+   setExpired(isExpired);terminal=true;inFlight?.abort();clear();window.clearTimeout(renewTimer);window.clearTimeout(expiryTimer);window.clearTimeout(limitTimer);setClosed(true);setError(true);
+  };
+  const enforceLimit=()=>{
+   const remaining=hardEnd-Date.now();
+   if(remaining<=0){stop(true);return;}
+   // Replay deadlines can outlive the grant, including between retries.
+   limitTimer=window.setTimeout(enforceLimit,Math.min(remaining,2147483647));
   };
   const expire=()=>{
    if(!active)return;
-   inFlight?.abort();clear();window.clearTimeout(renewTimer);
-   setStopped(true);setError(true);setExhausted(true);report.current?.('expired');
+   // Expiry ends media access, but a pending retry can request a fresh grant.
+   inFlight?.abort();clear();
+   setStopped(true);setError(true);setExhausted(!renewTimer&&!inFlight);report.current?.('expired');
   };
   const run=async():Promise<boolean|undefined>=>{
    if(terminal||controller.signal.aborted)return;
    if(Date.now()>=hardEnd){stop(true);return;}
    if(expiry&&Date.now()>=expiry)expire();
-   setPending(true);setExhausted(false);window.clearTimeout(renewTimer);
+   setPending(true);setExhausted(false);window.clearTimeout(renewTimer);renewTimer=0;
    const requestedAt=Date.now(),requestNumber=++requests.current;
    const request=new AbortController();inFlight=request;
    const abortRequest=()=>request.abort();
@@ -113,10 +124,7 @@ export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,
     hardEnd=Math.min(hardEnd,requestedAt+limit-server);
     if(Date.now()>=hardEnd){stop(true);return;}
     // A shortened replay window is binding even when cookie exchange fails.
-    if(hardEnd<(active?expiry:deadlineAt)){
-     window.clearTimeout(expiryTimer);
-     expiryTimer=window.setTimeout(()=>stop(true),hardEnd-Date.now());
-    }
+    window.clearTimeout(limitTimer);enforceLimit();
     const nextExpiry=Math.min(hardEnd,requestedAt+remaining);
     if(Date.now()>=nextExpiry){throw new Error('Live grant expired before exchange');}
     const exchange=cookieOperations.current.then(async()=>{
@@ -132,7 +140,8 @@ export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,
      if(expiry)report.current?.('accepted');
      manualOnly=false;
      setStopped(false);
-     active={grant,url,requestNumber};activePlayback.current=active;expiry=nextExpiry;failures=0;
+     const resumePlaying=active?.resumePlaying??(bookmark.current?.paused===false&&!document.hidden);
+     active={grant,url,requestNumber,resumePlaying};activePlayback.current=active;expiry=nextExpiry;failures=0;
      const windowMs=expiry-requestedAt;
      const lead=Math.min(windowMs/2,60000,Math.max(attemptLimit*2+retryBase+jitterLimit,windowMs*.2));
      renewAt=expiry-lead;
@@ -149,14 +158,14 @@ export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,
     const status=cause instanceof HhcWebApiError?cause.status:undefined;
     if(status&&[401,403,404,410].includes(status)){stop();return;}
     if(Date.now()>=hardEnd){stop(true);return;}
-    if(previous&&Date.now()>=expiry){expire();return;}
+    if(previous&&Date.now()>=expiry)expire();
     const preparing=!previous&&readiness.current&&cause instanceof HhcWebApiError&&status===409&&cause.code==='capture_conflict';
     if(expiry)report.current?.(request.signal.aborted?'timeout':status===409?'conflict':'transient');
     setError(!preparing);
     const delay=retryDelay(failures++)+1+Math.floor(Math.random()*jitterLimit);
     const retryable=preparing||!status||status>=500||status===408||status===429;
     manualOnly=!retryable;
-    if(retryable&&failures<=5&&Date.now()+delay<Math.min(active?expiry:Infinity,hardEnd))renewTimer=window.setTimeout(()=>void sharedRun(),delay);
+    if(retryable&&failures<=(preparing?preparationRetries:transientRetries)&&Date.now()+delay<hardEnd)renewTimer=window.setTimeout(()=>void sharedRun(),delay);
     else setExhausted(true);
    }finally{
     inFlight=undefined;window.clearTimeout(deadline);controller.signal.removeEventListener('abort',abortRequest);
@@ -182,7 +191,7 @@ export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,
   };
   document.addEventListener('visibilitychange',wake);window.addEventListener('pageshow',wake);window.addEventListener('online',wake);
   return()=>{
-   controller.abort();window.clearTimeout(renewTimer);window.clearTimeout(expiryTimer);
+   controller.abort();window.clearTimeout(renewTimer);window.clearTimeout(expiryTimer);window.clearTimeout(limitTimer);
    document.removeEventListener('visibilitychange',wake);window.removeEventListener('pageshow',wake);window.removeEventListener('online',wake);
    if(active){stopPlayback.current?.();const url=active.url;if(activePlayback.current===active)activePlayback.current=null;active=null;clearCookie(url);}
   };

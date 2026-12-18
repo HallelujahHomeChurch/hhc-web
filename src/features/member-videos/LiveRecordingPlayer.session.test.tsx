@@ -129,24 +129,32 @@ it('requires a grant issued after the ambiguous watch response even if a renewal
  await act(async()=>finishFresh());expect(screen.getByTestId('live-video')).toBeVisible();
 });
 
-it('keeps DVR playback during reconnection and exposes manual restart after expiry without looping',async()=>{
+it.each([true,false])('reauthorizes after a 141s outage and restores DVR intent paused=%s',async paused=>{
  vi.useFakeTimers();const {api,props}=setup();
  render(<LiveRecordingPlayer {...props}/>);await act(async()=>{});
  const issue=api.liveGrant.getMockImplementation()!;
- const bookmark={time:45,paused:true,rate:1.5,quality:'720p' as const,intent:'dvr' as const};
+ const bookmark={time:45,paused,rate:1.5,quality:'720p' as const,intent:'dvr' as const};
  act(()=>player.props!.onBookmark!(bookmark));
  const video=screen.getByTestId('live-video');
  api.liveGrant.mockRejectedValue(new HhcWebApiError(503,'unavailable','Unavailable'));
  await act(()=>vi.advanceTimersByTimeAsync(240000));
  expect(screen.getByTestId('live-video')).toBe(video);
  expect(screen.getByRole('status')).toHaveTextContent('Reconnecting');
+ // A simultaneous media error belongs to the player about to be unloaded.
+ act(()=>player.props!.onError(bookmark));
  await act(()=>vi.advanceTimersByTimeAsync(60000));
  expect(screen.queryByTestId('live-video')).toBeNull();
- expect(screen.getByRole('alert')).toHaveTextContent('Playback stopped');
- const calls=api.liveGrant.mock.calls.length;
- await act(()=>vi.advanceTimersByTimeAsync(180000));expect(api.liveGrant).toHaveBeenCalledTimes(calls);
+ expect(screen.getByRole('status')).toHaveTextContent('Reconnecting');
+ expect(screen.getByRole('button',{name:'Retry'})).toBeEnabled();
+ expect(api.clearLive).toHaveBeenCalledTimes(1);
+ await act(()=>vi.advanceTimersByTimeAsync(81000));
+ expect(screen.queryByTestId('live-video')).toBeNull();
  api.liveGrant.mockImplementation(issue);
- await act(async()=>screen.getByRole('button',{name:'Retry'}).click());
+ await act(()=>vi.advanceTimersByTimeAsync(30500));
+ expect(screen.getByTestId('live-video')).not.toBe(video);
+ expect(screen.queryByRole('alert')).toBeNull();
+ expect(api.exchangeLive).toHaveBeenCalledTimes(2);
+ expect(player.props?.recoverForeground).toBe(!paused);
  expect(player.props?.resume).toMatchObject(bookmark);
  expect(player.props?.live?.canFollow).toBe(true);
  expect(api.liveGrant.mock.calls.at(-1)?.[2]).toBe(api.liveGrant.mock.calls[0][2]);
@@ -180,4 +188,20 @@ it('shows catching up only after verified output advances faster than real time,
  expect(screen.getByRole('status')).toHaveTextContent('Live delayed, catching up');
  await act(()=>vi.advanceTimersByTimeAsync(30000));
  expect(screen.queryByText('Live delayed, catching up')).toBeNull();
+});
+
+it('drops a pending live-edge rebuild when expiry unloads the old player',async()=>{
+ vi.useFakeTimers();const {api,props}=setup(),issue=api.liveGrant.getMockImplementation()!;
+ render(<LiveRecordingPlayer {...props}/>);await act(async()=>{});
+ api.liveGrant.mockRejectedValue(new HhcWebApiError(503,'unavailable','Unavailable'));
+ await act(()=>vi.advanceTimersByTimeAsync(240000));
+ act(()=>player.props!.onError({time:90,paused:false,rate:1,quality:'auto',intent:'followLive'},'foreground-return'));
+ await act(()=>vi.advanceTimersByTimeAsync(60000));
+ api.liveGrant.mockImplementation(async(...args)=>{
+  const grant=await issue(...args);return {...grant,progress:{...grant.progress,mediaEndSeconds:100}};
+ });
+ await act(()=>vi.advanceTimersByTimeAsync(31000));
+ expect(screen.getByTestId('live-video')).toBeVisible();
+ expect(api.exchangeLive).toHaveBeenCalledTimes(2);
+ expect(screen.queryByRole('alert')).toBeNull();
 });

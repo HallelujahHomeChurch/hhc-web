@@ -390,9 +390,13 @@ Cold entry and each renewal have a 15-second ceiling covering the grant
 and cookie exchange together. Five-minute grants normally renew at four
 minutes. Shorter windows leave room for a second attempt where possible.
 Transient failures back off from five seconds with 1–500 ms of positive
-jitter. An active stream can keep playing up to its earlier grant or replay
-cutoff. A denied grant or exchange stops the player. Retry keeps the viewer
-scope and DVR intent. Live cookie cleanup runs in order with exchanges.
+jitter. Initial entry and renewal allow eight transient retries at 5, 10,
+20 and then 30 seconds, covering at least 185 seconds. A pending retry
+survives grant expiry. Expiry immediately stops and unloads media until
+a fresh grant and cookie exchange succeed. Foreground playback can resume
+with the same viewer scope and DVR intent. Paused playback stays paused.
+A denial or replay cutoff stops recovery. After exhaustion viewers can
+retry manually or reconnect on a network or foreground event. Live cookie cleanup runs in order with exchanges.
 A pending DELETE is aborted after five seconds before the next exchange
 can start. The catch-up message requires a recovering projection
 and verified media advancing faster than its publication clock. The message
