@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({home: vi.fn(), list: vi.fn(), page: vi.fn()}));
 vi.mock('./client', () => ({publicClient: () => api}));
 
 const link = '49a2da72-4131-4848-8912-3e50e9d253fc';
-const page = {link, endsAt: '2099-01-01T00:00:00Z', layout: [
+const page = {link, visibleUntil: '2099-01-01T00:00:00Z', endsAt: '2099-01-01T00:00:00Z', layout: [
   {kind: 'heading', text: '合成活動'},
   {kind: 'paragraph', text: '<a href="https://invalid.test">link</a>'},
   {kind: 'schedule', text: '週六'},
@@ -101,6 +101,52 @@ describe('anonymous registration pilot', () => {
     expect(screen.getByText('合成活動')).toBeVisible();
     act(() => vi.advanceTimersByTime(1000));
     expect(screen.getByText(labels.missing)).toBeVisible();
+  });
+
+  it('respects the earlier publication cutoff even while registration remains open', async () => {
+    vi.useFakeTimers();
+    api.list.mockResolvedValue({rows: [{...page, visibleUntil: new Date(Date.now() + 300).toISOString()}]});
+    await act(async () => { open(); });
+    expect(screen.getByText('合成活動')).toBeVisible();
+    act(() => vi.advanceTimersByTime(300));
+    expect(screen.getByText(labels.empty)).toBeVisible();
+  });
+
+  it('fails closed on a missing cutoff or a withdrawn recommendation', async () => {
+    vi.useFakeTimers();
+    api.home.mockResolvedValueOnce({rows: [page]}).mockResolvedValue({rows: [{...page, visibleUntil: undefined}]});
+    await act(async () => { open('', true); });
+    expect(screen.getByText('合成活動')).toBeVisible();
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(screen.getByText(labels.empty)).toBeVisible();
+  });
+
+  it('rechecks the same direct link on restore and clears a withdrawn page', async () => {
+    open('#' + link);
+    expect(await screen.findByText('合成活動')).toBeVisible();
+    api.page.mockRejectedValue({status: 404});
+    act(() => window.dispatchEvent(new Event('pagehide')));
+    act(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})));
+    expect(await screen.findByText(labels.missing)).toBeVisible();
+    expect(api.page).toHaveBeenCalledTimes(2);
+    expect(api.list).not.toHaveBeenCalled();
+  });
+
+  it('masks hidden content and refuses stale responses after a tab switch', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get');
+    try {
+      open();
+      expect(await screen.findByText('合成活動')).toBeVisible();
+      hidden.mockReturnValue(true);
+      act(() => document.dispatchEvent(new Event('visibilitychange')));
+      expect(screen.queryByText('合成活動')).toBeNull();
+      api.list.mockRejectedValue({status: 503});
+      hidden.mockReturnValue(false);
+      act(() => document.dispatchEvent(new Event('visibilitychange')));
+      expect(await screen.findByText(labels.failed)).toBeVisible();
+    } finally {
+      hidden.mockRestore();
+    }
   });
 
   it('hides expired and mismatched results', async () => {

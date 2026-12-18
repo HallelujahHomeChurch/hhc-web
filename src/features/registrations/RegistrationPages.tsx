@@ -12,7 +12,12 @@ type Props = {
   labels: ReturnType<typeof getMessages>['registrations'];
   home?: boolean;
 };
-type Listing = Pick<RegistrationPage, 'endsAt' | 'layout'>;
+type Listing = {until: number; layout: RegistrationPage['layout']};
+const recheckMs = 30_000;
+
+function listing({endsAt, visibleUntil, layout}: RegistrationPage): Listing {
+  return {until: Math.min(Date.parse(endsAt), Date.parse(visibleUntil)), layout};
+}
 type View = Listing[] | 'loading' | 'missing' | 'failed' | 'empty' | null;
 
 export function RegistrationPages({locale, labels, home = false}: Props) {
@@ -21,12 +26,17 @@ export function RegistrationPages({locale, labels, home = false}: Props) {
 
   useEffect(() => {
     if (!pilotEnabled(process.env.NODE_ENV, process.env.NEXT_PUBLIC_REGISTRATION_PILOT, location.hostname)) return;
-    const controller = new AbortController();
-    const {signal} = controller;
+    let active = true;
+    let started = false;
+    let link: string | undefined;
+    let request: AbortController | undefined;
     let expiry: number | undefined;
+    let recheck: number | undefined;
 
     function clear() {
-      controller.abort();
+      request?.abort();
+      request = undefined;
+      window.clearTimeout(recheck);
       window.clearTimeout(expiry);
     }
 
@@ -36,37 +46,48 @@ export function RegistrationPages({locale, labels, home = false}: Props) {
     }
 
     function navigate() {
+      active = false;
       captureFragment();
       hide();
       setRevision(value => value + 1);
     }
 
-    function show(rows: Listing[], direct: boolean) {
+    function show(rows: Listing[], signal: AbortSignal) {
       if (signal.aborted) return;
       const now = Date.now();
-      const visible = rows.filter(row => Date.parse(row.endsAt) > now);
+      const visible = rows.filter(row => row.until > now);
       if (!visible.length) {
-        setView(direct ? 'missing' : 'empty');
+        window.clearTimeout(recheck);
+        setView(link ? 'missing' : 'empty');
         return;
       }
       setView(visible);
-      const firstEnd = Math.min(...visible.map(row => Date.parse(row.endsAt)));
-      expiry = window.setTimeout(() => show(visible, direct), Math.min(firstEnd - now, 2_147_483_647));
+      const firstEnd = Math.min(...visible.map(row => row.until));
+      if (firstEnd - now <= recheckMs) {
+        expiry = window.setTimeout(() => show(visible, signal), firstEnd - now);
+      }
     }
 
     async function load() {
-      if (signal.aborted) return;
-      const link = home ? undefined : consumeFragment();
+      if (!active || !started || document.hidden) return;
+      clear();
       if (link === '') return setView('missing');
+      request = new AbortController();
+      const {signal} = request;
       setView('loading');
+      function publish(rows: Listing[]) {
+        if (signal.aborted) return;
+        recheck = window.setTimeout(load, recheckMs);
+        show(rows, signal);
+      }
       try {
         const client = publicClient();
         if (link) {
           const row = await client.page(link, signal);
-          show(row.link === link ? [{endsAt: row.endsAt, layout: row.layout}] : [], true);
+          publish(row.link === link ? [listing(row)] : []);
         } else {
           const result = home ? await client.home(signal) : await client.list(signal);
-          show(result.rows.map(({endsAt, layout}) => ({endsAt, layout})), false);
+          publish(result.rows.map(listing));
         }
       } catch (error) {
         if (!signal.aborted) setView(link && error && typeof error === 'object' && 'status' in error && error.status === 404 ? 'missing' : 'failed');
@@ -74,10 +95,26 @@ export function RegistrationPages({locale, labels, home = false}: Props) {
     }
 
     // Defer consumption until React's development setup/cleanup probe is complete.
-    queueMicrotask(load);
+    queueMicrotask(() => {
+      if (!active) return;
+      link = home ? undefined : consumeFragment();
+      started = true;
+      void load();
+    });
+
+    function restore() {
+      if (document.hidden) hide();
+      else if (!request) void load();
+    }
+
+    document.addEventListener('visibilitychange', restore);
+    window.addEventListener('pageshow', restore);
     window.addEventListener('pagehide', hide);
     if (!home) window.addEventListener('hashchange', navigate);
     return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', restore);
+      window.removeEventListener('pageshow', restore);
       window.removeEventListener('pagehide', hide);
       window.removeEventListener('hashchange', navigate);
       clear();
