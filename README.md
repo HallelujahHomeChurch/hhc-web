@@ -392,7 +392,9 @@ minutes. Shorter windows leave room for a second attempt where possible.
 Transient failures back off from five seconds with 1–500 ms of positive
 jitter. An active stream can keep playing up to its earlier grant or replay
 cutoff. A denied grant or exchange stops the player. Retry keeps the viewer
-scope and DVR intent. The catch-up message requires a recovering projection
+scope and DVR intent. Live cookie cleanup runs in order with exchanges.
+A pending DELETE is aborted after five seconds before the next exchange
+can start. The catch-up message requires a recovering projection
 and verified media advancing faster than its publication clock. The message
 expires after 30 seconds without new evidence.
 

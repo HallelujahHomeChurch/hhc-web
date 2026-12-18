@@ -52,7 +52,9 @@ it('keeps live and VOD exchanges separate and binds every live path ID',async()=
  expect(String(fetcher.mock.calls[0][0])).toBe(mediaUrl.replace('master.m3u8','cookie'));
  await expect(api.exchangeLive({...grant,captureId:'b'.repeat(32)})).rejects.toThrow('Invalid media endpoint');
  await expect(api.exchange({...grant,assetVersionId:captureId})).rejects.toThrow('Invalid media endpoint');
- await api.clearLive(mediaUrl);expect(fetcher).toHaveBeenCalledTimes(2);
+ const cleanup=new AbortController();
+ await api.clearLive(mediaUrl,cleanup.signal);expect(fetcher).toHaveBeenCalledTimes(2);
+ expect(fetcher.mock.calls[1][1]).toMatchObject({method:'DELETE',signal:cleanup.signal});
  fetcher.mockResolvedValueOnce(new Response(null,{status:403}));
  await expect(api.exchangeLive(grant)).rejects.toMatchObject({status:403});
 });

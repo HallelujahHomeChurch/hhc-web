@@ -189,3 +189,23 @@ it('applies a newly shortened replay cutoff even if the cookie exchange never co
  expect(result.current.playback).toBeNull();expect(result.current.expired).toBe(true);
  expect(api.liveGrant.mock.calls[1][3]?.aborted).toBe(true);
 });
+
+it('bounds a hung expiry DELETE before exchanging again in the same viewer scope',async()=>{
+ const {api,result}=setup();
+ await act(()=>result.current.start());
+ const original=result.current.playback;
+ let finishDelete!:()=>void;
+ api.clearLive.mockImplementationOnce(()=>new Promise<void>(resolve=>{finishDelete=resolve;}));
+ vi.setSystemTime(new Date(Date.now()+15*60000));
+ await act(async()=>{window.dispatchEvent(new Event('pageshow'));window.dispatchEvent(new Event('online'));});
+ expect(result.current.playback).toBeNull();
+ expect(api.exchangeLive).toHaveBeenCalledTimes(1);
+ await act(()=>vi.advanceTimersByTimeAsync(5000));
+ expect(api.exchangeLive).toHaveBeenCalledTimes(2);
+ expect(api.clearLive.mock.calls[0][1]?.aborted).toBe(true);
+ expect(result.current.playback?.url).toBe(original?.url);
+ await act(async()=>{finishDelete();});
+ expect(api.clearLive).toHaveBeenCalledTimes(1);
+ expect(api.liveGrant).toHaveBeenCalledTimes(2);
+ expect(result.current.playback?.url).toBe(original?.url);
+});

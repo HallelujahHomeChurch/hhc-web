@@ -12,6 +12,18 @@ type Playback={grant:MemberLivePlayback;url:string;requestNumber:number};
 const attemptLimit=15000,retryBase=5000,jitterLimit=500;
 const retryDelay=(failures:number)=>Math.min(30000,retryBase*2**Math.min(failures,3));
 
+// Abort the actual DELETE before releasing the serialized cookie queue. An
+// expired session must not block every exchange after a tab returns online.
+async function clearExpiredCookie(api:LiveApi,url:string){
+ const cleanup=new AbortController();
+ let timer=0;
+ const deadline=new Promise<void>(resolve=>{
+  timer=window.setTimeout(()=>{cleanup.abort();resolve();},5000);
+ });
+ try{await Promise.race([api.clearLive(url,cleanup.signal),deadline]);}
+ finally{window.clearTimeout(timer);}
+}
+
 // Divide a short renewal window between two attempts and one backoff when possible.
 function renewalBudget(remaining:number,failures:number){
  const pair=remaining-retryDelay(failures)-jitterLimit;
@@ -44,7 +56,7 @@ export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,
   const clearCookie=(url:string)=>{
    cookieOperations.current=cookieOperations.current.then(()=>{
     // An expiry during exchange must not delete the renewed same-scope cookie.
-    if(activePlayback.current?.url!==url)return currentApi.current.clearLive(url);
+    if(activePlayback.current?.url!==url)return clearExpiredCookie(currentApi.current,url);
    }).catch(()=>{});
   };
   const clear=()=>{
