@@ -33,7 +33,7 @@ function renewalBudget(remaining:number,failures:number){
  return Math.min(attemptLimit,pair>=2000?Math.floor(pair/2):remaining);
 }
 
-export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,awaitingMedia=false,onStop?:()=>void,onRenewal?:(result:RenewalResult)=>void,shouldRemount?:(recovered:boolean)=>boolean){
+export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,awaitingMedia=false,onStop?:()=>void,onRenewal?:(result:RenewalResult)=>void,shouldRemount?:(trigger:'wake'|'renewal'|'verification')=>boolean){
  const currentApi = useRef(api);
  useLayoutEffect(() => { currentApi.current = api; }, [api]);
  const [playback,setPlayback]=useState<Playback|null>(null),[pending,setPending]=useState(false),[error,setError]=useState(false),[closed,setClosed]=useState(false),[expired,setExpired]=useState(false);
@@ -51,7 +51,20 @@ export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,
  const cookieOperations=useRef(Promise.resolve()),activePlayback=useRef<Playback|null>(null);
  const runner=useRef<()=>Promise<boolean|undefined>>(async()=>false);
  const requests=useRef(0),freshRunner=useRef<()=>Promise<boolean|undefined>>(async()=>false);
- const revalidate=useCallback(async()=>{const required=requests.current+1;await freshRunner.current();return required;},[]);
+ const verification=useRef(Infinity);
+ const [verificationRequired,setVerificationRequired]=useState<{revision?:number;requestNumber:number}>();
+ const revalidate=useCallback((revision?:number)=>{
+  if(revision===undefined){
+   // A live projection can clear the watch revision but cannot release
+   // the old player while a fresh grant is still outstanding.
+   setVerificationRequired(previous=>previous&&{...previous,revision});
+   return;
+  }
+  const requestNumber=requests.current+1;
+  verification.current=requestNumber;
+  setVerificationRequired({revision,requestNumber});
+  void freshRunner.current();
+ },[]);
  const remember=useCallback((value:PlayerBookmark)=>{if(activePlayback.current)bookmark.current=value;},[]);
  const start=useCallback(()=>runner.current(),[]);
  useEffect(()=>{
@@ -145,9 +158,11 @@ export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,
      if(expiry)report.current?.('accepted');
      manualOnly=false;
      setStopped(false);
-     // A normal renewal must not interrupt healthy media. Only replace an
-     // explicitly failed instance, after the new cookie was accepted.
-     const replace=active&&remount.current?.(failures>0);
+     // The watch check unmounted the player, so restore the last bookmark
+     // even when the prior cookie was still valid. Ordinary renewals keep it mounted.
+     const verified=requestNumber>=verification.current;
+     if(verified)verification.current=Infinity;
+     const replace=active&&remount.current?.(verified?'verification':'renewal');
      const mount=replace?requestNumber:active?.mount??requestNumber;
      const resumePlaying=(!active||replace)?bookmark.current?.paused===false:active.resumePlaying;
      // Mounting a paused DVR session while hidden can reset its restored seek to zero.
@@ -215,8 +230,10 @@ export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,
     active={...active,deferResume:false};
     activePlayback.current=active;setPlayback(active);
    }
-   // Early visibility/online events must not consume the outage budget.
-   if(!manualOnly&&(!renewTimer&&!active||Date.now()>=renewAt))void sharedRun();
+   // A fatal media error may predate the first renewal. Wake it early once,
+   // without letting repeated events jump a failed grant's backoff.
+   const repair=active&&failures===0&&remount.current?.('wake');
+   if(!manualOnly&&(repair||!renewTimer&&!active||Date.now()>=renewAt))void sharedRun();
   };
   document.addEventListener('visibilitychange',wake);window.addEventListener('pageshow',wake);window.addEventListener('online',wake);
   return()=>{
@@ -225,5 +242,5 @@ export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,
    if(active){stopPlayback.current?.();const url=active.url;if(activePlayback.current===active)activePlayback.current=null;active=null;clearCookie(url);}
   };
  },[recordingId,captureId]);
- return {playback,pending,error,closed,expired,stopped,exhausted,bookmark,remember,start,revalidate};
+ return {playback,pending,error,closed,expired,stopped,exhausted,bookmark,remember,start,revalidate,verificationRequired};
 }
