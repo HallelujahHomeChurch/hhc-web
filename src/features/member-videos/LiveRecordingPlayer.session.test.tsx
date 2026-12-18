@@ -102,7 +102,7 @@ it('restores the player after revalidation initially fails and a background rene
  api.liveGrant.mockRejectedValueOnce(new Error('offline'));
  view.rerender(<LiveRecordingPlayer {...props} verifyRevision={8}/>);await act(async()=>{});
  expect(screen.queryByTestId('live-video')).toBeNull();
- await act(()=>vi.advanceTimersByTimeAsync(5000));
+ await act(()=>vi.advanceTimersByTimeAsync(5500));
  expect(screen.getByTestId('live-video')).toBeVisible();
 });
 
@@ -127,4 +127,57 @@ it('requires a grant issued after the ambiguous watch response even if a renewal
  view.rerender(<LiveRecordingPlayer {...props} verifyRevision={9}/>);
  await act(async()=>finishOld());expect(screen.queryByTestId('live-video')).toBeNull();
  await act(async()=>finishFresh());expect(screen.getByTestId('live-video')).toBeVisible();
+});
+
+it('keeps DVR playback during reconnection and exposes manual restart after expiry without looping',async()=>{
+ vi.useFakeTimers();const {api,props}=setup();
+ render(<LiveRecordingPlayer {...props}/>);await act(async()=>{});
+ const issue=api.liveGrant.getMockImplementation()!;
+ const bookmark={time:45,paused:true,rate:1.5,quality:'720p' as const,intent:'dvr' as const};
+ act(()=>player.props!.onBookmark!(bookmark));
+ const video=screen.getByTestId('live-video');
+ api.liveGrant.mockRejectedValue(new HhcWebApiError(503,'unavailable','Unavailable'));
+ await act(()=>vi.advanceTimersByTimeAsync(240000));
+ expect(screen.getByTestId('live-video')).toBe(video);
+ expect(screen.getByRole('status')).toHaveTextContent('Reconnecting');
+ await act(()=>vi.advanceTimersByTimeAsync(60000));
+ expect(screen.queryByTestId('live-video')).toBeNull();
+ expect(screen.getByRole('alert')).toHaveTextContent('Playback stopped');
+ const calls=api.liveGrant.mock.calls.length;
+ await act(()=>vi.advanceTimersByTimeAsync(180000));expect(api.liveGrant).toHaveBeenCalledTimes(calls);
+ api.liveGrant.mockImplementation(issue);
+ await act(async()=>screen.getByRole('button',{name:'Retry'}).click());
+ expect(player.props?.resume).toMatchObject(bookmark);
+ expect(player.props?.live?.canFollow).toBe(true);
+ expect(api.liveGrant.mock.calls.at(-1)?.[2]).toBe(api.liveGrant.mock.calls[0][2]);
+});
+
+it('never exchanges an old account grant after the account-bound subtree remounts',async()=>{
+ vi.useFakeTimers();const {api,props}=setup(),issue=api.liveGrant.getMockImplementation()!;
+ let finish!:()=>void;
+ api.liveGrant.mockImplementationOnce(async(...args)=>{
+  const grant=await issue(...args);await new Promise<void>(resolve=>{finish=resolve;});return grant;
+ });
+ const view=render(<LiveRecordingPlayer key="first" {...props}/>);await act(async()=>{});
+ view.rerender(<LiveRecordingPlayer key="next" {...props}/>);await act(async()=>finish());
+ expect(api.liveGrant.mock.calls[0][3]?.aborted).toBe(true);
+ expect(api.liveGrant.mock.calls[0][2]).not.toEqual(api.liveGrant.mock.calls[1][2]);
+ expect(api.exchangeLive).toHaveBeenCalledTimes(1);
+ expect(api.exchangeLive.mock.calls[0][0].playbackScopeId).toBe(api.liveGrant.mock.calls[1][2]);
+});
+
+it('shows catching up only after verified output advances faster than real time, and ages out stale evidence',async()=>{
+ vi.useFakeTimers();const {props}=setup('recovering');
+ const frame=(sequence:number,end:number,seconds:number)=><LiveRecordingPlayer {...props}
+  recording={{...props.recording,progress:{...props.recording.progress,lastSequence:sequence,mediaEndSeconds:end,lastAdvancedAt:new Date(seconds*1000).toISOString()}}}/>;
+ const view=render(frame(4,120,20));await act(async()=>{});
+ expect(screen.queryByText('Live delayed, catching up')).toBeNull();
+ view.rerender(frame(4,120,21));view.rerender(frame(5,130,32));
+ expect(screen.queryByText('Live delayed, catching up')).toBeNull();
+ view.rerender(frame(8,160,42));
+ expect(screen.getByRole('status')).toHaveTextContent('Live delayed, catching up');
+ view.rerender(frame(8,160,42));
+ expect(screen.getByRole('status')).toHaveTextContent('Live delayed, catching up');
+ await act(()=>vi.advanceTimersByTimeAsync(30000));
+ expect(screen.queryByText('Live delayed, catching up')).toBeNull();
 });

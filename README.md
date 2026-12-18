@@ -384,6 +384,28 @@ state and ended short captures remain usable. The 2–3 minute end-to-end latenc
 goal still requires producer/verification and
 real-device measurements; increasing holdback cannot cure sustained backlog.
 
+### Live renewal and viewer diagnostics
+
+Cold entry and each renewal have a 15-second ceiling covering the grant
+and cookie exchange together. Five-minute grants normally renew at four
+minutes. Shorter windows leave room for a second attempt where possible.
+Transient failures back off from five seconds with 1–500 ms of positive
+jitter. An active stream can keep playing up to its earlier grant or replay
+cutoff. A denied grant or exchange stops the player. Retry keeps the viewer
+scope and DVR intent. The catch-up message requires a recovering projection
+and verified media advancing faster than its publication clock. The message
+expires after 30 seconds without new evidence.
+
+Sentry can receive up to three cumulative live summaries per mount, separately
+from seek diagnostics. The summary contains a foreground stall count, total
+foreground waiting seconds, the latest completed stall duration in milliseconds
+and a renewal outcome. It excludes startup, pauses, seeks and hidden playback.
+Counts saturate at 1,000 stalls, 24 hours of waiting and one hour per recovery.
+These samples cannot establish unique viewer counts or whole-session totals.
+Both the reporter and the outgoing event filter project only these fields.
+Optional local event capture still requires the session storage setting
+`hhc.playbackDiagnostics=1`. Its in-memory events never enter the summaries.
+
 ### Seek diagnostic rollout
 
 The member-video wrapper supplies a bounded diagnostic callback to the published

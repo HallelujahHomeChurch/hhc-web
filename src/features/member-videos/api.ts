@@ -1,4 +1,4 @@
-import {createHhcWebClient, type MemberLivePlayback, type MemberRecordingPlayback} from '@hallelujahhomechurch/hhc-web-client';
+import {createHhcWebClient, HhcWebApiError, type MemberLivePlayback, type MemberRecordingPlayback} from '@hallelujahhomechurch/hhc-web-client';
 import {createProtectedFetch} from '@/features/weekly/api';
 
 type Authorization = {
@@ -27,6 +27,7 @@ export function createMemberVideoApi(authorization: Authorization, fetcher: Fetc
   async function exchange(playback:Pick<MemberRecordingPlayback,'mediaUrl'|'exchangeCredential'>,mode:'vod'|'live',signal?:AbortSignal){
     const {media,cookie}=mediaCookieURL(playback.mediaUrl,mode);
     const response=await fetcher(cookie,{method:'POST',credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{'content-type':'application/json'},body:JSON.stringify({credential:playback.exchangeCredential}),signal});
+    if(!response.ok&&mode==='live')throw new HhcWebApiError(response.status,'live_exchange_failed','Media authorization failed');
     if(!response.ok)throw new Error(`Media authorization failed (${response.status})`);
     return media.toString();
   }
