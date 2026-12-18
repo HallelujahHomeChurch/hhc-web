@@ -2,7 +2,8 @@
 
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {useRouter, useSearchParams} from 'next/navigation';
-import {WeeklyFilters, WeeklyPagination, type ArchiveControlsMessages, type ArchiveFilters} from './WeeklyArchiveControls';
+import {PageNavigation} from '@/components/ui/PageNavigation';
+import {WeeklyFilters, type ArchiveControlsMessages, type ArchiveFilters} from './WeeklyArchiveControls';
 import {WeeklyArchiveSkeleton, WeeklyLatestSkeleton} from './WeeklyLoading';
 import {Tabs} from '@hallelujahhomechurch/ui';
 import {Button} from '@/components/ui/Button';
@@ -225,7 +226,9 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
           }) : archiveState === 'ready' ? <p role="status" className="text-muted">{year || issue ? messages.noResults : messages.empty}</p> : archiveState === 'error' ? <div><p role="alert" className="text-muted">{messages.loadError}</p><button type="button" className="mt-3 min-h-11 rounded-full border border-panel-border px-5" onClick={() => setRetryKey(value => value + 1)}>{messages.retry}</button></div> : <WeeklyArchiveSkeleton label={messages.loading}/>}
         </div>
         {!target && archive ? (
-          <WeeklyPagination page={page} total={archive.totalPages} messages={messages}
+          <PageNavigation page={page} totalPages={archive.totalPages}
+            labels={{navigation: messages.paginationLabel, previous: messages.previousPage, next: messages.nextPage,
+              pageLabel: messages.pageLabel, jumpToPage: messages.jumpToPage}}
             href={number => getPageHref(locale, series, number, entryMode, null, filters)}
             onNavigate={rememberList} onJump={number => navigate(number, filters)}/>
         ) : null}

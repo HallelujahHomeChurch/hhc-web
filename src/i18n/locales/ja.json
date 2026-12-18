@@ -282,7 +282,9 @@
     "pagination": {
       "navigation": "コンテンツのページ移動",
       "previous": "前のページ",
-      "next": "次のページ"
+      "next": "次のページ",
+      "pageLabel": "{page} ページ",
+      "jumpToPage": "ページを選択"
     },
     "copyrightHolder": "ハレルヤ・ホームチャーチ",
     "allRightsReserved": "All rights reserved.",

@@ -282,7 +282,9 @@
     "pagination": {
       "navigation": "콘텐츠 페이지 이동",
       "previous": "이전 페이지",
-      "next": "다음 페이지"
+      "next": "다음 페이지",
+      "pageLabel": "{page}페이지",
+      "jumpToPage": "페이지 선택"
     },
     "copyrightHolder": "할렐루야 가정교회",
     "allRightsReserved": "All rights reserved.",
