@@ -58,8 +58,11 @@ export function createLiveSummaryReporter(){
     if(reports>=3)return;
     try{
       const summary=sanitizeLiveSummary(value);if(!summary)return;
+      // Reserve the final slot for the outcome, even across grant expiry.
+      if(reports===2&&summary.renewal!=='accepted'&&summary.renewal!=='denied')return;
       reports++;
-      Sentry.captureMessage('Live playback summary',{level:'info',tags:{player_diagnostic:'live_v1'},
+      // SDK dedupe runs before beforeSend strips this bounded local ordinal.
+      Sentry.captureMessage('Live playback summary',{level:'info',fingerprint:['live_v1',String(reports)],tags:{player_diagnostic:'live_v1'},
         contexts:{player:{observation:JSON.stringify(summary)}}});
     }catch{/* Diagnostics never interrupt playback. */}
   };

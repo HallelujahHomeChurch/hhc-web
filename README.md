@@ -395,6 +395,12 @@ jitter. Initial entry and renewal allow eight transient retries at 5, 10,
 survives grant expiry. Expiry immediately stops and unloads media until
 a fresh grant and cookie exchange succeed. Foreground playback can resume
 with the same viewer scope and DVR intent. Paused playback stays paused.
+The three-segment readiness threshold applies even during interrupted
+startup. Preparation conflicts have a separate five-retry limit. A renewed
+cookie replaces a failed player once after a transient outage. A playing DVR
+that reauthorizes while hidden waits for foreground before it remounts.
+Retry controls stay inside the watch surface. The last signed second of
+a replay is final even when the CMS cutoff has fractional seconds.
 A denial or replay cutoff stops recovery. After exhaustion viewers can
 retry manually or reconnect on a network or foreground event. Live cookie cleanup runs in order with exchanges.
 A pending DELETE is aborted after five seconds before the next exchange
@@ -403,7 +409,8 @@ and verified media advancing faster than its publication clock. The message
 expires after 30 seconds without new evidence.
 
 Sentry can receive up to three cumulative live summaries per mount, separately
-from seek diagnostics. The summary contains a foreground stall count, total
+from seek diagnostics. The third slot is reserved for an accepted or denied
+renewal. The summary contains a foreground stall count, total
 foreground waiting seconds, the latest completed stall duration in milliseconds
 and a renewal outcome. It excludes startup, pauses, seeks and hidden playback.
 Counts saturate at 1,000 stalls, 24 hours of waiting and one hour per recovery.

@@ -50,15 +50,22 @@ export function LiveRecordingPlayer({api,recording,labels,liveLabels,locale,onVo
  const mediaOriginSeconds=projectionOrigin??(sameCapture?origin.seconds:0);
  // Pending End projections omit the origin; the mounted capture keeps its coordinates.
  if(!sameCapture||origin.seconds!==mediaOriginSeconds)setOrigin({recordingId:recording.id,captureId:recording.captureId,seconds:mediaOriginSeconds});
- const awaitingMedia=recording.liveState==='starting'&&recording.progress.lastSequence<2;
+ const awaitingMedia=recording.progress.lastSequence<2;
  const playerSection=useRef<HTMLDivElement>(null);
  const video=useRef<HTMLVideoElement>(null),media=useRef<HTMLMediaElement>(null),pause=useRef<(()=>void)|null>(null);
- const [mediaError,setMediaError]=useState(false),[playerRevision,setPlayerRevision]=useState(0),[switching,setSwitching]=useState(false),[vodError,setVodError]=useState(false);
+ const [mediaError,setMediaError]=useState(false),[switching,setSwitching]=useState(false),[vodError,setVodError]=useState(false);
  const [waitForEnd,setWaitForEnd]=useState<number|null>(null);
- const [recoverForeground,setRecoverForeground]=useState(false);
+ // A failed rebuild stays manual. Waiting for the live edge is handled
+ // separately so a routine renewal cannot replay the same exhausted tail.
+ const repair=useRef<'after-outage'|'requested'|null>(null);
+ const shouldRemount=useCallback((recovered:boolean)=>{
+  if(repair.current!=='requested'&&!(recovered&&repair.current==='after-outage'))return false;
+  repair.current=null;setMediaError(false);setWaitForEnd(null);
+  return true;
+ },[]);
  const stopPlayback=useCallback(()=>{
   // Errors and pending edge rebuilds belong to the unloaded media instance.
-  setMediaError(false);setWaitForEnd(null);setRecoverForeground(false);
+  setMediaError(false);setWaitForEnd(null);repair.current=null;
   if(pause.current){pause.current();return;}
   media.current?.pause();if(video.current!==media.current)video.current?.pause();
  },[]);
@@ -66,7 +73,7 @@ export function LiveRecordingPlayer({api,recording,labels,liveLabels,locale,onVo
  useEffect(()=>{
   if(playerSection.current)return diagnostics.attach(playerSection.current,()=>media.current);
  },[diagnostics]);
- const session=useLivePlayback(api,recording.id,recording.captureId,awaitingMedia,stopPlayback,diagnostics.renewal);
+ const session=useLivePlayback(api,recording.id,recording.captureId,awaitingMedia,stopPlayback,diagnostics.renewal,shouldRemount);
  const {remember,start:prepareLive,playback:livePlayback}=session;
  const grant=session.playback?.grant;
  const {revalidate}=session;
@@ -90,13 +97,13 @@ export function LiveRecordingPlayer({api,recording,labels,liveLabels,locale,onVo
  const prepareEntry=useEffectEvent(()=>{if(!livePlayback)void prepareLive();});
  useEffect(()=>{if(playable)prepareEntry();},[recording.id,recording.captureId,playable,awaitingMedia]);
  const verifiedEnd=Math.max(0,Math.max(recording.progress.mediaEndSeconds,grant?.progress.mediaEndSeconds??0)-mediaOriginSeconds);
- const rebuild=useCallback(async()=>{
-  if(!await prepareLive()||document.visibilityState==='hidden')return;
-  setMediaError(false);setWaitForEnd(null);
-  setRecoverForeground(session.bookmark.current?.paused===false);setPlayerRevision(value=>value+1);
- },[prepareLive,session.bookmark]);
+ const rebuild=useCallback(()=>{
+  repair.current='requested';
+  return prepareLive();
+ },[prepareLive]);
  const onError=useCallback((bookmark?:PlayerBookmark,reason?:'foreground-return'|'foreground-rebuild')=>{
   if(bookmark)remember({...bookmark,mediaOriginSeconds});
+  repair.current=reason===undefined?'after-outage':null;
   setMediaError(true);
   if(reason!=='foreground-return'||!playable)return;
   if(bookmark&&!bookmark.paused&&bookmark.time>=verifiedEnd-.1&&(state==='live'||state==='recovering')){
@@ -122,18 +129,20 @@ export function LiveRecordingPlayer({api,recording,labels,liveLabels,locale,onVo
  };
  const reconnecting=Boolean(playable&&(livePlayback||session.stopped)&&session.error&&session.exhausted===false&&(!mediaError||session.stopped));
  const problem=session.stopped?liveLabels.stopped:labels.playError;
- return <div ref={playerSection} data-vod-watch={!surfaceOnly && archived || undefined} data-video-watch={surfaceOnly ? undefined : true} className={surfaceOnly ? undefined : `${zoneStyles.video} grid min-w-0 gap-4`}>
-  {session.playback&&playable&&authorityReady?<HlsPlayer key={`${session.playback.url}:${playerRevision}`} playbackMode="live" recoverForeground={recoverForeground||session.playback.resumePlaying} mini={mini} onMinimizeMove={onMinimizeMove} onMinimize={onMinimize} onPlayIntent={kind=>{void prepareProgress(kind);}} backgroundAudioUrl={new URL('480p/index.m3u8',session.playback.url).href} playbackMediaRef={media} playbackPauseRef={pause} poster={poster} playbackUrl={session.playback.url} videoRef={video} title={recording.title} labels={labels} availableQualities={['480p','720p','1080p']} watermark={session.playback.grant.watermarkCode} onError={onError} onBookmark={onBookmark} resume={session.bookmark.current} live={{verifiedEnd,ended:state==='ending'||state==='ended',canFollow:state==='live'||state==='recovering',label:liveViewerLabel(state,liveLabels),backToLive:liveLabels.backToLive,liveLabel:liveLabels.liveNow??liveLabels.live}}/>:<div className={`relative isolate grid aspect-video place-items-center overflow-hidden ${surfaceOnly ? 'rounded-[inherit]' : 'rounded-[14px]'} bg-neutral-950 text-white`}><div className="absolute inset-0 -z-10" aria-hidden="true"><LiveCoverSurface url={poster} title={recording.title}/></div>
-   {playable?(session.exhausted&&awaitingMedia?<div role="status">{liveLabels.waitingSignal??liveLabels.starting} <button type="button" className="min-h-11 underline" onClick={()=>void retry()}>{labels.retry}</button></div>:session.pending||!session.error?<div className="hhc-player-loading" role="status"><LoaderCircle aria-hidden="true"/><span className="sr-only">{labels.loading}</span></div>:<p>{problem}</p>):<p role="status">{session.closed?(session.expired?liveLabels.expired:liveLabels.failed):liveLabels[state]}</p>}
+ return <div ref={playerSection} data-vod-watch={!surfaceOnly && archived || undefined} data-video-watch={surfaceOnly ? undefined : true} className={surfaceOnly ? 'relative' : `${zoneStyles.video} grid min-w-0 gap-4`}>
+  {session.playback&&!session.playback.deferResume&&playable&&authorityReady?<HlsPlayer key={`${session.playback.url}:${session.playback.mount}`} playbackMode="live" recoverForeground={session.playback.resumePlaying} mini={mini} onMinimizeMove={onMinimizeMove} onMinimize={onMinimize} onPlayIntent={kind=>{void prepareProgress(kind);}} backgroundAudioUrl={new URL('480p/index.m3u8',session.playback.url).href} playbackMediaRef={media} playbackPauseRef={pause} poster={poster} playbackUrl={session.playback.url} videoRef={video} title={recording.title} labels={labels} availableQualities={['480p','720p','1080p']} watermark={session.playback.grant.watermarkCode} onError={onError} onBookmark={onBookmark} resume={session.bookmark.current} live={{verifiedEnd,ended:state==='ending'||state==='ended',canFollow:state==='live'||state==='recovering',label:liveViewerLabel(state,liveLabels),backToLive:liveLabels.backToLive,liveLabel:liveLabels.liveNow??liveLabels.live}}/>:<div className={`relative isolate grid aspect-video place-items-center overflow-hidden ${surfaceOnly ? 'rounded-[inherit]' : 'rounded-[14px]'} bg-neutral-950 text-white`}><div className="absolute inset-0 -z-10" aria-hidden="true"><LiveCoverSurface url={poster} title={recording.title}/></div>
+   {playable?(session.exhausted&&awaitingMedia&&!session.error?<div role="status">{liveLabels.waitingSignal??liveLabels.starting} <button type="button" className="min-h-11 underline" onClick={()=>void retry()}>{labels.retry}</button></div>:session.pending||!session.error?<div className="hhc-player-loading" role="status"><LoaderCircle aria-hidden="true"/><span className="sr-only">{labels.loading}</span></div>:surfaceOnly?null:<p>{problem}</p>):<p role="status">{session.closed?(session.expired?liveLabels.expired:liveLabels.failed):liveLabels[state]}</p>}
   </div>}
-  {!surfaceOnly && <>{!archived && <LiveChat key={recording.id} api={api} room={recording.id} locale={locale} viewerCount={viewerCount}/>}<h2 className={zoneStyles.watchTitle}>{recording.title}</h2>
+  {!surfaceOnly && <>{!archived && <LiveChat key={`chat:${recording.id}`} api={api} room={recording.id} locale={locale} viewerCount={viewerCount}/>}<h2 className={zoneStyles.watchTitle}>{recording.title}</h2>
   <VideoInteractions recommendations={recommendations} key={recording.id} api={api} id={recording.id} publicId={recording.publicId} title={recording.title} channelName={channelName} locale={locale} live={!archived} liveMetrics={!archived&&(state==='live'||state==='recovering')} onViewerCount={setViewerCount} description={recording.description} date={recording.startedAt??recording.createdAt} dateKind="live">
   {!['live','recovering'].includes(state)||session.closed?<p role="status" className="text-sm text-muted">{session.closed?(session.expired?liveLabels.expired:liveLabels.failed):liveLabels[state]}</p>:null}
   {grant?.replayUntil?<p className="text-sm text-muted">{liveLabels.replayUntil.replace('{time}',new Intl.DateTimeFormat(locale,{dateStyle:'short',timeStyle:'short'}).format(new Date(grant.replayUntil)))}</p>:null}
   </VideoInteractions></>}
   {onVod?<button type="button" disabled={switching} className="min-h-11 justify-self-start rounded-full border border-panel-border px-5 text-ink disabled:opacity-50" onClick={()=>void continueVod()}>{liveLabels.watchRecording}</button>:null}
   {vodError?<p role="alert" className="text-sm text-primary">{labels.playError} <button type="button" className="min-h-11 underline" disabled={switching} onClick={()=>void continueVod()}>{labels.retry}</button></p>:null}
+  <div data-live-notice="" className={surfaceOnly?'absolute inset-x-2 top-2 z-20 mx-auto w-fit max-w-[95%] rounded-lg bg-black/85 px-3 text-sm text-white empty:hidden [&_p]:text-white':'contents'}>
   {playable&&livePlayback&&state==='recovering'&&!session.error&&!mediaError?<CatchUpStatus key={recording.captureId} progress={recording.progress} label={liveLabels.recovering}/>:null}
   {reconnecting?<p role="status">{liveLabels.reconnecting} {session.stopped?<button type="button" className="min-h-11 underline" disabled={session.pending} onClick={()=>void retry()}>{labels.retry}</button>:null}</p>:waitForEnd!==null&&playable?<p role="status">{liveLabels.waitingSignal??liveLabels.starting} <button type="button" className="min-h-11 underline" disabled={session.pending} onClick={()=>void retry()}>{labels.retry}</button></p>:(session.error||mediaError)&&playable?<p role="alert" className="text-sm text-primary">{problem} <button type="button" className="min-h-11 underline" disabled={session.pending} onClick={()=>void retry()}>{labels.retry}</button></p>:null}
+  </div>
  </div>;
 }

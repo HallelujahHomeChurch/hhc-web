@@ -7,7 +7,7 @@ import type {RenewalResult} from '@/lib/player-observability';
 import type {PlayerBookmark} from './live-player';
 
 type LiveApi=Pick<ReturnType<typeof createMemberVideoApi>,'liveGrant'|'exchangeLive'|'clearLive'>;
-type Playback={grant:MemberLivePlayback;url:string;requestNumber:number;resumePlaying:boolean};
+type Playback={grant:MemberLivePlayback;url:string;requestNumber:number;mount:number;resumePlaying:boolean;deferResume:boolean};
 
 const attemptLimit=15000,retryBase=5000,jitterLimit=500;
 // Eight retries span at least 185s even for immediate 503s. Preparation
@@ -33,7 +33,7 @@ function renewalBudget(remaining:number,failures:number){
  return Math.min(attemptLimit,pair>=2000?Math.floor(pair/2):remaining);
 }
 
-export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,awaitingMedia=false,onStop?:()=>void,onRenewal?:(result:RenewalResult)=>void){
+export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,awaitingMedia=false,onStop?:()=>void,onRenewal?:(result:RenewalResult)=>void,shouldRemount?:(recovered:boolean)=>boolean){
  const currentApi = useRef(api);
  useLayoutEffect(() => { currentApi.current = api; }, [api]);
  const [playback,setPlayback]=useState<Playback|null>(null),[pending,setPending]=useState(false),[error,setError]=useState(false),[closed,setClosed]=useState(false),[expired,setExpired]=useState(false);
@@ -41,6 +41,8 @@ export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,
  const bookmark=useRef<PlayerBookmark|undefined>(undefined),scope=useRef<string|null>(null);
  const [stopped,setStopped]=useState(false);
  const stopPlayback=useRef(onStop);
+ const remount=useRef(shouldRemount);
+ useLayoutEffect(()=>{remount.current=shouldRemount;},[shouldRemount]);
  const report=useRef(onRenewal);
  useLayoutEffect(()=>{report.current=onRenewal;},[onRenewal]);
  useEffect(()=>{stopPlayback.current=onStop;},[onStop]);
@@ -53,7 +55,7 @@ export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,
  const remember=useCallback((value:PlayerBookmark)=>{if(activePlayback.current)bookmark.current=value;},[]);
  const start=useCallback(()=>runner.current(),[]);
  useEffect(()=>{
-  const controller=new AbortController();let active:Playback|null=null,terminal=false,expiry=0,hardEnd=Infinity,renewAt=0,failures=0;
+  const controller=new AbortController();let active:Playback|null=null,terminal=false,expiry=0,hardEnd=Infinity,renewAt=0,failures=0,preparations=0;
   let renewTimer=0,expiryTimer=0,limitTimer=0,inFlight:AbortController|undefined;
   let serverLimit=Infinity,manualOnly=false;
   const clearCookie=(url:string)=>{
@@ -121,7 +123,10 @@ export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,
     }
     // Anchor server deltas before the request: network time never extends authorization.
     serverLimit=limit;
-    hardEnd=Math.min(hardEnd,requestedAt+limit-server);
+    // The signed media token truncates its deadline to seconds. A replay
+    // cutoff in that same second cannot yield a later valid token.
+    const lastToken=ends===Math.floor(limit/1000)*1000;
+    hardEnd=Math.min(hardEnd,requestedAt+(lastToken?ends:limit)-server);
     if(Date.now()>=hardEnd){stop(true);return;}
     // A shortened replay window is binding even when cookie exchange fails.
     window.clearTimeout(limitTimer);enforceLimit();
@@ -140,11 +145,17 @@ export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,
      if(expiry)report.current?.('accepted');
      manualOnly=false;
      setStopped(false);
-     const resumePlaying=active?.resumePlaying??(bookmark.current?.paused===false&&!document.hidden);
-     active={grant,url,requestNumber,resumePlaying};activePlayback.current=active;expiry=nextExpiry;failures=0;
+     // A normal renewal must not interrupt healthy media. Only replace an
+     // explicitly failed instance, after the new cookie was accepted.
+     const replace=active&&remount.current?.(failures>0);
+     const mount=replace?requestNumber:active?.mount??requestNumber;
+     const resumePlaying=(!active||replace)?bookmark.current?.paused===false:active.resumePlaying;
+     const deferResume=resumePlaying&&document.hidden&&(!active||!!replace||active.deferResume);
+     active={grant,url,requestNumber,mount,resumePlaying,deferResume};
+     activePlayback.current=active;expiry=nextExpiry;failures=0;preparations=0;
      const windowMs=expiry-requestedAt;
      const lead=Math.min(windowMs/2,60000,Math.max(attemptLimit*2+retryBase+jitterLimit,windowMs*.2));
-     renewAt=expiry-lead;
+     renewAt=expiry<hardEnd?expiry-lead:Infinity;
      setPlayback(active);setError(false);
      window.clearTimeout(expiryTimer);
      expiryTimer=window.setTimeout(()=>Date.now()>=hardEnd?stop(true):expire(),Math.max(0,expiry-Date.now()));
@@ -162,10 +173,14 @@ export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,
     const preparing=!previous&&readiness.current&&cause instanceof HhcWebApiError&&status===409&&cause.code==='capture_conflict';
     if(expiry)report.current?.(request.signal.aborted?'timeout':status===409?'conflict':'transient');
     setError(!preparing);
-    const delay=retryDelay(failures++)+1+Math.floor(Math.random()*jitterLimit);
+    const attempt=preparing?preparations++:failures++;
+    const delay=retryDelay(attempt)+1+Math.floor(Math.random()*jitterLimit);
     const retryable=preparing||!status||status>=500||status===408||status===429;
     manualOnly=!retryable;
-    if(retryable&&failures<=(preparing?preparationRetries:transientRetries)&&Date.now()+delay<hardEnd)renewTimer=window.setTimeout(()=>void sharedRun(),delay);
+    if(retryable&&attempt<(preparing?preparationRetries:transientRetries)&&Date.now()+delay<hardEnd){
+     renewAt=Date.now()+delay;
+     renewTimer=window.setTimeout(()=>void sharedRun(),delay);
+    }
     else setExhausted(true);
    }finally{
     inFlight=undefined;window.clearTimeout(deadline);controller.signal.removeEventListener('abort',abortRequest);
@@ -173,21 +188,34 @@ export function useLivePlayback(api:LiveApi,recordingId:string,captureId:string,
    }
   };
   // Unlock, network recovery and scheduled renewal may request the same grant.
-  let outstanding:ReturnType<typeof run>|undefined;
+  let outstanding:ReturnType<typeof run>|undefined,startedPreparing=false;
   const sharedRun=()=>{
-   if(!outstanding)outstanding=run().finally(()=>{outstanding=undefined;});
+   if(!outstanding){
+    startedPreparing=readiness.current&&!active;
+    outstanding=run().finally(()=>{outstanding=undefined;});
+   }
    return outstanding;
   };
-  runner.current=sharedRun;
+  // When readiness changes during preparation, the earlier 409 cannot
+  // settle the new entry. Reuse success and serialize one fresh attempt.
+  runner.current=()=>outstanding&&startedPreparing&&!readiness.current&&!active
+   ?outstanding.then(ok=>ok||sharedRun()):sharedRun();
   // A watch revision requires a request issued after that revision was observed.
   freshRunner.current=()=>outstanding?outstanding.then(sharedRun):sharedRun();
   const wake=()=>{
    if(!scope.current||document.visibilityState==='hidden')return;
    if(Date.now()>=hardEnd){stop(true);return;}
    if(active&&Date.now()>=expiry){
-    expire();if(!manualOnly)void freshRunner.current();return;
+    expire();
+    if(!manualOnly&&(!renewTimer||Date.now()>=renewAt))void freshRunner.current();
+    return;
    }
-   if(!manualOnly&&(!active||Date.now()>=renewAt))void sharedRun();
+   if(active?.deferResume&&!document.hidden){
+    active={...active,deferResume:false};
+    activePlayback.current=active;setPlayback(active);
+   }
+   // Early visibility/online events must not consume the outage budget.
+   if(!manualOnly&&(!renewTimer&&!active||Date.now()>=renewAt))void sharedRun();
   };
   document.addEventListener('visibilitychange',wake);window.addEventListener('pageshow',wake);window.addEventListener('online',wake);
   return()=>{

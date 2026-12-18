@@ -51,6 +51,8 @@ it('sends at most three bounded live summaries and re-projects them at beforeSen
  const summary={stalls:2,waitingSeconds:8,recoveryMs:2800,renewal:'timeout'};
  const payload={...summary,rawEvents:[{url:'secret'}],id:'secret'};
  for(let i=0;i<5;i++)report(payload);
+ expect(sentry.captureMessage).toHaveBeenCalledTimes(2);
+ report({...payload,renewal:'denied'});
  expect(sentry.captureMessage).toHaveBeenCalledTimes(3);
  expect(JSON.stringify(sentry.captureMessage.mock.calls)).not.toContain('secret');
  const options=sentry.captureMessage.mock.calls[0][1];
@@ -64,4 +66,20 @@ it('sends at most three bounded live summaries and re-projects them at beforeSen
   expect(sanitizeSentryEvent({...options,contexts:{player:{observation:JSON.stringify(unsafe)}}})).not.toHaveProperty('contexts');
  }
  expect(sentry.captureMessage).toHaveBeenCalledTimes(3);
+});
+
+it('retains the recovery outcome through SDK deduplication and strips the local fingerprint',async()=>{
+ const {createLiveSummaryReporter}=await import('./player-observability');
+ const {createLiveDiagnostics}=await import('../features/member-videos/playback-diagnostics');
+ const d=createLiveDiagnostics(createLiveSummaryReporter());
+ for(const r of ['transient','expired','transient','accepted'] as const)d.renewal(r);
+ const sent=sentry.captureMessage.mock.calls.map(c=>JSON.parse(c[1].contexts.player.observation).renewal);
+ expect(sent).toEqual(['transient','expired','accepted']);
+ const require=createRequire(import.meta.url);
+ const sentryRequire=createRequire(require.resolve('@sentry/nextjs'));
+ const dedupe=sentryRequire('@sentry/core').dedupeIntegration();
+ const events=sentry.captureMessage.mock.calls.map(([message,options])=>({message,...options}));
+ for(const event of events)expect(dedupe.processEvent(event)).not.toBeNull();
+ expect(dedupe.processEvent(events[2])).toBeNull();
+ expect(sanitizeSentryEvent(sentry.captureMessage.mock.calls[2][1])).not.toHaveProperty('fingerprint');
 });

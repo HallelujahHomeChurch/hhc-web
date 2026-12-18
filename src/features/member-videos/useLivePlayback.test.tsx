@@ -277,3 +277,29 @@ it('cancels retry timers when leaving the page during recovery',async()=>{
  await act(()=>vi.advanceTimersByTimeAsync(300000));
  expect(api.liveGrant).toHaveBeenCalledTimes(count);
 });
+
+it('rounded JWT cutoff needs only one grant',async()=>{
+ const {api,result}=setup(),issue=api.liveGrant.getMockImplementation()!;
+ const end=Date.now()+3600000+30000;
+ api.liveGrant.mockImplementation(async(...args)=>({...await issue(...args),expiresAt:new Date(end).toISOString(),replayUntil:new Date(end+500).toISOString()}));
+ await act(()=>result.current.start());await act(()=>vi.advanceTimersByTimeAsync(16000));
+ await act(async()=>{window.dispatchEvent(new Event("pageshow"));});
+ await act(()=>vi.advanceTimersByTimeAsync(14500));
+ expect(api.liveGrant).toHaveBeenCalledTimes(1);
+});
+
+it('preserves the retry schedule across repeated foreground and online events during a 141s outage',async()=>{
+ const {api,result}=setup(),issue=api.liveGrant.getMockImplementation()!;
+ await act(()=>result.current.start());
+ api.liveGrant.mockRejectedValue(new HhcWebApiError(503,'unavailable','Unavailable'));
+ await act(()=>vi.advanceTimersByTimeAsync(278000));
+ await act(async()=>{document.dispatchEvent(new Event('visibilitychange'));});
+ await act(()=>vi.advanceTimersByTimeAsync(2000));
+ await act(async()=>{window.dispatchEvent(new Event('online'));});
+ await act(()=>vi.advanceTimersByTimeAsync(101000));
+ expect(result.current.playback).toBeNull();
+ api.liveGrant.mockImplementation(issue);
+ await act(()=>vi.advanceTimersByTimeAsync(31000));
+ expect(result.current.playback).not.toBeNull();
+ expect(api.exchangeLive).toHaveBeenCalledTimes(2);
+});
