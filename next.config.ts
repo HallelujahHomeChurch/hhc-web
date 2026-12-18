@@ -30,6 +30,11 @@ const nextConfig: NextConfig = {
     ]
   },
   headers: async () => [
+    {source: '/registrations/:locale', headers: [
+      {key: 'Cache-Control', value: 'private, no-store'},
+      {key: 'Referrer-Policy', value: 'no-referrer'},
+      {key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive'}
+    ]},
     {source: '/video/:id', headers: [{key: 'Cache-Control', value: 'private, no-store'}, {key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive'}]},
     {source: '/:locale/video/:id', headers: [{key: 'Cache-Control', value: 'private, no-store'}, {key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive'}]},
     {source: '/:locale/member-videos/:id', headers: [{key: 'Cache-Control', value: 'private, no-store'}, {key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive'}]},

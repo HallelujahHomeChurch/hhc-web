@@ -1,3 +1,4 @@
+import {captureFragment} from './features/registrations/pilot'
 import * as Sentry from '@sentry/nextjs'
 
 import {addBrowserDiagnostics} from './lib/browser-diagnostics'
@@ -5,7 +6,10 @@ import { sanitizeBreadcrumb, sanitizeSentryEvent } from './lib/observability'
 
 const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN?.trim()
 
-if (dsn) {
+const registrationRoute = window.location.pathname.startsWith('/registrations/')
+if (registrationRoute) captureFragment()
+
+if (dsn && !registrationRoute) {
   Sentry.init({
     dsn,
     environment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT || process.env.NODE_ENV,

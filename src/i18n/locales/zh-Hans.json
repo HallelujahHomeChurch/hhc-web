@@ -1,4 +1,17 @@
 {
+  "registrations": {
+    "title": "活动一览",
+    "featured": "推荐活动",
+    "all": "查看所有活动",
+    "back": "回首页",
+    "preview": "试办预览，仅提供活动信息，尚未开放在线报名。",
+    "schedule": "时间",
+    "location": "地点",
+    "loading": "正在加载活动…",
+    "empty": "目前没有活动。",
+    "missing": "此活动链接无效或已过期。",
+    "failed": "暂时无法加载活动，请稍后重试。"
+  },
   "meetings": {
     "title": "聚会时间与场地",
     "empty": "近期没有已排定的聚会。",
