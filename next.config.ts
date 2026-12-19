@@ -59,6 +59,10 @@ const nextConfig: NextConfig = {
     {source: '/:locale/statements/:slug', headers: [{key: 'X-Robots-Tag', value: 'noindex, follow'}]}, {
     source: '/(.*)',
     headers: [{key: 'Content-Security-Policy', value: reportOnlyCsp}]
+  }, {
+    // WASM runs only inside the same-origin OCR worker. The page CSP stays unchanged.
+    source: '/assets/passport-ocr-7-2.0.6/worker.min.js',
+    headers: [{key: 'Content-Security-Policy', value: "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"}]
   }],
   rewrites: async () => [
     ...accountProxyRewrites(process.env.ACCOUNT_API_PROXY_TARGET),

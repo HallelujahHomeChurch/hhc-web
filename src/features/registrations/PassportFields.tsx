@@ -1,0 +1,324 @@
+import {useEffect, useEffectEvent, useRef, useState} from 'react';
+import type {getMessages} from '@/i18n/messages';
+import {complete, passportIssue, passportKeys, self, validId, type Auth, type Passport} from './annual';
+import {PassportScan} from './PassportScan';
+import type {Locale} from '@/i18n/locales';
+import {annualRequest} from './annualTransport';
+
+export type Labels = ReturnType<typeof getMessages>['registrations'];
+export function PassportFields({
+  labels: t,
+  saved = false,
+  optional = false,
+  value,
+  change,
+}: {
+  labels: Labels;
+  saved?: boolean;
+  optional?: boolean;
+  value: Passport;
+  change: (p: Passport) => void;
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      {passportKeys.map((key) => (
+        <label key={key} className="grid min-w-0 content-start gap-1 text-sm font-semibold text-muted">
+          {t[key]}
+          <span className="relative min-w-0">
+            <input
+              className="peer aria-invalid:border-red-600 h-11 w-full min-w-0 appearance-none rounded-xl border border-line bg-paper px-3 text-base font-normal text-ink"
+              required={!optional}
+              aria-invalid={!optional && passportIssue(key, value[key])}
+              placeholder={saved ? '••••••' : undefined}
+              autoComplete="off"
+              type={key === 'passportExpiry' ? 'date' : 'text'}
+              value={value[key] ?? ''}
+              onChange={(e) => change({...value, [key]: e.target.value})}
+            />
+            {saved && key === 'passportExpiry' && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-1 flex items-center rounded-lg bg-paper px-2 font-normal peer-focus:hidden"
+              >
+                ••••••
+              </span>
+            )}
+          </span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+type Status = {
+  agentVersion?: string;
+  returnId?: string;
+  until?: string;
+  entryId: string;
+  revision: string;
+  state: 'missing' | 'returned' | 'review' | 'ready';
+  participant?: string;
+  travelVersion?: string;
+};
+type Props = {
+  locale: Locale;
+  resume?: number;
+  onTicket?: (subjectId: string, state: string) => void;
+  eventId: string;
+  entryId: string;
+  dependent?: string;
+  auth: Auth;
+  labels: Labels;
+};
+export function PassportFollowUp({
+  locale,
+  resume = 0,
+  onTicket,
+  eventId,
+  entryId,
+  dependent,
+  auth,
+  labels: t,
+}: Props) {
+  const [current, setCurrent] = useState<Status & {subjectId: string}>();
+  const [picking, setPicking] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [manual, setManual] = useState<Passport>();
+  useEffect(() => {
+    if (current) onTicket?.(current.subjectId, current.state);
+  }, [current, onTicket]);
+  const [rechecked, showRechecked] = useState(false);
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    if (!current?.until) return;
+    const end = Date.parse(current.until);
+    let timer: number;
+    function check() {
+      const remaining = end - Date.now();
+      if (!(remaining > 0)) {
+        setExpired(true);
+        return;
+      }
+      setExpired(false);
+      timer = window.setTimeout(check, Math.min(remaining, 2147483647));
+    }
+    check();
+    return () => window.clearTimeout(timer);
+  }, [current?.until]);
+  const [editing, setEditing] = useState(false);
+  const [attempt, retry] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [updated, setUpdated] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  const [lastResume, resumed] = useState(resume);
+  const accept = useEffectEvent((info: Status, subjectId: string) => {
+    if (
+      current &&
+      (current.revision !== info.revision ||
+        current.agentVersion !== info.agentVersion ||
+        current.returnId !== info.returnId ||
+        current.travelVersion !== info.travelVersion)
+    ) {
+      setManual(undefined);
+      setEditing(false);
+      showRechecked(true);
+      setUpdated(false);
+    }
+    setFailed(false);
+    setCurrent({...info, subjectId});
+    resumed(resume);
+  });
+  useEffect(() => {
+    const controller = new AbortController();
+    const {signal} = controller;
+    async function load() {
+      const subjectId = dependent ?? (await self(auth, signal));
+      const info = (await annualRequest(
+        {action: 'annual_ticket_status', subjectId, eventId, entryId},
+        auth,
+        signal,
+      )) as Status;
+      if (
+        info.entryId !== entryId ||
+        !validId(info.revision) ||
+        !['missing', 'returned', 'review', 'ready'].includes(info.state) ||
+        (info.state === 'returned' && !validId(info.returnId)) ||
+        (dependent && !info.participant && !validId(info.agentVersion) && !validId(info.returnId))
+      )
+        throw Error();
+      if (!signal.aborted) accept(info, subjectId);
+    }
+    load().catch(() => {
+      if (!signal.aborted) {
+        setFailed(true);
+        setManual(undefined);
+        setEditing(false);
+        setCurrent(undefined);
+      }
+    });
+    return () => {
+      controller.abort();
+    };
+  }, [dependent, eventId, entryId, auth, attempt, resume]);
+  useEffect(() => () => pending.current?.abort(), []);
+  async function save() {
+    if (
+      document.hidden ||
+      picking ||
+      scanning ||
+      expired ||
+      resume !== lastResume ||
+      !current ||
+      pending.current ||
+      (current.state !== 'missing' && current.state !== 'returned' && !editing)
+    )
+      return;
+    const {subjectId, revision, travelVersion} = current;
+    if (manual ? !complete(manual) : !validId(travelVersion)) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    try {
+      const result = (await annualRequest(
+        {
+          eventId,
+          entryId,
+          subjectId,
+          revision,
+          ...(current.agentVersion ? {agentVersion: current.agentVersion} : {}),
+          ...(current.returnId ? {returnId: current.returnId} : {}),
+          delegateToOffice: true,
+          ...(manual
+            ? {action: 'annual_ticket_manual', passport: manual}
+            : {action: 'annual_ticket_amend', travelVersion}),
+        },
+        auth,
+        controller.signal,
+      )) as Status;
+      if (
+        result.entryId !== entryId ||
+        result.state !== 'review' ||
+        !validId(result.revision) ||
+        result.revision === revision
+      )
+        throw Error();
+      if (!controller.signal.aborted) {
+        setManual(undefined);
+        setCurrent({...result, subjectId, participant: current.participant});
+        setEditing(false);
+        setUpdated(true);
+        showRechecked(false);
+      }
+    } catch {
+      if (!controller.signal.aborted) {
+        setCurrent(undefined);
+        setManual(undefined);
+        setEditing(false);
+        showRechecked(true);
+        retry((n) => n + 1);
+      }
+    } finally {
+      pending.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+  if (failed)
+    return (
+      <div role="alert">
+        {t.failed}{' '}
+        <button
+          type="button"
+          className="underline"
+          onClick={() => {
+            setManual(undefined);
+            setEditing(false);
+            setCurrent(undefined);
+            setFailed(false);
+            retry((n) => n + 1);
+          }}
+        >
+          {t.retry}
+        </button>
+      </div>
+    );
+  if (!current) return <p>{t.loading}</p>;
+
+  return (
+    <section hidden={resume !== lastResume} className="space-y-3 rounded-xl border border-line p-4">
+      {current.participant && <h3 className="font-semibold">{current.participant}</h3>}
+      {rechecked && <p role="alert">{t.party.reconnect}</p>}
+      {updated && <p role="status">{t.originalEntry}</p>}
+      {current.state === 'returned' && <p role="status">{t.party.returned}</p>}
+      {current.until && (
+        <p>
+          {t.due} · {new Date(current.until).toLocaleString(undefined, {timeZone: 'Asia/Taipei'})}
+        </p>
+      )}
+      {expired || (current.state !== 'missing' && current.state !== 'returned' && !editing) ? (
+        <>
+          <p>
+            {current.state === 'missing' || current.state === 'returned'
+              ? t.closed
+              : current.state === 'review'
+                ? t.reviewPassport
+                : t.readyPassport}
+          </p>
+          {!expired && (
+            <button
+              type="button"
+              className="min-h-11 underline"
+              onClick={() => {
+                setEditing(true);
+                setUpdated(false);
+                showRechecked(false);
+                setManual({});
+              }}
+            >
+              {t.amendPassport}
+            </button>
+          )}
+        </>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <fieldset disabled={busy} className="grid gap-4">
+            <legend className="pb-2 font-semibold">{t.updatePassport}</legend>
+            {!manual && current.travelVersion && <p>{t.savedPassport}</p>}
+            <PassportScan
+              key={[current.revision, current.agentVersion, current.returnId, current.travelVersion].join(
+                '/',
+              )}
+              locale={locale}
+              value={manual}
+              local={t.party}
+              onPicking={setPicking}
+              onBusy={setScanning}
+              onFields={(fields) => setManual((previous) => ({...previous, ...fields}))}
+            />
+            <PassportFields
+              labels={t}
+              value={manual ?? {}}
+              saved={!manual && !!current.travelVersion}
+              optional={!manual && !!current.travelVersion}
+              change={(value) => setManual(Object.values(value).some((v) => v.trim()) ? value : undefined)}
+            />
+            {manual && !complete(manual) && <p role="alert">{t.party.incomplete.split(/[。.!]/)[0]}</p>}
+            {(manual || current.travelVersion) && (
+              <button
+                className="min-h-12 rounded-full bg-primary-solid px-4 text-primary-foreground"
+                disabled={picking || scanning || (!!manual && !complete(manual))}
+              >
+                {manual ? t.verifyPassport : t.usePassport + ' · ' + t.assisted}
+              </button>
+            )}
+          </fieldset>
+        </form>
+      )}
+    </section>
+  );
+}

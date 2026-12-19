@@ -1,31 +1,111 @@
+import {annualForm, first, flight, office, independent} from './annual';
+import {annualRequest} from './annualTransport';
+vi.mock('./PassportScan', () => ({
+  PassportScan: ({
+    onPhoto,
+    onSelected,
+    onFields,
+  }: {
+    onFields?: (fields: Record<string, string>) => void;
+    onSelected: () => boolean;
+    onPhoto: (image?: string, fields?: Record<string, string>) => void;
+  }) =>
+    onFields ? (
+      <button type="button" onClick={() => onFields({passportFamilyName: 'TEST', passportNumber: 'SYNTH'})}>
+        local scan
+      </button>
+    ) : (
+      <>
+        <button
+          type="button"
+          onClick={() =>
+            onSelected() &&
+            onPhoto('SyntheticImage', {
+              passportFamilyName: 'DEMO',
+              passportGivenName: 'TEST',
+              passportNumber: 'DOC9999',
+              passportExpiry: '2033-03-02',
+              nationality: 'TW',
+              issuingCountry: 'TW',
+            })
+          }
+        >
+          scan
+        </button>
+        <button type="button" onClick={() => onPhoto()}>
+          remove
+        </button>
+      </>
+    ),
+}));
+vi.mock('./annualTransport', () => ({annualRequest: vi.fn()}));
 import {fireEvent, render, screen} from '@testing-library/react';
 import {beforeEach, expect, it, vi} from 'vitest';
 import {getMessages} from '@/i18n/messages';
 import {RegistrationDirectory} from './RegistrationDirectory';
 
-const api = vi.hoisted(() => ({owner: 'a', query: vi.fn(), list: vi.fn(), auth: {}, client: vi.fn(), login: vi.fn()}));
+const api = vi.hoisted(() => ({
+  owner: 'a',
+  query: vi.fn(),
+  list: vi.fn(),
+  auth: {},
+  client: vi.fn(),
+  login: vi.fn(),
+  cancel: vi.fn(),
+  group: vi.fn(),
+  history: vi.fn(),
+  pass: vi.fn(),
+  preferences: vi.fn(),
+}));
 vi.mock('@/components/layout/AccountControl', () => ({
-  useAccountAuth: () => ({status: api.owner === 'offline' ? 'unavailable' : api.owner ? 'authenticated' : 'anonymous'}),
+  useAccountAuth: () => ({
+    status: api.owner === 'offline' ? 'unavailable' : api.owner ? 'authenticated' : 'anonymous',
+  }),
   useAccountIdentity: () => api.owner,
   useAccountSignIn: () => api.login,
-  useAccountAuthorization: () => api.auth
+  useAccountAuthorization: () => api.auth,
 }));
-vi.mock('@hallelujahhomechurch/operations-client', () => ({createRegistrationWindowsClient: api.client}));
+vi.mock('@hallelujahhomechurch/operations-client', () => ({
+  createRegistrationWindowsClient: api.client,
+}));
+vi.mock('./memberClient', async (original) => ({
+  ...(await original<typeof import('./memberClient')>()),
+  memberClient: () => ({
+    queryMyRegistrations: api.history,
+    issueMyRegistrationPass: api.pass,
+    myRegistrationPreferences: api.preferences,
+    myRegistrationCompanions: api.group,
+    requestMyRegistrationCancellation: api.cancel,
+  }),
+}));
 vi.mock('./client', () => ({publicClient: () => api}));
-const directory = () => <RegistrationDirectory locale="zh-Hant" labels={getMessages('zh-Hant').registrations}/>;
-const row = {title: '年會', layout: [], eventId: crypto.randomUUID(), opensAt:'2098-01-01', closesAt:'2099-01-01', mode:'trial', phase:'scheduled'};
+const directory = () => (
+  <RegistrationDirectory locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />
+);
+const row = {
+  title: '年會',
+  layout: [],
+  eventId: crypto.randomUUID(),
+  opensAt: '2098-01-01',
+  closesAt: '2099-01-01',
+  mode: 'trial',
+  phase: 'scheduled',
+};
 
 beforeEach(() => {
   history.replaceState(null, '', location.pathname);
   vi.clearAllMocks();
   api.owner = 'a';
+  api.history.mockResolvedValue({total:0, rows:[], intakeEnabled:false});
   api.client.mockReturnValue({me: {query: api.query}});
-  api.query.mockResolvedValue({rows:[row]});
+  api.query.mockResolvedValue({rows: [row]});
 });
 
 it('limits guests to the public projection and sign-in', async () => {
   api.owner = '';
-  api.list.mockResolvedValue({rows:[{visibleUntil:'2099-01-01', endsAt:'2099-01-02', layout:[{kind:'heading',text:'公開聚會'}]}]});
+  api.list.mockResolvedValue({
+    rows: [{visibleUntil: '2099-01-01', endsAt: '2099-01-02', layout: [{kind: 'heading', text: '公開聚會'}]}],
+  });
   render(directory());
   expect(await screen.findByText('公開聚會')).toBeVisible();
   expect(api.query).not.toHaveBeenCalled();
@@ -35,27 +115,41 @@ it('limits guests to the public projection and sign-in', async () => {
 
 it('uses the same sign-up action for trial, filters receipts and clears rows when switching accounts', async () => {
   const {rerender} = render(directory());
-  expect(await screen.findByText('報名')).toHaveAttribute('href', expect.stringContaining('/registrations#event-' + row.eventId));
+  expect(await screen.findByText('報名')).toBeVisible();
   expect(screen.queryByText(/尚未開放|試報|不列入正式名單/)).toBeNull();
   fireEvent.click(screen.getByText('我的報名'));
   expect(screen.queryByText('年會')).toBeNull();
   fireEvent.click(screen.getByText('活動列表'));
   api.owner = 'b';
-  api.query.mockResolvedValue({rows:[]});
+  api.query.mockResolvedValue({rows: []});
   rerender(directory());
   expect(screen.queryByText('年會')).toBeNull();
   expect(await screen.findByText('目前沒有活動。')).toBeVisible();
 });
 
 it('keeps confirmed receipts accessible during a pause', async () => {
-  api.query.mockResolvedValue({rows:[{...row, mode:'none', phase:'paused', receipt:{state:'confirmed',mode:'live',entryId:'abcd1234-40cf-4aaf-96e7-5cd7b911230e',submittedAt:'2098-01-01T06:00:00Z'}}]});
+  api.query.mockResolvedValue({
+    rows: [
+      {
+        ...row,
+        mode: 'none',
+        phase: 'paused',
+        receipt: {
+          state: 'confirmed',
+          mode: 'live',
+          entryId: 'abcd1234-40cf-4aaf-96e7-5cd7b911230e',
+          submittedAt: '2098-01-01T06:00:00Z',
+        },
+      },
+    ],
+  });
   render(directory());
   fireEvent.click(screen.getByText('我的報名'));
   expect(await screen.findByText('查看回執')).toBeVisible();
   fireEvent.click(screen.getByText('查看回執'));
   expect(screen.getByText(/ABCD1234/)).toBeVisible();
   expect(screen.getByText(/14:00/)).toBeVisible();
-  expect(screen.getByText('管理我的報名')).toHaveAttribute('href', expect.stringContaining('/registrations#event-' + row.eventId));
+  expect(screen.getByText('管理我的報名')).toBeVisible();
   expect(screen.queryByText('報名')).toBeNull();
 });
 
@@ -76,49 +170,1412 @@ it('offers recovery when the session cannot be resolved', () => {
   expect(api.query).not.toHaveBeenCalled();
 });
 
-
 it('keeps registration POSTs same-origin without suppressing WebKit Origin or disclosing a page path', async () => {
   render(directory());
   await screen.findByText('報名');
   const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'));
   try {
-    await api.client.mock.calls[0][0].fetcher('/api/operations/me/registrations/windows/query', {method: 'POST'});
+    await api.client.mock.calls[0][0].fetcher('/api/operations/me/registrations/windows/query', {
+      method: 'POST',
+    });
     const options = request.mock.calls.at(-1)?.[1];
-    expect(options).toMatchObject({mode: 'same-origin', referrerPolicy: 'strict-origin', redirect: 'error', cache: 'no-store'});
+    expect(options).toMatchObject({
+      mode: 'same-origin',
+      referrerPolicy: 'strict-origin',
+      redirect: 'error',
+      cache: 'no-store',
+    });
     expect(options).not.toHaveProperty('referrer');
   } finally {
     request.mockRestore();
   }
 });
 
-it('lands on receipts for an old account bookmark and keeps the authenticated records route reachable', async () => {
+it('keeps personal records on the website', async () => {
   const before = location.href;
   try {
     history.replaceState(null, '', '#mine');
     render(directory());
-    expect(await screen.findByText('查看所有報名紀錄')).toHaveAttribute('href', expect.stringContaining('/registrations#records'));
+    expect(await screen.findByText('目前沒有報名紀錄。')).toBeVisible();
     expect(screen.getByText('我的報名')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByText('活動列表'));
     expect(location.hash).toBe('');
     expect(await screen.findByText('報名')).toBeVisible();
-  } finally { history.replaceState(null, '', before); }
+  } finally {
+    history.replaceState(null, '', before);
+  }
 });
 
 it('shows the last accepted second in Taipei for an exclusive midnight cutoff', async () => {
-  api.query.mockResolvedValue({rows:[{...row, opensAt:'2026-12-20T04:00:00Z', closesAt:'2026-12-31T16:00:00Z'}]});
+  api.query.mockResolvedValue({
+    rows: [{...row, opensAt: '2026-12-20T04:00:00Z', closesAt: '2026-12-31T16:00:00Z'}],
+  });
   render(directory());
   expect(await screen.findByText(/23:59:59/)).toHaveTextContent(/2026.*12.*31.*23:59:59/);
 });
 
 it('renders compact rows, leaving paragraphs for the event page', async () => {
-  const layout = [{Kind:'schedule',Text:'4/3–4/8'}, {Kind:'location',Text:'吉隆坡'}, {Kind:'paragraph',Text:'詳細行程與注意事項'}];
-  api.query.mockResolvedValue({rows:[{...row, layout, mode:'live', phase:'open'},
-    {...row, eventId:crypto.randomUUID(), title:'第二場', mode:'none'}]});
+  const layout = [
+    {Kind: 'schedule', Text: '4/3–4/8'},
+    {Kind: 'location', Text: '吉隆坡'},
+    {Kind: 'paragraph', Text: '詳細行程與注意事項'},
+  ];
+  api.query.mockResolvedValue({
+    rows: [
+      {...row, layout, mode: 'live', phase: 'open'},
+      {...row, eventId: crypto.randomUUID(), title: '第二場', mode: 'none'},
+    ],
+  });
   render(directory());
   expect(await screen.findAllByRole('listitem')).toHaveLength(2);
   expect(screen.getByText('4/3–4/8')).toBeVisible();
   expect(screen.getByText('吉隆坡')).toBeVisible();
   expect(screen.queryByText('詳細行程與注意事項')).toBeNull();
-  expect(screen.getByRole('link',{name:'報名'})).toHaveAttribute('href',expect.stringContaining(row.eventId));
+  expect(screen.getByRole('button', {name: '報名'})).toBeVisible();
   expect(screen.getByText(/開放/)).toBeVisible();
+});
+
+const yes = crypto.randomUUID();
+const id = crypto.randomUUID();
+const event = {
+  ...row,
+  eventVersion: crypto.randomUUID(),
+  programRevision: crypto.randomUUID(),
+  surfaceRevision: crypto.randomUUID(),
+  layout: [{Kind: 'paragraph', Text: '活動細節'}],
+  form: {
+    ID: annualForm,
+    Pages: [
+      {
+        Questions: [
+          {ID: crypto.randomUUID(), Kind: 'member', Field: 'phone', Label: '手機'},
+          {
+            ID: first,
+            Kind: 'single',
+            Individual: true,
+            Required: true,
+            Label: '是否首次參加',
+            Options: [
+              {Label: '是', ID: yes},
+              {Label: '否', ID: crypto.randomUUID()},
+            ],
+          },
+          {
+            ID: flight,
+            Kind: 'single',
+            Individual: true,
+            Required: true,
+            Label: '機票',
+            Options: [
+              {Label: '代訂', ID: office},
+              {Label: '自購', ID: independent},
+              {Label: '請與我聯絡', ID: crypto.randomUUID()},
+            ],
+          },
+        ],
+      },
+    ],
+  },
+};
+const expiresAt = Math.floor(Date.now() / 1000) + 120;
+const source = {
+  values: {name: '測試會員', phone: '+886900000000'},
+  editable: {
+    familyName: '測試',
+    givenName: '會員',
+    mobile: '+886900000000',
+    gender: 'female',
+    birthDate: '1990-03-11',
+    email: 'demo@example.invalid',
+  },
+  expiresAt,
+  basicVersion: crypto.randomUUID(),
+  additionalVersion: crypto.randomUUID(),
+};
+function acknowledge() {
+  const consent = screen.getByRole('checkbox', {name: /我已閱讀並同意|我了解這是試報/});
+  expect(consent).toBeRequired();
+  expect(consent).not.toBeChecked();
+  fireEvent.click(consent);
+}
+function start(live: boolean, travelVersion?: string, stay?: ReturnType<typeof vi.fn>) {
+  const review = vi.fn(async (body) => ({state: 'pending', mode: body.mode, operationId: body.operationId}));
+  const submit = vi.fn(async (body) => ({state: 'pending', mode: body.mode, entryId: crypto.randomUUID()}));
+  api.client.mockReturnValue({me: {query: api.query, review, submit, stay}});
+  api.query.mockResolvedValue({
+    rows: [live ? {...event, mode: 'live', phase: 'open', annualConsent: true, stayEnabled: !!stay} : event],
+  });
+  vi.mocked(annualRequest).mockImplementation(async (body) => {
+    if (body.action === 'annual_self') return {subjectId: id};
+    if (body.action === 'annual_review') return {...source, travelVersion};
+    if (body.action === 'annual_authorize' || body.action === 'annual_authorize_photo')
+      return {operationId: (body.submission as {operationId: string}).operationId, expiresAt};
+    throw Error();
+  });
+  render(directory());
+  return {review, submit};
+}
+it('uses two ticket choices with assisted selected and keeps trial isolated', async () => {
+  const {review, submit} = start(false);
+  fireEvent.click(await screen.findByRole('button', {name: '報名'}));
+  fireEvent.click(await screen.findByText('活動詳情'));
+  expect(screen.getByText('活動細節')).toBeVisible();
+  expect(screen.getByLabelText('請辦公室協助訂票')).toBeChecked();
+  expect(screen.getAllByRole('radio')).toHaveLength(4);
+  fireEvent.click(screen.getByLabelText('自行購票或有特殊情況'));
+  fireEvent.click(screen.getByLabelText('是'));
+  acknowledge();
+  fireEvent.click(screen.getByRole('button', {name: '確認報名'}));
+  expect(await screen.findByText('試報已送出')).toBeVisible();
+  expect(annualRequest).not.toHaveBeenCalled();
+  expect(review.mock.calls[0][0]).toMatchObject({
+    mode: 'trial',
+    subjects: ['a'],
+    application: {
+      people: [
+        [
+          {question: first, values: [yes]},
+          {question: flight, values: [independent]},
+        ],
+      ],
+    },
+  });
+  expect(submit).toHaveBeenCalledWith(review.mock.calls[0][0], expect.any(AbortSignal));
+});
+it.each(['pending', 'office', 'independent'])(
+  'loads profile on entry and submits %s without another sync',
+  async (choice) => {
+    const travelVersion = choice === 'pending' ? undefined : crypto.randomUUID();
+    const {submit} = start(true, travelVersion);
+    fireEvent.click(await screen.findByRole('button', {name: '報名'}));
+    expect(await screen.findByDisplayValue('會員')).toBeVisible();
+    if (travelVersion) expect(screen.getByText('沿用會員護照')).toBeVisible();
+    if (choice === 'independent') fireEvent.click(screen.getByLabelText('自行購票或有特殊情況'));
+    fireEvent.click(screen.getByLabelText('是'));
+    acknowledge();
+    fireEvent.click(screen.getByRole('button', {name: '確認報名'}));
+    expect(await screen.findByText('報名已送出')).toBeVisible();
+    const body = vi.mocked(annualRequest).mock.calls.at(-1)![0];
+    expect(body).toMatchObject({
+      action: 'annual_authorize',
+      dataUseConsent: true,
+      participants: [{subjectId: id, choice, delegateToOffice: choice !== 'independent'}],
+    });
+    if (choice !== 'office') expect(JSON.stringify(body)).not.toContain('travelVersion');
+    expect(vi.mocked(annualRequest).mock.calls.some(([r]) => r.action === 'annual_profile_update')).toBe(
+      false,
+    );
+    expect(submit).toHaveBeenCalledWith(body.submission, expect.any(AbortSignal));
+    expect(JSON.stringify(body.submission)).not.toContain('0900000000');
+  },
+);
+it('amends the same receipt and never creates a second submission', async () => {
+  const entryId = crypto.randomUUID(),
+    revision = crypto.randomUUID(),
+    travelVersion = crypto.randomUUID();
+  api.query.mockResolvedValue({
+    rows: [
+      {
+        ...event,
+        mode: 'none',
+        phase: 'closed',
+        ticketFollowUp: true,
+        receipt: {entryId, mode: 'live', state: 'pending', submittedAt: new Date().toISOString()},
+      },
+    ],
+  });
+  vi.mocked(annualRequest)
+    .mockResolvedValueOnce({subjectId: id})
+    .mockResolvedValueOnce({entryId, revision, travelVersion, state: 'missing'})
+    .mockResolvedValueOnce({entryId, revision: crypto.randomUUID(), state: 'review'});
+  render(directory());
+  fireEvent.click(await screen.findByRole('button', {name: getMessages('zh-Hant').registrations.manage}));
+  fireEvent.click(await screen.findByRole('button', {name: '使用會員護照 · 請辦公室協助訂票'}));
+  expect(await screen.findByText('已更新原報名')).toBeVisible();
+  expect(vi.mocked(annualRequest).mock.calls[2][0]).toEqual({
+    action: 'annual_ticket_amend',
+    eventId: event.eventId,
+    entryId,
+    revision,
+    subjectId: id,
+    travelVersion,
+    delegateToOffice: true,
+  });
+});
+
+it('limits leaving the family group and requesting cancellation to the selected confirmed entry', async () => {
+  const entryId = crypto.randomUUID(),
+    entryVersion = crypto.randomUUID(),
+    revision = crypto.randomUUID();
+  api.query.mockResolvedValue({
+    rows: [
+      {
+        ...event,
+        mode: 'live',
+        phase: 'open',
+        receipt: {
+          entryId,
+          entryVersion,
+          mode: 'live',
+          state: 'confirmed',
+          submittedAt: new Date().toISOString(),
+        },
+      },
+    ],
+  });
+  vi.mocked(annualRequest).mockResolvedValue({subjectId: id});
+  api.group
+    .mockResolvedValueOnce({joined: true, automatic: true, revision, rows: [{label: '家人'}]})
+    .mockResolvedValueOnce({joined: false});
+  api.cancel.mockResolvedValue({entryId, state: 'cancel_pending'});
+  render(directory());
+  fireEvent.click(await screen.findByRole('button', {name: getMessages('zh-Hant').registrations.manage}));
+  fireEvent.click(await screen.findByText('退出本場同行'));
+  fireEvent.click(screen.getByText('確定退出'));
+  expect(await screen.findByText('已退出本場同行')).toBeVisible();
+  expect(api.group.mock.calls[1][1]).toMatchObject({entryId, subjectId: id, action: 'leave', revision});
+  fireEvent.click(screen.getByText('申請取消報名'));
+  expect(api.cancel).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('確認申請取消整筆報名'));
+  expect(api.cancel).toHaveBeenCalledWith(
+    event.eventId,
+    entryId,
+    expect.objectContaining({entryVersion, eventVersion: event.eventVersion}),
+    expect.any(AbortSignal),
+  );
+});
+
+it('recovers the same authorization when its response was lost without resending travel data', async () => {
+  const travelVersion = crypto.randomUUID();
+  const {submit} = start(true, travelVersion);
+  fireEvent.click(await screen.findByRole('button', {name: '報名'}));
+  fireEvent.click(await screen.findByLabelText('否'));
+  vi.mocked(annualRequest)
+    .mockResolvedValueOnce({subjectId: id})
+    .mockResolvedValueOnce({...source, travelVersion})
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockImplementationOnce(async (body) => ({
+      operationId: (body.submission as {operationId: string}).operationId,
+      expiresAt,
+    }));
+  acknowledge();
+  fireEvent.click(screen.getByRole('button', {name: '確認報名'}));
+  expect(await screen.findByText('報名已送出')).toBeVisible();
+  const [write, read] = vi
+    .mocked(annualRequest)
+    .mock.calls.slice(-2)
+    .map((args) => args[0]);
+  expect(write.action).toBe('annual_authorize');
+  expect(read).toEqual({
+    action: 'annual_resume',
+    submission: write.submission,
+    participants: [{subjectId: id, kind: 'self', choice: 'office'}],
+  });
+  expect(submit).toHaveBeenCalledOnce();
+});
+
+it('keeps contact fields inline and removes the passport explainer and footer', async () => {
+  start(true);
+  fireEvent.click(await screen.findByRole('button', {name: '報名'}));
+  expect(await screen.findByLabelText('姓氏')).toHaveValue('測試');
+  expect(screen.getByLabelText('名字')).toHaveValue('會員');
+  expect(screen.getByLabelText('生日')).toHaveValue('1990-03-11');
+  expect(screen.getByLabelText('性別')).toHaveValue('female');
+  expect(screen.getByLabelText('手機')).toHaveValue('0900000000');
+  expect(screen.getByText('demo@example.invalid')).toBeVisible();
+  expect(screen.queryByText(/沒有護照也可以先報名|送出即同意|選擇代訂即委託/)).toBeNull();
+  expect(screen.queryByText('填寫護照')).toBeNull();
+  expect(screen.getByLabelText('護照號碼')).toBeVisible();
+  expect(screen.getByLabelText('護照號碼')).not.toBeRequired();
+  fireEvent.click(screen.getByLabelText('自行購票或有特殊情況'));
+  expect(screen.queryByLabelText('護照號碼')).toBeNull();
+  fireEvent.change(screen.getByLabelText('名字'), {target: {value: '新名字'}});
+  expect(annualRequest).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('button', {name: '更新會員資料並報名'})).toBeVisible();
+});
+
+it('creates incomplete sections in one submit and registers with verified new versions', async () => {
+  const {review, submit} = start(true);
+  const versions = {
+    subjectId: id,
+    basicVersion: source.basicVersion,
+    additionalVersion: source.additionalVersion,
+  };
+  vi.mocked(annualRequest)
+    .mockResolvedValueOnce({subjectId: id})
+    .mockResolvedValueOnce({
+      expiresAt,
+      values: {},
+      missingFields: ['name', 'birthday', 'gender', 'phone'],
+      editable: {
+        givenName: '',
+        familyName: '',
+        birthDate: '',
+        gender: '',
+        mobile: '',
+        email: source.editable.email,
+      },
+    })
+    .mockResolvedValueOnce(versions);
+  fireEvent.click(await screen.findByText('報名'));
+  await screen.findByLabelText('姓氏');
+  for (const [label, value] of Object.entries({
+    姓氏: '測試',
+    名字: '會員',
+    性別: 'female',
+    生日: '1990-03-11',
+    手機: '0900 000 000',
+  }))
+    fireEvent.change(screen.getByLabelText(label), {target: {value}});
+  fireEvent.click(screen.getByLabelText('否'));
+  fireEvent.click(screen.getByLabelText('自行購票或有特殊情況'));
+  acknowledge();
+  fireEvent.click(screen.getByText('更新會員資料並報名'));
+  expect(await screen.findByText('報名已送出')).toBeVisible();
+  const calls = vi.mocked(annualRequest).mock.calls.map(([body]) => body);
+  expect(calls.filter((c) => c.action === 'annual_profile_update')).toEqual([
+    expect.objectContaining({
+      subjectId: id,
+      updateProfile: true,
+      basicVersion: null,
+      additionalVersion: null,
+      editable: {
+        familyName: '測試',
+        givenName: '會員',
+        gender: 'female',
+        birthDate: '1990-03-11',
+        mobile: '+886900000000',
+      },
+    }),
+  ]);
+  expect(calls.at(-1)).toMatchObject({action: 'annual_authorize', participants: [versions]});
+  expect(submit).toHaveBeenCalledOnce();
+  expect(JSON.stringify([review.mock.calls, submit.mock.calls])).not.toMatch(
+    /測試|900000000|demo@|1990-03-11/,
+  );
+});
+it.each([true, false])(
+  'stops registration if applicant changes conflict or cannot be reread (saved=%s)',
+  async (saved) => {
+    const {review, submit} = start(true);
+    fireEvent.click(await screen.findByText('報名'));
+    fireEvent.change(await screen.findByLabelText('名字'), {target: {value: '新名字'}});
+    fireEvent.click(screen.getByLabelText('否'));
+    if (saved)
+      vi.mocked(annualRequest).mockResolvedValueOnce({
+        subjectId: id,
+        basicVersion: source.basicVersion,
+        additionalVersion: source.additionalVersion,
+      });
+    vi.mocked(annualRequest).mockRejectedValueOnce({status: 412});
+    acknowledge();
+    fireEvent.click(screen.getByText('更新會員資料並報名'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      saved ? '會員資料已更新，報名尚未完成。' : '會員資料已變更，請重新核對。',
+    );
+    expect(review).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  },
+);
+it('never badges an unverified email or writes before verification', async () => {
+  start(true);
+  vi.mocked(annualRequest)
+    .mockResolvedValueOnce({subjectId: id})
+    .mockResolvedValueOnce({...source, missingFields: ['email']});
+  fireEvent.click(await screen.findByText('報名'));
+  expect(await screen.findByText('請先驗證電子信箱')).toBeVisible();
+  expect(screen.queryByText(source.editable.email)).toBeNull();
+  fireEvent.click(screen.getByLabelText('是'));
+  acknowledge();
+  expect(screen.getByText('確認報名')).toBeDisabled();
+  expect(annualRequest).toHaveBeenCalledTimes(2);
+});
+
+it.each([true, false])(
+  'syncs manual passport only when the profile permits it (eligible=%s)',
+  async (eligible) => {
+    start(true);
+    vi.mocked(annualRequest)
+      .mockResolvedValueOnce({subjectId: id})
+      .mockResolvedValueOnce({...source, ...(eligible ? {passportSync: {version: null}} : {})});
+    fireEvent.click(await screen.findByText('報名'));
+    await screen.findByLabelText('護照號碼');
+    for (const [label, value] of Object.entries({
+      護照英文姓: 'TEST',
+      護照英文名: 'ALPHA',
+      護照號碼: 'TEST12345',
+      護照效期: '2032-01-01',
+      國籍: 'TW',
+      核發國: 'TW',
+    }))
+      fireEvent.change(screen.getByLabelText(label), {target: {value}});
+    fireEvent.click(screen.getByLabelText('是'));
+    vi.mocked(annualRequest)
+      .mockResolvedValueOnce({subjectId: id})
+      .mockResolvedValueOnce({...source, ...(eligible ? {passportSync: {version: null}} : {})});
+    acknowledge();
+    fireEvent.click(screen.getByText(eligible ? '更新會員資料並報名' : '確認報名'));
+    expect(await screen.findByText('報名已送出')).toBeVisible();
+    const write = vi.mocked(annualRequest).mock.calls.at(-1)![0];
+    expect(write).toMatchObject({
+      action: 'annual_authorize',
+      dataUseConsent: true,
+      participants: [{kind: 'self', choice: 'office', passport: {passportNumber: 'TEST12345'}}],
+    });
+    if (eligible)
+      expect(write.participants).toMatchObject([{updatePassport: true, passportProfileVersion: null}]);
+    else expect(JSON.stringify(write.participants)).not.toMatch(/updatePassport|passportProfileVersion/);
+    expect(JSON.stringify(write.submission)).not.toContain('TEST12345');
+  },
+);
+
+it.each(['unchanged', 'new', 'replace', 'remove', 'independent', 'later'])(
+  'sends a photo only on deliberate new selection (%s)',
+  async (mode) => {
+    const {review, submit} = start(true);
+    const version = crypto.randomUUID();
+    const photoVersion = mode === 'new' ? undefined : crypto.randomUUID();
+    const travelVersion = photoVersion ? version : undefined;
+    vi.mocked(annualRequest)
+      .mockResolvedValueOnce({subjectId: id})
+      .mockResolvedValueOnce({
+        ...source,
+        travelVersion,
+        passportSync: {version: travelVersion ?? null, photoUpload: true, photoVersion},
+      });
+    fireEvent.click(await screen.findByText('報名'));
+    await screen.findByLabelText('護照號碼');
+    if (mode !== 'unchanged') {
+      fireEvent.click(screen.getByText('scan'));
+      expect(screen.getByLabelText('護照號碼')).toHaveValue('DOC9999');
+      expect(annualRequest).toHaveBeenCalledTimes(2);
+    }
+    if (mode === 'remove') {
+      fireEvent.click(screen.getByText('remove'));
+      expect(screen.getByLabelText('護照號碼')).toHaveValue('');
+    }
+    if (mode === 'later') fireEvent.click(screen.getByText('先報名，稍後補件'));
+    if (mode === 'independent') fireEvent.click(screen.getByLabelText('自行購票或有特殊情況'));
+    const send = ['replace', 'new'].includes(mode);
+    fireEvent.click(screen.getByLabelText('否'));
+    vi.mocked(annualRequest)
+      .mockResolvedValueOnce({subjectId: id})
+      .mockResolvedValueOnce({
+        ...source,
+        travelVersion,
+        passportSync: {version: travelVersion ?? null, photoUpload: true, photoVersion},
+      });
+    acknowledge();
+    fireEvent.click(screen.getByText(send ? '更新會員資料並報名' : '確認報名'));
+    expect(await screen.findByText('報名已送出')).toBeVisible();
+    const write = vi.mocked(annualRequest).mock.calls.at(-1)![0];
+    if (send)
+      expect(write).toMatchObject({
+        action: 'annual_authorize_photo',
+        dataUseConsent: true,
+        imageBase64: 'SyntheticImage',
+        photoVersion: photoVersion ?? null,
+        participants: [
+          {
+            updatePassport: true,
+            passportProfileVersion: travelVersion ?? null,
+            passport: {passportNumber: 'DOC9999'},
+          },
+        ],
+      });
+    else {
+      expect(write.action).toBe('annual_authorize');
+      expect(JSON.stringify(write)).not.toMatch(
+        /imageBase64|photoVersion|SyntheticImage|DOC9999|updatePassport/,
+      );
+    }
+    expect(JSON.stringify([review.mock.calls, submit.mock.calls])).not.toMatch(/SyntheticImage|DOC9999/);
+  },
+);
+it('blocks partially filled passport but permits clearing and submitting for later', async () => {
+  start(true);
+  fireEvent.click(await screen.findByText('報名'));
+  const field = await screen.findByLabelText('護照號碼');
+  fireEvent.click(screen.getByLabelText('否'));
+  fireEvent.change(field, {target: {value: 'ABC'}});
+  acknowledge();
+  expect(screen.getByText('確認報名')).toBeDisabled();
+  fireEvent.change(field, {target: {value: ''}});
+  fireEvent.click(screen.getByText('確認報名'));
+  expect(await screen.findByText('報名已送出')).toBeVisible();
+  expect(vi.mocked(annualRequest).mock.calls.at(-1)![0].participants).toMatchObject([{choice: 'pending'}]);
+});
+
+it('keeps a corrected document when replacement is cancelled or validation fails', async () => {
+  const {submit} = start(true);
+  vi.mocked(annualRequest)
+    .mockResolvedValueOnce({subjectId: id})
+    .mockResolvedValueOnce({...source, passportSync: {version: null, photoUpload: true}});
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByText('scan'));
+  const number = screen.getByLabelText('護照號碼');
+  fireEvent.change(number, {target: {value: 'FIX12345'}});
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  try {
+    fireEvent.click(screen.getByText('scan'));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(number).toHaveValue('FIX12345');
+    fireEvent.click(screen.getByLabelText('否'));
+    vi.mocked(annualRequest).mockRejectedValueOnce({status: 400});
+    acknowledge();
+    fireEvent.click(screen.getByText('更新會員資料並報名'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('請檢查會員資料');
+    expect(number).toHaveValue('FIX12345');
+    expect(submit).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByText('scan'));
+    expect(number).toHaveValue('DOC9999');
+  } finally {
+    confirm.mockRestore();
+  }
+});
+
+it('keeps saved document expiry unconfirmed and omits all stale versions for independent travel', async () => {
+  const version = crypto.randomUUID();
+  const {review} = start(true, version);
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByLabelText('否'));
+  acknowledge();
+  fireEvent.click(screen.getByText('確認報名'));
+  expect(await screen.findByText('報名已送出')).toBeVisible();
+  expect(review.mock.calls[0][0].application.people[0][2].values).toEqual([
+    '7c12965c-8e8d-4e35-aabc-e32f050ed27e',
+  ]);
+});
+
+it('allows a household lookup outage to fall back to a single applicant with a retry', async () => {
+  start(true);
+  vi.mocked(annualRequest).mockResolvedValueOnce({subjectId: id}).mockRejectedValueOnce({status: 503});
+  fireEvent.click(await screen.findByText('報名'));
+  expect(await screen.findByText(/暫時無法取得家屬資料/)).toBeVisible();
+  expect(vi.mocked(annualRequest).mock.calls[2][0]).not.toHaveProperty('includeDependents');
+  expect(screen.queryByText(/新增家屬/)).toBeNull();
+  fireEvent.click(screen.getByLabelText('是'));
+  acknowledge();
+  fireEvent.click(screen.getByText('確認報名'));
+  expect(await screen.findByText('報名已送出')).toBeVisible();
+});
+
+it('masks a draft in the background and removes only a family member whose authority was revoked', async () => {
+  start(true);
+  const guest = {
+    subjectId: crypto.randomUUID(),
+    kind: 'child',
+    name: '原有孩子',
+    basicVersion: crypto.randomUUID(),
+    additionalVersion: crypto.randomUUID(),
+  };
+  vi.mocked(annualRequest)
+    .mockResolvedValueOnce({subjectId: id})
+    .mockResolvedValueOnce({...source, dependents: [guest]});
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.change(await screen.findByLabelText('名字'), {target: {value: '保留'}});
+  fireEvent.click(screen.getByText(/新增家屬/));
+  fireEvent.click(screen.getByRole('button', {name: '原有孩子'}));
+  fireEvent.click(screen.getAllByLabelText('是')[0]);
+  const hidden = vi.spyOn(document, 'hidden', 'get');
+  try {
+    hidden.mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.getByDisplayValue('保留')).not.toBeVisible();
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await screen.findByText('同行名單有變動，請重新確認。')).toBeVisible();
+    expect(screen.getByDisplayValue('保留')).toBeVisible();
+    expect(screen.getByLabelText('是')).toBeChecked();
+    expect(screen.queryByText('原有孩子')).toBeNull();
+  } finally {
+    hidden.mockRestore();
+  }
+});
+
+it('accepts returned documents from the delegated original entry while contact is pending, without giving whole-entry authority', async () => {
+  const entryId = crypto.randomUUID(),
+    agentVersion = crypto.randomUUID(),
+    returnId = crypto.randomUUID(),
+    revision = crypto.randomUUID(),
+    subjectId = crypto.randomUUID();
+  api.query.mockResolvedValue({
+    rows: [
+      {
+        ...row,
+        mode: 'none',
+        phase: 'closed',
+        delegations: [
+          {
+            entryId,
+            subjectId,
+            revision,
+            agentVersion,
+            returnId,
+            contactPending: true,
+            state: 'active',
+            firstTime: false,
+            choice: 'pending',
+          },
+        ],
+      },
+    ],
+  });
+  vi.mocked(annualRequest).mockImplementation(async (body) => {
+    if (body.action === 'annual_self') return {subjectId: id};
+    if (body.action === 'annual_people') return {people: [{subjectId, kind: 'child', name: '合成孩子'}]};
+    if (body.action === 'annual_ticket_status')
+      return {entryId, agentVersion, revision, returnId, state: 'returned', until: '2099-01-01'};
+    if (body.action === 'annual_ticket_manual')
+      return {entryId, agentVersion, revision: crypto.randomUUID(), state: 'review'};
+    throw Error();
+  });
+  render(directory());
+  fireEvent.click(await screen.findByText('我的報名'));
+  fireEvent.click(await screen.findByText('管理我的報名'));
+  expect(await screen.findByText('護照退回待補正')).toBeVisible();
+  expect(screen.getByText(/待確認聯絡方式/)).toBeVisible();
+  expect(screen.queryByText('申請取消報名')).toBeNull();
+  fireEvent.click(screen.getByText('local scan'));
+  expect(screen.getByLabelText('護照號碼')).toHaveValue('SYNTH');
+  for (const [label, value] of Object.entries({
+    護照英文名: 'MINOR',
+    護照效期: '2033-09-22',
+    國籍: 'TW',
+    核發國: 'TW',
+  }))
+    fireEvent.change(screen.getByLabelText(label), {target: {value}});
+  fireEvent.click(screen.getByText('確認護照姓名及效期並委託訂票'));
+  expect(await screen.findByText('已更新原報名')).toBeVisible();
+  expect(vi.mocked(annualRequest).mock.calls.at(-1)![0]).toMatchObject({
+    subjectId,
+    entryId,
+    revision,
+    agentVersion,
+    returnId,
+    action: 'annual_ticket_manual',
+    passport: {passportNumber: 'SYNTH', passportFamilyName: 'TEST'},
+  });
+  expect(vi.mocked(annualRequest).mock.calls.at(-1)![0]).not.toHaveProperty('photo');
+});
+
+it('submits one added person against the original entry and recovers only that subject after a lost response', async () => {
+  const entryId = crypto.randomUUID(),
+    guest = crypto.randomUUID(),
+    revision = crypto.randomUUID();
+  const receipt = {
+    entryId,
+    entryVersion: revision,
+    submittedAt: new Date().toISOString(),
+    state: 'pending',
+    mode: 'live',
+  };
+  const applicant = {
+    subjectId: id,
+    position: 1,
+    revision,
+    state: 'active',
+    choice: 'independent',
+    firstTime: true,
+  };
+  const child = {
+    subjectId: guest,
+    position: 2,
+    revision: crypto.randomUUID(),
+    state: 'append_pending',
+    choice: 'pending',
+    firstTime: false,
+  };
+  const guestVersion = crypto.randomUUID();
+  const record = {...event, mode: 'live', phase: 'open', annualConsent: true, receipt};
+  const review = vi.fn(async (body) => ({operationId: body.operationId, state: 'pending', mode: 'live'}));
+  const submit = vi.fn(async () => {
+    api.query.mockResolvedValue({rows: [{...record, participants: [applicant, child]}]});
+    throw Error('lost response');
+  });
+  api.client.mockReturnValue({me: {query: api.query, review, submit}});
+  api.query.mockResolvedValue({rows: [{...record, participants: [applicant]}]});
+  vi.mocked(annualRequest).mockImplementation(async (body) => {
+    if (body.action === 'annual_self') return {subjectId: id};
+    if (body.action === 'annual_people')
+      return {
+        people: (body.subjects as string[]).map((subjectId) => ({
+          subjectId,
+          kind: subjectId === id ? 'self' : 'child',
+          name: subjectId === id ? '合成本人' : '合成追加',
+        })),
+      };
+    if (body.action === 'annual_review')
+      return {
+        ...source,
+        guestEnabled: true,
+        dependents: [
+          {
+            subjectId: guest,
+            kind: 'child',
+            name: '孩子',
+            basicVersion: guestVersion,
+            additionalVersion: source.additionalVersion,
+            missingFields: ['birthday'],
+          },
+        ],
+      };
+    if (body.action === 'annual_authorize')
+      return {operationId: (body.submission as {operationId: string}).operationId, expiresAt};
+    throw Error();
+  });
+  render(directory());
+  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('＋ 追加家屬'));
+  fireEvent.click(await screen.findByText('＋ 新增家屬', {selector: 'summary'}));
+  fireEvent.click(screen.getByText('孩子'));
+  fireEvent.change(screen.getByLabelText('生日'), {target: {value: '2015-01-12'}});
+  fireEvent.click(screen.getByLabelText('使用家屬本人的聯絡資料'));
+  fireEvent.change(screen.getByLabelText('手機'), {target: {value: '0900000001'}});
+  fireEvent.change(screen.getByLabelText('電子信箱'), {target: {value: 'child@example.invalid'}});
+  fireEvent.click(screen.getByLabelText('否'));
+  acknowledge();
+  fireEvent.click(screen.getByText('追加家屬'));
+  expect(await screen.findByText(/合成追加/)).toBeVisible();
+  expect(submit).toHaveBeenCalledOnce();
+  expect(review.mock.calls[0][0]).toMatchObject({entryId, subjects: [id, guest]});
+  const auth = vi.mocked(annualRequest).mock.calls.find(([body]) => body.action === 'annual_authorize')![0];
+  expect(auth.dataUseConsent).toBe(true);
+  expect(auth.participants).toMatchObject([
+    {useCurrentProfile: true, choice: 'independent'},
+    {
+      subjectId: guest,
+      useApplicantContact: false,
+      guest: {birthDate: '2015-01-12', mobile: '+886900000001', email: 'child@example.invalid'},
+    },
+  ]);
+  expect(JSON.stringify(auth.submission)).not.toMatch(/2015-01-12|child@example.invalid|900000001/);
+});
+
+it('returns to the invited event after sign-in and requires an explicit preview on an existing receipt', async () => {
+  const code = 'ABCDEFGHIJKLMNO2';
+  const prefix = '#event-' + event.eventId;
+  history.replaceState(null, '', prefix + '/' + code);
+  api.owner = '';
+  api.list.mockResolvedValue({rows: []});
+  const {rerender} = render(directory());
+  fireEvent.click(await screen.findByText('登入查看報名資格'));
+  expect(api.login).toHaveBeenCalledOnce();
+  expect(location.hash).toBe(prefix + '/' + code);
+  api.owner = 'a';
+  const stay = vi.fn(async ({stay}) =>
+    stay.action === 'family'
+      ? {members: [], suggestFamily: true, familyLocked: false}
+      : {revision: crypto.randomUUID(), choice: 'office', locked: false},
+  );
+  api.client.mockReturnValue({me: {query: api.query, stay}});
+  api.query.mockResolvedValue({
+    rows: [
+      {
+        ...event,
+        mode: 'live',
+        phase: 'open',
+        stayEnabled: true,
+        receipt: {
+          entryId: crypto.randomUUID(),
+          mode: 'live',
+          state: 'pending',
+          submittedAt: new Date().toISOString(),
+        },
+        participants: [{subjectId: id, state: 'active', choice: 'independent', firstTime: false}],
+      },
+    ],
+  });
+  vi.mocked(annualRequest).mockImplementation(async (body) =>
+    body.action === 'annual_self'
+      ? {subjectId: id}
+      : {people: [{subjectId: id, name: '合成會員', kind: 'self'}]},
+  );
+  rerender(directory());
+  expect(await screen.findByLabelText('同房邀請碼')).toHaveValue(code);
+  expect(location.hash).toBe(prefix);
+  expect(stay).toHaveBeenCalledTimes(2);
+  expect(stay).toHaveBeenCalledWith(
+    expect.objectContaining({stay: {action: 'status'}}),
+    expect.any(AbortSignal),
+  );
+  expect(screen.getByText('變更住宿')).toBeDisabled();
+});
+
+it.each(['assigned', 'issued'])(
+  'requests self-booking once, showing the %s state while still allowing cancellation',
+  async (bookingState) => {
+    const entryId = crypto.randomUUID(),
+      revision = crypto.randomUUID(),
+      agentVersion = crypto.randomUUID();
+    const record = {
+      ...event,
+      mode: 'live',
+      phase: 'open',
+      receipt: {entryId, mode: 'live', state: 'confirmed', submittedAt: new Date().toISOString()},
+    };
+    const participant = {
+      subjectId: id,
+      firstTime: true,
+      state: 'active',
+      choice: 'office',
+      revision,
+      bookingState,
+      agentVersion,
+    };
+    api.query.mockResolvedValue({rows: [{...record, participants: [participant]}]});
+    const person = vi.fn(async () => {
+      api.query.mockResolvedValue({
+        rows: [{...record, ticketFollowUp: true, participants: [{...participant, ticketChange: 'pending'}]}],
+      });
+      return record.receipt;
+    });
+    api.group.mockResolvedValue({people: []});
+    api.client.mockReturnValue({me: {query: api.query, person}});
+    vi.mocked(annualRequest).mockImplementation(async (body) =>
+      body.action === 'annual_self'
+        ? {subjectId: id}
+        : {people: [{subjectId: id, name: '合成會員', kind: 'self'}]},
+    );
+    render(directory());
+    fireEvent.click(await screen.findByText('管理我的報名'));
+    expect(await screen.findByText(bookingState === 'issued' ? '已出票' : '已交辦訂票')).toBeVisible();
+    fireEvent.click(screen.getByText('申請改為自行購票 · 合成會員'));
+    expect(screen.getByText(/不會自動退票/)).toBeVisible();
+    fireEvent.click(screen.getByText('合成會員 · 申請改為自行購票'));
+    expect(await screen.findByText(/改為自行購票待審/)).toBeVisible();
+    expect(person).toHaveBeenCalledWith(
+      {
+        eventId: event.eventId,
+        entryId,
+        person: {action: 'independent', subjectId: id, revision, agentVersion},
+      },
+      expect.any(AbortSignal),
+    );
+    expect(screen.queryByText('申請改為自行購票 · 合成會員')).toBeNull();
+    expect(vi.mocked(annualRequest).mock.calls.some(([b]) => b.action === 'annual_ticket_status')).toBe(
+      false,
+    );
+    fireEvent.click(screen.getByText('申請取消報名 · 合成會員'));
+    expect(screen.getByText(/不會自動退票/)).toBeVisible();
+  },
+);
+
+function participantFixture(
+  states: string[],
+  options: {canceled?: boolean; partial?: boolean; waiting?: boolean} = {},
+) {
+  const entryId = crypto.randomUUID();
+  const entryVersion = crypto.randomUUID();
+  const participants = states.map((state, i) => ({
+    subjectId: i ? crypto.randomUUID() : id,
+    revision: crypto.randomUUID(),
+    position: i + 1,
+    firstTime: true,
+    choice: 'independent',
+    state,
+    bookingState: i === 2 ? 'issued' : undefined,
+  }));
+  const receipt = {
+    entryId,
+    entryVersion,
+    state: options.canceled ? 'canceled' : 'confirmed',
+    mode: 'live',
+    submittedAt: new Date().toISOString(),
+  };
+  api.query.mockResolvedValue({
+    rows: [{...event, mode: 'live', phase: 'open', receipt, participants, stayEnabled: options.waiting}],
+  });
+  const person = vi.fn().mockResolvedValue(receipt);
+  const stay = vi.fn().mockResolvedValue({
+    choice: 'friends',
+    groupId: crypto.randomUUID(),
+    people: 0,
+    awaitingHost: true,
+    locked: false,
+    revision: crypto.randomUUID(),
+  });
+  api.group.mockResolvedValue({joined: false});
+  api.client.mockReturnValue({me: {query: api.query, person, stay}});
+  api.cancel.mockResolvedValue({entryId, state: 'cancel_pending'});
+  vi.mocked(annualRequest).mockImplementation(async (body) => {
+    if (body.action === 'annual_self') return {subjectId: id};
+    if (body.action !== 'annual_people') throw Error();
+    const subjects = body.subjects as string[];
+    if (options.partial && subjects.length > 1) throw Error();
+    return {
+      people: subjects.map((subjectId) => {
+        const i = participants.findIndex((p) => p.subjectId === subjectId);
+        return {subjectId, kind: i === 0 ? 'self' : i === 1 ? 'child' : 'elder', name: '合成' + i};
+      }),
+    };
+  });
+  render(directory());
+  return {entryId, entryVersion, participants, person, stay};
+}
+
+it('blocks cancellation when the fallback list lacks a pending person', async () => {
+  participantFixture(['active', 'append_pending'], {partial: true});
+  fireEvent.click(await screen.findByText('管理我的報名'));
+  await screen.findByText(/合成0/, {selector: 'h3'});
+  expect(screen.getByText('申請取消報名')).toBeDisabled();
+  fireEvent.click(screen.getByText('申請取消報名'));
+  expect(screen.queryByText('確認申請取消整筆報名')).toBeNull();
+  expect(api.cancel).not.toHaveBeenCalled();
+});
+it('names every affected person, including pending changes, before cancelling an entry', async () => {
+  const {entryId, entryVersion} = participantFixture([
+    'active',
+    'append_pending',
+    'cancel_pending',
+    'reapply_pending',
+    'canceled',
+    'rejected',
+  ]);
+  fireEvent.click(await screen.findByText('管理我的報名'));
+  await screen.findByText(/合成0/, {selector: 'h3'});
+  fireEvent.click(screen.getByText('申請取消報名'));
+  const list = screen.getByRole('list');
+  expect(list).toHaveTextContent(/合成0.*合成1.*合成2.*已出票.*合成3/);
+  expect(list).not.toHaveTextContent(/合成4|合成5/);
+  fireEvent.click(screen.getByText('確認申請取消整筆報名'));
+  expect(api.cancel).toHaveBeenCalledWith(
+    event.eventId,
+    entryId,
+    expect.objectContaining({entryVersion}),
+    expect.any(AbortSignal),
+  );
+});
+it('allows reapplication on a canceled entry for the caregiver and elder, withholding the child action', async () => {
+  const {person, participants, entryId} = participantFixture(['canceled', 'canceled', 'canceled'], {
+    canceled: true,
+  });
+  fireEvent.click(await screen.findByText('管理我的報名'));
+  expect(await screen.findByText(/請先由照顧者重新申請/)).toBeVisible();
+  expect(screen.getAllByText('重新申請')).toHaveLength(2);
+  expect(screen.queryByText('＋ 追加家屬')).toBeNull();
+  fireEvent.click(screen.getAllByText('重新申請')[0]);
+  fireEvent.click(screen.getByText('合成0 · 重新申請'));
+  expect(person).toHaveBeenCalledWith(
+    {
+      eventId: event.eventId,
+      entryId,
+      person: {action: 'reapply', subjectId: id, revision: participants[0].revision},
+    },
+    expect.any(AbortSignal),
+  );
+});
+it('shows pending host approval without invite or revoke actions', async () => {
+  const {stay} = participantFixture(['active'], {waiting: true});
+  fireEvent.click(await screen.findByText('管理我的報名'));
+  expect(await screen.findByText('待同房發起人報名核准')).toBeVisible();
+  expect(screen.queryByText('產生新邀請碼')).toBeNull();
+  expect(screen.queryByText('撤回我的邀請碼')).toBeNull();
+  expect(stay).toHaveBeenCalledOnce();
+});
+
+it.each([true, false])(
+  'prevents all writes before explicit consent, even on programmatic submit (live=%s)',
+  async (live) => {
+    const {review, submit} = start(live);
+    fireEvent.click(await screen.findByText('報名'));
+    fireEvent.click(await screen.findByLabelText('是'));
+    const button = screen.getByRole('button', {name: '確認報名'});
+    expect(button).toBeDisabled();
+    const before = vi.mocked(annualRequest).mock.calls.length;
+    fireEvent.submit(button.closest('form')!);
+    expect(vi.mocked(annualRequest).mock.calls).toHaveLength(before);
+    expect(review).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    acknowledge();
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    expect(await screen.findByText(live ? '報名已送出' : '試報已送出')).toBeVisible();
+    expect(submit.mock.calls[0][0]).not.toHaveProperty('dataUseConsent');
+    if (live) expect(vi.mocked(annualRequest).mock.calls.at(-1)![0].dataUseConsent).toBe(true);
+    else expect(annualRequest).not.toHaveBeenCalled();
+  },
+);
+const peerA = {subjectId: crypto.randomUUID(), name: '合成家人一', available: true, selected: false};
+const peerB = {subjectId: crypto.randomUUID(), name: '合成家人二', available: true, selected: false};
+const familyData = {suggestFamily: false, familyLocked: false, members: [peerA, peerB]};
+it('checks all available family members by default, keeps a manual exclusion and does not send names', async () => {
+  const stay = vi.fn().mockResolvedValue(familyData);
+  const {submit} = start(true, undefined, stay);
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByLabelText('與家人同住'));
+  expect(await screen.findByLabelText(peerA.name)).toBeChecked();
+  expect(screen.getByLabelText(peerB.name)).toBeChecked();
+  fireEvent.click(screen.getByLabelText(peerB.name));
+  fireEvent.click(screen.getByLabelText('由辦公室安排'));
+  fireEvent.click(screen.getByLabelText('與家人同住'));
+  expect(screen.getByLabelText(peerB.name)).not.toBeChecked();
+  fireEvent.click(screen.getByLabelText('否'));
+  acknowledge();
+  fireEvent.click(screen.getByText('確認報名'));
+  expect(await screen.findByText('報名已送出')).toBeVisible();
+  expect(submit.mock.calls[0][0].stay).toEqual({choice: 'family', familySubjects: [peerA.subjectId]});
+  expect(JSON.stringify(submit.mock.calls)).not.toMatch(/合成家人/);
+  expect(JSON.stringify(vi.mocked(annualRequest).mock.calls)).not.toContain(peerA.subjectId);
+});
+it('locks an invited family member, ignores a conflicting room code, and sends no new family selection', async () => {
+  history.replaceState(null, '', '#event-' + event.eventId + '/ABCDEFGH234567AB');
+  const stay = vi.fn().mockResolvedValue({
+    ...familyData,
+    suggestFamily: true,
+    familyLocked: true,
+    familyHostName: '合成發起人',
+  });
+  const {submit} = start(true, undefined, stay);
+  expect(await screen.findByText(/由合成發起人選擇全家同住/)).toBeVisible();
+  expect(screen.getByLabelText('與家人同住')).toBeChecked();
+  expect(screen.getByLabelText('由辦公室安排')).toBeDisabled();
+  expect(screen.getByLabelText('自行安排')).toBeDisabled();
+  expect(screen.queryByLabelText('同房邀請碼')).toBeNull();
+  fireEvent.click(screen.getByLabelText('否'));
+  acknowledge();
+  fireEvent.click(screen.getByText('確認報名'));
+  expect(await screen.findByText('報名已送出')).toBeVisible();
+  expect(submit.mock.calls[0][0].stay).toEqual({choice: 'family'});
+  expect(stay).toHaveBeenCalledOnce();
+});
+
+function stayEntry(mode: 'owner' | 'inherited' | 'locked' | 'personal') {
+  const entryId = crypto.randomUUID(),
+    revision = crypto.randomUUID();
+  const familyLocked = mode === 'inherited' || mode === 'locked',
+    locked = mode === 'locked';
+  const participants = [id, crypto.randomUUID(), crypto.randomUUID()].map((subjectId, i) => ({
+    subjectId,
+    position: i + 1,
+    revision: crypto.randomUUID(),
+    choice: 'independent',
+    state: 'active',
+    firstTime: false,
+    requiresCare: i === 1,
+    familyLocked,
+    stay: {choice: mode === 'personal' ? 'friends' : 'family'},
+  }));
+  const record = {
+    ...event,
+    mode: 'live',
+    phase: 'open',
+    stayEnabled: true,
+    stayLocked: locked,
+    participants,
+    receipt: {
+      entryId,
+      entryVersion: crypto.randomUUID(),
+      mode: 'live',
+      state: 'confirmed',
+      submittedAt: new Date().toISOString(),
+    },
+  };
+  const current = {
+    choice: mode === 'personal' ? 'friends' : 'family',
+    revision,
+    locked,
+    familyLocked,
+    familyHostName: familyLocked ? '合成發起人' : undefined,
+    familySubjects: [participants[1].subjectId, peerA.subjectId],
+  };
+  const stay = vi.fn(async ({stay}) => {
+    if (stay.action === 'family') return familyData;
+    if (stay.action === 'change')
+      return {
+        ...current,
+        revision: crypto.randomUUID(),
+        pending: {choice: 'family', familySubjects: stay.familySubjects},
+      };
+    return current;
+  });
+  const person = vi.fn(async () => {
+    api.query.mockResolvedValue({
+      rows: [
+        {
+          ...record,
+          participants: participants.map((p, i) =>
+            i ? p : {...p, pendingStay: {choice: 'office', affectedPositions: [1, 2]}},
+          ),
+        },
+      ],
+    });
+    return record.receipt;
+  });
+  api.group.mockResolvedValue({joined: false});
+  api.client.mockReturnValue({me: {query: api.query, stay, person}});
+  api.query.mockResolvedValue({rows: [record]});
+  vi.mocked(annualRequest).mockImplementation(async (b) =>
+    b.action === 'annual_self'
+      ? {subjectId: id}
+      : {
+          people: participants.map(({subjectId}, i) => ({
+            subjectId,
+            name: '合成' + i,
+            kind: i === 0 ? 'self' : i === 1 ? 'child' : 'elder',
+          })),
+        },
+  );
+  render(directory());
+  return {entryId, revision, participants, stay, person};
+}
+it.each(['inherited', 'locked'] as const)(
+  'never exposes individual or group changes for inherited family stays (%s)',
+  async (mode) => {
+    const {stay} = stayEntry(mode);
+    fireEvent.click(await screen.findByText('管理我的報名'));
+    expect(
+      await screen.findByText(mode === 'locked' ? /由合成發起人.*已鎖定/ : /由合成發起人.*請聯絡合成發起人/),
+    ).toBeVisible();
+    await screen.findByText(/合成0/, {selector: 'h3'});
+    expect(screen.getByLabelText('與家人同住')).toBeDisabled();
+    expect(screen.queryByText(/變更個人住宿|變更整單住宿/)).toBeNull();
+    expect(stay).toHaveBeenCalledOnce();
+  },
+);
+it('allows the family organizer to revise existing selections without excluding a dependent child', async () => {
+  const {stay, entryId, revision, participants} = stayEntry('owner');
+  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('變更整單住宿'));
+  expect(await screen.findByLabelText(peerA.name)).toBeChecked();
+  expect(screen.getByLabelText(peerB.name)).not.toBeChecked();
+  expect(screen.getByLabelText('合成1')).toBeDisabled();
+  expect(screen.getByLabelText('合成2')).not.toBeChecked();
+  expect(screen.getByText('變更住宿')).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(peerB.name));
+  fireEvent.click(screen.getByLabelText(peerA.name));
+  fireEvent.click(screen.getByText('變更住宿'));
+  expect(await screen.findByText('已更新原報名')).toBeVisible();
+  expect(stay).toHaveBeenLastCalledWith(
+    {
+      eventId: event.eventId,
+      entryId,
+      stay: {
+        revision,
+        action: 'change',
+        choice: 'family',
+        familySubjects: [participants[1].subjectId, peerB.subjectId],
+      },
+    },
+    expect.any(AbortSignal),
+  );
+});
+it('changes one caregiver and displays pending status only for that caregiver and the accompanying child', async () => {
+  const {person, entryId, participants} = stayEntry('personal');
+  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('變更個人住宿 · 合成0'));
+  expect(screen.queryByText('變更個人住宿 · 合成1')).toBeNull();
+  expect(screen.getByText('送出住宿申請 · 合成0')).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('由辦公室安排'));
+  fireEvent.click(screen.getByText('送出住宿申請 · 合成0'));
+  expect(await screen.findAllByText(/住宿變更待審/)).toHaveLength(2);
+  expect(screen.getByText('變更個人住宿 · 合成2')).toBeVisible();
+  expect(screen.queryByText('變更整單住宿')).toBeNull();
+  expect(person).toHaveBeenCalledWith(
+    {
+      eventId: event.eventId,
+      entryId,
+      person: {action: 'stay', subjectId: id, revision: participants[0].revision, choice: 'office'},
+    },
+    expect.any(AbortSignal),
+  );
+});
+
+const historyEntry = {
+  eventId: crypto.randomUUID(),
+  eventVersion: crypto.randomUUID(),
+  entryId: 'bdcdef01-4bb4-48e8-9502-d3dbe367d665',
+  entryVersion: crypto.randomUUID(),
+  state: 'confirmed',
+  endsAt: '2099-01-01T00:00:00Z',
+  labels: ['報名 12340001', '報名 12340002'],
+  subjects: [crypto.randomUUID(), crypto.randomUUID()],
+};
+const historyPage = {intakeEnabled: false, total: 1, rows: [historyEntry]};
+
+function mine() {
+  history.replaceState(null, '', '#mine');
+  return render(directory());
+}
+
+it('shows a pass for just the chosen participant, clears it on sign-out and keeps legacy settings gated', async () => {
+  api.history.mockResolvedValue(historyPage);
+  const code = crypto.randomUUID();
+  api.pass.mockResolvedValueOnce({code});
+  const {rerender} = mine();
+  fireEvent.click(await screen.findByText('報到碼 · 報名 12340002'));
+  expect(await screen.findByText(code)).toBeVisible();
+  expect(screen.getByLabelText('報到碼 · 報名 12340002').tagName).toBe('svg');
+  expect(api.pass).toHaveBeenCalledWith(
+    historyEntry.eventId,
+    {
+      entryId: historyEntry.entryId,
+      eventVersion: historyEntry.eventVersion,
+      subjectId: historyEntry.subjects[1],
+    },
+    expect.any(AbortSignal),
+  );
+  expect(screen.queryByText(/機票與提醒|同行與室友/)).toBeNull();
+  api.owner = 'offline';
+  rerender(directory());
+  expect(screen.queryByText(code)).toBeNull();
+});
+
+it('pages through ordinary entries, excludes annual windows and allows scheduled family query and leave only', async () => {
+  const general = {...historyEntry, windowKind: 'general'};
+  api.history
+    .mockResolvedValueOnce({
+      ...historyPage,
+      preferencesEnabled: true,
+      total: 6,
+      rows: [{...historyEntry, windowKind: 'annual'}],
+    })
+    .mockResolvedValueOnce({...historyPage, preferencesEnabled: true, total: 6, rows: [general]});
+  const revision = crypto.randomUUID();
+  api.group.mockResolvedValueOnce({enabled: false, joined: true, automatic: true, rows: [], revision});
+  api.group.mockResolvedValueOnce({enabled: false, joined: false, rows: [], revision: crypto.randomUUID()});
+  mine();
+  const next = await screen.findByText('下一頁');
+  expect(screen.queryByText(/BDCDEF01/)).toBeNull();
+  fireEvent.click(next);
+  fireEvent.click(await screen.findByText('同行與室友 · 報名 12340001'));
+  expect(api.history).toHaveBeenLastCalledWith({page: 2, pageSize: 5}, expect.any(AbortSignal));
+  expect(screen.queryByText(/機票與提醒/)).toBeNull();
+  fireEvent.click(await screen.findByText('退出同行群組'));
+  fireEvent.click(screen.getByText('確認退出'));
+  expect(await screen.findByText('還沒有其他同行者加入。')).toBeVisible();
+  expect(api.group).toHaveBeenLastCalledWith(
+    historyEntry.eventId,
+    expect.objectContaining({
+      subjectId: historyEntry.subjects[0],
+      action: 'leave',
+      revision,
+    }),
+    expect.any(AbortSignal),
+  );
+  expect(screen.queryByText('建立邀請')).toBeNull();
+});
+
+it('uses preference revisions for old entries and erases the active participant on permission failure', async () => {
+  const revision = crypto.randomUUID();
+  api.history.mockResolvedValue({...historyPage, preferencesEnabled: true});
+  api.preferences
+    .mockResolvedValueOnce({travel: false, reminders: false, revision})
+    .mockRejectedValueOnce({status: 403});
+  mine();
+  fireEvent.click(await screen.findByText('機票與提醒 · 報名 12340001'));
+  fireEvent.click(await screen.findByText('同意接收繳費提醒'));
+  expect(await screen.findByText('目前沒有權限，請確認登入帳號。')).toBeVisible();
+  expect(api.preferences).toHaveBeenLastCalledWith(
+    historyEntry.eventId,
+    expect.objectContaining({
+      subjectId: historyEntry.subjects[0],
+      action: 'reminders',
+      allow: true,
+      revision,
+    }),
+    expect.any(AbortSignal),
+  );
+  expect(screen.queryByText(/12340001|BDCDEF01/)).toBeNull();
+});
+
+it('shows every participant before requesting cancellation and then reloads the registration state', async () => {
+  api.history.mockResolvedValueOnce(historyPage).mockResolvedValueOnce({
+    ...historyPage,
+    rows: [{...historyEntry, state: 'cancel_pending'}],
+  });
+  api.cancel.mockResolvedValueOnce({
+    entryId: historyEntry.entryId,
+    entryVersion: crypto.randomUUID(),
+    state: 'cancel_pending',
+    full: false,
+    late: false,
+  });
+  mine();
+  fireEvent.click(await screen.findByText('申請取消'));
+  expect(screen.getByText('報名 12340002')).toBeVisible();
+  expect(api.cancel).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('送出申請'));
+  expect(await screen.findByText('取消申請待審核，原安排仍有效。')).toBeVisible();
+  expect(api.cancel).toHaveBeenCalledWith(
+    historyEntry.eventId,
+    historyEntry.entryId,
+    expect.objectContaining({
+      entryVersion: historyEntry.entryVersion,
+      eventVersion: historyEntry.eventVersion,
+      operationId: expect.any(String),
+    }),
+    expect.any(AbortSignal),
+  );
+});
+
+it('refuses mismatched labels without exposing raw participant ids', async () => {
+  api.history.mockResolvedValue({...historyPage, rows: [{...historyEntry, labels: ['報名 12340001']}]});
+  mine();
+  expect(await screen.findByText(/無法核對參加者標籤/)).toBeVisible();
+  expect(screen.queryByText(historyEntry.subjects[0])).toBeNull();
+  expect(screen.queryByText('申請取消')).toBeNull();
+});
+
+it('does not offer general actions on a known annual window when an older history response omitted the kind', async () => {
+  api.query.mockResolvedValueOnce({
+    rows: [
+      {
+        ...row,
+        eventId: historyEntry.eventId,
+        form: {ID: annualForm},
+        receipt: {
+          state: 'confirmed',
+          mode: 'live',
+          entryId: historyEntry.entryId,
+          submittedAt: '2098-01-01T00:00:00Z',
+        },
+      },
+    ],
+  });
+  api.history.mockResolvedValueOnce({...historyPage, preferencesEnabled: true});
+  mine();
+  expect(await screen.findByText('管理我的報名')).toBeVisible();
+  await vi.waitFor(() => expect(api.history).toHaveBeenCalledOnce());
+  expect(screen.queryByText(/報到碼 ·|機票與提醒|申請取消/)).toBeNull();
+});
+
+it('aborts a pending pass request on pagehide and never renders a late response', async () => {
+  api.history.mockResolvedValue(historyPage);
+  const code = crypto.randomUUID();
+  const response = Promise.withResolvers<{code: string}>();
+  api.pass.mockReturnValueOnce(response.promise);
+  mine();
+  fireEvent.click(await screen.findByText('報到碼 · 報名 12340001'));
+  const signal = api.pass.mock.calls[0][2] as AbortSignal;
+  fireEvent(window, new Event('pagehide'));
+  expect(signal.aborted).toBe(true);
+  response.resolve({code});
+  fireEvent(window, new Event('pageshow'));
+  expect(await screen.findByText('報到碼 · 報名 12340001')).toBeVisible();
+  expect(screen.queryByText(code)).toBeNull();
+});
+
+it('ignores unrequested invitation secrets from companion reads', async () => {
+  api.history.mockResolvedValue({...historyPage, preferencesEnabled: true});
+  api.group.mockResolvedValueOnce({
+    enabled: true,
+    joined: true,
+    rows: [],
+    revision: crypto.randomUUID(),
+    code: 'ABCDEF234567ABCD',
+  });
+  mine();
+  fireEvent.click(await screen.findByText('同行與室友 · 報名 12340001'));
+  expect(await screen.findByText('無法讀取報名，請檢查連線。')).toBeVisible();
+  expect(screen.queryByText('ABCDEF234567ABCD')).toBeNull();
+});
+
+it('hides ordinary history actions for a paused window even when the history response is older', async () => {
+  api.query.mockResolvedValueOnce({rows: [{...row, eventId: historyEntry.eventId, phase: 'paused', mode: 'none'}]});
+  api.history.mockResolvedValueOnce({...historyPage, rows: [{...historyEntry, windowKind: 'general'}]});
+  mine();
+  expect(await screen.findByText(getMessages('zh-Hant').registrations.noReceipts)).toBeVisible();
+  expect(screen.queryByText(/報到碼 ·|申請取消|BDCDEF01/)).toBeNull();
 });
