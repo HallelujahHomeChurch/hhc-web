@@ -10,7 +10,7 @@ import zoneStyles from './MemberVideoZone.module.css';
 import {LoaderCircle, Play} from 'lucide-react';
 import type {MemberLiveRecording, MemberRecording, MemberRecordingCard} from '@hallelujahhomechurch/hhc-web-client';
 import {HhcWebApiError} from '@hallelujahhomechurch/hhc-web-client';
-import {useAccountAuth, useAccountSignIn, useAccountIdentity, useBulletinAuthorization, useVideoAccess} from '@/components/layout/AccountControl';
+import {useAccountAuth, useAccountSignIn, useAccountIdentity, useBulletinAuthorization, useMemberAccessRetry, useVideoAccess} from '@/components/layout/AccountControl';
 import {useMediaDocument} from '@/components/layout/MediaDocument';
 import {getLocaleCookie, type Locale} from '@/i18n/locales';
 import {captureHandledError} from '@/lib/observability';
@@ -77,6 +77,7 @@ export function MemberVideoZone({locale, messages, hero, view = 'watch', recordi
   useEffect(() => { document.cookie = getLocaleCookie(locale); }, [locale]);
   const identity=useAccountIdentity();
   const access = useVideoAccess();
+  const retryAccess = useMemberAccessRetry();
   const {privateMediaReady} = useMediaDocument();
   useEffect(() => {
     if (!publicId && (auth.status === 'anonymous' || access === 'denied')) router.replace(`/${locale}`);
@@ -87,7 +88,12 @@ export function MemberVideoZone({locale, messages, hero, view = 'watch', recordi
   if (auth.status === 'anonymous' || access === 'denied') return null;
   const unavailable = auth.status === 'unavailable' || access === 'unavailable';
   if (!unavailable) return <main><div className={`${recordingId||publicId?'':'bg-[image:var(--hhc-page-gradient)]'} ${(recordingId||publicId) ? zoneStyles.watchPage : 'py-10'}`}><section className={`${zoneStyles.zone} ${(recordingId||publicId) ? zoneStyles.watch : query ? zoneStyles.search : zoneStyles.library}`}>{recordingId||publicId ? <VideoWatchSkeleton label={messages.loading}/> : <VideoListSkeleton label={messages.loading} search={Boolean(query)}/>}</section></div></main>;
-  return <main className="bg-[image:var(--hhc-page-gradient)] py-16"><section className="shell rounded-[14px] border border-panel-border bg-panel p-8 text-center text-ink" role={unavailable ? 'alert' : 'status'}>{unavailable ? messages.loadError : messages.loading}{unavailable ? <button type="button" className="ml-4 min-h-11 rounded-full border border-[var(--hhc-control-border)] px-5 font-semibold" onClick={() => window.location.reload()}>{messages.retry}</button> : null}</section></main>;
+  return <main className="bg-[image:var(--hhc-page-gradient)] py-16">
+    <section className="shell rounded-[14px] border border-panel-border bg-panel p-8 text-center text-ink" role="alert">
+      {messages.loadError}
+      <button type="button" className="ml-4 min-h-11 rounded-full border border-[var(--hhc-control-border)] px-5 font-semibold" onClick={retryAccess}>{messages.retry}</button>
+    </section>
+  </main>;
 }
 
 function AuthorizedVideoEntry(props: ZoneProps) {
