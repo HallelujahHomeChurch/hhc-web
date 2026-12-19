@@ -149,6 +149,7 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Build and push image
         env:
+          SECURE_TRANSFER_PUBLIC_JWK: ${{ vars.SECURE_TRANSFER_PUBLIC_JWK }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
@@ -161,10 +162,12 @@ jobs:
           if [[ -n "${SENTRY_AUTH_TOKEN:-}" && -n "${{ vars.SENTRY_ORG }}" && -n "${{ vars.SENTRY_PROJECT }}" ]]; then
             sentry_args+=(--secret id=sentry_auth_token,env=SENTRY_AUTH_TOKEN)
           fi
+          transfer_key="$(node scripts/transfer-public-key.mjs)"
           image_args=(--secret id=npmrc,src="$RUNNER_TEMP/npmrc" "${sentry_args[@]}" \
             --build-arg NEXT_PUBLIC_SENTRY_DSN="${{ vars.SENTRY_DSN }}" \
             --build-arg NEXT_PUBLIC_SENTRY_RELEASE="$GITHUB_SHA" \
             --build-arg NEXT_PUBLIC_MEMBER_VIDEO_NAV_ENABLED="$MEMBER_VIDEO_NAV_ENABLED" \
+            --build-arg NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK="$transfer_key" \
             --build-arg NEXT_PUBLIC_WEEKLY_READER_ENABLED="$WEEKLY_READER_ENABLED" \
             --build-arg SENTRY_ORG="${{ vars.SENTRY_ORG }}" \
             --build-arg SENTRY_PROJECT="${{ vars.SENTRY_PROJECT }}")
