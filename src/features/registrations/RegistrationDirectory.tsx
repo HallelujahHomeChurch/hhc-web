@@ -1,0 +1,129 @@
+'use client';
+
+import {useEffect, useState} from 'react';
+import {createRegistrationWindowsClient, type RegistrationWindowMember} from '@hallelujahhomechurch/operations-client';
+import {useAccountAuth, useAccountAuthorization, useAccountIdentity, useAccountSignIn} from '@/components/layout/AccountControl';
+import {SectionCard} from '@/components/ui/SectionCard';
+import type {getMessages} from '@/i18n/messages';
+import type {Locale} from '@/i18n/locales';
+import {accountSiteUrlForBrowser} from '@/lib/account-origin';
+import {publicClient} from './client';
+
+type Props = {locale: Locale; labels: ReturnType<typeof getMessages>['registrations']};
+type Event = Pick<RegistrationWindowMember,'title'|'layout'> & {member?: RegistrationWindowMember};
+const primary = 'inline-flex min-h-11 items-center justify-center rounded-full bg-primary-solid px-5 font-semibold text-primary-foreground';
+
+export function RegistrationDirectory(props: Props) {
+  const auth = useAccountAuth();
+  const owner = useAccountIdentity();
+  if (auth.status === 'unavailable') return <main className="shell space-y-4 py-12">
+    <h1 className="text-3xl font-bold">{props.labels.heading}</h1>
+    <p role="alert">{props.labels.failed}</p>
+    <button type="button" className={primary} onClick={() => window.location.reload()}>{props.labels.retry}</button>
+  </main>;
+  if (auth.status !== 'anonymous' && !owner) return <p className="shell py-12" role="status">{props.labels.loading}</p>;
+  return <Directory key={owner ?? 'guest'} {...props} member={!!owner}/>;
+}
+
+function Directory({locale, labels: t, member}: Props & {member: boolean}) {
+  const signIn = useAccountSignIn();
+  const authorization = useAccountAuthorization();
+  const [mine, setMine] = useState(false);
+  useEffect(() => {
+    const sync = () => setMine(member && window.location.hash === '#mine');
+    sync();
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, [member]);
+  function choose(value: boolean) {
+    if (value && !member) { void signIn?.(); return; }
+    setMine(value);
+    const url = new URL(window.location.href);
+    url.hash = value ? 'mine' : '';
+    window.history.replaceState(window.history.state, '', url);
+  }
+  const [events, setEvents] = useState<Event[] | 'failed'>();
+  const [revision, reload] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const {signal} = controller;
+    let timer: number | undefined;
+    const refresh = () => reload(n => n + 1);
+    const hide = () => {controller.abort(); window.clearTimeout(timer); setEvents(undefined);};
+    const visibility = () => document.hidden ? hide() : refresh();
+    async function load(): Promise<Event[]> {
+      if (member) {
+        const {me} = createRegistrationWindowsClient({baseUrl: location.origin, ...authorization,
+          fetcher: (input, init) => fetch(input, {...init, mode: 'same-origin', referrerPolicy: 'strict-origin', redirect: 'error', cache: 'no-store'})});
+        const {rows} = await me.query({}, signal);
+        return rows.map(row => ({title: row.title, layout: row.layout, member: row}));
+      }
+      const {rows} = await publicClient().list(signal).catch(error => {
+        if (error?.status === 404) return {rows: []};
+        throw error;
+      });
+      return rows.filter(r => Math.min(Date.parse(r.endsAt), Date.parse(r.visibleUntil)) > Date.now()).map(({layout}) => ({
+        title: layout.find(b => b.kind === 'heading')?.text || t.heading,
+        layout: layout.map(b => ({Kind: b.kind, Text: b.text}))
+      }));
+    }
+    if (!document.hidden) load().then(rows => {
+      if (signal.aborted) return;
+      setEvents(rows);
+      const deadlines = rows.flatMap(e => e.member ? [e.member.opensAt, e.member.closesAt] : []);
+      const wait = Math.min(60000, ...deadlines.map(v => Date.parse(v) - Date.now()).filter(v => v > 0));
+      timer = window.setTimeout(refresh, wait + 100);
+    }).catch(() => {if (!signal.aborted) setEvents('failed');});
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('pagehide', hide);
+    window.addEventListener('pageshow', refresh);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pagehide', hide);
+      window.removeEventListener('pageshow', refresh);
+    };
+  }, [authorization, member, revision, t.heading]);
+  const rows = Array.isArray(events) ? events.filter(e => !mine || e.member?.receipt) : [];
+  // The API stops accepting at closesAt. Show the final accepted second.
+  const format = (value: string, closing = false) => new Date(Date.parse(value) - (closing ? 1 : 0)).toLocaleString(locale, {dateStyle:'medium', timeStyle:closing ? 'medium' : 'short', timeZone:'Asia/Taipei', hourCycle:'h23'});
+  return <main className="shell space-y-6 py-10">
+    <h1 className="text-3xl font-bold text-ink">{t.heading}</h1>
+    <div className="flex flex-wrap gap-2">
+      {[false,true].map(value => <button type="button" key={String(value)} aria-pressed={mine === value}
+        className="min-h-11 rounded-full px-5 font-semibold aria-pressed:bg-primary-soft aria-pressed:text-primary"
+        onClick={() => choose(value)}>{value ? t.mine : t.list}</button>)}
+    </div>
+    {mine && member && <a className="inline-flex min-h-11 items-center underline" rel="noreferrer" href={accountSiteUrlForBrowser() + '/registrations#records'}>{t.records}</a>}
+    {!member && <button className={primary} onClick={() => void signIn?.()}>{t.login}</button>}
+    {!events ? <p role="status">{t.loading}</p> : events === 'failed' ? <p role="alert">{t.failed} <button className="underline" onClick={() => reload(n => n+1)}>{t.retry}</button></p>
+      : !rows.length ? member && <p role="status">{mine ? t.noReceipts : t.empty}</p> : <div className={rows.length === 1 ? '' : 'grid gap-6 md:grid-cols-2'}>
+      {rows.map(({member: row, title, layout}, i) => {
+        const receipt = row?.receipt;
+        return <SectionCard as="article" key={row?.eventId ?? i} className={'grid gap-6 p-5 [overflow-wrap:anywhere] md:p-8 ' + (rows.length === 1 ? 'lg:grid-cols-[2fr_1fr]' : '')}>
+          <div className="space-y-3">
+            <h2 className="text-2xl font-bold">{title}</h2>
+            {layout.filter(b => b.Kind === 'schedule' || b.Kind === 'location').map((b,j) => <p key={j}>{b.Text}</p>)}
+          </div>
+          <div className="space-y-3 lg:row-span-2">
+            {row ? <>
+              <strong>{receipt ? t[receipt.state] : t[row.phase]}</strong>
+              {receipt && <details key={receipt.entryId}>
+                <summary className="cursor-pointer py-3 font-semibold underline">{receipt.state === 'confirmed' ? t.receipt : t.progress}</summary>
+                <p>{t.number} · {receipt.entryId.slice(0,8).toUpperCase()}</p>
+                <p>{t.submitted} · <time dateTime={receipt.submittedAt}>{format(receipt.submittedAt)}</time></p>
+              </details>}
+              <p>{t.period}<br/>{format(row.opensAt)} – {format(row.closesAt, true)}</p>
+              {row.mode === 'trial' && <p role="status">{t.warning}</p>}
+              {(receipt || row.mode !== 'none') && <a className={primary} rel="noreferrer" href={accountSiteUrlForBrowser() + '/registrations#event-' + row.eventId}>
+                {receipt ? t.manage : row.mode === 'trial' ? t.trial : t.register}
+              </a>}
+            </> : null}
+          </div>
+          <div className="space-y-3 whitespace-pre-wrap">{layout.filter(b => b.Kind === 'paragraph').map((b,j) => <p key={j}>{b.Text}</p>)}</div>
+        </SectionCard>;
+      })}
+    </div>}
+  </main>;
+}

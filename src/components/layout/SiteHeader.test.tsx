@@ -162,7 +162,7 @@ describe('SiteHeader', () => {
     expect(screen.getAllByRole('link', {name: '文字事工'})).toHaveLength(2);
     expect(screen.getAllByRole('link', {name: '影音專區'})).toHaveLength(2);
     expect(screen.getAllByRole('link', {name: '小家'})).toHaveLength(2);
-    expect(within(screen.getByRole('navigation', {name: '選單'})).getAllByRole('link').map(link => link.textContent)).toEqual(['文字事工', '影音專區', '小家']);
+    expect(within(screen.getByRole('navigation', {name: '選單'})).getAllByRole('link').map(link => link.textContent)).toEqual(['文字事工', '影音專區', '小家', '活動報名']);
     expect(screen.queryByText('Restoring')).not.toBeInTheDocument();
     expect(screen.getByText('checking')).toBeInTheDocument();
     expect(screen.queryByText('Private bulletin')).not.toBeInTheDocument();
@@ -228,7 +228,7 @@ describe('SiteHeader', () => {
     const accountEntry = await within(screen.getByRole('banner')).findByRole('button', {name: '登入'});
     expect(accountEntry).toBeInTheDocument();
     expect(accountEntry.closest('.site-header-account')).toHaveClass('site-header-account');
-    expect(screen.getByRole('banner').firstElementChild).toHaveClass('max-[767px]:px-4');
+    expect(screen.getByRole('banner').firstElementChild).toHaveClass('max-[768px]:px-4');
     expect(brandLink).toHaveAttribute('aria-label', '首頁 · 哈利路亞家教會');
     expect(aboutLink.className).toContain('font-semibold');
     expect(aboutLink.className).not.toContain('font-extrabold');
@@ -255,7 +255,7 @@ describe('SiteHeader', () => {
     expect(within(mobileNavigation).getAllByRole('link').map((link) => link.textContent)).toEqual([
       '最新消息',
       '關於我們',
-      '預約'
+      '預約', '活動報名'
     ]);
     expect(screen.queryByRole('button', {name: '開啟選單'})).not.toBeInTheDocument();
     expect(getSession).toHaveBeenCalledOnce();
@@ -291,11 +291,11 @@ describe('SiteHeader', () => {
     render(<NextIntlClientProvider locale="zh-Hant" messages={zhHant}><SiteHeader layout={layout} locale="zh-Hant" pathname="/zh-Hant" sessionClient={client} /></NextIntlClientProvider>);
     const mobile = screen.getByRole('navigation', {name: '選單'});
     await within(mobile).findByRole('button', {name: '我的'});
-    await waitFor(() => expect(within(mobile).getAllByRole('link').map(link => link.textContent)).toEqual(['文字事工', '影音專區']));
+    await waitFor(() => expect(within(mobile).getAllByRole('link').map(link => link.textContent)).toEqual(['文字事工', '影音專區', '活動報名']));
     expect(within(mobile).queryByRole('link', {name: '最新消息'})).not.toBeInTheDocument();
     expect(within(mobile).queryByRole('link', {name: '關於我們'})).not.toBeInTheDocument();
     expect(mobile.lastElementChild).toContainElement(within(mobile).getByRole('button', {name: '我的'}));
-    expect(mobile).toHaveStyle({gridTemplateColumns: 'repeat(3, minmax(0, 1fr))'});
+    expect(mobile).toHaveStyle({gridTemplateColumns: 'repeat(4, minmax(0, 1fr))'});
     expect(within(screen.getByRole('navigation', {name: '主要導覽'})).getByRole('link', {name: '最新消息'})).toBeInTheDocument();
   });
 
@@ -397,7 +397,7 @@ describe('SiteHeader', () => {
     );
 
     const brandLink = screen.getByRole('link', {name: /哈利路亞家教會/});
-    expect(brandLink).toHaveClass('max-[767px]:min-w-0', 'max-[767px]:flex-1');
+    expect(brandLink).toHaveClass('max-[768px]:min-w-0', 'max-[768px]:flex-1');
     expect(screen.getByText('哈利路亞家教會')).toHaveClass('truncate');
     expect((await within(screen.getByRole('banner')).findByRole('button', {name: '登入'})).closest('.site-header-account')).toHaveClass('shrink-0');
   });
@@ -526,7 +526,7 @@ describe('SiteHeader', () => {
 
     await within(screen.getByRole('banner')).findByRole('button', {name: '登入'});
     expect(screen.getByRole('navigation', {name: '選單'})).toHaveStyle({
-      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))'
+      gridTemplateColumns: 'repeat(4, minmax(0, 1fr))'
     });
   });
 
@@ -544,10 +544,10 @@ describe('SiteHeader', () => {
 
     await within(screen.getByRole('banner')).findByRole('button', {name: '登入'});
     const mobileNavigation = screen.getByRole('navigation', {name: '選單'});
-    expect(within(mobileNavigation).getAllByRole('link').map(link => link.textContent)).toEqual(['預約']);
+    expect(within(mobileNavigation).getAllByRole('link').map(link => link.textContent)).toEqual(['預約', '活動報名']);
     expect(within(mobileNavigation).getByRole('button', {name: '登入'})).not.toHaveAttribute('aria-haspopup');
     expect(within(mobileNavigation).queryByRole('link', {name: '首頁'})).not.toBeInTheDocument();
-    expect(mobileNavigation).toHaveStyle({gridTemplateColumns: 'repeat(2, minmax(0, 1fr))'});
+    expect(mobileNavigation).toHaveStyle({gridTemplateColumns: 'repeat(3, minmax(0, 1fr))'});
   });
 
   it('keeps direct guest sign-in in the compact legal header', async () => {
@@ -610,10 +610,11 @@ it.each([true, false])('places delegated management before My, with no managemen
   render(<NextIntlClientProvider locale="zh-Hant" messages={zhHant}><SiteHeader layout={layout} locale="zh-Hant" pathname="/zh-Hant/organizations" sessionClient={client} /></NextIntlClientProvider>);
   const mobile = screen.getByRole('navigation', {name: '選單'});
   await within(mobile).findByRole('button', {name: '我的'});
-  await waitFor(() => expect(within(mobile).getAllByRole('link').map(link => link.textContent)).toEqual(allowed ? ['最新消息', '影音專區', '小家'] : ['最新消息', '影音專區']));
+  await waitFor(() => expect(within(mobile).getAllByRole('link').map(link => link.textContent)).toEqual(allowed ? ['最新消息', '影音專區', '小家', '活動報名'] : ['最新消息', '影音專區', '活動報名']));
   if (allowed) {
     expect(within(mobile).getByRole('link', {name: '小家'})).toHaveAttribute('href', '/zh-Hant/organizations');
-    expect(mobile.children[mobile.children.length - 2]).toHaveTextContent('小家');
+    expect(mobile.children[mobile.children.length - 3]).toHaveTextContent('小家')
+    expect(mobile.children[mobile.children.length - 2]).toHaveAttribute('href', '/zh-Hant/registrations');
     expect(within(screen.getByRole('navigation', {name: '主要導覽'})).getByRole('link', {name: '小家'})).toHaveAttribute('aria-current', 'page');
   }
   fireEvent.click(screen.getByRole('button', {name: '帳號選單'}));
