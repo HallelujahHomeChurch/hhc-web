@@ -525,7 +525,7 @@ body:has(.site-header-account .hhc-account-menu__trigger[aria-expanded="true"], 
   body:has(.site-top-chrome)::after { transition: none; }
 }
 
-@media (min-width: 768px) and (max-width: 1023px) {
+@media (min-width: 768px) and (width < 1200px) {
   .site-header-wordmark { display: none; }
   #site-navigation a { padding-inline: 4px; font-size: 14px; }
 }
