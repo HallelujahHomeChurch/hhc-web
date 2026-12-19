@@ -1,3 +1,4 @@
+import {existsSync} from 'node:fs';
 import createNextIntlPlugin from 'next-intl/plugin';
 import type {NextConfig} from 'next';
 import {HTML_LIMITED_BOT_UA_RE} from 'next/dist/shared/lib/router/utils/html-bots';
@@ -12,6 +13,11 @@ const reportOnlyCsp = getContentSecurityPolicy({
 const uploadSourceMaps = Boolean(
   process.env.SENTRY_AUTH_TOKEN && process.env.SENTRY_ORG && process.env.SENTRY_PROJECT
 );
+
+const hasTransferSdk = existsSync('node_modules/@hallelujahhomechurch/operations-client/dist/secure-transfer/index.js');
+if (!hasTransferSdk && process.env.NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK?.trim()) {
+  throw new Error('Secure transfer requires a published Operations SDK with secure-transfer support.');
+}
 
 const nextConfig: NextConfig = {
   output: 'standalone',
@@ -30,6 +36,11 @@ const nextConfig: NextConfig = {
     ]
   },
   headers: async () => [
+    {source: '/:locale/secure', headers: [
+      {key: 'Cache-Control', value: 'private, no-store'},
+      {key: 'Referrer-Policy', value: 'strict-origin'},
+      {key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive'}
+    ]},
     {source: '/registrations/:locale', headers: [
       {key: 'Cache-Control', value: 'private, no-store'},
       {key: 'Referrer-Policy', value: 'no-referrer'},

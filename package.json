@@ -19,7 +19,13 @@
       "fast-uri@3.1.7": "3.1.9",
       "eslint-plugin-react-hooks@7.1.1>zod": "4.6.6",
       "brace-expansion@1.1.18": "1.1.21",
-      "cross-spawn@7.0.6": "7.1.0"
+      "cross-spawn@7.0.6": "7.1.1",
+      "glob@13.0.6": "14.0.6",
+      "minimatch@10.2.6": "11.0.10",
+      "glob@14.0.6>minimatch": "11.0.10",
+      "semver@^6.3.1": "6.3.2",
+      "semver@^7.8.5": "7.8.6",
+      "terser@5.51.2": "5.51.3"
     }
   },
   "scripts": {
@@ -32,11 +38,11 @@
     "test:run": "node --test scripts/retain-static.node-test.mjs scripts/internal-ingress.node-test.mjs scripts/check-static-budgets.node-test.mjs scripts/verify-weekly-template-assets.node-test.mjs scripts/diagnose-dapr-port.node-test.mjs && node scripts/verify-weekly-template-assets.mjs --base-ref origin/main && vitest run"
   },
   "dependencies": {
-    "@hallelujahhomechurch/account-client": "1.0.67",
+    "@hallelujahhomechurch/account-client": "1.1.80",
     "@hallelujahhomechurch/hhc-web-client": "1.1.62",
-    "@hallelujahhomechurch/operations-client": "1.1.79",
+    "@hallelujahhomechurch/operations-client": "1.1.80",
     "@hallelujahhomechurch/preferences": "1.0.47",
-    "@hallelujahhomechurch/ui": "1.1.74",
+    "@hallelujahhomechurch/ui": "1.1.80",
     "@sentry/nextjs": "10.75.2",
     "docx": "9.12.0",
     "hls.js": "1.7.3",
@@ -68,7 +74,7 @@
     "msw": "^2.14.6",
     "tailwindcss": "4.3.2",
     "typescript": "6.0.3",
-    "vite": "8.1.6",
+    "vite": "8.1.7",
     "vitest": "5.0.5"
   }
 }
