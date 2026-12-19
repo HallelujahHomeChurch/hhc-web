@@ -86,7 +86,8 @@ function Directory({locale, labels: t, member}: Props & {member: boolean}) {
     };
   }, [authorization, member, revision, t.heading]);
   const rows = Array.isArray(events) ? events.filter(e => !mine || e.member?.receipt) : [];
-  const format = (value: string) => new Date(value).toLocaleString(locale, {dateStyle:'medium', timeStyle:'short', timeZone:'Asia/Taipei', hour12:false});
+  // The API stops accepting at closesAt. Show the final accepted second.
+  const format = (value: string, closing = false) => new Date(Date.parse(value) - (closing ? 1 : 0)).toLocaleString(locale, {dateStyle:'medium', timeStyle:closing ? 'medium' : 'short', timeZone:'Asia/Taipei', hourCycle:'h23'});
   return <main className="shell space-y-6 py-10">
     <h1 className="text-3xl font-bold text-ink">{t.heading}</h1>
     <div className="flex flex-wrap gap-2">
@@ -113,7 +114,7 @@ function Directory({locale, labels: t, member}: Props & {member: boolean}) {
                 <p>{t.number} · {receipt.entryId.slice(0,8).toUpperCase()}</p>
                 <p>{t.submitted} · <time dateTime={receipt.submittedAt}>{format(receipt.submittedAt)}</time></p>
               </details>}
-              <p>{t.period}<br/>{format(row.opensAt)} – {format(row.closesAt)}</p>
+              <p>{t.period}<br/>{format(row.opensAt)} – {format(row.closesAt, true)}</p>
               {row.mode === 'trial' && <p role="status">{t.warning}</p>}
               {(receipt || row.mode !== 'none') && <a className={primary} rel="noreferrer" href={accountSiteUrlForBrowser() + '/registrations#event-' + row.eventId}>
                 {receipt ? t.manage : row.mode === 'trial' ? t.trial : t.register}

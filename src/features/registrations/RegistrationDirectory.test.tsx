@@ -103,3 +103,9 @@ it('lands on receipts for an old account bookmark and keeps the authenticated re
     expect(await screen.findByText('開始試報')).toBeVisible();
   } finally { history.replaceState(null, '', before); }
 });
+
+it('shows the last accepted second in Taipei for an exclusive midnight cutoff', async () => {
+  api.query.mockResolvedValue({rows:[{...row, opensAt:'2026-12-20T04:00:00Z', closesAt:'2026-12-31T16:00:00Z'}]});
+  render(directory());
+  expect(await screen.findByText(/23:59:59/)).toHaveTextContent(/2026.*12.*31.*23:59:59/);
+});
