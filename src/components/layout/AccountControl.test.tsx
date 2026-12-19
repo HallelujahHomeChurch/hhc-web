@@ -205,10 +205,11 @@ describe('AccountControl', () => {
     expect(screen.queryByText('Private issue')).toBeNull();
   });
 
-  it('discards a pending sign-out before it can clear the new account’s covers', async () => {
+  it.each(['switch before cleanup', 'switch during revalidation', 'switch without focus', 'session unavailable'])(
+    'aborts a blocked sign-out before clearing covers if the owner cannot be confirmed: %s', async scenario => {
     vi.stubEnv('NEXT_PUBLIC_WEEKLY_READER_ENABLED', 'true');
     const cleanup = Promise.withResolvers<void>();
-    offline.forgetOfflineAccount.mockReturnValueOnce(cleanup.promise);
+    offline.forgetOfflineAccount.mockClear().mockReturnValueOnce(cleanup.promise);
     watchBlocked.mockImplementationOnce(listener => {listener(true); return () => {};});
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json(mediaSnapshot)));
     const client = sessionClient([]);
@@ -218,14 +219,52 @@ describe('AccountControl', () => {
     await userEvent.click(screen.getByRole('menuitem', {name: labels.signOut}));
     await screen.findByText(labels.signOutBlocked);
     await waitFor(() => expect(offline.forgetOfflineAccount).toHaveBeenCalledWith('u1'));
-    vi.mocked(client.getSession).mockResolvedValue({...otherAccount, permissions: []});
-    fireEvent(window, new Event('focus'));
-    await screen.findByText(/^u2:1:available:/);
+    const check = Promise.withResolvers<Awaited<ReturnType<AccountSessionClient['getSession']>>>();
+    vi.mocked(client.getSession).mockReturnValue(check.promise);
+    if (scenario === 'switch before cleanup' || scenario === 'switch during revalidation') {
+      fireEvent(window, new Event('focus'));
+      expect(client.getSession).toHaveBeenCalledTimes(2);
+    }
+    if (scenario === 'switch before cleanup') {
+      await act(async () => check.resolve({...otherAccount, permissions: []}));
+      await screen.findByText(/^u2:1:available:/);
+    }
     const covers = vi.spyOn(privateCoverCache, 'setAccount');
     await act(async () => cleanup.resolve());
     expect(covers).not.toHaveBeenCalledWith(null);
     expect(client.logoutAll).not.toHaveBeenCalled();
+    expect(client.getSession).toHaveBeenCalledTimes(2);
+    if (scenario === 'session unavailable') {
+      await act(async () => check.reject(new AccountSessionError(503)));
+      expect(screen.getByRole('button', {name: labels.retrySession})).toBeVisible();
+    } else if (scenario !== 'switch before cleanup') {
+      await act(async () => check.resolve({...otherAccount, permissions: []}));
+      await screen.findByText(/^u2:1:available:/);
+    }
+    expect(covers).not.toHaveBeenCalledWith(null);
+    expect(client.logoutAll).not.toHaveBeenCalled();
     expect(screen.queryByText(labels.signOutBlocked)).toBeNull();
+  });
+
+  it('waits for an account switch started during cover cleanup before sending logout', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json(mediaSnapshot)));
+    const client = sessionClient([]);
+    render(<AccountControlProvider client={client} labels={labels}><AccountControlView/><AccessState/></AccountControlProvider>);
+    await screen.findByText(/^u1:1:available:/);
+    await userEvent.click(screen.getByRole('button', {name: labels.menu}));
+    const cleanup = Promise.withResolvers<void>();
+    const covers = vi.spyOn(privateCoverCache, 'setAccount').mockReturnValueOnce(cleanup.promise);
+    await userEvent.click(screen.getByRole('menuitem', {name: labels.signOut}));
+    await waitFor(() => expect(covers).toHaveBeenCalledWith(null));
+    const check = Promise.withResolvers<Awaited<ReturnType<AccountSessionClient['getSession']>>>();
+    vi.mocked(client.getSession).mockReturnValue(check.promise);
+    fireEvent(window, new Event('focus'));
+    await act(async () => cleanup.resolve());
+    expect(client.logoutAll).not.toHaveBeenCalled();
+    await act(async () => check.resolve({...otherAccount, permissions: []}));
+    await screen.findByText(/^u2:1:available:/);
+    expect(client.getSession).toHaveBeenCalledTimes(2);
+    expect(client.logoutAll).not.toHaveBeenCalled();
   });
 
   it('defers hidden startup and restores an unavailable session when online', async () => {

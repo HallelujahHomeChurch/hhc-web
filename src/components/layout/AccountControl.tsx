@@ -237,10 +237,14 @@ export function AccountControlProvider({
   const [scopedAdminAccessFor, setScopedAdminAccessFor] = useState<AccountAuthState | null>(null);
   const [revalidatingAccessFor, setRevalidatingAccessFor] = useState<AccountAuthState | null>(null);
   const signInPending = useRef(false);
+  const sessionCheck = useRef<Promise<AccountAuthState> | null>(null);
   const retryOperationsAccess = useCallback(() => {
     setRevalidatingAccessFor(authRuntime.getSnapshot());
-    if (authRuntime.getSnapshot().status === 'checking') void authRuntime.start();
-    else void authRuntime.revalidate();
+    const check = authRuntime.getSnapshot().status === 'checking' ? authRuntime.start() : authRuntime.revalidate();
+    sessionCheck.current = check;
+    void check.finally(() => {
+      if (sessionCheck.current === check) sessionCheck.current = null;
+    });
   }, [authRuntime]);
   useEffect(() => {
     const visible = () => {
@@ -352,6 +356,7 @@ export function AccountControlProvider({
     return () => {
       document.removeEventListener('visibilitychange', start);
       logoutPending.current = null;
+      sessionCheck.current = null;
       unsubscribe();
       authRuntime.dispose();
     };
@@ -460,9 +465,18 @@ export function AccountControlProvider({
         const offline = await import('@/features/weekly-reader/offline-session');
         if (!isCurrent()) return false;
         await offline.forgetOfflineAccount(readerAccountId);
+        if (!isCurrent()) return false;
+        // The cookie may have changed while storage was blocked. Join any pending
+        // session check before clearing shared covers or starting cookie-based logout.
+        await authRuntime.revalidate();
+      } else if (sessionCheck.current) {
+        await sessionCheck.current;
       }
       if (!isCurrent()) return false;
       await privateCoverCache.setAccount(null);
+      // A focus event during IndexedDB cleanup may have started a new check.
+      // SDK signOut would discard its result, so wait before checking ownership.
+      if (sessionCheck.current) await sessionCheck.current;
       if (!isCurrent()) return false;
       // A stale shared SSO hint must not restart OAuth after an explicit sign-out.
       suppressPassiveSso.current = true;
