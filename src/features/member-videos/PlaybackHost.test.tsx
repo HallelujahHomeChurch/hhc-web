@@ -277,6 +277,14 @@ it('oneActiveBarPerRoute and miniAvoidsBothBars even with a stale first bar duri
     fireEvent(window,new Event('hhc:mobile-bar-changed'));
     const host = screen.getByRole('group',{name:'Move'});
     await waitFor(() => expect(host.style.top).toBe('589px'));
+    for (const [key, left, top] of [
+      ['ArrowLeft', 16, 589], ['ArrowUp', 16, 128],
+      ['ArrowRight', 134, 128], ['ArrowDown', 134, 589]
+    ] as const) {
+      fireEvent.keyDown(host, {key});
+      expect(host.style.left).toBe(`${left}px`);
+      expect(host.style.top).toBe(`${top}px`);
+    }
     rect.mockReturnValue(new DOMRect(0, 844, 390, 104));
     fireEvent(bottom,new Event('transitioncancel'));
     await waitFor(() => expect(host.style.top).toBe('693px'));

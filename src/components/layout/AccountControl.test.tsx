@@ -120,17 +120,28 @@ describe('AccountControl', () => {
     expect(JSON.parse(sessionStorage.getItem('hhc:oauth:www-web')!).returnTo).toBe('/video/abc?t=42');
   });
 
-  it('requires a new token when a failed session check separates two different users', async () => {
+  it('requires a new token and fresh transfer eligibility after switching users across a failed session check', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK', 'fixture');
     const client = sessionClient([]);
-    const fetcher = vi.fn().mockImplementation(async () => Response.json(mediaSnapshot));
+    const nextAccess = Promise.withResolvers<Response>();
+    const fetcher = vi.fn().mockResolvedValueOnce(Response.json(mediaSnapshot)).mockReturnValueOnce(nextAccess.promise);
     vi.stubGlobal('fetch', fetcher);
-    render(<AccountControlProvider client={client} labels={labels}><AccountControlView/><AccessState/></AccountControlProvider>);
+    render(<AccountControlProvider client={client} labels={labels}><AccountControlView locale="en"/><AccessState/></AccountControlProvider>);
     await screen.findByText(/^u1:1:available:/);
+    await userEvent.click(screen.getByRole('button', {name: labels.menu}));
+    expect(screen.getByRole('menuitem', {name: 'Secure transfer'})).toHaveAttribute('href', '/en/secure');
     vi.mocked(client.getSession).mockRejectedValueOnce(new AccountSessionError(503)).mockResolvedValue({...otherAccount, permissions: []});
+    await act(async () => { fireEvent(window, new Event('focus')); });
+    expect(screen.getByRole('button', {name: labels.retrySession})).toBeVisible();
+    expect(screen.queryByRole('menu')).toBeNull();
     fireEvent(window, new Event('focus'));
-    await act(async () => {await Promise.resolve();});
-    fireEvent(window, new Event('focus'));
+    await screen.findByText(/^u2:0:loading:/);
+    await userEvent.click(screen.getByRole('button', {name: labels.menu}));
+    expect(screen.getByRole('menu')).toBeVisible();
+    expect(screen.queryByRole('menuitem', {name: 'Secure transfer'})).toBeNull();
+    await act(async () => nextAccess.resolve(Response.json({...mediaSnapshot, churchMembership: undefined, responsibilities: []})));
     await screen.findByText(/^u2:1:available:/);
+    expect(screen.queryByRole('menuitem', {name: 'Secure transfer'})).toBeNull();
     expect(client.issueAccessToken).toHaveBeenCalledTimes(2);
   });
 
@@ -142,8 +153,8 @@ describe('AccountControl', () => {
     render(<AccountControlProvider client={client} labels={labels}><AccountControlView/><AccessState/></AccountControlProvider>);
     await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
     vi.mocked(client.getSession).mockRejectedValueOnce(new TypeError('Offline'));
-    fireEvent(window, new Event('focus'));
-    await screen.findByRole('button', {name: labels.retrySession});
+    await act(async () => { fireEvent(window, new Event('focus')); });
+    expect(screen.getByRole('button', {name: labels.retrySession})).toBeVisible();
     expect(client.getSession).toHaveBeenCalledTimes(2);
     fireEvent(window, new Event('online'));
     fireEvent(window, new Event('pageshow'));

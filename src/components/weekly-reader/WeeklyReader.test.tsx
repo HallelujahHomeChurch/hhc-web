@@ -1000,6 +1000,31 @@ describe('protected weekly reader', () => {
     await screen.findByText('Private weekly');
     expect(screen.queryByRole('textbox', {name: props.messages.noteText})).not.toBeInTheDocument();
   });
+  it('removes the open mobile note and toolbar on account change, then mounts only the new reader', async () => {
+    vi.stubGlobal('matchMedia', vi.fn(query => ({matches: query === '(width < 768px)', addEventListener: vi.fn(), removeEventListener: vi.fn()})));
+    const view = render(<WeeklyReader {...props}/>);
+    const notes = await screen.findByLabelText(props.messages.myNotes);
+    await waitFor(() => expect(notes).toBeEnabled());
+    const toolbar = view.container.querySelector('.reader-topbar.site-mobile-tab-bar');
+    expect(toolbar).toBeInTheDocument();
+    fireEvent.keyDown(view.container.querySelector('[data-sentence-id="s0"]')!, {key: 'Enter'});
+    fireEvent.click(screen.getByRole('button', {name: props.messages.addNote}));
+    const editor = await screen.findByRole('textbox', {name: props.messages.noteText});
+    fireEvent.change(editor, {target: {value: 'Account A draft'}});
+    const cloud = (await state.privateState()).state;
+    state.accountId = 'account-b';
+    state.open.mockResolvedValue({...readerFixture(), access: {...readerFixture().access, accountId: state.accountId}});
+    state.privateState.mockResolvedValue({state: {...cloud, accountId: state.accountId}});
+    view.rerender(<WeeklyReader {...props}/>);
+    expect(editor).not.toBeInTheDocument();
+    expect(toolbar).not.toBeInTheDocument();
+    const newNotes = await screen.findByLabelText(props.messages.myNotes);
+    await waitFor(() => expect(newNotes).toBeEnabled());
+    expect(view.container.querySelectorAll('.site-mobile-tab-bar')).toHaveLength(1);
+    expect(screen.queryByDisplayValue('Account A draft')).toBeNull();
+    expect(view.container.querySelector('[data-sentence-id][data-selected="true"]')).toBeNull();
+    expect(state.mutate).not.toHaveBeenCalled();
+  });
   it('noteEditorKeepsFocusOnRotate and preserves an unsaved note when resizing between the side panel and sheet', async () => {
     let resize!: (width: number) => void;
     vi.stubGlobal('ResizeObserver', class {

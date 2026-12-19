@@ -785,6 +785,25 @@ it('noWatchBottomGap resets the document inset only when the watch container tak
  expect(takeover).toMatch(/--site-bottom-inset:\s*env\(safe-area-inset-bottom/);
 });
 
+it('only takes over the shared link layout while an authorized watch is mounted', async () => {
+  const page = () => <MemberVideoZone publicId="FA0AoBO02uU" locale="en" messages={{...messages, signIn:'Sign in'}} hero={null}/>;
+  state.auth = 'anonymous'; state.access = 'denied';
+  const view = render(page());
+  expect(screen.getByRole('button', {name: 'Sign in'})).toBeVisible();
+  expect(view.container.querySelector('[data-video-watch]')).toBeNull();
+  state.auth = 'authenticated'; state.access = 'available';
+  videoApi.watch.mockResolvedValue({recordingId:'r1', view:'waiting', title:'Scheduled gathering', scheduledAt:'2026-10-10T03:00:00Z', serverNow:'2026-10-10T02:00:00Z', stateRevision:1, recording:null, live:null});
+  view.rerender(page());
+  const title = await screen.findByRole('heading', {name: 'Scheduled gathering'});
+  expect(title.closest('[data-video-watch]')).toBeVisible();
+  expect(view.container.querySelector('[data-watch-back]')).toHaveAttribute('href', '/en/member-videos');
+  state.access = 'denied';
+  view.rerender(page());
+  expect(screen.getByRole('alert')).toBeVisible();
+  expect(view.container.querySelector('[data-video-watch]')).toBeNull();
+  expect(title).not.toBeInTheDocument();
+});
+
 it('shows an unlisted scheduled watch without requesting playback',async()=>{
  state.auth='authenticated';state.access='available';
  videoApi.watch.mockResolvedValue({recordingId:'r1',view:'waiting',title:'Scheduled gathering',description:'Welcome',scheduledAt:'2026-10-10T03:00:00Z',serverNow:'2026-10-10T02:00:00Z',stateRevision:1,recording:null,live:null});

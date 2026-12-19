@@ -217,8 +217,8 @@ export function AccountControlProvider({
   const resolvedOAuth = useMemo(() => oauth ?? webOAuthConfigForBrowser(), [oauth]);
   const presentation = useMemo(() => createNavigationPresentation({key: 'hhc:navigation:www-web', allowedIds: ['account', 'admin', 'literature-ministry', 'member-videos', 'organizations']}), []);
   const navigation = useSyncExternalStore(presentation.subscribe, presentation.getSnapshot, () => emptyNavigationPresentation);
-  // account-client 1.0.67 retains the previous token across an unavailable
-  // session. Retire that instance without emitting a cross-tab sign-out.
+  // account-client 1.1.80 still retains A's token across A → unavailable → B.
+  // Retire that runtime without emitting a cross-tab sign-out.
   const [generation, setGeneration] = useState(0);
   const {authRuntime, deferStart} = useMemo(() => ({
     authRuntime: createBrowserAccountAuthRuntime({client: sessionClient, oauth: resolvedOAuth, presentation, storage: accountStorage, onEvent: recordAccountAuthEvent}),
