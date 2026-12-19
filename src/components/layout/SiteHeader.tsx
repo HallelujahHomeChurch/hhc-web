@@ -5,7 +5,7 @@ import {mobileBarRef, useScrollChrome} from './useScrollChrome';
 import Link from 'next/link';
 import {NavigationPendingIndicator} from '@/components/ui/NavigationPendingIndicator';
 import Image from 'next/image';
-import {BookOpenText, CalendarDays, Newspaper, PlaySquare, UsersRound} from 'lucide-react';
+import {BookOpenText, CalendarDays, ClipboardList, Newspaper, PlaySquare, UsersRound} from 'lucide-react';
 import {useTranslations} from 'next-intl';
 import {VideoSearchField} from '@/features/member-videos/VideoSearchField';
 import {videoPublicIdPattern} from '@/features/member-videos/share';
@@ -71,6 +71,7 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
   const mobileAccountLabel = t(isGuest ? 'account.signIn' : 'nav.my');
   const canReadBulletin = navigation.sources.operations?.ids.includes('literature-ministry') === true;
   const canWatchVideo = navigation.sources.operations?.ids.includes('member-videos') === true;
+  const registration = {key: 'registrations', label: t('nav.registrations'), href: `/${locale}/registrations`, icon: ClipboardList};
   const navItems = [
     ...layout.header.filter(({key, visible}) => visible && (key !== 'literature-ministry' || canReadBulletin)).map((item) => ({...item, icon: icons[item.key]})),
     ...(process.env.NEXT_PUBLIC_MEMBER_VIDEO_NAV_ENABLED === 'true' && canWatchVideo ? [{key: 'member-videos', label: t('nav.memberVideos'), href: `/${locale}/member-videos`, visible: true, icon: PlaySquare}] : []),
@@ -81,7 +82,7 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
     navItems.find(item => item.key === 'member-videos') ?? navItems.find(item => item.key === 'about'),
     navItems.find(item => item.key === 'organizations')
   ].filter((item): item is typeof navItems[number] => Boolean(item));
-  const accountColumn = mobileNavItems.length + (bookingUrl ? 2 : 1);
+  const accountColumn = mobileNavItems.length + (bookingUrl ? 3 : 2);
   const videoRoot = `/${locale}/member-videos`;
   const shortVideoPage = pathname.startsWith('/video/') && videoPublicIdPattern.test(pathname.slice('/video/'.length));
   const videoWatchPage = shortVideoPage || (pathname.startsWith(`${videoRoot}/`) && pathname !== `${videoRoot}/`) || ((pathname === videoRoot || pathname === `${videoRoot}/`) && Boolean(searchQuery.trim()));
@@ -110,7 +111,7 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
     window.addEventListener('resize', measure);
     void document.fonts?.ready.then(measure);
     return () => {active = false; observer?.disconnect(); window.removeEventListener('resize', measure);};
-  }, [locale, navItems.length, bookingUrl]);
+  }, [locale, navItems.length, bookingUrl, registration.label]);
 
   const bookingLabel = t('account.booking');
   const desktopNavLinkClassName = 'relative inline-flex items-center px-4 font-semibold tracking-[0.02em] after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:origin-left after:scale-x-0 after:bg-primary hover:text-primary hover:after:scale-x-100';
@@ -137,15 +138,15 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
     <>
       <div ref={chromeRef} className="site-top-chrome sticky top-0 z-10" data-mobile-hidden={!mobileChromeVisible}>
         <header data-search-open={searchOpen} data-search-replaces-nav={searchLayout.replaceNav} className="site-header border-b border-line/70 backdrop-blur-xl" data-iphone-standalone={iphoneStandalone || undefined}>
-          <div ref={rowRef} style={{'--site-search-start': `${searchLayout.start}px`, '--site-search-end': `${searchLayout.end}px`} as CSSProperties} className="site-header-row relative flex min-h-[76px] w-full items-center gap-6 px-6 max-[767px]:min-h-[68px] max-[767px]:px-4">
-            <Link ref={brandRef} href={videoWatchPage ? videoRoot : homeHref} aria-label={`${t(videoWatchPage ? 'nav.memberVideos' : 'nav.home')} · ${layout.siteName}`} className="site-header-brand relative inline-flex min-h-11 min-w-max items-center gap-2.5 max-[767px]:min-w-0 max-[767px]:flex-1">
-              <span className="grid size-10 shrink-0 place-items-center max-[767px]:size-9" aria-hidden="true">
+          <div ref={rowRef} style={{'--site-search-start': `${searchLayout.start}px`, '--site-search-end': `${searchLayout.end}px`} as CSSProperties} className="site-header-row relative flex min-h-[76px] w-full items-center gap-6 px-6 max-[768px]:min-h-[68px] max-[768px]:px-4">
+            <Link ref={brandRef} href={videoWatchPage ? videoRoot : homeHref} aria-label={`${t(videoWatchPage ? 'nav.memberVideos' : 'nav.home')} · ${layout.siteName}`} className="site-header-brand relative inline-flex min-h-11 min-w-max items-center gap-2.5 max-[768px]:min-w-0 max-[768px]:flex-1">
+              <span className="grid size-10 shrink-0 place-items-center max-[768px]:size-9" aria-hidden="true">
                 <Image src="/assets/brand/logo.png" alt="" width={40} height={40} className="h-full w-full object-contain" />
               </span>
               <span className="site-header-wordmark grid min-w-0 gap-0.5 leading-none">
-                <strong className="truncate text-[19px] font-medium tracking-[0.02em] text-[var(--hhc-brand-ui)] max-[767px]:text-[17px]">{layout.siteName}</strong>
+                <strong className="truncate text-[19px] font-medium tracking-[0.02em] text-[var(--hhc-brand-ui)] max-[768px]:text-[17px]">{layout.siteName}</strong>
                 {locale !== 'en' ? (
-                  <small className="text-[9px] font-extrabold uppercase tracking-[0.02em] text-[var(--hhc-brand-muted)] max-[767px]:text-[8px]">
+                  <small className="text-[9px] font-extrabold uppercase tracking-[0.02em] text-[var(--hhc-brand-muted)] max-[768px]:text-[8px]">
                     {layout.englishName}
                   </small>
                 ) : null}
@@ -155,7 +156,7 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
             {showNavigation ? <nav
               ref={navRef}
               id="site-navigation"
-              className="absolute left-1/2 top-0 flex h-full w-max whitespace-nowrap -translate-x-1/2 items-stretch max-[767px]:hidden"
+              className="absolute left-1/2 top-0 flex h-full w-max whitespace-nowrap -translate-x-1/2 items-stretch max-[768px]:hidden"
               aria-label={t('nav.primary')}
             >
                 {navItems.map((item) => (
@@ -170,6 +171,9 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
                     {item.href.startsWith('/')&&!item.href.startsWith('//')?<NavigationPendingIndicator/>:null}
                   </Link>
                 ))}
+                <Link href={registration.href} aria-current={isActive(registration.href) ? 'page' : undefined} className={desktopNavLinkClassName + ' aria-[current=page]:text-primary'}>
+                  {registration.label}<NavigationPendingIndicator/>
+                </Link>
                 {bookingUrl ? <a href={bookingUrl} className={desktopNavLinkClassName}>{bookingLabel}</a> : null}
             </nav> : null}
             <div className="site-header-controls ml-auto flex shrink-0 items-center gap-4">
@@ -194,10 +198,15 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
             </Link>
           );
         })}
-        {bookingUrl ? <a href={bookingUrl} style={{gridColumn: accountColumn - 1, gridRow: 1}}>
+        {bookingUrl ? <a href={bookingUrl} style={{gridColumn: accountColumn - 2, gridRow: 1}}>
           <CalendarDays aria-hidden="true" />
           <span>{bookingLabel}</span>
         </a> : null}
+        <Link href={registration.href} aria-current={isActive(registration.href) ? 'page' : undefined} data-active={isActive(registration.href) || undefined} style={{gridColumn: accountColumn - 1, gridRow: 1}}>
+          <ClipboardList aria-hidden="true" />
+          <span>{registration.label}</span>
+          <NavigationPendingIndicator/>
+        </Link>
         <div className="site-mobile-account" data-label={mobileAccountLabel} style={{gridColumn: accountColumn, gridRow: 1}}>
           <AccountControlView locale={locale} menuLabel={mobileAccountLabel} />
           <span aria-hidden="true">{mobileAccountLabel}</span>
