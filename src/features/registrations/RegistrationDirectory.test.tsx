@@ -46,10 +46,14 @@ it('shows trial consequences, filters receipts and clears rows when switching ac
 });
 
 it('keeps confirmed receipts accessible during a pause', async () => {
-  api.query.mockResolvedValue({rows:[{...row, mode:'none', phase:'paused', receipt:{state:'confirmed'}}]});
+  api.query.mockResolvedValue({rows:[{...row, mode:'none', phase:'paused', receipt:{state:'confirmed',mode:'live',entryId:'abcd1234-40cf-4aaf-96e7-5cd7b911230e',submittedAt:'2098-01-01T06:00:00Z'}}]});
   render(directory());
   fireEvent.click(screen.getByText('我的報名'));
   expect(await screen.findByText('查看回執')).toBeVisible();
+  fireEvent.click(screen.getByText('查看回執'));
+  expect(screen.getByText(/ABCD1234/)).toBeVisible();
+  expect(screen.getByText(/14:00/)).toBeVisible();
+  expect(screen.getByText('管理我的報名')).toHaveAttribute('href', expect.stringContaining('/registrations#event-' + row.eventId));
   expect(screen.queryByText('立即報名')).toBeNull();
 });
 

@@ -94,10 +94,15 @@ function Directory({locale, labels: t, member}: Props & {member: boolean}) {
           <div className="space-y-3 lg:row-span-2">
             {row ? <>
               <strong>{receipt ? t[receipt.state] : t[row.phase]}</strong>
+              {receipt && <details key={receipt.entryId}>
+                <summary className="cursor-pointer py-3 font-semibold underline">{receipt.state === 'confirmed' ? t.receipt : t.progress}</summary>
+                <p>{t.number} · {receipt.entryId.slice(0,8).toUpperCase()}</p>
+                <p>{t.submitted} · <time dateTime={receipt.submittedAt}>{format(receipt.submittedAt)}</time></p>
+              </details>}
               <p>{t.period}<br/>{format(row.opensAt)} – {format(row.closesAt)}</p>
               {row.mode === 'trial' && <p role="status">{t.warning}</p>}
               {(receipt || row.mode !== 'none') && <a className={primary} rel="noreferrer" href={accountSiteUrlForBrowser() + '/registrations#event-' + row.eventId}>
-                {receipt ? receipt.state === 'confirmed' ? t.receipt : t.progress : row.mode === 'trial' ? t.trial : t.register}
+                {receipt ? t.manage : row.mode === 'trial' ? t.trial : t.register}
               </a>}
             </> : null}
           </div>

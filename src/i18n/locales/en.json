@@ -20,7 +20,10 @@
     "progress": "View status",
     "retry": "Refresh",
     "login": "Sign in to check eligibility",
-    "period": "Registration (Taiwan time)",
+    "number": "Registration ID",
+    "submitted": "Submitted (Taiwan time)",
+    "manage": "Manage my registration",
+    "period": "Registration period (Taiwan time, end exclusive)",
 
     "title": "Events",
     "featured": "Featured events",

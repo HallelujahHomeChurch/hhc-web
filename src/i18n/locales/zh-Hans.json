@@ -20,7 +20,10 @@
     "progress": "查看进度",
     "retry": "刷新",
     "login": "登录查看报名资格",
-    "period": "报名期间（台湾时间）",
+    "number": "报名编号",
+    "submitted": "提交时间（台湾）",
+    "manage": "管理我的报名",
+    "period": "报名期间（台湾时间，不含截止时刻）",
 
     "title": "活动一览",
     "featured": "推荐活动",
