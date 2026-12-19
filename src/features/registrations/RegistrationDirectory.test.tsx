@@ -16,6 +16,7 @@ const directory = () => <RegistrationDirectory locale="zh-Hant" labels={getMessa
 const row = {title: '年會', layout: [], eventId: crypto.randomUUID(), opensAt:'2098-01-01', closesAt:'2099-01-01', mode:'trial', phase:'scheduled'};
 
 beforeEach(() => {
+  history.replaceState(null, '', location.pathname);
   vi.clearAllMocks();
   api.owner = 'a';
   api.client.mockReturnValue({me: {query: api.query}});
@@ -88,4 +89,17 @@ it('keeps registration POSTs same-origin without suppressing WebKit Origin or di
   } finally {
     request.mockRestore();
   }
+});
+
+it('lands on receipts for an old account bookmark and keeps the authenticated records route reachable', async () => {
+  const before = location.href;
+  try {
+    history.replaceState(null, '', '#mine');
+    render(directory());
+    expect(await screen.findByText('查看所有報名紀錄')).toHaveAttribute('href', expect.stringContaining('/registrations#records'));
+    expect(screen.getByText('我的報名')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByText('活動列表'));
+    expect(location.hash).toBe('');
+    expect(await screen.findByText('開始試報')).toBeVisible();
+  } finally { history.replaceState(null, '', before); }
 });

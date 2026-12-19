@@ -29,6 +29,19 @@ function Directory({locale, labels: t, member}: Props & {member: boolean}) {
   const signIn = useAccountSignIn();
   const authorization = useAccountAuthorization();
   const [mine, setMine] = useState(false);
+  useEffect(() => {
+    const sync = () => setMine(member && window.location.hash === '#mine');
+    sync();
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, [member]);
+  function choose(value: boolean) {
+    if (value && !member) { void signIn?.(); return; }
+    setMine(value);
+    const url = new URL(window.location.href);
+    url.hash = value ? 'mine' : '';
+    window.history.replaceState(window.history.state, '', url);
+  }
   const [events, setEvents] = useState<Event[] | 'failed'>();
   const [revision, reload] = useState(0);
   useEffect(() => {
@@ -79,8 +92,9 @@ function Directory({locale, labels: t, member}: Props & {member: boolean}) {
     <div className="flex flex-wrap gap-2">
       {[false,true].map(value => <button type="button" key={String(value)} aria-pressed={mine === value}
         className="min-h-11 rounded-full px-5 font-semibold aria-pressed:bg-primary-soft aria-pressed:text-primary"
-        onClick={() => value && !member ? void signIn?.() : setMine(value)}>{value ? t.mine : t.list}</button>)}
+        onClick={() => choose(value)}>{value ? t.mine : t.list}</button>)}
     </div>
+    {mine && member && <a className="inline-flex min-h-11 items-center underline" rel="noreferrer" href={accountSiteUrlForBrowser() + '/registrations#records'}>{t.records}</a>}
     {!member && <button className={primary} onClick={() => void signIn?.()}>{t.login}</button>}
     {!events ? <p role="status">{t.loading}</p> : events === 'failed' ? <p role="alert">{t.failed} <button className="underline" onClick={() => reload(n => n+1)}>{t.retry}</button></p>
       : !rows.length ? member && <p role="status">{mine ? t.noReceipts : t.empty}</p> : <div className={rows.length === 1 ? '' : 'grid gap-6 md:grid-cols-2'}>
