@@ -1,0 +1,9 @@
+import type {ProductLocale} from '@/i18n/locales';
+
+export const copy = {
+  'zh-Hant': ['選擇護照照片', '裝置辨識，送出時同步至會員資料', '正在辨識護照…', '照片已選好，請核對護照資料。', '照片已選好，未能辨識，請手動填寫。', '請選 16 MB 以內的 JPG 或 PNG，或手動填寫。', '移除照片'],
+  'zh-Hans': ['选择护照照片', '设备识别，提交时同步至会员资料', '正在识别护照…', '已选好照片，请核对护照资料。', '已选好照片，未能识别，请手动填写。', '请选择 16 MB 以内的 JPG 或 PNG，或手动填写。', '移除照片'],
+  en: ['Choose passport photo', 'Scanned on this device. Saved to your profile on submission.', 'Reading passport…', 'Photo selected. Check your passport details.', 'Photo selected. Enter the details manually as the scan failed.', 'Choose a JPG or PNG up to 16 MB or enter the details manually.', 'Remove photo'],
+  ja: ['パスポートの写真を選択', '端末で読み取り、送信時に会員情報に保存します。', '読み取り中…', '写真を選択しました。内容をご確認ください。', '写真を選択しました。読み取れないため手入力してください。', '16 MB 以下の JPG または PNG を選ぶか、手入力してください。', '写真を削除'],
+  ko: ['여권 사진 선택', '기기에서 인식하고 제출할 때 회원 정보에 저장합니다.', '여권 인식 중…', '사진을 선택했습니다. 여권 정보를 확인하세요.', '사진을 선택했지만 인식하지 못했습니다. 직접 입력하세요.', '16 MB 이하의 JPG 또는 PNG를 선택하거나 직접 입력하세요.', '사진 삭제'],
+} satisfies Record<ProductLocale, [string, string, string, string, string, string, string]>;

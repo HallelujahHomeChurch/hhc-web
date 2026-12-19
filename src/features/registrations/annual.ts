@@ -1,0 +1,287 @@
+import type {RegistrationWindowMember} from '@hallelujahhomechurch/operations-client';
+import type {useAccountAuthorization} from '@/components/layout/AccountControl';
+import {annualRequest} from './annualTransport';
+
+export const annualForm = '3d487a41-0ad0-4264-84cc-634274037b16';
+export const first = 'bedd2c71-49df-45bd-9ecf-c471d0bd5e58';
+export const flight = '0b362ae9-b152-4a93-ba38-569d04ce0dd6';
+export const office = 'b1d58d80-b1d7-4066-83e5-1f7d2d4d5500';
+export const independent = '6559dfe3-5a43-4388-8f73-c40530c110af';
+export type Auth = ReturnType<typeof useAccountAuthorization>;
+type Scope = Pick<
+  RegistrationWindowMember,
+  'eventId' | 'eventVersion' | 'programRevision' | 'surfaceRevision'
+>;
+const profileFields = ['familyName', 'givenName', 'mobile', 'gender', 'birthDate'] as const;
+export type Editable = Record<(typeof profileFields)[number], string> & {readonly email: string};
+export type Profile = {
+  subjectId: string;
+  kind: 'self' | 'child' | 'elder';
+  name: string;
+  phone?: string;
+  missingFields?: ('name' | 'gender' | 'birthday' | 'phone' | 'email')[];
+  basicVersion: string;
+  additionalVersion: string;
+  travelVersion?: string;
+};
+export const passportKeys = [
+  'passportFamilyName',
+  'passportGivenName',
+  'passportNumber',
+  'passportExpiry',
+  'nationality',
+  'issuingCountry',
+] as const;
+export type Passport = Partial<Record<(typeof passportKeys)[number], string>>;
+export type Person = {
+  profile: Profile;
+  local?: boolean;
+  guest?: Partial<Pick<Editable, 'familyName' | 'givenName' | 'birthDate' | 'gender' | 'mobile' | 'email'>>;
+  needs?: string;
+  firstTime?: string;
+  ticket: 'saved' | 'manual' | 'pending' | 'independent';
+  passport?: Passport;
+};
+export const person = (profile: Profile): Person => ({
+  profile,
+  ticket: profile.travelVersion ? 'saved' : 'pending',
+});
+export function passportIssue(key: (typeof passportKeys)[number], value?: string) {
+  if (!value || !value.trim() || value.trim() !== value) return true;
+  if (key === 'passportExpiry') {
+    const expiry = Date.parse(value + 'T00:00:00Z');
+    return !Number.isFinite(expiry) || expiry + 86400000 <= Date.now();
+  }
+  return (
+    value.length >
+    (key === 'passportNumber' ? 64 : key === 'nationality' || key === 'issuingCountry' ? 96 : 128)
+  );
+}
+export const complete = (p?: Passport) => passportKeys.every((k) => !passportIssue(k, p?.[k]));
+export const guestReady = ({local, guest, profile}: Person) =>
+  (!(local || profile.missingFields?.includes('name')) ||
+    (!!guest?.familyName?.trim() && !!guest?.givenName?.trim())) &&
+  (!(local || profile.missingFields?.includes('gender')) || !!guest?.gender) &&
+  (!(local || profile.missingFields?.includes('birthday')) || !!guest?.birthDate) &&
+  (!guest || !('mobile' in guest) || (!!guest.email?.trim() && !!guest.mobile?.trim()));
+export const validId = (v: unknown): v is string =>
+  typeof v === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v) && !/^0(-?0)*$/.test(v);
+export async function self(auth: Auth, signal: AbortSignal) {
+  const data = (await annualRequest({action: 'annual_self'}, auth, signal)) as {subjectId: string};
+  if (!validId(data?.subjectId)) throw Error();
+  return data.subjectId;
+}
+export async function profiles(row: Scope, auth: Auth, signal: AbortSignal) {
+  const subjectId = await self(auth, signal);
+  const {eventId, eventVersion, programRevision, surfaceRevision} = row;
+  const load = (household: boolean) =>
+    annualRequest(
+      {
+        action: 'annual_review',
+        subjectId,
+        eventId,
+        eventVersion,
+        programRevision,
+        surfaceRevision,
+        display: true,
+        ...(household ? {includeDependents: true} : {}),
+        fields: ['name', 'phone'],
+      },
+      auth,
+      signal,
+    );
+  let familyUnavailable = false;
+  const data = (await load(true).catch((error) => {
+    signal.throwIfAborted();
+    if (error?.status && error.status < 500) throw error;
+    familyUnavailable = true;
+    return load(false);
+  })) as {
+    editable: Editable;
+    passportSync?: {version: string | null; photoUpload?: true; photoVersion?: string};
+    values: {name: string; phone: string};
+    expiresAt: number;
+    guestEnabled?: true;
+    needsEnabled?: true;
+    dependents?: Profile[];
+  } & Pick<Profile, 'missingFields' | 'basicVersion' | 'additionalVersion' | 'travelVersion'>;
+  const {basicVersion, additionalVersion, travelVersion, values, expiresAt, editable, passportSync} = data;
+  const applicant: Profile = {
+    subjectId,
+    kind: 'self',
+    missingFields: data.missingFields,
+    name: values?.name,
+    phone: values?.phone,
+    basicVersion,
+    additionalVersion,
+    travelVersion,
+  };
+  const family = [applicant, ...(data.dependents ?? [])];
+  if (
+    (passportSync !== undefined &&
+      (!passportSync ||
+        Object.keys(passportSync).some((k) => !['version', 'photoVersion', 'photoUpload'].includes(k)) ||
+        (passportSync.photoUpload !== undefined && passportSync.photoUpload !== true) ||
+        (passportSync.photoVersion !== undefined &&
+          (!passportSync.photoUpload || !validId(passportSync.photoVersion))) ||
+        (passportSync.version !== null && !validId(passportSync.version)))) ||
+    !editable ||
+    typeof editable.email !== 'string' ||
+    !profileFields.every((field) => typeof editable[field] === 'string') ||
+    Object.keys(editable).length !== profileFields.length + 1 ||
+    (!applicant.phone && !applicant.missingFields?.length) ||
+    !Number.isFinite(expiresAt) ||
+    expiresAt * 1000 <= Date.now() ||
+    family.length > 100 ||
+    new Set(family.map((p) => p.subjectId)).size !== family.length ||
+    family.some(
+      (p, i) =>
+        !validId(p.subjectId) ||
+        (!p.missingFields?.length &&
+          (!p.name || !validId(p.basicVersion) || !validId(p.additionalVersion))) ||
+        (p.travelVersion !== undefined && !validId(p.travelVersion)) ||
+        (i > 0 && !['child', 'elder'].includes(p.kind)),
+    )
+  )
+    throw Error();
+  return {
+    family,
+    expiresAt,
+    editable,
+    passportSync,
+    familyUnavailable,
+    guestEnabled: !familyUnavailable && data.guestEnabled === true,
+    needsEnabled: data.needsEnabled === true,
+  };
+}
+
+export async function saveProfile(
+  row: Scope,
+  directory: Awaited<ReturnType<typeof profiles>>,
+  edited: Editable,
+  auth: Auth,
+  signal: AbortSignal,
+): Promise<Awaited<ReturnType<typeof profiles>>> {
+  signal.throwIfAborted();
+  const applicant = directory.family[0];
+  if (applicant?.kind !== 'self' || !validId(applicant.subjectId)) throw Error();
+  const {subjectId, basicVersion, additionalVersion} = applicant;
+  const {eventId, eventVersion, programRevision, surfaceRevision} = row;
+  // Only the five applicant fields belong to this operation. In particular,
+  // never copy read-only email, dependent profiles or document data to it.
+  const editable = {
+    familyName: edited.familyName.trim(),
+    givenName: edited.givenName.trim(),
+    mobile: edited.mobile.trim(),
+    gender: edited.gender,
+    birthDate: edited.birthDate,
+  };
+  if (profileFields.every((key) => directory.editable[key] === editable[key])) return directory;
+  if (
+    (basicVersion != null && !validId(basicVersion)) ||
+    (additionalVersion != null && !validId(additionalVersion))
+  )
+    throw Error();
+  const result = (await annualRequest(
+    {
+      action: 'annual_profile_update',
+      subjectId,
+      eventId,
+      eventVersion,
+      programRevision,
+      surfaceRevision,
+      basicVersion: basicVersion ?? null,
+      additionalVersion: additionalVersion ?? null,
+      updateProfile: true,
+      editable,
+    },
+    auth,
+    signal,
+  )) as Pick<Profile, 'subjectId' | 'basicVersion' | 'additionalVersion'>;
+  if (result?.subjectId !== subjectId || !validId(result.basicVersion) || !validId(result.additionalVersion))
+    throw Error();
+  // An acknowledged write must never be retried just because a fresh event
+  // review failed or read a newer version from another device.
+  try {
+    const fresh = await profiles(row, auth, signal);
+    const current = fresh.family[0];
+    if (
+      current.subjectId !== result.subjectId ||
+      current.basicVersion !== result.basicVersion ||
+      current.additionalVersion !== result.additionalVersion ||
+      profileFields.some((key) => fresh.editable[key] !== editable[key])
+    )
+      throw Error();
+    return fresh;
+  } catch {
+    throw Object.assign(new Error('Profile saved but could not be verified'), {saved: true});
+  }
+}
+
+export function answers(p: Person) {
+  if (!p.firstTime) throw Error();
+  const assisted = p.ticket !== 'independent';
+  const pairs = [
+    [first, p.firstTime],
+    [flight, assisted ? office : independent],
+  ];
+  // Selecting office booking supplies both conditional answers in this revision.
+  // When passport details are ready, the inline notice also asks the applicant
+  // to confirm the English name and expiry date.
+  if (assisted)
+    pairs.push(
+      [
+        'e86794ff-e38f-48db-8991-bfc3909b4ff7',
+        p.ticket === 'pending'
+          ? 'fce53fa8-e222-4c59-801f-fca601f4aaa4'
+          : p.ticket === 'saved'
+            ? '7c12965c-8e8d-4e35-aabc-e32f050ed27e'
+            : '9f6ba886-b158-40d4-a745-8063a6fa6c8f',
+      ],
+      ['eee96404-2d17-4ea0-be05-7898df7e2a78', 'aebb56d1-aff6-4e55-b6b8-cca736704391'],
+    );
+  return pairs.map(([question, value]) => ({question, values: [value]}));
+}
+export function approval({profile, ticket, passport, guest, needs}: Person) {
+  const {kind, subjectId, basicVersion, additionalVersion, travelVersion} = profile;
+  if ((ticket === 'manual' && !complete(passport)) || (ticket === 'saved' && !travelVersion)) throw Error();
+  return {
+    subjectId,
+    kind,
+    basicVersion: validId(basicVersion) ? basicVersion : null,
+    additionalVersion: validId(additionalVersion) ? additionalVersion : null,
+    ...(guest ? {guest: Object.fromEntries(Object.entries(guest).map(([k, v]) => [k, v.trim()]))} : {}),
+    ...(needs?.trim() ? {needs: needs.trim()} : {}),
+    useContact: true,
+    ...(kind !== 'self' ? {useApplicantContact: !guest?.mobile} : {}),
+    choice: ticket === 'manual' || ticket === 'saved' ? 'office' : ticket,
+    delegateToOffice: ticket !== 'independent',
+    ...(ticket === 'saved' ? {travelVersion} : ticket === 'manual' ? {passport} : {}),
+  };
+}
+
+export async function allocateGuests(row: Scope, people: Person[], auth: Auth, signal: AbortSignal) {
+  const kinds = people.filter((p) => p.local).map((p) => p.profile.kind);
+  if (!kinds.length) return people;
+  const {eventId, eventVersion, programRevision, surfaceRevision} = row;
+  const {subjects} = (await annualRequest(
+    {
+      action: 'annual_guests',
+      eventId,
+      eventVersion,
+      programRevision,
+      surfaceRevision,
+      subjectId: people[0].profile.subjectId,
+      kinds,
+    },
+    auth,
+    signal,
+  )) as {subjects: string[]};
+  if (!Array.isArray(subjects) || subjects.length !== kinds.length || !subjects.every(validId)) throw Error();
+  let i = 0;
+  const allocated = people.map((p) =>
+    p.local ? {...p, profile: {...p.profile, subjectId: subjects[i++]}} : p,
+  );
+  if (new Set(allocated.map((p) => p.profile.subjectId)).size !== people.length) throw Error();
+  return allocated;
+}

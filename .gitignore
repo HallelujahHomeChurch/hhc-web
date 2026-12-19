@@ -43,3 +43,4 @@ compose/.env.compose.local
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+/public/assets/passport-ocr-*/

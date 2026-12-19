@@ -1,94 +1,335 @@
-import {useEffect, useRef, useState} from 'react';
+import type {Locale} from '@/i18n/locales';
+import {memberClient} from './memberClient';
+import {AnnualPeople, nameScope, type ParticipantNames} from './AnnualPeople';
+import {StayRecord} from './Stay';
+import {FamilyGroup} from './FamilyGroup';
+import {AnnualRegistration} from './AnnualRegistration';
+import {annualForm} from './annual';
+import {PassportFollowUp} from './PassportFields';
+import {useAccountAuthorization} from '@/components/layout/AccountControl';
+import {useState, useEffect, useRef, useMemo} from 'react';
 import {ArrowLeft, CalendarDays, MapPin} from 'lucide-react';
-import type {createRegistrationWindowsClient, RegistrationWindowMember, RegistrationWindowReceipt} from '@hallelujahhomechurch/operations-client';
+import type {
+  createRegistrationWindowsClient,
+  RegistrationWindowMember,
+  RegistrationWindowReceipt,
+  RegistrationStayResult,
+} from '@hallelujahhomechurch/operations-client';
 import type {getMessages} from '@/i18n/messages';
 
 type Props = {
+  locale: Locale;
+  resume: number;
   row: RegistrationWindowMember;
   owner: string;
   api: ReturnType<typeof createRegistrationWindowsClient>['me'];
   labels: ReturnType<typeof getMessages>['registrations'];
   back: () => void;
   records: () => void;
+  refresh: () => void;
 };
-type Answers = Record<string,string>;
-
-function trialQuestions(row: RegistrationWindowMember, answers: Answers) {
-  if (row.mode !== 'trial' || row.form?.ID !== '3d487a41-0ad0-4264-84cc-634274037b16') return [];
-  const questions = row.form.Pages.flatMap(page => page.Questions).filter(q => q.Kind !== 'member');
-  if (questions.some(q => q.Kind !== 'single' || !q.Individual || !q.Options?.length)) return [];
-  return questions.filter(q => !q.When?.length || q.When.every(rule => answers[rule.Parent] === rule.Option));
-}
-
-export function EventRegistration({row, api, owner, labels: t, back, records}: Props) {
-  const [answers, setAnswers] = useState<Answers>({});
+export function EventRegistration({
+  locale,
+  resume,
+  row,
+  api,
+  owner,
+  labels: t,
+  back,
+  records,
+  refresh,
+}: Props) {
+  const session = useAccountAuthorization();
+  const [expired, expire] = useState(false);
+  const auth = useMemo(() => ({...session, registration: {expire: () => expire(true)}}), [session]);
   const [receipt, setReceipt] = useState<RegistrationWindowReceipt>();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const pending = useRef<AbortController | null>(null);
-  const [operationId] = useState(() => crypto.randomUUID());
-  useEffect(() => () => pending.current?.abort(), []);
-  const saved = receipt ?? row.receipt;
-  const questions = trialQuestions(row, answers);
-  const ready = questions.length > 0 && questions.every(q => !q.Required || answers[q.ID]);
-  function change(id: string, value: string) {
-    const next = {...answers, [id]: value};
-    const visible = trialQuestions(row, next);
-    setAnswers(Object.fromEntries(visible.filter(q => next[q.ID]).map(q => [q.ID, next[q.ID]])));
-  }
-  async function submit() {
-    if (!ready || pending.current || saved || row.mode !== 'trial' || error) return;
+  const [invite, setInvite] = useState(false);
+  const [append, setAppend] = useState(false);
+  const [people, setNames] = useState<ParticipantNames>();
+  const split = 'splitAuthority' in row && row.splitAuthority === true;
+  const participants = row.participants;
+  const saved = row.receipt ?? receipt;
+  const [cancelVersion, confirmCancellation] = useState<string>();
+  const scope = saved && nameScope(saved.entryId, participants ?? [], resume);
+  const bySubject = people?.scope === scope ? people?.bySubject : undefined;
+  const names = (participants ?? []).flatMap((p) => {
+    const name = bySubject?.get(p.subjectId);
+    return p.state === 'active' && name ? [name] : [];
+  });
+  const [stayStatus, setStayStatus] = useState<RegistrationStayResult>();
+  const personalPending = participants?.some((p) => p.pendingStay);
+  const stayPending = personalPending || !!stayStatus?.pending;
+  const activeParticipants = participants?.filter((p) => p.state === 'active') ?? [];
+  const household = activeParticipants
+    .filter((p) => p.position !== 1)
+    .map((p) => ({
+      subjectId: p.subjectId,
+      name: bySubject?.get(p.subjectId) ?? '',
+      required: !!p.requiresCare,
+    }));
+  const affected = (participants ?? []).filter((p) => p.state !== 'canceled' && p.state !== 'rejected');
+  // Older windows have no per-person projection. For current windows a partial
+  // Account response must never authorize a blind whole-entry cancellation.
+  const legacy = participants === undefined && !row.stayEnabled;
+  const completeList = legacy || (affected.length > 0 && affected.every((p) => bySubject?.has(p.subjectId)));
+  const cancellation =
+    saved?.entryVersion && completeList && !split && !stayPending
+      ? JSON.stringify([
+          saved.entryVersion,
+          scope,
+          affected.map((p) => [p.revision, p.bookingState, p.ticketChange]),
+        ])
+      : undefined;
+  const confirm = !!cancellation && cancellation === cancelVersion;
+  const [failed, setFailed] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  async function cancel() {
+    if (!cancellation || !saved || saved.mode !== 'live' || saved.state !== 'confirmed' || request.current)
+      return;
+    if (!confirm) {
+      confirmCancellation(cancellation);
+      return;
+    }
     const controller = new AbortController();
-    const {signal} = controller;
-    pending.current = controller;
+    request.current = controller;
     setBusy(true);
-    const {eventId, eventVersion, programRevision, surfaceRevision} = row;
-    const person = questions.filter(q => answers[q.ID]).map(q => ({question:q.ID, values:[answers[q.ID]]}));
-    const body = {eventId, eventVersion, operationId, mode:'trial' as const, subjects:[owner],
-      application:{programRevision, surfaceRevision, common:[], people:[person]}};
     try {
-      const review = await api.review(body, signal);
-      if (signal.aborted) return;
-      if (review.mode !== 'trial' || review.operationId !== operationId || review.state !== 'pending') throw Error();
-      const result = await api.submit(body, signal);
-      if (result.mode !== 'trial' || !result.entryId) throw Error();
-      if (!signal.aborted) setReceipt(result);
+      const result = await memberClient(auth).requestMyRegistrationCancellation(
+        row.eventId,
+        saved.entryId,
+        {
+          eventVersion: row.eventVersion,
+          entryVersion: saved.entryVersion,
+          operationId: crypto.randomUUID(),
+        },
+        controller.signal,
+      );
+      if (result.entryId !== saved.entryId || result.state !== 'cancel_pending') throw Error();
+      if (!controller.signal.aborted) records();
     } catch {
-      if (!signal.aborted) setError(t.checkRecords);
+      if (!controller.signal.aborted) setFailed(true);
     } finally {
-      if (!signal.aborted) setBusy(false);
-      pending.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+      request.current = null;
     }
   }
-  return <main className="shell max-w-3xl space-y-5 py-7 [overflow-wrap:anywhere]">
-    <button className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary" disabled={busy} onClick={back}>
-      <ArrowLeft size={18} aria-hidden="true"/>{t.list}
-    </button>
-    <header className="space-y-3">
-      <h1 className="text-2xl font-bold text-ink sm:text-3xl">{row.title}</h1>
-      {row.layout.filter(b => b.Kind === 'schedule' || b.Kind === 'location').map(({Kind,Text}, i) => {
-        const Icon = Kind === 'schedule' ? CalendarDays : MapPin;
-        return <p key={i} className="flex items-start gap-2 text-muted"><Icon className="mt-1 shrink-0" size={17} aria-hidden="true"/>{Text}</p>;
-      })}
-      {row.layout.some(b => b.Kind === 'paragraph') && <details>
-        <summary className="cursor-pointer py-2 font-semibold text-primary">{t.eventDetails}</summary>
-        {row.layout.filter(b => b.Kind === 'paragraph').map((b,i) => <p key={i} className="whitespace-pre-wrap py-1">{b.Text}</p>)}
-      </details>}
-    </header>
-    {(saved?.mode ?? row.mode) === 'trial' && <p className="rounded-xl bg-primary-soft px-4 py-3 text-sm">{t.trialHint}</p>}
-    {saved ? <section className="space-y-3" role="status">
-      <h2 className="text-xl font-bold">{saved.mode === 'trial' ? t.trialSent : t[saved.state]}</h2>
-      <p>{t.number} · {saved.entryId.slice(0,8).toUpperCase()}</p>
-      <button className="min-h-11 font-semibold underline" onClick={records}>{t.mine}</button>
-    </section> : error ? <div role="alert"><p>{error}</p><button className="min-h-11 underline" onClick={records}>{t.mine}</button></div> :
-    questions.length ? <form className="space-y-6 rounded-2xl border border-line bg-paper p-5 sm:p-7" onSubmit={e => {e.preventDefault(); void submit();}}>
-      {questions.map(q => <fieldset key={q.ID} disabled={busy} className="grid min-w-0 gap-2">
-        <legend className="pb-3 font-semibold">{q.Label}</legend>
-        <div className="flex flex-wrap gap-2">{q.Options?.map(o => <label key={o.ID} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-line px-4 py-2 has-checked:border-primary has-checked:bg-primary-soft">
-          <input type="radio" name={q.ID} checked={answers[q.ID] === o.ID} required={q.Required} onChange={() => change(q.ID,o.ID)}/>{o.Label}
-        </label>)}</div>
-      </fieldset>)}
-      <button type="submit" disabled={busy || !ready} className="min-h-12 w-full rounded-full bg-primary-solid px-5 font-semibold text-primary-foreground disabled:opacity-50">{busy ? t.registrationSending : t.confirmRegistration}</button>
-    </form> : <p role="status">{t.failed}</p>}
-  </main>;
+  if (expired)
+    return (
+      <main className="shell py-8">
+        <button className="underline" onClick={back}>
+          {t.list}
+        </button>
+        <p role="alert">{t.failed}</p>
+      </main>
+    );
+  return (
+    <main className="shell max-w-3xl space-y-3 py-3 sm:space-y-5 sm:py-7 [overflow-wrap:anywhere]">
+      <button
+        className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary"
+        disabled={busy}
+        onClick={back}
+      >
+        <ArrowLeft size={18} aria-hidden="true" />
+        {t.list}
+      </button>
+      <header className="space-y-1.5 text-sm sm:space-y-3 sm:text-base">
+        <h1 className="text-2xl font-bold text-ink sm:text-3xl">{row.title}</h1>
+        {row.layout
+          .filter((b) => b.Kind === 'schedule' || b.Kind === 'location')
+          .map(({Kind, Text}, i) => {
+            const Icon = Kind === 'schedule' ? CalendarDays : MapPin;
+            return (
+              <p key={i} className="flex items-start gap-2 text-muted">
+                <Icon className="mt-1 shrink-0" size={17} aria-hidden="true" />
+                {Text}
+              </p>
+            );
+          })}
+        {row.layout.some((b) => b.Kind === 'paragraph') && (
+          <details>
+            <summary className="cursor-pointer py-2 font-semibold text-primary">{t.eventDetails}</summary>
+            {row.layout
+              .filter((b) => b.Kind === 'paragraph')
+              .map((b, i) => (
+                <p key={i} className="whitespace-pre-wrap py-1">
+                  {b.Text}
+                </p>
+              ))}
+          </details>
+        )}
+      </header>
+      {(saved?.mode ?? row.mode) === 'trial' && (
+        <p className="rounded-xl bg-primary-soft px-4 py-3 text-sm">{t.trialHint}</p>
+      )}
+      {row.delegations?.map((p) => (
+        <AnnualPeople
+          locale={locale}
+          resume={resume}
+          key={p.entryId + p.subjectId + p.agentVersion}
+          row={row}
+          members={[p]}
+          entryId={p.entryId}
+          auth={auth}
+          api={api}
+          labels={t}
+          refresh={refresh}
+          delegated
+        />
+      ))}
+      {saved && !append ? (
+        <section className="space-y-3" role="status">
+          <h2 className="text-xl font-bold">
+            {saved.mode === 'trial' ? t.trialSent : saved.state === 'pending' ? t.registered : t[saved.state]}
+          </h2>
+          <p>
+            {t.number} · {saved.entryId.slice(0, 8).toUpperCase()}
+          </p>
+          <button className="min-h-11 font-semibold underline" onClick={records}>
+            {t.mine}
+          </button>
+          {saved.mode === 'live' && !!participants?.length && (
+            <>
+              <AnnualPeople
+                locale={locale}
+                key={saved.entryId}
+                resume={resume}
+                row={row}
+                members={participants}
+                stayStatus={stayStatus}
+                entryId={saved.entryId}
+                auth={auth}
+                api={api}
+                labels={t}
+                refresh={refresh}
+                onNames={setNames}
+              />
+              {row.phase === 'open' &&
+                (saved.state === 'confirmed' || saved.state === 'pending') &&
+                !stayPending &&
+                row.form && (
+                  <button className="min-h-11 underline" onClick={() => setAppend(true)}>
+                    ＋ {t.party.append}
+                  </button>
+                )}
+            </>
+          )}
+          {saved.mode === 'live' &&
+            (saved.state === 'confirmed' || saved.state === 'pending') &&
+            row.stayEnabled &&
+            !split &&
+            !!participants?.length && (
+              <StayRecord
+                key={[resume, saved.entryVersion, row.stayLocked].join('/')}
+                onStatus={setStayStatus}
+                invite={invite}
+                invited={setInvite}
+                eventId={row.eventId}
+                entryId={saved.entryId}
+                names={names}
+                household={household}
+                refresh={refresh}
+                blocked={!!personalPending || names.length !== activeParticipants.length || !!row.stayLocked}
+                api={api}
+                labels={t}
+              />
+            )}
+          {saved.mode === 'live' && !split && saved.state === 'confirmed' && (
+            <FamilyGroup
+              key={resume}
+              eventId={row.eventId}
+              eventVersion={row.eventVersion}
+              entryId={saved.entryId}
+              auth={auth}
+              labels={t}
+            />
+          )}
+          {saved.mode === 'live' && !participants?.length && row.ticketFollowUp && (
+            <PassportFollowUp
+              locale={locale}
+              resume={resume}
+              eventId={row.eventId}
+              entryId={saved.entryId}
+              auth={auth}
+              labels={t}
+            />
+          )}
+          {saved.mode === 'live' &&
+            !participants?.length &&
+            row.dependentTicketSubjects?.map((id) => (
+              <PassportFollowUp
+                locale={locale}
+                key={id}
+                resume={resume}
+                dependent={id}
+                eventId={row.eventId}
+                entryId={saved.entryId}
+                auth={auth}
+                labels={t}
+              />
+            ))}
+          {saved.mode === 'live' &&
+            !split &&
+            saved.state === 'confirmed' &&
+            (failed ? (
+              <p role="alert">{t.checkRecords}</p>
+            ) : (
+              <>
+                {confirm && !legacy && (
+                  <div>
+                    <p>
+                      {affected.length} {t.party.count} · {t.party.follow}
+                    </p>
+                    <ul>
+                      {affected.map((p) => (
+                        <li key={p.subjectId}>
+                          {bySubject?.get(p.subjectId)}
+                          {p.state === 'append_pending' && ' · ' + t.pending}
+                          {(p.state === 'cancel_pending' || p.state === 'reapply_pending') &&
+                            ' · ' + t.party[p.state]}
+                          {p.bookingState && ' · ' + t.party[p.bookingState]}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="min-h-11 underline"
+                  disabled={busy || !cancellation}
+                  onClick={() => void cancel()}
+                >
+                  {confirm ? t.confirmCancel : t.requestCancel}
+                </button>
+              </>
+            ))}
+        </section>
+      ) : row.form?.ID === annualForm ? (
+        <AnnualRegistration
+          key={row.mode + (append ? saved?.entryId : '')}
+          append={append ? saved?.entryId : undefined}
+          locale={locale}
+          row={row}
+          resume={resume}
+          owner={owner}
+          auth={auth}
+          api={api}
+          labels={t}
+          done={(value, create) => {
+            setInvite(!!create);
+
+            setReceipt(value);
+            setAppend(false);
+            refresh();
+          }}
+          records={records}
+          busy={busy}
+          setBusy={setBusy}
+        />
+      ) : row.delegations?.length ? null : (
+        <p role="status">{t.failed}</p>
+      )}
+    </main>
+  );
 }
