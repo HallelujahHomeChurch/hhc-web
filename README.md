@@ -599,8 +599,4 @@ The avatar entry requires a current Operations church membership. The server
 checks eligibility separately. Only the issued transfer ID may be used for
 status checks after an uncertain submission. Closing this page loses that ID.
 
-Before rollout, install the published Operations SDK with the secure-transfer
-subpath and the UI package with the optional secureTransfer menu destination.
-The disabled adapter and temporary TypeScript path are for this draft with
-older dependencies. Remove them after upgrading. Enabling without SDK support
-fails the build. Never use a local package link for a release.
+Use the published Operations SDK and UI package pinned to 1.1.80. Never use a local package link for a release.

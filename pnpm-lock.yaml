@@ -28,20 +28,20 @@ importers:
   .:
     dependencies:
       '@hallelujahhomechurch/account-client':
-        specifier: 1.0.67
-        version: 1.0.67
+        specifier: 1.1.80
+        version: 1.1.80
       '@hallelujahhomechurch/hhc-web-client':
         specifier: 1.1.62
         version: 1.1.62
       '@hallelujahhomechurch/operations-client':
-        specifier: 1.1.79
-        version: 1.1.79
+        specifier: 1.1.80
+        version: 1.1.80
       '@hallelujahhomechurch/preferences':
         specifier: 1.0.47
         version: 1.0.47
       '@hallelujahhomechurch/ui':
-        specifier: 1.1.74
-        version: 1.1.74(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+        specifier: 1.1.80
+        version: 1.1.80(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@sentry/nextjs':
         specifier: 10.75.2
         version: 10.75.2(@opentelemetry/core@2.12.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.9.1))(next@16.4.6(@babel/core@7.29.7)(@opentelemetry/api@1.9.1)(@types/node@24.13.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react@19.2.7)(webpack@5.111.0)
@@ -343,23 +343,20 @@ packages:
   '@formatjs/intl-localematcher@0.8.13':
     resolution: {integrity: sha512-kHEAFOkeJSPNi7c5PaKaRjxcBrJwzzt81ifUu+8uve1EDW/VJl83KsxmqgqNZLzcFEhSliZGvx3+pk/RH0IOmg==}
 
-  '@hallelujahhomechurch/account-client@1.0.67':
-    resolution: {integrity: sha512-PzCF5mc0EDvmi8J3rP0Oy76sdQR3lX9gb7DIqZkYngHV/gCZmViM1AZIhnf0Nnzmym8c9K13aajlOwXOAsjVIQ==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/account-client/1.0.67/b6e8e917a387a1f7e4b2a4f24304a6999e9fa20c}
-
-  '@hallelujahhomechurch/account-client@1.1.79':
-    resolution: {integrity: sha512-l6Fmucpg+5U8qtUyGe/s+Rc8q1FNJlYpqYuEl96AeotVK2Hf81cX8z8MxP3nFRVaGHLheVYqxdEN28kNNkIpbA==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/account-client/1.1.79/ce70d2d2b50eb804f31db46c5f09d18ebead0960}
+  '@hallelujahhomechurch/account-client@1.1.80':
+    resolution: {integrity: sha512-mlW0KJpXZSIQlsaJ/3+Z6ApbXn5ZgAmNQpBbONRB5RR3ZLyFTrw4+ZE/xfoYFMLGgAtKdgvtMnMHBHEnPkexkA==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/account-client/1.1.80/c6cc9e487ebf2fd3a4e78d472e6476872311062d}
 
   '@hallelujahhomechurch/hhc-web-client@1.1.62':
     resolution: {integrity: sha512-Z0lXEHrQvJDCrNmChIkQbyp8buLIbc3Dff/X6sl2aqGly1o+Jn/C9acDoMx/LC7GHmXhJUlzGus0nTU7jG8HtA==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/hhc-web-client/1.1.62/ceb0b8d38fb77e4947c92eb733119354d3ffe2ba}
 
-  '@hallelujahhomechurch/operations-client@1.1.79':
-    resolution: {integrity: sha512-jY0VcaQJdk6I0ALmTwTq+gvpzYuCTi2752yzmUG0xgqX4/Xh6CnfyKPHabL3geixihqUg7yoM+GB3vwGjTWRLQ==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/operations-client/1.1.79/bf97e64aeee7f203299827903ff23ba84943c42b}
+  '@hallelujahhomechurch/operations-client@1.1.80':
+    resolution: {integrity: sha512-hm0Z2Q8UVhUcPbOjz7AVLNFSL6zDhU664SSyqeN4vbOe+kV9sjLo7yepX5loyE+vCXZTfu0bPQ3GMeAmu+MJBg==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/operations-client/1.1.80/bb1c0bc0d073e6c096563b55ab8779f03d24fadd}
 
   '@hallelujahhomechurch/preferences@1.0.47':
     resolution: {integrity: sha512-J2Pa5+gk3A3ww/O5nNj9/UAIpmS1eJod47ixeP32fPUOob1sXw9OLks/hPxhrGUryGzpUc78WECQP2CRe5LL+g==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/preferences/1.0.47/69a13e5cf0cca0c51738180b194a1cbfb5d59884}
 
-  '@hallelujahhomechurch/ui@1.1.74':
-    resolution: {integrity: sha512-ZaG1Wg+9yS3scRKi6Im9C4lxgg8OyWmmn5lHCTF9TIk1yacBcglSMb1x0bTTm+/bUsefzJzH9qkLrkg6jNOGCA==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/ui/1.1.74/a5c3f7aaa1f7ad2f1914c505d54f0d27610f529a}
+  '@hallelujahhomechurch/ui@1.1.80':
+    resolution: {integrity: sha512-3yKGtNmWfNCi45tY2040/whNoRjQEWflJ4lK6lY/UT6+b0pHo2exE4yGVsmoJEHnVzEQoeFMg3Qd86vfOFLjxA==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/ui/1.1.80/8e71c6bcf7645468c2d4a7d514b23e8639ed876b}
     peerDependencies:
       react: ^19.0.0
       react-dom: ^19.0.0
@@ -2695,6 +2692,9 @@ packages:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
     hasBin: true
 
+  jose@6.3.1:
+    resolution: {integrity: sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==}
+
   js-tokens@4.0.0:
     resolution: {integrity: sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==}
 
@@ -4200,22 +4200,21 @@ snapshots:
     dependencies:
       '@formatjs/fast-memoize': 3.1.7
 
-  '@hallelujahhomechurch/account-client@1.0.67': {}
-
-  '@hallelujahhomechurch/account-client@1.1.79': {}
+  '@hallelujahhomechurch/account-client@1.1.80': {}
 
   '@hallelujahhomechurch/hhc-web-client@1.1.62':
     dependencies:
       openapi-fetch: 0.15.2
 
-  '@hallelujahhomechurch/operations-client@1.1.79':
+  '@hallelujahhomechurch/operations-client@1.1.80':
     dependencies:
-      '@hallelujahhomechurch/account-client': 1.1.79
+      '@hallelujahhomechurch/account-client': 1.1.80
+      jose: 6.3.1
       openapi-fetch: 0.15.2
 
   '@hallelujahhomechurch/preferences@1.0.47': {}
 
-  '@hallelujahhomechurch/ui@1.1.74(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
+  '@hallelujahhomechurch/ui@1.1.80(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
     dependencies:
       '@internationalized/date': 3.12.3
       hls.js: 1.7.3
@@ -6540,6 +6539,8 @@ snapshots:
       supports-color: 8.1.1
 
   jiti@2.7.0: {}
+
+  jose@6.3.1: {}
 
   js-tokens@4.0.0: {}
 

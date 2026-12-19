@@ -19,7 +19,6 @@
       }
     ],
     "paths": {
-      "@hallelujahhomechurch/operations-client/secure-*": ["./node_modules/@hallelujahhomechurch/operations-client/dist/secure-*/index", "./src/features/secure-transfer/disabled"],
       "@/*": ["./src/*"]
     }
   },

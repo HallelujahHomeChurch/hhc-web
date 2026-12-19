@@ -38,11 +38,11 @@
     "test:run": "node --test scripts/retain-static.node-test.mjs scripts/internal-ingress.node-test.mjs scripts/check-static-budgets.node-test.mjs scripts/verify-weekly-template-assets.node-test.mjs scripts/diagnose-dapr-port.node-test.mjs && node scripts/verify-weekly-template-assets.mjs --base-ref origin/main && vitest run"
   },
   "dependencies": {
-    "@hallelujahhomechurch/account-client": "1.0.67",
+    "@hallelujahhomechurch/account-client": "1.1.80",
     "@hallelujahhomechurch/hhc-web-client": "1.1.62",
-    "@hallelujahhomechurch/operations-client": "1.1.79",
+    "@hallelujahhomechurch/operations-client": "1.1.80",
     "@hallelujahhomechurch/preferences": "1.0.47",
-    "@hallelujahhomechurch/ui": "1.1.74",
+    "@hallelujahhomechurch/ui": "1.1.80",
     "@sentry/nextjs": "10.75.2",
     "docx": "9.12.0",
     "hls.js": "1.7.3",

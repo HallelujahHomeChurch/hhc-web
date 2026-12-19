@@ -551,3 +551,15 @@ it('uses a page-provided bulletin loading fallback without mounting private chil
  expect(screen.queryByText('Private issue')).not.toBeInTheDocument();
  expect(view.container.querySelectorAll('main')).toHaveLength(1);
 });
+
+it.each(['operations:secure-transfer:receive', 'operations:registrations:assigned', '*'])(
+  'preserves the admin console entry for %s without granting new permissions',
+  async permission => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json({
+      ...managedAccessSnapshot, responsibilities: [], orgRoles: []
+    })));
+    render(<AccountControl client={sessionClient([permission])} labels={labels} />);
+    await userEvent.click(await screen.findByRole('button', {name: labels.menu}));
+    expect(await screen.findByRole('menuitem', {name: labels.adminManagement})).toBeVisible();
+  }
+);
