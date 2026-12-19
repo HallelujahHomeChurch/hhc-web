@@ -132,3 +132,16 @@ describe('SiteFooter', () => {
     expect(screen.getByRole('group', {name: '社群'})).toBeInTheDocument();
   });
 });
+
+it('only offers an automatic prompt on the actual homepage, not the locale 404 fallback', async () => {
+  const push = await import('./WebPushControl');
+  const renderPush = vi.spyOn(push, 'WebPushControl').mockReturnValue(null);
+  const footer = (home: boolean) => <NextIntlClientProvider locale="zh-Hant" messages={zhHant}>
+    <SiteFooter layout={layout} locale="zh-Hant" pathname="/zh-Hant" home={home}/>
+  </NextIntlClientProvider>;
+  const view = render(footer(false));
+  expect(renderPush.mock.lastCall?.[0].autoPrompt).toBe(false);
+  view.rerender(footer(true));
+  expect(renderPush.mock.lastCall?.[0].autoPrompt).toBe(true);
+  renderPush.mockRestore();
+});

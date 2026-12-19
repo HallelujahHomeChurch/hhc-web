@@ -3,7 +3,7 @@ import {retryInterruptedRead} from '@/lib/retry-interrupted-read';
 
 
 import {useEffect, useId, useRef, useState} from 'react';
-import {ProgressBar, Toast} from '@hallelujahhomechurch/ui';
+import {ProgressBar} from '@hallelujahhomechurch/ui';
 import type {WeeklyBulletinApi} from '@/features/weekly/api';
 import type {WeeklyBulletin} from '@/features/weekly/types';
 import {useAccountIdentity} from '@/components/layout/AccountControl';
@@ -153,7 +153,7 @@ function DownloadButtonWorkflow({
       replacementUsed.current = true;
       const next = {idempotencyKey: crypto.randomUUID()};
       clearPollTimer();
-      localStorage.setItem(storageKey, JSON.stringify(next));
+      storeAttempt(storageKey, next);
       void runAttempt(next);
       return;
     }
@@ -164,7 +164,12 @@ function DownloadButtonWorkflow({
   }
 
   function clearAttempt() {
-    localStorage.removeItem(storageKey);
+    try {
+      localStorage.removeItem(storageKey);
+    } catch {
+      // In some browsers removal alone is blocked. Invalidate any stale job.
+      storeAttempt(storageKey, null);
+    }
     attempt.current = null;
     clearPollTimer();
   }
@@ -187,7 +192,7 @@ function DownloadButtonWorkflow({
       const next = {...persisted, jobId: job.id};
       request.signal.throwIfAborted();
       attempt.current = next;
-      localStorage.setItem(storageKey, JSON.stringify(next));
+      storeAttempt(storageKey, next);
       polling.current = request;
       await handleJob(job, request);
     } catch (error) {
@@ -200,8 +205,8 @@ function DownloadButtonWorkflow({
   function startDownload() {
     if (preparing) return;
     replacementUsed.current = false;
-    const persisted = readAttempt(storageKey) ?? {idempotencyKey: crypto.randomUUID()};
-    localStorage.setItem(storageKey, JSON.stringify(persisted));
+    const persisted = attempt.current ?? readAttempt(storageKey) ?? {idempotencyKey: crypto.randomUUID()};
+    storeAttempt(storageKey, persisted);
     void runAttempt(persisted);
   }
 
@@ -210,24 +215,35 @@ function DownloadButtonWorkflow({
   const progressLabel = preparingLabel.replace('{progress}', String(Math.round(progress)));
 
   const noticeId = useId();
+  const feedbackId = useId();
+  const description = [notice && noticeId, (readyDownload || failed) && feedbackId].filter(Boolean).join(' ') || undefined;
   const action = readyDownload ? (
-      <a href={readyDownload.url} download={readyDownload.filename} target="_blank" rel="noopener" aria-label={ariaLabel} aria-describedby={notice ? noticeId : undefined} className={classes}>{content}</a>
+      <a href={readyDownload.url} download={readyDownload.filename} target="_blank" rel="noopener" aria-label={ariaLabel} aria-describedby={description} className={classes}>{content}</a>
     ) : (
-      <button type="button" aria-label={ariaLabel} aria-describedby={notice ? noticeId : undefined} aria-busy={preparing} disabled={preparing} className={classes} onClick={startDownload}>{content}</button>
+      <button type="button" aria-label={ariaLabel} aria-describedby={description} aria-busy={preparing} disabled={preparing} className={classes} onClick={startDownload}>{content}</button>
     );
-  return <>
-    {notice ? (
-      <div className="grid max-w-44 justify-items-center gap-1 text-center">
-        {action}
-        <span id={noticeId} className="text-xs leading-relaxed text-muted">{notice}</span>
-      </div>
-    ) : action}
-    {preparing || readyDownload || failed ? <div className="hhc-toast-region fixed bottom-4 right-4 z-50 max-w-[min(24rem,calc(100vw-2rem))]">
-      {preparing ? <Toast><div className="grid gap-2"><ProgressBar value={progress} aria-label={progressLabel} size="sm"><ProgressBar.Track><ProgressBar.Fill /></ProgressBar.Track></ProgressBar><span>{progressLabel}</span></div></Toast> : null}
-      {readyDownload ? <Toast>{readyLabel}</Toast> : null}
-      {failed ? <Toast tone="danger">{errorLabel}</Toast> : null}
-    </div> : null}
-  </>;
+  return (
+    <div className={`grid min-w-0 gap-1 text-center ${notice ? 'max-w-44 justify-items-center' : ''}`}>
+      {action}
+      {notice ? <span id={noticeId} className="text-xs leading-relaxed text-muted">{notice}</span> : null}
+      {preparing ? (
+        <div className="grid w-full min-w-0 gap-1 text-sm text-muted">
+          <ProgressBar value={progress} aria-label={progressLabel} size="sm"><ProgressBar.Track><ProgressBar.Fill /></ProgressBar.Track></ProgressBar>
+          <span aria-hidden="true">{progressLabel}</span>
+        </div>
+      ) : null}
+      {readyDownload ? <span id={feedbackId} role="status" className="text-sm text-ink">{readyLabel}</span> : null}
+      {failed ? <span id={feedbackId} role="alert" className="text-sm text-[var(--hhc-danger)]">{errorLabel}</span> : null}
+    </div>
+  );
+}
+
+function storeAttempt(key: string, value: PersistedDownloadAttempt | null) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Keep the in-flight attempt in this button when persistence is unavailable.
+  }
 }
 
 function readAttempt(key: string): PersistedDownloadAttempt | null {

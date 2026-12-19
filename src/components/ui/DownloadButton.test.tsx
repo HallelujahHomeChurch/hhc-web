@@ -14,6 +14,58 @@ const bulletin = {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); captureHandledError.mockClear(); localStorage.clear(); });
 
 describe('DownloadButton', () => {
+  it('keeps simultaneous ready and failed downloads at their respective actions', async () => {
+    vi.stubGlobal('Blob', Blob);
+    vi.stubGlobal('matchMedia', () => ({matches: true}));
+    const workflow = {
+      createDownloadJob: vi.fn()
+        .mockResolvedValueOnce({id: 'a', operationProgress: {status: 'ready', percent: 100}})
+        .mockResolvedValueOnce({id: 'b', operationProgress: {status: 'failed', percent: 10}}),
+      getDownloadJob: vi.fn(), downloadPreparedBulletin: vi.fn().mockResolvedValue(new Response('pdf'))
+    };
+    const {container} = render(<>
+      <DownloadButton bulletin={bulletin} workflow={workflow} label="繁中" readyLabel="請再次點開" notice="下載說明" />
+      <DownloadButton bulletin={{...bulletin, locale: 'en'}} workflow={workflow} label="English" errorLabel="無法下載" />
+    </>);
+    fireEvent.click(screen.getByRole('button', {name: '繁中'}));
+    fireEvent.click(screen.getByRole('button', {name: 'English'}));
+    expect(await screen.findByRole('link', {name: '繁中'})).toHaveAccessibleDescription('下載說明 請再次點開');
+    expect(screen.getByRole('button', {name: 'English'})).toHaveAccessibleDescription('無法下載');
+    expect(screen.getByRole('alert')).toHaveTextContent('無法下載');
+    expect(container.querySelector('.hhc-toast-region')).toBeNull();
+  });
+
+  it.each(['setItem', 'removeItem'] as const)('completes a single download when %s is blocked', async method => {
+    vi.spyOn(Storage.prototype, method).mockImplementation(() => { throw new Error('blocked'); });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:weekly');
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const workflow = {
+      createDownloadJob: vi.fn().mockResolvedValue({id: 'job', operationProgress: {status: 'ready', percent: 100}}),
+      getDownloadJob: vi.fn(), downloadPreparedBulletin: vi.fn().mockResolvedValue(new Response('pdf'))
+    };
+    const view = render(<DownloadButton bulletin={bulletin} workflow={workflow} label="下載週報" />);
+    fireEvent.click(screen.getByRole('button', {name: '下載週報'}));
+    await act(async () => {});
+    expect(click).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button')).toBeEnabled();
+    view.unmount();
+    render(<DownloadButton bulletin={bulletin} workflow={workflow} label="下載週報" />);
+    expect(workflow.getDownloadJob).not.toHaveBeenCalled();
+    expect(workflow.createDownloadJob).toHaveBeenCalledOnce();
+  });
+
+  it('continues a transient failure with the same key even without storage', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
+    const workflow = {createDownloadJob: vi.fn().mockRejectedValue(new Error('offline')), getDownloadJob: vi.fn(), downloadPreparedBulletin: vi.fn()};
+    render(<DownloadButton bulletin={bulletin} workflow={workflow} label="下載週報" />);
+    for (let i = 0; i < 2; ++i) {
+      fireEvent.click(screen.getByRole('button'));
+      await act(async () => {});
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+    }
+    expect(workflow.createDownloadJob.mock.calls[1][1]).toBe(workflow.createDownloadJob.mock.calls[0][1]);
+  });
+
   it('keeps the PWA file readable after opening and retrying, then releases it on unmount', async () => {
     vi.stubGlobal('Blob', Blob);
     vi.stubGlobal('matchMedia', () => ({matches: true}));

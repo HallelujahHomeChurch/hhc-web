@@ -45,6 +45,8 @@ export function AnalyticsBoundary({
   const controller = useRef<ReturnType<
     typeof createAnalyticsController
   > | null>(null);
+  const summary = useRef<HTMLElement>(null);
+  const restoreFocus = useRef(false);
   const [started, setStarted] = useState(false);
   const [choice, setChoice] = useState<AnalyticsChoice>('unknown');
   useLayoutEffect(() => {
@@ -106,7 +108,13 @@ export function AnalyticsBoundary({
       document.removeEventListener('visibilitychange', visible);
     };
   }, [enabled, markAnalyticsStarted]);
+  useLayoutEffect(() => {
+    if (!restoreFocus.current) return;
+    restoreFocus.current = false;
+    summary.current?.focus();
+  }, [choice]);
   function choose(next: Exclude<AnalyticsChoice, 'unknown'>) {
+    restoreFocus.current = choice === 'unknown';
     document.cookie = getAnalyticsChoiceCookie(next);
     setChoice(next);
     controller.current?.sync(route);
@@ -126,7 +134,7 @@ export function AnalyticsBoundary({
           key={choice === 'unknown' ? 'unknown' : 'chosen'}
           open={choice === 'unknown' ? true : undefined}
         >
-          <summary>{copy.title}</summary>
+          <summary ref={summary}>{copy.title}</summary>
           <p>{copy.description}</p>
           <button type="button" onClick={() => choose('granted')}>
             {copy.allow}

@@ -205,7 +205,7 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
 
       <div>
         <div className="mb-5 flex items-end justify-between gap-4 max-[620px]:grid">
-          <h3 ref={title} tabIndex={-1} className="scroll-mt-24 text-2xl font-semibold text-ink">{target ? formatIssueNumber(locale, target.issueNumber) ?? messages.latestLabel : messages.allIssuesTitle}</h3>
+          <h3 ref={title} tabIndex={-1} className="text-2xl font-semibold text-ink">{target ? formatIssueNumber(locale, target.issueNumber) ?? messages.latestLabel : messages.allIssuesTitle}</h3>
           {target ? <Button href={getPageHref(locale, series, 1, entryMode)} variant="outline">{messages.allIssuesTitle}</Button> : <p className="text-sm font-semibold text-muted">{messages.paginationNote}</p>}
         </div>
         {!target ? <WeeklyFilters key={`${year}:${issue}`} filters={filters} years={archive?.availableYears} messages={messages} onApply={value => navigate(1, value)}/> : null}

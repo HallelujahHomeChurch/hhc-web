@@ -1,7 +1,7 @@
 'use client';
 
 import {Select} from '@hallelujahhomechurch/ui';
-import {useRef, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {getLocaleCookie, localeMetadata, type Locale} from '@/i18n/locales';
 import {replaceLocale} from '@/i18n/navigation';
 
@@ -16,6 +16,17 @@ export function LanguageSwitcher({label, locale, pathname, navigate = (href) => 
   const navigationStarted = useRef(false);
   const [selectedLocale, setSelectedLocale] = useState(locale);
   const [isNavigating, setNavigating] = useState(false);
+
+  useEffect(() => {
+    const restore = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      navigationStarted.current = false;
+      setSelectedLocale(locale);
+      setNavigating(false);
+    };
+    window.addEventListener('pageshow', restore);
+    return () => window.removeEventListener('pageshow', restore);
+  }, [locale]);
 
   return (
     <div className="flex items-center" aria-busy={isNavigating}>

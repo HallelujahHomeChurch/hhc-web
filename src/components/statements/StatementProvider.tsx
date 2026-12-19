@@ -7,13 +7,13 @@ import {useAccountAuth, useBulletinAuthorization} from '@/components/layout/Acco
 import type {Locale} from '@/i18n/locales';
 import {isStatementSuppressedPath, statementIsActive} from '@/features/statements/visibility';
 import {StatementDialog, type StatementLabels} from './StatementDialog';
+import {whenPromptIdle} from '@/components/layout/prompt-idle';
 import {captureHandledError} from '@/lib/observability';
 
 // Document lifetime survives SPA route and locale-layout remounts, but not reloads.
 const prompted = new Set<string>();
 const Context = createContext<{statement: PublicContentItem | null; labels: StatementLabels} | null>(null);
 export const useStatement = () => useContext(Context);
-const isTyping = () => document.activeElement instanceof HTMLElement && (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) || document.activeElement.isContentEditable);
 
 export function StatementProvider({children, locale, labels}: {children: ReactNode; locale: Locale; labels: StatementLabels}) {
   const auth = useAccountAuth();
@@ -26,7 +26,7 @@ export function StatementProvider({children, locale, labels}: {children: ReactNo
   const [preference, setPreference] = useState<{key: string; hidden: boolean} | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [errorKey, setErrorKey] = useState<string | null>(null);
-  const scope = useRef<{controller: AbortController; client: ReturnType<typeof createHhcWebClient>; subject: string | null; key?: string | null} | null>(null);
+  const scope = useRef<{controller: AbortController; client: ReturnType<typeof createHhcWebClient>; subject: string | null; key?: string | null; refreshing: boolean} | null>(null);
   const [reevaluate, setReevaluate] = useState(0);
   const offset = useRef(0);
   useEffect(() => {
@@ -35,18 +35,27 @@ export function StatementProvider({children, locale, labels}: {children: ReactNo
     const baseUrl = `${window.location.origin}/api`;
     const publicClient = createHhcWebClient({baseUrl, getAccessToken: () => null});
     const client = createHhcWebClient({baseUrl, ...authorization});
-    scope.current = {controller, client, subject, key: scope.current?.subject === subject ? scope.current.key : null};
-    let pending = false;
+    const current = {controller, client, subject, refreshing: false, key: scope.current?.subject === subject ? scope.current.key : null};
+    scope.current = current;
+    let refreshDue = false;
     let boundaryTimer: ReturnType<typeof setTimeout> | undefined;
     async function refresh() {
-      if (pending || controller.signal.aborted) return;
-      pending = true;
+      if (current.refreshing || controller.signal.aborted) return;
+      current.refreshing = true;
       try {
         const result = await publicClient.getActiveStatement(locale, controller.signal);
         if (controller.signal.aborted) return;
         offset.current = Date.parse(result.serverNow) - Date.now();
-        setActive({...result, statement: result.statement && statementIsActive(result.statement, Date.parse(result.serverNow)) ? result.statement : null});
-        const item = result.statement;
+        const item = result.statement && statementIsActive(result.statement, Date.parse(result.serverNow)) ? result.statement : null;
+        setActive({...result, statement: item});
+        // The publication boundary must still apply while the account preference is loading.
+        clearTimeout(boundaryTimer);
+        const boundary = result.nextChangeAt ?? item?.popupEndsAt;
+        if (boundary) boundaryTimer = setTimeout(() => {
+          setActive(null);
+          if (current.refreshing) refreshDue = true;
+          else void refresh();
+        }, Math.min(2_147_483_647, Math.max(0, Date.parse(boundary) - Date.parse(result.serverNow))));
         if (subject && item) {
           const ref = {statementId: item.id, publishedVersion: item.publishedVersion ?? 0};
           const key = `${subject}:${statementRefKey(ref)}`;
@@ -60,17 +69,18 @@ export function StatementProvider({children, locale, labels}: {children: ReactNo
             }
           }
         }
-        clearTimeout(boundaryTimer);
-        if (result.nextChangeAt) boundaryTimer = setTimeout(() => {
-          setActive(null);
-          void refresh();
-        }, Math.min(2_147_483_647, Math.max(0, Date.parse(result.nextChangeAt) - Date.parse(result.serverNow))));
       } catch (error) {
         if (!controller.signal.aborted) {
           captureHandledError(error, {operation: 'statement.active', tags: {locale}});
           setActive(null);
         }
-      } finally {pending = false;}
+      } finally {
+        current.refreshing = false;
+        if (refreshDue) {
+          refreshDue = false;
+          void refresh();
+        }
+      }
     }
     const visibleRefresh = () => {if (document.visibilityState === 'visible') void refresh();};
     const recheck = () => setReevaluate((value) => value + 1);
@@ -80,14 +90,12 @@ export function StatementProvider({children, locale, labels}: {children: ReactNo
     window.addEventListener('focus', visibleRefresh);
     document.addEventListener('visibilitychange', visibleRefresh);
     window.addEventListener('storage', recheck);
-    document.addEventListener('focusout', recheck);
     return () => {
       controller.abort(); clearInterval(interval); clearTimeout(boundaryTimer);
       window.removeEventListener('online', visibleRefresh);
       window.removeEventListener('focus', visibleRefresh);
       document.removeEventListener('visibilitychange', visibleRefresh);
       window.removeEventListener('storage', recheck);
-      document.removeEventListener('focusout', recheck);
     };
   }, [locale, statementsSuppressed, subject, authorization]);
   const statement = statementsSuppressed ? null : active?.statement ?? null;
@@ -101,7 +109,15 @@ export function StatementProvider({children, locale, labels}: {children: ReactNo
     const articlePath = (value?: string | null) => value?.replace(/^\/[^/]+/, '').replace(/\/$/, '');
     if (articlePath(pathname) === articlePath(statement.href)) {prompted.add(key); setOpenKey(null); return;}
     if (subject === 'anonymous' && ref && readAnonymousStatementDismissal(ref)) {setOpenKey(null); return;}
-    if (!prompted.has(key) && !isTyping()) {prompted.add(key); setOpenKey(key);}
+    if (prompted.has(key)) return;
+    return whenPromptIdle(() => {
+      const current = scope.current;
+      if (!current || current.refreshing || current.controller.signal.aborted || current.subject !== subject || current.key !== key) return;
+      if (!statementIsActive(statement, Date.now() + offset.current)) return;
+      if (subject === 'anonymous' && ref && readAnonymousStatementDismissal(ref)) return;
+      prompted.add(key);
+      setOpenKey(key);
+    });
   }, [statement, key, preference, pathname, reevaluate, subject, ref]);
   /* eslint-enable react-hooks/set-state-in-effect */
   async function close(hide: boolean) {
