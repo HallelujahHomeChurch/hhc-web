@@ -37,11 +37,11 @@ describe('locales', () => {
 
   it('pins exact HHC frontend integration artifacts (registry resolution remains a release gate)', () => {
     expect(Object.fromEntries(Object.entries(packageJson.dependencies).filter(([name]) => name.startsWith('@hallelujahhomechurch/')))).toEqual({
-      '@hallelujahhomechurch/account-client': '1.0.67',
+      '@hallelujahhomechurch/account-client': '1.1.80',
       '@hallelujahhomechurch/hhc-web-client': '1.1.62',
-      '@hallelujahhomechurch/operations-client': '1.1.79',
+      '@hallelujahhomechurch/operations-client': '1.1.80',
       '@hallelujahhomechurch/preferences': '1.0.47',
-      '@hallelujahhomechurch/ui': '1.1.74'
+      '@hallelujahhomechurch/ui': '1.1.80'
     });
   });
 

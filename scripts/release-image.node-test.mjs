@@ -314,3 +314,22 @@ test('release pins serving and prior distinct website digests, ignoring failed r
   assert.notEqual(select([record('other.example/site:latest', 1, 100)]).status, 0);
   assert.notEqual(select([]).status, 0);
 });
+
+test('transfer build takes only an explicit public P-256 point', async () => {
+  const {generateKeyPairSync} = await import('node:crypto');
+  const {spawnSync} = await import('node:child_process');
+  const {publicKey} = generateKeyPairSync('ec', {namedCurve: 'prime256v1'});
+  const point = publicKey.export({format: 'jwk'});
+  const run = input => spawnSync(process.execPath, ['scripts/transfer-public-key.mjs'], {
+    encoding: 'utf8', env: {SECURE_TRANSFER_PUBLIC_JWK: input}
+  });
+  assert.equal(run('').stdout, '');
+  assert.deepEqual(JSON.parse(run(JSON.stringify(point)).stdout), point);
+  for (const bad of ['{', {...point, d: 'forbidden'}, {...point, crv: 'P-384'}, {...point, x: 'invalid'}]) {
+    const result = run(typeof bad === 'string' ? bad : JSON.stringify(bad));
+    assert.notEqual(result.status, 0);
+    assert.equal(result.stdout, '');
+    assert.doesNotMatch(result.stderr, /forbidden/);
+  }
+  assert.ok(job('prepare_image').includes('--build-arg NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK="$transfer_key"'));
+});
