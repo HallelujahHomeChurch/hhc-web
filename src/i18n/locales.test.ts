@@ -41,7 +41,7 @@ describe('locales', () => {
       '@hallelujahhomechurch/hhc-web-client': '1.1.62',
       '@hallelujahhomechurch/operations-client': '1.1.70',
       '@hallelujahhomechurch/preferences': '1.0.47',
-      '@hallelujahhomechurch/ui': '1.1.66'
+      '@hallelujahhomechurch/ui': '1.1.74'
     });
   });
 
