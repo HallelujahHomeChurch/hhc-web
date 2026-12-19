@@ -1,4 +1,4 @@
-import {act, fireEvent, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {useEffect} from 'react';
 import {beforeEach, expect, it, vi} from 'vitest';
 import {PlaybackProvider, usePersistentPlayback} from './PlaybackProvider';
@@ -152,8 +152,21 @@ it('shows the source list only for an explicit library snapshot and keeps media 
  expect(screen.getByLabelText('Current recording')).toBe(video);
  screen.getByRole('link',{name:'Second'}).focus();
  const collapse=screen.getByRole('button',{name:'Collapse video list'});
+ fireEvent.keyDown(screen.getByRole('link',{name:'Second'}),{key:'Escape'});
+ expect(document.activeElement).toBe(collapse);
+ expect(screen.queryByRole('navigation',{name:'Video list'})).toBeNull();
+ fireEvent.click(toggle);
+ screen.getByRole('link',{name:'Second'}).focus();
  fireEvent.click(collapse);
  expect(document.activeElement).toBe(collapse);
+ fireEvent.click(toggle);
+ screen.getByRole('link',{name:'Second'}).focus();
+ try {
+  vi.stubGlobal('innerWidth', 390);
+  fireEvent(window, new Event('resize'));
+  await waitFor(() => expect(screen.getByRole('group',{name:'Move'})).toHaveFocus());
+  expect(toggle).toHaveAttribute('aria-expanded','false');
+ } finally { vi.unstubAllGlobals(); }
  expect(screen.queryByRole('navigation',{name:'Video list'})).toBeNull();
  expect(screen.getByLabelText('Current recording')).toBe(video);
 });
@@ -163,19 +176,42 @@ it('does not offer a source arrow for direct watch entries',()=>{
  expect(screen.queryByRole('button',{name:'Expand video list'})).toBeNull();
 });
 
-it('clears private source context on account change and rejects old account callbacks',async()=>{
- let controls!:ReturnType<typeof usePersistentPlayback>;
- function Probe(){const value=usePersistentPlayback();useEffect(()=>{controls=value;},[value]);return null;}
- const view=render(<PlaybackProvider locale="en" labels={labels}><Probe/></PlaybackProvider>);
- const old=controls;
- await act(async()=>{old?.captureSource({sourceHref:'/videos',items:[{id:'a',href:'/video/A',title:'Private source A'}]},'/video/A');old?.start({key:'a',href:'/video/A',title:'Private source A',player});});
- account.identity='other';view.rerender(<PlaybackProvider locale="en" labels={labels}><Probe/></PlaybackProvider>);
- account.identity='member';view.rerender(<PlaybackProvider locale="en" labels={labels}><Probe/></PlaybackProvider>);
- await act(async()=>{old?.captureSource({sourceHref:'/videos',items:[{id:'a',href:'/video/A',title:'Private source A'}]},'/video/A');old?.start({key:'a',href:'/video/A',title:'Private source A',player});});
- expect(screen.queryByLabelText('Current recording')).toBeNull();
- expect(screen.queryByText('Private source A')).toBeNull();
+it.each(['switch', 'revocation', 'logout'])('clears playing media and source context after %s and rejects old callbacks on return', async reason => {
+  let controls!: ReturnType<typeof usePersistentPlayback>;
+  function Probe() {
+    const value = usePersistentPlayback();
+    useEffect(() => {controls = value;}, [value]);
+    return null;
+  }
+  const page = () => <PlaybackProvider locale="en" labels={labels}><Probe/></PlaybackProvider>;
+  const view = render(page());
+  const old = controls!;
+  const play = () => {
+    old.captureSource({sourceHref: '/videos', items: [{id: 'a', href: '/video/A', title: 'Private source A'}]}, '/video/A');
+    old.start({key: 'a', href: '/video/A', title: 'Private source A', player});
+    old.markStarted('a');
+  };
+  act(play);
+  const video = screen.getByLabelText('Current recording');
+  fireEvent.click(screen.getByRole('button', {name: 'Expand video list'}));
+  const source = screen.getByRole('navigation', {name: 'Video list'});
+  expect(source).toHaveTextContent('Private source A');
+  if (reason === 'switch') account.identity = 'other';
+  else {
+    account.access = 'denied';
+    if (reason === 'logout') account.status = 'anonymous';
+  }
+  view.rerender(page());
+  expect(video).not.toBeInTheDocument();
+  expect(source).not.toBeInTheDocument();
+  expect(document.querySelector('[data-presentation="mini"]')).toBeNull();
+  account.identity = 'member'; account.access = 'available'; account.status = 'authenticated';
+  view.rerender(page());
+  act(play);
+  expect(controls?.activeKey).toBeUndefined();
+  expect(screen.queryByLabelText('Current recording')).toBeNull();
+  expect(screen.queryByText('Private source A')).toBeNull();
 });
-
 
 it('gives a returning account a new local-progress store rather than reviving its old writer',()=>{
  const stores:Array<NonNullable<ReturnType<typeof usePersistentPlayback>>['cardProgress']>=[];

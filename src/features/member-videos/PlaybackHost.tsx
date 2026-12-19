@@ -4,7 +4,7 @@ import {useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode} fr
 import {createPortal} from 'react-dom';
 import {mobileBarChanged} from '@/components/layout/useScrollChrome';
 import styles from './mini-player.module.css';
-import {miniRect, pullRect, readMiniArea, releaseDockEdge, type DockEdge, type MediaRect, type MiniArea} from './mini-geometry';
+import {miniChrome, miniRect, pullRect, readMiniArea, releaseDockEdge, type DockEdge, type MediaRect, type MiniArea} from './mini-geometry';
 
 // The route ref signals before React removes its slot. Move the connected
 // portal home in the same commit so playing media never leaves the document.
@@ -24,11 +24,12 @@ function moveOutlet(outlet: HTMLElement, destination: HTMLElement) {
   }
 }
 
-export function PlaybackHost({watchSlot, children, dockLabels, onClose, moveLabel, resizeLabel, minimizeOffset = 0, tracking = minimizeOffset !== 0, onSettled, onPullCancel, sessionKey, onCompactChange}: {
+export function PlaybackHost({watchSlot, children, dockLabels, onClose, onCollapseSource, moveLabel, resizeLabel, minimizeOffset = 0, tracking = minimizeOffset !== 0, onSettled, onPullCancel, sessionKey, onCompactChange}: {
   watchSlot: HTMLElement | null;
   children: ReactNode;
   dockLabels?: {hide: string; show: string};
   onClose?: () => void;
+  onCollapseSource?: () => void;
   moveLabel?: string;
   resizeLabel?: string;
   minimizeOffset?: number;
@@ -233,13 +234,18 @@ export function PlaybackHost({watchSlot, children, dockLabels, onClose, moveLabe
   useLayoutEffect(() => {
     if (watchSlot || !onClose) return;
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !document.fullscreenElement &&
-        !hostRef.current?.querySelector('[data-fullscreen]:not([data-fullscreen="inline"])') &&
-        !document.querySelector('[aria-modal="true"], dialog[open]')) onClose();
+      if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || event.isComposing) return;
+      const host = hostRef.current;
+      // Other controls own their key, even if their menu has just unmounted.
+      const target = event.target === window || event.target === document ? document.activeElement : event.target;
+      if (target instanceof Node && target !== document.body && target !== handle.current && !host?.contains(target)) return;
+      if (document.fullscreenElement || host?.querySelector('[data-fullscreen]:not([data-fullscreen="inline"])') ||
+        document.querySelector('[aria-modal="true"], dialog[open], .hhc-account-menu__popover, [data-search-open="true"], [role="menu"]:not([hidden])')) return;
+      (onCollapseSource ?? onClose)();
     };
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
-  }, [watchSlot, onClose]);
+  }, [watchSlot, onClose, onCollapseSource]);
 
   useLayoutEffect(() => {
     const host = hostRef.current;
@@ -263,6 +269,14 @@ export function PlaybackHost({watchSlot, children, dockLabels, onClose, moveLabe
       if (drag.current && dockLabels && reason !== 'viewport' && !watchSlot && lastSession.current === sessionKey) return;
       area.current ??= readMiniArea();
       const bounds = area.current, compact = bounds.right - bounds.left < 736;
+      if (!watchSlot && host.dataset.compact !== String(compact)) {
+        const focused = document.activeElement;
+        if (compact && focused && host.contains(focused) && focused.closest('[data-mini-caption],[data-mini-source],[data-mini-resize]')) {
+          host.focus({preventScroll: true});
+        }
+        if (!compact && focused === handle.current && docked) restoreFocus.current = true;
+        if (!compact && focused && host.contains(focused) && focused.closest('[data-mini-stow]')) host.focus({preventScroll: true});
+      }
       host.dataset.compact = String(compact);
       onCompactChange?.(compact);
       const end = miniBounds(bounds, width ?? (compact ? 240 : 400), left, top);
@@ -340,7 +354,7 @@ export function PlaybackHost({watchSlot, children, dockLabels, onClose, moveLabe
         let reason: 'viewport' | 'slot' = 'slot';
         if (viewportChanged) {
           bindNavigation();
-          const next = readMiniArea(), previous = area.current;
+          const next = readMiniArea(bars), previous = area.current;
           if (!previous || Object.keys(next).some(key=>next[key as keyof MiniArea] !== previous[key as keyof MiniArea])) reason = 'viewport';
           area.current = next;
           if (reason === 'viewport' && drag.current) {cancelAnimationFrame(dragFrame.current); if(hostRef.current)hostRef.current.style.transform=''; drag.current = null; setOffset({x:0,y:0});}
@@ -351,24 +365,28 @@ export function PlaybackHost({watchSlot, children, dockLabels, onClose, moveLabe
     };
     queue(true);
     const viewport = () => queue(true), measure = () => queue(false);
-    let nav: Element | null = null;
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(entries=>queue(entries.some(entry=>entry.target===nav)));
+    let bars: HTMLElement[] = [];
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(entries => queue(entries.some(entry => entry.target !== watchSlot)));
     if (watchSlot) observer?.observe(watchSlot);
     const mutation = new MutationObserver(viewport);
+    const events = ['transitionrun','transitionend','transitioncancel','focusin','focusout'];
     function detachNavigation() {
-      if (nav) observer?.unobserve(nav);
       mutation.disconnect();
-      for (const name of ['transitionend','focusin','focusout']) nav?.removeEventListener(name, viewport);
+      for (const bar of bars) {
+        observer?.unobserve(bar);
+        for (const name of events) bar.removeEventListener(name, viewport);
+      }
     }
     function bindNavigation() {
-      const current = document.querySelector('.site-mobile-tab-bar');
-      if (current === nav) return;
+      const current = miniChrome();
+      if (current.length === bars.length && current.every((bar, i) => bar === bars[i])) return;
       detachNavigation();
-      nav = current;
-      if (!nav) return;
-      observer?.observe(nav);
-      mutation.observe(nav, {attributes:true, attributeFilter:['style','class','data-mobile-hidden']});
-      for (const name of ['transitionend','focusin','focusout']) nav.addEventListener(name, viewport);
+      bars = current;
+      for (const bar of bars) {
+        observer?.observe(bar);
+        mutation.observe(bar, {attributes:true, attributeFilter:['style','class','data-mobile-hidden','data-iphone-standalone','hidden']});
+        for (const name of events) bar.addEventListener(name, viewport);
+      }
     }
     bindNavigation();
     window.addEventListener(mobileBarChanged, viewport);
@@ -397,7 +415,7 @@ export function PlaybackHost({watchSlot, children, dockLabels, onClose, moveLabe
     }}
     style={{transform: !watchSlot && (offset.x || offset.y) ? `translate(${offset.x}px, ${offset.y}px)` : undefined}}>
     {children}
-    {dockLabels && !watchSlot && <button type="button" className={styles.stow} aria-label={dockLabels.hide}
+    {dockLabels && !watchSlot && <button type="button" className={styles.stow} data-mini-stow aria-label={dockLabels.hide}
       onClick={() => {const host=hostRef.current;if(host)changeDock(left?'left':'right',host.getBoundingClientRect());}}>{left?'‹':'›'}</button>}
     {!watchSlot && resizeLabel && <button type="button" data-mini-resize className={styles.resize} aria-label={resizeLabel}
       onKeyDown={event => {

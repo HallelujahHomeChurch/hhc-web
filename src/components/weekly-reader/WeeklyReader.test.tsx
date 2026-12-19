@@ -45,7 +45,7 @@ function selectText(element: Element, start?: number, end?: number, finish = tru
 vi.mock('@/features/weekly-reader/api', async original => ({...await original<typeof import('@/features/weekly-reader/api')>(), createReaderApi: () => ({open: state.open, renew: state.renew, current: state.current, privateState: state.privateState, mutate: state.mutate})}));
 const props = {locale: 'en' as const, issueNumber: 1739, series: 'general' as const, contentLocale: 'zh-Hant' as const, messages: getMessages('en').weeklyReader};
 it.each(['close', 'cancel'])('preserves the mobile passage selection when an empty note is dismissed with %s', async method => {
-  vi.stubGlobal('matchMedia', vi.fn(query => ({matches: query === '(max-width: 767px)', addEventListener: vi.fn(), removeEventListener: vi.fn()})));
+  vi.stubGlobal('matchMedia', vi.fn(query => ({matches: query === '(width < 768px)', addEventListener: vi.fn(), removeEventListener: vi.fn()})));
   const {container} = render(<WeeklyReader {...props}/>);
   await waitFor(() => expect(screen.getByRole('button', {name: props.messages.myNotes})).toBeEnabled());
   const sentence = container.querySelector('[data-sentence-id="s0"]')!;
@@ -213,7 +213,7 @@ describe('protected weekly reader', () => {
     expect(container.querySelector('[data-active-page]')?.getAttribute('data-active-page')).toBe(pageBefore);
   });
   it('search jump survives validation between pointerdown and click without a second tap', async () => {
-    vi.stubGlobal('matchMedia', vi.fn(query => ({matches: query === '(max-width: 767px)', addEventListener: vi.fn(), removeEventListener: vi.fn()})));
+    vi.stubGlobal('matchMedia', vi.fn(query => ({matches: query === '(width < 768px)', addEventListener: vi.fn(), removeEventListener: vi.fn()})));
     const {container} = render(<WeeklyReader {...props}/>);
     await waitFor(() => expect(screen.getByRole('button', {name: props.messages.myNotes})).toBeEnabled());
     fireEvent.click(screen.getByRole('button', {name: props.messages.search}));
@@ -252,7 +252,7 @@ describe('protected weekly reader', () => {
     expect(state.open).toHaveBeenCalledOnce();
   });
   it('toggles mobile clauses, dismisses from blank space and resets a non-adjacent highlight passage', async () => {
-    vi.stubGlobal('matchMedia', vi.fn(query => ({matches: query === '(max-width: 767px)', addEventListener: vi.fn(), removeEventListener: vi.fn()})));
+    vi.stubGlobal('matchMedia', vi.fn(query => ({matches: query === '(width < 768px)', addEventListener: vi.fn(), removeEventListener: vi.fn()})));
     const cloud = (await state.privateState()).state;
     state.mutate.mockImplementation(async (_selector, _value, mutations) => ({state: cloud, results: [{mutationId: mutations[0].mutationId, status: 'applied', revision: 1}]}));
     const {container} = render(<WeeklyReader {...props}/>);
@@ -273,7 +273,7 @@ describe('protected weekly reader', () => {
     expect(state.mutate.mock.calls[0][2][0].payload).toEqual({sentenceIds: ['s0'], ranges: [{sentenceId:'s0',start:0,end:4}], color: 'blue'});
   });
   it.each((['paper','easy'] as const).flatMap(mode => (['copy','highlight','note'] as const).map(action => [mode,action] as const)))('uses the exact mobile clause for %s %s', async (mode, action) => {
-    vi.stubGlobal('matchMedia', vi.fn(query => ({matches: query === '(max-width: 767px)', addEventListener: vi.fn(), removeEventListener: vi.fn()})));
+    vi.stubGlobal('matchMedia', vi.fn(query => ({matches: query === '(width < 768px)', addEventListener: vi.fn(), removeEventListener: vi.fn()})));
     const value = readerFixture(), component = value.document.content.components[0];
     if (component.type !== 'backSummary') throw new Error('fixture');
     component.items[0].blocks[0].sentences[0].spans = [{text:'甲😀，乙。丙。',fontRole:'body'}];
@@ -319,7 +319,7 @@ describe('protected weekly reader', () => {
     ['zh-Hant',1440],['zh-Hans',1440],['zh-Hant',1024],['zh-Hans',1024],['zh-Hant',390],['zh-Hans',390],
   ] as const).flatMap(([locale,width])=>(['v6','v7','v8','v9','v10'] as const).map(version=>[locale,width,version] as const)))('reads %s at width %i with %s, unchanged source anchors and independent theme',async(contentLocale,width,rendererVersion)=>{
     const mobile=width<768;
-    vi.stubGlobal('matchMedia',vi.fn(query=>({matches:query==='(max-width: 767px)'&&mobile,addEventListener:vi.fn(),removeEventListener:vi.fn()})));
+    vi.stubGlobal('matchMedia',vi.fn(query=>({matches:query==='(width < 768px)'&&mobile,addEventListener:vi.fn(),removeEventListener:vi.fn()})));
     vi.stubGlobal('ResizeObserver',class{
       constructor(private callback:ResizeObserverCallback){}
       observe(element:Element){this.callback([{target:element,contentRect:{width,height:800}} as ResizeObserverEntry],this as unknown as ResizeObserver);}
@@ -551,11 +551,18 @@ describe('protected weekly reader', () => {
     await waitFor(() => expect(screen.getByRole('button', {name: props.messages.myNotes})).toBeEnabled());
     const root = container.querySelector('.reader-viewport')!, shell = container.querySelector('.reader-document')!;
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const bar = container.querySelector('.reader-topbar')!;
+    const rect = vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, window.innerHeight - 63, 390, 63));
     fireEvent.wheel(root); root.scrollTop = 400; fireEvent.scroll(root);
     await waitFor(() => expect(shell).toHaveAttribute('data-mobile-hidden', 'true'));
+    expect(bar).not.toHaveAttribute('data-offscreen');
+    rect.mockReturnValue(new DOMRect(0, window.innerHeight, 390, 63));
+    fireEvent.transitionEnd(bar, {propertyName: 'transform'});
+    expect(bar).toHaveAttribute('data-offscreen');
     fireEvent.pointerDown(root); fireEvent.pointerUp(root); fireEvent.click(root);
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     expect(shell).toHaveAttribute('data-mobile-hidden', 'false');
+    expect(bar).not.toHaveAttribute('data-offscreen');
     root.scrollTop = 420; fireEvent.scroll(root);
     await new Promise(resolve => requestAnimationFrame(resolve));
     expect(shell).toHaveAttribute('data-mobile-hidden', 'false');
@@ -792,7 +799,7 @@ describe('protected weekly reader', () => {
     const listeners = new Map<string, (event: {matches: boolean}) => void>();
     const queries = new Map<string, {matches: boolean}>();
     vi.stubGlobal('matchMedia', vi.fn(query => {
-      const media = {matches: false, addEventListener: (_event: string, listener: (event: {matches: boolean}) => void) => listeners.set(query, listener), removeEventListener: vi.fn()};
+      const media = {matches: queries.get(query)?.matches ?? false, addEventListener: (_event: string, listener: (event: {matches: boolean}) => void) => listeners.set(query, listener), removeEventListener: vi.fn()};
       queries.set(query, media); return media;
     }));
     const cloud = (await state.privateState()).state;
@@ -802,7 +809,12 @@ describe('protected weekly reader', () => {
     selectText(container.querySelector('[data-sentence-id="s0"]')!, 1, 3);
     fireEvent.click(screen.getByRole('button', {name: 'Note'}));
     fireEvent.change(screen.getByRole('textbox', {name: props.messages.noteText}), {target: {value: 'Keep exact anchor'}});
-    act(() => {const query = queries.get('(max-width: 767px)')!; query.matches = true; listeners.get('(max-width: 767px)')!(query);});
+    expect(container.querySelector('.site-mobile-tab-bar')).toBeNull();
+    const query = queries.get('(width < 768px)')!;
+    act(() => {query.matches = true; listeners.get('(width < 768px)')!(query);});
+    expect(container.querySelectorAll('.site-mobile-tab-bar')).toHaveLength(1);
+    expect(container.querySelector('.site-mobile-tab-bar')).toHaveClass('reader-topbar');
+    expect(screen.getByRole('textbox', {name: props.messages.noteText})).toHaveFocus();
     fireEvent.click(screen.getByRole('button', {name: 'Save'}));
     await waitFor(() => expect(state.mutate).toHaveBeenCalled());
     expect(state.mutate.mock.calls[0][2][0].payload).toMatchObject({text: 'Keep exact anchor', sentenceIds: ['s0'], ranges: [{sentenceId: 's0', start: 1, end: 3}]});
@@ -988,7 +1000,32 @@ describe('protected weekly reader', () => {
     await screen.findByText('Private weekly');
     expect(screen.queryByRole('textbox', {name: props.messages.noteText})).not.toBeInTheDocument();
   });
-  it('preserves an unsaved note when resizing between the side panel and sheet', async () => {
+  it('removes the open mobile note and toolbar on account change, then mounts only the new reader', async () => {
+    vi.stubGlobal('matchMedia', vi.fn(query => ({matches: query === '(width < 768px)', addEventListener: vi.fn(), removeEventListener: vi.fn()})));
+    const view = render(<WeeklyReader {...props}/>);
+    const notes = await screen.findByLabelText(props.messages.myNotes);
+    await waitFor(() => expect(notes).toBeEnabled());
+    const toolbar = view.container.querySelector('.reader-topbar.site-mobile-tab-bar');
+    expect(toolbar).toBeInTheDocument();
+    fireEvent.keyDown(view.container.querySelector('[data-sentence-id="s0"]')!, {key: 'Enter'});
+    fireEvent.click(screen.getByRole('button', {name: props.messages.addNote}));
+    const editor = await screen.findByRole('textbox', {name: props.messages.noteText});
+    fireEvent.change(editor, {target: {value: 'Account A draft'}});
+    const cloud = (await state.privateState()).state;
+    state.accountId = 'account-b';
+    state.open.mockResolvedValue({...readerFixture(), access: {...readerFixture().access, accountId: state.accountId}});
+    state.privateState.mockResolvedValue({state: {...cloud, accountId: state.accountId}});
+    view.rerender(<WeeklyReader {...props}/>);
+    expect(editor).not.toBeInTheDocument();
+    expect(toolbar).not.toBeInTheDocument();
+    const newNotes = await screen.findByLabelText(props.messages.myNotes);
+    await waitFor(() => expect(newNotes).toBeEnabled());
+    expect(view.container.querySelectorAll('.site-mobile-tab-bar')).toHaveLength(1);
+    expect(screen.queryByDisplayValue('Account A draft')).toBeNull();
+    expect(view.container.querySelector('[data-sentence-id][data-selected="true"]')).toBeNull();
+    expect(state.mutate).not.toHaveBeenCalled();
+  });
+  it('noteEditorKeepsFocusOnRotate and preserves an unsaved note when resizing between the side panel and sheet', async () => {
     let resize!: (width: number) => void;
     vi.stubGlobal('ResizeObserver', class {
       constructor(private callback: (entries: {contentRect: {width: number; height: number}}[]) => void) {}
@@ -1004,8 +1041,10 @@ describe('protected weekly reader', () => {
     fireEvent.change(screen.getByRole('textbox', {name: props.messages.noteText}), {target: {value: 'Do not lose this draft'}});
     act(() => resize(800));
     expect(await screen.findByRole('textbox', {name: props.messages.noteText})).toHaveValue('Do not lose this draft');
+    await waitFor(() => expect(screen.getByRole('textbox', {name: props.messages.noteText})).toHaveFocus());
     act(() => resize(1300));
     expect(await screen.findByRole('textbox', {name: props.messages.noteText})).toHaveValue('Do not lose this draft');
+    await waitFor(() => expect(screen.getByRole('textbox', {name: props.messages.noteText})).toHaveFocus());
     vi.unstubAllGlobals();
   });
   it('keeps the same portal editor and draft usable during background authorization', async () => {
@@ -1337,7 +1376,7 @@ describe('protected weekly reader', () => {
     expect(container.querySelectorAll('[data-word-number]')).toHaveLength(3);
   });
   it('keeps note space stable during continuous reading', async () => {
-    vi.stubGlobal('matchMedia', vi.fn(query => ({matches: query === '(max-width: 767px)', addEventListener: vi.fn(), removeEventListener: vi.fn()})));
+    vi.stubGlobal('matchMedia', vi.fn(query => ({matches: query === '(width < 768px)', addEventListener: vi.fn(), removeEventListener: vi.fn()})));
     const fixture = readerFixture();
     const first = fixture.document.content.components[0];
     if (first.type !== 'backSummary') throw new Error('fixture');
@@ -1377,7 +1416,7 @@ describe('protected weekly reader', () => {
     }
   });
   it.each(['mobile', 'paper'])('excludes production credits from %s search and redirects old anchors', async mode => {
-    vi.stubGlobal('matchMedia', vi.fn(query => ({matches: query === '(max-width: 767px)', addEventListener: vi.fn(), removeEventListener: vi.fn()})));
+    vi.stubGlobal('matchMedia', vi.fn(query => ({matches: query === '(width < 768px)', addEventListener: vi.fn(), removeEventListener: vi.fn()})));
     const fixture = readerFixture();
     if (mode === 'paper') sessionStorage.setItem(`weekly-reader-position:account-a:${fixture.document.documentId}:1:mode`, mode);
     const first = fixture.document.content.components[0];

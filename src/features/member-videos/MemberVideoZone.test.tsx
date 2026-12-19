@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 const interactions=vi.hoisted(()=>vi.fn());
 vi.mock('@/components/layout/MediaDocument', () => ({useMediaDocument: () => ({privateMediaReady: true})}));
 vi.mock('./VideoInteractions',async()=>{const {VideoInformation}=await import('./VideoInformation');return {VideoInteractions:({children,recommendations,...props}:import('react').ComponentProps<typeof VideoInformation>&{children?:import('react').ReactNode;recommendations?:import('react').ReactNode})=>{interactions(props);return <><VideoInformation {...props} metrics={null}/>{children}{recommendations}</>;}};});
@@ -14,6 +15,7 @@ import {PrivateCoverProvider} from '@/lib/use-private-cover';
 
 const authorization = vi.hoisted(() => ({getAccessToken: async () => 'token', refreshAfterUnauthorized: async () => null}));
 const state = vi.hoisted(() => ({access: 'loading', auth: 'checking'}));
+const retryAccess = vi.hoisted(() => vi.fn());
 const signIn = vi.hoisted(() => vi.fn());
 const list = vi.hoisted(() => vi.fn());
 const videoApi = vi.hoisted(() => ({continueWatching:vi.fn(),watch:vi.fn(),upcoming:vi.fn(),broadcastCover:vi.fn(),liveCover:vi.fn(),listPage:vi.fn(),progress:vi.fn(),liveList:vi.fn().mockResolvedValue([]),cover:vi.fn(),list: vi.fn(), grant: vi.fn(), exchange: vi.fn(), clear: vi.fn().mockResolvedValue(undefined)}));
@@ -40,6 +42,7 @@ const playbackUrl = `https://media.alive.org.tw/videos/r1/packages/${packageId}/
 vi.mock('next/navigation', () => ({usePathname:()=>'/video/test',useSearchParams:()=>new URLSearchParams(),useRouter: () => router}));
 vi.mock('@/components/layout/AccountControl', () => ({
   useAccountSignIn: () => signIn,
+  useMemberAccessRetry: () => retryAccess,
   useAccountIdentity: () => 'member',
   useAccountAuth: () => ({status: state.auth}),
   useVideoAccess: () => state.access,
@@ -775,6 +778,32 @@ it('starts a fresh search page after opening a result without restoring list dep
 });
 
 
+it('noWatchBottomGap resets the document inset only when the watch container takes over', () => {
+ const css = readFileSync('src/features/member-videos/MemberVideoZone.module.css', 'utf8');
+ const takeover = css.match(/:global\(body\):has\(\.watch \[data-video-watch\]\)\s*\{([^}]+)\}/)?.[1];
+ expect(takeover).toMatch(/padding-bottom:\s*0/);
+ expect(takeover).toMatch(/--site-bottom-inset:\s*env\(safe-area-inset-bottom/);
+});
+
+it('only takes over the shared link layout while an authorized watch is mounted', async () => {
+  const page = () => <MemberVideoZone publicId="FA0AoBO02uU" locale="en" messages={{...messages, signIn:'Sign in'}} hero={null}/>;
+  state.auth = 'anonymous'; state.access = 'denied';
+  const view = render(page());
+  expect(screen.getByRole('button', {name: 'Sign in'})).toBeVisible();
+  expect(view.container.querySelector('[data-video-watch]')).toBeNull();
+  state.auth = 'authenticated'; state.access = 'available';
+  videoApi.watch.mockResolvedValue({recordingId:'r1', view:'waiting', title:'Scheduled gathering', scheduledAt:'2026-10-10T03:00:00Z', serverNow:'2026-10-10T02:00:00Z', stateRevision:1, recording:null, live:null});
+  view.rerender(page());
+  const title = await screen.findByRole('heading', {name: 'Scheduled gathering'});
+  expect(title.closest('[data-video-watch]')).toBeVisible();
+  expect(view.container.querySelector('[data-watch-back]')).toHaveAttribute('href', '/en/member-videos');
+  state.access = 'denied';
+  view.rerender(page());
+  expect(screen.getByRole('alert')).toBeVisible();
+  expect(view.container.querySelector('[data-video-watch]')).toBeNull();
+  expect(title).not.toBeInTheDocument();
+});
+
 it('shows an unlisted scheduled watch without requesting playback',async()=>{
  state.auth='authenticated';state.access='available';
  videoApi.watch.mockResolvedValue({recordingId:'r1',view:'waiting',title:'Scheduled gathering',description:'Welcome',scheduledAt:'2026-10-10T03:00:00Z',serverNow:'2026-10-10T02:00:00Z',stateRevision:1,recording:null,live:null});
@@ -788,7 +817,8 @@ it('does not use a stale live index after the watch resolver reports cancellatio
  videoApi.liveList.mockResolvedValue([{id:'r1',captureId:packageId,title:'Stale live',liveState:'live',progress:{mediaEndSeconds:120}}]);
  videoApi.watch.mockResolvedValue({recordingId:'r1',view:'cancelled',title:'Cancelled gathering',scheduledAt:null,serverNow:'2026-10-10T02:00:00Z',stateRevision:2,recording:null,live:null});
  render(<MemberVideoZone locale="en" messages={messages} hero={null} recordingId="r1"/>);
- expect(await screen.findByText('This livestream was cancelled')).toBeVisible();
+ expect((await screen.findByText('This livestream was cancelled')).closest('[data-video-watch]')).toBeVisible();
+ expect(document.querySelector('[data-watch-back]')).toHaveAttribute('href','/en/member-videos');
  expect(screen.queryByRole('heading',{name:'Stale live'})).toBeNull();
  expect(videoApi.grant).not.toHaveBeenCalled();
 });
@@ -1337,4 +1367,13 @@ it('reads the watch catalog once on entry and refreshes it on the next live poll
   expect(videoApi.list).toHaveBeenCalledTimes(1);
   await act(async () => poll!());
   expect(videoApi.list).toHaveBeenCalledTimes(2);
+});
+
+it('rechecks member access without reloading a shared video page', () => {
+  state.auth = 'authenticated';
+  state.access = 'unavailable';
+  render(<MemberVideoZone publicId="aB_012-xyzQ" locale="en" messages={messages} hero={null}/>);
+  fireEvent.click(screen.getByRole('button', {name: messages.retry}));
+  expect(retryAccess).toHaveBeenCalledOnce();
+  expect(replace).not.toHaveBeenCalled();
 });

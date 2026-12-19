@@ -1,4 +1,5 @@
 import {accountSiteUrlForBrowser, adminSiteUrlForBrowser, bookingSiteUrlForBrowser} from '@/lib/account-origin';
+import {privateCoverCache} from '@/lib/private-cover-cache';
 import {Dialog} from '@hallelujahhomechurch/ui';
 import {OrganizationsGate} from '@/features/organizations/OrganizationsGate';
 import {messages as organizationMessages} from '@/features/organizations/messages';
@@ -6,8 +7,8 @@ import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {AccountSessionError, createNavigationPresentation} from '@hallelujahhomechurch/account-client';
-import type {AccountSessionClient} from '@hallelujahhomechurch/account-client';
-import {AccountControl, AccountControlProvider, AccountControlView, BulletinAccessGate, useBulletinAccess, useOrganizationsAccess, useTransferAccess, useAccountIdentity, webOAuthConfigForBrowser, webPassiveSsoAttemptKey} from './AccountControl';
+import type {AccountSession, AccountSessionClient} from '@hallelujahhomechurch/account-client';
+import {AccountControl, AccountControlProvider, AccountControlView, BulletinAccessGate, useBulletinAccess, useVideoAccess, useOrganizationsAccess, useNavigationPresentation, useTransferAccess, useAccountIdentity, webOAuthConfigForBrowser, webPassiveSsoAttemptKey} from './AccountControl';
 
 vi.mock('next/navigation', () => ({useRouter: () => ({replace: vi.fn()})}));
 
@@ -21,6 +22,9 @@ vi.mock('@/features/weekly-reader/offline-session', () => offline);
 vi.mock('@/lib/observability', () => ({captureHandledError}));
 
 const labels = {
+  checking: 'Checking', retry: 'Retry', retrySession: 'Check sign-in status again', retryAccess: 'Reload member features',
+  signInError: 'Cannot open sign-in.', storageError: 'Storage unavailable.', retrySignOut: 'Retry sign-out', close: 'Close',
+  hideSignOut: 'Hide and continue signing out', accessError: 'Cannot check member access.', sessionError: 'Cannot check session.',
   menu: 'Account menu', website: 'Website', booking: 'Resource booking', projectionSystem: 'Projection system', projectionWindowLabel: 'Open in a new window', projectionPopupBlocked: 'Popup blocked.', adminManagement: 'Admin console',
   manageAccount: 'Manage account', organizationManagement: 'Small group management', signIn: 'Sign in', signOut: 'Sign out', signOutBlocked: 'Close other tabs to continue signing out.', signOutError: 'Unable to sign out. Try again.', unsyncedWarning: 'Unsynced changes will be removed. Continue?'
 };
@@ -35,14 +39,240 @@ const managedAccessSnapshot = {
 
 afterEach(() => {
   document.cookie = 'hhc_sso_hint=; Path=/; Max-Age=0';
-  sessionStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  sessionStorage.clear();
+  localStorage.clear();
   vi.unstubAllEnvs();
   captureHandledError.mockClear();
 });
 
+function AccessState() {
+  return <output>{useAccountIdentity()}:{useBulletinAccess().editions.length}:{useVideoAccess()}:{useNavigationPresentation().sources.operations?.ids.join(',')}</output>;
+}
+
+const mediaSnapshot = {...managedAccessSnapshot, entitlements: ['bulletin.general.en.access', 'video.meeting-recordings.access'].map((entitlementCode, i) => ({
+  assignmentId: 'entitlement-' + i, entitlementCode, validFrom: '2026-09-17T00:00:00Z'
+}))};
+
+const otherAccount = {authenticated: true, user: {id: 'u2', email: 'other@example.test', display_name: 'Other', avatar_url: null}, permissions: [], permission_availability: {status: 'available'}} as const;
+
 describe('AccountControl', () => {
+  it.each(['empty', 'fresh', 'expired', 'corrupt'])('prevents the %s cache from opening a menu before the session is verified', async cache => {
+    const key = 'hhc:navigation:www-web';
+    if (cache === 'corrupt') localStorage.setItem(key, '{');
+    if (cache === 'fresh' || cache === 'expired') {
+      const hint = createNavigationPresentation({key, allowedIds: ['admin', 'member-videos'], now: () => Date.now() - (cache === 'expired' ? 8 * 86400000 : 0)});
+      hint.identify('u1');
+      hint.capture('u1')('operations', ['member-videos']);
+    }
+    const client = anonymousClient();
+    const first = Promise.withResolvers<never>();
+    const second = Promise.withResolvers<{authenticated:false}>();
+    vi.mocked(client.getSession).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    render(<AccountControlProvider client={client} labels={labels}><AccountControlView/><AccessState/></AccountControlProvider>);
+    const checking = screen.getByRole('button', {name: labels.checking});
+    expect(checking).toBeDisabled();
+    expect(checking).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('status').textContent).toBe(':0:loading:' + (cache === 'fresh' ? 'member-videos' : ''));
+    await act(async () => first.reject(new AccountSessionError(503)));
+    expect(screen.queryByRole('button', {name: labels.menu})).toBeNull();
+    const retry = screen.getByRole('button', {name: labels.retrySession});
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    fireEvent(window, new Event('focus'));
+    expect(client.getSession).toHaveBeenCalledTimes(2);
+    expect(client.issueAccessToken).not.toHaveBeenCalled();
+    await act(async () => second.resolve({authenticated:false}));
+    expect(screen.getByRole('button', {name: labels.signIn})).toBeVisible();
+  });
+
+  it.each(['getter', 'getItem', 'setItem', 'removeItem'] as const)('keeps the public page usable when session storage %s fails, then retries login', async fail => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', {...window.location, pathname: '/en/registrations', hash: '#mine', assign});
+    document.cookie = 'hhc_sso_hint=1; Path=/';
+    const deny = () => {throw new DOMException('Unavailable', 'SecurityError');};
+    const blocked = fail === 'getter' ? vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(deny)
+      : vi.spyOn(Storage.prototype, fail).mockImplementation(deny);
+    render(<AccountControlProvider client={anonymousClient()} labels={labels}><p>Public</p><AccountControlView/></AccountControlProvider>);
+    const signIn = await screen.findByRole('button', {name: labels.signIn});
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('Public')).toBeVisible();
+    await userEvent.click(signIn);
+    expect(await screen.findByText(labels.storageError)).toBeVisible();
+    expect(assign).not.toHaveBeenCalled();
+    blocked.mockRestore();
+    await userEvent.click(screen.getByRole('button', {name: labels.retry}));
+    await waitFor(() => expect(assign).toHaveBeenCalledOnce());
+    expect(JSON.parse(sessionStorage.getItem('hhc:oauth:www-web')!).returnTo).toBe('/en/registrations#mine');
+  });
+
+  it('preserves the shared video destination after an interactive failure and deduplicates navigation', async () => {
+    const assign = vi.fn().mockImplementationOnce(() => {throw new Error('Cannot navigate');});
+    vi.stubGlobal('location', {...window.location, pathname: '/video/abc', search: '?t=42', assign});
+    render(<AccountControl client={anonymousClient()} labels={labels}/>);
+    const signIn = await screen.findByRole('button', {name: labels.signIn});
+    await userEvent.click(signIn);
+    expect(await screen.findByText(labels.signInError)).toBeVisible();
+    await userEvent.click(screen.getByRole('button', {name: labels.retry}));
+    fireEvent.click(signIn);
+    expect(assign).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(sessionStorage.getItem('hhc:oauth:www-web')!).returnTo).toBe('/video/abc?t=42');
+  });
+
+  it('requires a new token and fresh transfer eligibility after switching users across a failed session check', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK', 'fixture');
+    const client = sessionClient([]);
+    const nextAccess = Promise.withResolvers<Response>();
+    const fetcher = vi.fn().mockResolvedValueOnce(Response.json(mediaSnapshot)).mockReturnValueOnce(nextAccess.promise);
+    vi.stubGlobal('fetch', fetcher);
+    render(<AccountControlProvider client={client} labels={labels}><AccountControlView locale="en"/><AccessState/></AccountControlProvider>);
+    await screen.findByText(/^u1:1:available:/);
+    await userEvent.click(screen.getByRole('button', {name: labels.menu}));
+    expect(screen.getByRole('menuitem', {name: 'Secure transfer'})).toHaveAttribute('href', '/en/secure');
+    vi.mocked(client.getSession).mockRejectedValueOnce(new AccountSessionError(503)).mockResolvedValue({...otherAccount, permissions: []});
+    await act(async () => { fireEvent(window, new Event('focus')); });
+    expect(screen.getByRole('button', {name: labels.retrySession})).toBeVisible();
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent(window, new Event('focus'));
+    await screen.findByText(/^u2:0:loading:/);
+    await userEvent.click(screen.getByRole('button', {name: labels.menu}));
+    expect(screen.getByRole('menu')).toBeVisible();
+    expect(screen.queryByRole('menuitem', {name: 'Secure transfer'})).toBeNull();
+    await act(async () => nextAccess.resolve(Response.json({...mediaSnapshot, churchMembership: undefined, responsibilities: []})));
+    await screen.findByText(/^u2:1:available:/);
+    expect(screen.queryByRole('menuitem', {name: 'Secure transfer'})).toBeNull();
+    expect(client.issueAccessToken).toHaveBeenCalledTimes(2);
+  });
+
+  it('recovers the same user once after session loss and ignores late previous grants', async () => {
+    const client = sessionClient([]);
+    const oldAccess = Promise.withResolvers<Response>();
+    const fetcher = vi.fn().mockReturnValueOnce(oldAccess.promise).mockImplementation(async () => Response.json(managedAccessSnapshot));
+    vi.stubGlobal('fetch', fetcher);
+    render(<AccountControlProvider client={client} labels={labels}><AccountControlView/><AccessState/></AccountControlProvider>);
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    vi.mocked(client.getSession).mockRejectedValueOnce(new TypeError('Offline'));
+    await act(async () => { fireEvent(window, new Event('focus')); });
+    expect(screen.getByRole('button', {name: labels.retrySession})).toBeVisible();
+    expect(client.getSession).toHaveBeenCalledTimes(2);
+    fireEvent(window, new Event('online'));
+    fireEvent(window, new Event('pageshow'));
+    await screen.findByText('u1:0:denied:organizations');
+    await act(async () => oldAccess.resolve(Response.json(mediaSnapshot)));
+    expect(screen.getByRole('status')).toHaveTextContent('u1:0:denied:organizations');
+    expect(client.getSession).toHaveBeenCalledTimes(3);
+    expect(client.issueAccessToken).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps public navigation and interactive sign-in working if localStorage cannot be opened', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', {...window.location, pathname: '/en/news', assign});
+    vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {throw new DOMException('Blocked', 'SecurityError');});
+    render(<AccountControl client={anonymousClient()} labels={labels}/>);
+    await userEvent.click(await screen.findByRole('button', {name: labels.signIn}));
+    await waitFor(() => expect(assign).toHaveBeenCalledOnce());
+  });
+
+  it('keeps the original member content unmounted across A to B to A until requalified', async () => {
+    const client = sessionClient([]);
+    const latest = Promise.withResolvers<Response>();
+    const stale = Promise.withResolvers<Response>();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(mediaSnapshot)).mockReturnValueOnce(stale.promise).mockReturnValueOnce(latest.promise));
+    render(<AccountControlProvider client={client} labels={labels}><AccountControlView/><AccessState/><BulletinAccessGate>Private issue</BulletinAccessGate></AccountControlProvider>);
+    await screen.findByText(/^u1:1:available:/);
+    await userEvent.click(screen.getByRole('button', {name: labels.menu}));
+    await screen.findByRole('menu');
+    vi.mocked(client.getSession).mockResolvedValueOnce({...otherAccount, permissions: []});
+    fireEvent(window, new Event('focus'));
+    await screen.findByText(/^u2:0:loading:/);
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent(window, new Event('focus'));
+    await screen.findByText(/^u1:0:loading:/);
+    expect(screen.queryByText('Private issue')).toBeNull();
+    await act(async () => stale.resolve(Response.json(mediaSnapshot)));
+    await act(async () => latest.resolve(Response.json(managedAccessSnapshot)));
+    await screen.findByText(/^u1:0:denied:/);
+    expect(screen.queryByText('Private issue')).toBeNull();
+  });
+
+  it('offers a member access retry for a temporary bulletin failure only', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce(Response.json(managedAccessSnapshot)));
+    render(<AccountControlProvider client={sessionClient([])} labels={labels}><BulletinAccessGate messages={{title:'Bulletins', loading:'Loading', signIn:'Sign in', signInRequired:'Sign in required', unavailable:'Unavailable'}}>Private issue</BulletinAccessGate></AccountControlProvider>);
+    await userEvent.click(await screen.findByRole('button', {name: labels.retryAccess}));
+    expect(await screen.findByText('Unavailable')).toBeVisible();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByText('Private issue')).toBeNull();
+  });
+
+  it.each(['switch before cleanup', 'switch during revalidation', 'switch without focus', 'session unavailable'])('aborts a blocked sign-out before clearing covers: %s', async scenario => {
+    vi.stubEnv('NEXT_PUBLIC_WEEKLY_READER_ENABLED', 'true');
+    const cleanup = Promise.withResolvers<void>();
+    offline.forgetOfflineAccount.mockClear().mockReturnValueOnce(cleanup.promise);
+    watchBlocked.mockImplementationOnce(listener => {listener(true); return () => {};});
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json(mediaSnapshot)));
+    const client = sessionClient([]);
+    render(<AccountControlProvider client={client} labels={labels}><AccountControlView/><AccessState/></AccountControlProvider>);
+    await screen.findByText(/^u1:1:available:/);
+    await userEvent.click(screen.getByRole('button', {name: labels.menu}));
+    await userEvent.click(screen.getByRole('menuitem', {name: labels.signOut}));
+    await screen.findByText(labels.signOutBlocked);
+    await waitFor(() => expect(offline.forgetOfflineAccount).toHaveBeenCalledWith('u1'));
+    const check = Promise.withResolvers<AccountSession>();
+    vi.mocked(client.getSession).mockReturnValue(check.promise);
+    if (scenario === 'switch before cleanup' || scenario === 'switch during revalidation') {
+      fireEvent(window, new Event('focus'));
+      expect(client.getSession).toHaveBeenCalledTimes(2);
+    }
+    if (scenario === 'switch before cleanup') {
+      await act(async () => check.resolve({...otherAccount, permissions: []}));
+      await screen.findByText(/^u2:1:available:/);
+    }
+    const covers = vi.spyOn(privateCoverCache, 'setAccount');
+    await act(async () => cleanup.resolve());
+    expect(covers).not.toHaveBeenCalledWith(null);
+    expect(client.logoutAll).not.toHaveBeenCalled();
+    expect(client.getSession).toHaveBeenCalledTimes(2);
+    if (scenario === 'session unavailable') {
+      await act(async () => check.reject(new AccountSessionError(503)));
+      expect(screen.getByRole('button', {name: labels.retrySession})).toBeVisible();
+    } else if (scenario !== 'switch before cleanup') {
+      await act(async () => check.resolve({...otherAccount, permissions: []}));
+      await screen.findByText(/^u2:1:available:/);
+    }
+    expect(covers).not.toHaveBeenCalledWith(null);
+    expect(client.logoutAll).not.toHaveBeenCalled();
+    expect(screen.queryByText(labels.signOutBlocked)).toBeNull();
+  });
+
+  it.each(['before', 'during'])('waits for an account switch started %s cover cleanup before sending logout', async timing => {
+    vi.stubEnv('NEXT_PUBLIC_WEEKLY_READER_ENABLED', 'false');
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json(mediaSnapshot)));
+    const client = sessionClient([]);
+    render(<AccountControlProvider client={client} labels={labels}><AccountControlView/><AccessState/></AccountControlProvider>);
+    await screen.findByText(/^u1:1:available:/);
+    await userEvent.click(screen.getByRole('button', {name: labels.menu}));
+    const cleanup = Promise.withResolvers<void>();
+    const covers = vi.spyOn(privateCoverCache, 'setAccount');
+    const check = Promise.withResolvers<AccountSession>();
+    vi.mocked(client.getSession).mockReturnValue(check.promise);
+    if (timing === 'before') fireEvent(window, new Event('focus'));
+    else covers.mockReturnValueOnce(cleanup.promise);
+    await userEvent.click(screen.getByRole('menuitem', {name: labels.signOut}));
+    if (timing === 'during') {
+      await waitFor(() => expect(covers).toHaveBeenCalledWith(null));
+      fireEvent(window, new Event('focus'));
+      await act(async () => cleanup.resolve());
+    } else {
+      expect(covers).not.toHaveBeenCalledWith(null);
+    }
+    expect(client.logoutAll).not.toHaveBeenCalled();
+    await act(async () => check.resolve({...otherAccount, permissions: []}));
+    await screen.findByText(/^u2:1:available:/);
+    expect(client.getSession).toHaveBeenCalledTimes(2);
+    expect(client.logoutAll).not.toHaveBeenCalled();
+  });
+
   it('defers hidden startup and restores an unavailable session when online', async () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     try {
@@ -272,6 +502,7 @@ describe('AccountControl', () => {
     };
     await clickSignOut();
     expect(await screen.findByText(labels.signOutBlocked)).toBeVisible();
+    await userEvent.click(screen.getByRole('button', {name: labels.hideSignOut}));
     await clickSignOut();
     expect(logoutAll).not.toHaveBeenCalled();
     storage.resolve(false);
@@ -444,15 +675,17 @@ describe('AccountControl', () => {
   it('keeps the authenticated menu after a failed logout and returns to sign-in after retry', async () => {
     const logoutAll = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json(managedAccessSnapshot)));
-    render(<AccountControl client={sessionClient([], {status: 'available'}, logoutAll)} labels={labels} />);
+    const client = sessionClient([], {status: 'available'}, logoutAll);
+    render(<AccountControlProvider client={client} labels={labels}><AccountControlView/><AccessState/></AccountControlProvider>);
 
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', {name: labels.menu}));
     await user.click(screen.getByRole('menuitem', {name: labels.signOut}));
     expect(await screen.findByText(labels.signOutError)).toBeVisible();
     expect(screen.queryByRole('button', {name: labels.signIn})).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', {name: labels.menu}));
-    await user.click(screen.getByRole('menuitem', {name: labels.signOut}));
+    expect(client.getSession).toHaveBeenCalledTimes(2);
+    await screen.findByText('u1:0:denied:organizations');
+    await user.click(screen.getByRole('button', {name: labels.retrySignOut}));
     expect(await screen.findByRole('button', {name: labels.signIn})).toBeInTheDocument();
     expect(logoutAll).toHaveBeenCalledTimes(2);
   });

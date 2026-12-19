@@ -1,4 +1,4 @@
-import {act, render, screen, waitFor} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {AccountAuthState} from '@hallelujahhomechurch/account-client';
@@ -463,6 +463,113 @@ describe('WebPushControl', () => {
     expect(await screen.findByRole('button', {name: labels.denied})).toBeInTheDocument();
     expect(screen.queryByRole('button', {name: labels.disable})).not.toBeInTheDocument();
     expect(captureHandledError).not.toHaveBeenCalled();
+  });
+
+  async function visitHome() {
+    vi.useFakeTimers();
+    const view = render(<WebPushControl locale="en" labels={labels} autoPrompt />);
+    await act(async () => {});
+    expect(screen.getByRole('button', {name: labels.enable})).toBeEnabled();
+    return view;
+  }
+
+  it('defers the invitation while an input is active and checks the cooldown again', async () => {
+    localStorage.setItem('hhc_push_prompt_visits', '1');
+    const {getByRole} = render(<input />);
+    getByRole('textbox').focus();
+    await visitHome();
+    await act(async () => vi.advanceTimersByTimeAsync(8000));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    localStorage.setItem('hhc_push_prompt_snooze_until', String(Date.now() + 86400000));
+    await act(async () => getByRole('textbox').blur());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(requestPermission).not.toHaveBeenCalled();
+  });
+
+  it('waits for the translation notice to leave without writing a cooldown', async () => {
+    localStorage.setItem('hhc_push_prompt_visits', '1');
+    const {container} = render(<div data-translation-notice><div role="status">Notice</div></div>);
+    await visitHome();
+    await act(async () => vi.advanceTimersByTimeAsync(8000));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => container.querySelector('[role=status]')!.remove());
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(localStorage.getItem('hhc_push_prompt_snooze_until')).toBeNull();
+  });
+
+  it('waits for a mini player to release the prompt area', async () => {
+    localStorage.setItem('hhc_push_prompt_visits', '1');
+    const player = render(<div data-presentation="mini" />);
+    await visitHome();
+    await act(async () => vi.advanceTimersByTimeAsync(8000));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => player.unmount());
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('does not turn a first visit into a second visit when a statement arrives and expires', async () => {
+    const view = await visitHome();
+    view.rerender(<WebPushControl locale="en" labels={labels} />);
+    view.rerender(<WebPushControl locale="en" labels={labels} autoPrompt />);
+    await act(async () => vi.advanceTimersByTimeAsync(8000));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(localStorage.getItem('hhc_push_prompt_visits')).toBe('1');
+  });
+
+  it('does not transfer an invitation across accounts', async () => {
+    localStorage.setItem('hhc_push_prompt_visits', '2');
+    const view = await visitHome();
+    account.current = authenticatedAccount();
+    view.rerender(<WebPushControl locale="en" labels={labels} autoPrompt />);
+    await act(async () => vi.advanceTimersByTimeAsync(16000));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each([false, true])('yields to a new announcement unless the prompt has focus (%s)', async focused => {
+    localStorage.setItem('hhc_push_prompt_visits', '1');
+    const view = await visitHome();
+    await act(async () => vi.advanceTimersByTimeAsync(8000));
+    const later = screen.getByRole('button', {name: labels.promptLater});
+    if (focused) act(() => later.focus());
+    view.rerender(<WebPushControl locale="en" labels={labels} />);
+    if (focused) {
+      expect(later).toHaveFocus();
+      act(() => later.blur());
+    }
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(localStorage.getItem('hhc_push_prompt_snooze_until')).toBeNull();
+  });
+
+  it.each([[labels.promptLater, 14], [labels.promptDismiss, 30]] as const)('keeps the %s cooldown', async (label, days) => {
+    localStorage.setItem('hhc_push_prompt_visits', '1');
+    await visitHome();
+    await act(async () => vi.advanceTimersByTimeAsync(8000));
+    fireEvent.click(screen.getByRole('button', {name: label}));
+    expect(localStorage.getItem('hhc_push_prompt_snooze_until')).toBe(String(Date.now() + days * 86400000));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps manual blocked-permission help usable without storage', async () => {
+    Object.defineProperty(globalThis, 'Notification', {configurable: true, value: {permission: 'denied', requestPermission}});
+    vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => { throw new Error('blocked'); });
+    const user = userEvent.setup();
+    render(<WebPushControl locale="en" labels={labels} />);
+    await act(async () => {});
+    await user.click(screen.getByRole('button', {name: labels.denied}));
+    expect(screen.getByRole('dialog')).toHaveTextContent(labels.denied);
+    await user.click(screen.getByRole('button', {name: labels.promptDismiss}));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', {name: labels.denied})).toHaveFocus();
+    expect(requestPermission).not.toHaveBeenCalled();
+  });
+
+  it.each(['getItem', 'setItem'] as const)('skips the automatic invitation when %s fails', async method => {
+    localStorage.setItem('hhc_push_prompt_visits', '1');
+    vi.spyOn(Storage.prototype, method).mockImplementation(() => { throw new Error('blocked'); });
+    await visitHome();
+    await act(async () => vi.advanceTimersByTimeAsync(8000));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(requestPermission).not.toHaveBeenCalled();
   });
 
   it('shows a first-party prompt only on a later homepage visit', async () => {
