@@ -256,3 +256,47 @@ it('stows a compact recording and restores the same video from the edge', () => 
     expect(video.parentElement).toHaveFocus();
   } finally { vi.unstubAllGlobals(); }
 });
+
+it('oneActiveBarPerRoute and miniAvoidsBothBars even with a stale first bar during navigation', async () => {
+  vi.stubGlobal('innerWidth', 390);
+  vi.stubGlobal('innerHeight', 844);
+  try {
+    const view = render(<>
+      <nav className="site-mobile-tab-bar" style={{display: 'none'}}/>
+      <nav className="site-mobile-tab-bar" style={{position: 'static'}}/>
+      <header className="site-top-chrome" style={{position: 'sticky'}}/>
+      <header className="reader-topbar site-mobile-tab-bar" style={{position: 'fixed'}}/>
+      <PlaybackHost watchSlot={null} moveLabel="Move" dockLabels={{hide:'Stow',show:'Restore'}}><video/></PlaybackHost>
+    </>);
+    const [stale, flow, bottom] = view.container.querySelectorAll<HTMLElement>('.site-mobile-tab-bar');
+    const top = view.container.querySelector<HTMLElement>('.site-top-chrome')!;
+    vi.spyOn(stale,'getBoundingClientRect').mockReturnValue(new DOMRect(0, 500, 390, 344));
+    vi.spyOn(flow,'getBoundingClientRect').mockReturnValue(new DOMRect(0, 200, 390, 60));
+    vi.spyOn(top,'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 390, 112));
+    const rect = vi.spyOn(bottom,'getBoundingClientRect').mockReturnValue(new DOMRect(0, 740, 390, 104));
+    fireEvent(window,new Event('hhc:mobile-bar-changed'));
+    const host = screen.getByRole('group',{name:'Move'});
+    await waitFor(() => expect(host.style.top).toBe('589px'));
+    rect.mockReturnValue(new DOMRect(0, 844, 390, 104));
+    fireEvent(bottom,new Event('transitioncancel'));
+    await waitFor(() => expect(host.style.top).toBe('693px'));
+    fireEvent.keyDown(host,{key:'ArrowUp'});
+    expect(host.style.top).toBe('128px');
+    fireEvent.click(screen.getByRole('button',{name:'Stow'}));
+    expect(parseFloat(screen.getByRole('button',{name:'Restore'}).style.top)).toBeGreaterThanOrEqual(128);
+    vi.stubGlobal('innerWidth', 844);
+    fireEvent(window,new Event('resize'));
+    await waitFor(() => expect(host).toHaveFocus());
+    expect(screen.queryByRole('button',{name:'Restore'})).toBeNull();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('leaves Escape to a focused menu, search or editor, including when it hides during keydown', () => {
+  const close = vi.fn();
+  render(<><button role="menuitem" onKeyDown={event => event.currentTarget.hidden = true}>Language</button>
+    <input type="search"/><textarea/><PlaybackHost watchSlot={null} onClose={close} moveLabel="Move"><video/></PlaybackHost></>);
+  for (const target of ['menuitem','searchbox','textbox']) fireEvent.keyDown(screen.getByRole(target),{key:'Escape'});
+  expect(close).not.toHaveBeenCalled();
+  fireEvent.keyDown(screen.getByRole('group',{name:'Move'}),{key:'Escape'});
+  expect(close).toHaveBeenCalledOnce();
+});

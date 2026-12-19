@@ -1,4 +1,4 @@
-import {act, fireEvent, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {useEffect} from 'react';
 import {beforeEach, expect, it, vi} from 'vitest';
 import {PlaybackProvider, usePersistentPlayback} from './PlaybackProvider';
@@ -152,8 +152,21 @@ it('shows the source list only for an explicit library snapshot and keeps media 
  expect(screen.getByLabelText('Current recording')).toBe(video);
  screen.getByRole('link',{name:'Second'}).focus();
  const collapse=screen.getByRole('button',{name:'Collapse video list'});
+ fireEvent.keyDown(screen.getByRole('link',{name:'Second'}),{key:'Escape'});
+ expect(document.activeElement).toBe(collapse);
+ expect(screen.queryByRole('navigation',{name:'Video list'})).toBeNull();
+ fireEvent.click(toggle);
+ screen.getByRole('link',{name:'Second'}).focus();
  fireEvent.click(collapse);
  expect(document.activeElement).toBe(collapse);
+ fireEvent.click(toggle);
+ screen.getByRole('link',{name:'Second'}).focus();
+ try {
+  vi.stubGlobal('innerWidth', 390);
+  fireEvent(window, new Event('resize'));
+  await waitFor(() => expect(screen.getByRole('group',{name:'Move'})).toHaveFocus());
+  expect(toggle).toHaveAttribute('aria-expanded','false');
+ } finally { vi.unstubAllGlobals(); }
  expect(screen.queryByRole('navigation',{name:'Video list'})).toBeNull();
  expect(screen.getByLabelText('Current recording')).toBe(video);
 });
