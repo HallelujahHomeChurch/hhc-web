@@ -304,7 +304,7 @@
     display: none;
   }
 
-  @media (max-width: 767px) {
+  @media (width < 768px) {
     body:has(.site-mobile-tab-bar) {
       padding-bottom: calc(62px + env(safe-area-inset-bottom));
     }
@@ -390,8 +390,15 @@
       transform: translateY(0);
     }
 
+    .site-mobile-tab-bar a > span {
+      max-width: 100%;
+      text-align: center;
+      overflow-wrap: anywhere;
+    }
+
     .site-mobile-tab-bar a {
-      grid-template-rows: 26px 11px;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: 26px auto;
       align-content: center;
       justify-items: center;
       position: relative;
@@ -516,7 +523,36 @@ body:has(.site-header-account .hhc-account-menu__trigger[aria-expanded="true"], 
   body:has(.site-top-chrome)::after { transition: none; }
 }
 
-@media (min-width: 768px) and (max-width: 1023px) {
+@media (min-width: 768px) and (width < 1200px) {
   .site-header-wordmark { display: none; }
   #site-navigation a { padding-inline: 4px; font-size: 14px; }
+}
+
+/* Equal side tracks keep the menu centered until a translated brand or
+   enlarged controls need more room. Keep the links in normal flow. */
+@media (min-width: 768px) {
+  .site-header-row:has(#site-navigation) {
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr);
+  }
+  .site-header-row:has(#site-navigation) .site-header-brand { justify-self: start; }
+  #site-navigation {
+    position: static;
+    translate: none;
+    align-self: stretch;
+    height: auto;
+    width: auto;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  #site-navigation a { min-height: 44px; }
+}
+@media (768px <= width < 1500px) {
+  .site-header-row:has(#site-navigation > :nth-child(5)) .site-header-wordmark { display: none; }
+  #site-navigation:has(> :nth-child(5)) a { padding-inline: 4px; font-size: 14px; }
+}
+@media (768px <= width < 900px) {
+  .site-header-row:has(#site-navigation) { gap: 8px; padding-inline: 12px; }
+  .site-header-row:has(#site-navigation) .site-header-controls { gap: 8px; }
 }
