@@ -6,12 +6,14 @@ import {useAccountAuth, useAccountAuthorization, useAccountIdentity, useAccountS
 import {CalendarDays} from 'lucide-react';
 import type {getMessages} from '@/i18n/messages';
 import type {Locale} from '@/i18n/locales';
-import {accountSiteUrlForBrowser} from '@/lib/account-origin';
+import {EventRegistration} from './EventRegistration';
 import {publicClient} from './client';
 
 type Props = {locale: Locale; labels: ReturnType<typeof getMessages>['registrations']};
 type Event = Pick<RegistrationWindowMember,'title'|'layout'> & {member?: RegistrationWindowMember};
 const primary = 'inline-flex min-h-11 items-center justify-center rounded-full bg-primary-solid px-5 font-semibold text-primary-foreground';
+
+const sameOrigin: typeof fetch = (input, init) => fetch(input, {...init, mode: 'same-origin', referrerPolicy: 'strict-origin', redirect: 'error', cache: 'no-store'});
 
 export function RegistrationDirectory(props: Props) {
   const auth = useAccountAuth();
@@ -22,21 +24,28 @@ export function RegistrationDirectory(props: Props) {
     <button type="button" className={primary} onClick={() => window.location.reload()}>{props.labels.retry}</button>
   </main>;
   if (auth.status !== 'anonymous' && !owner) return <p className="shell py-12" role="status">{props.labels.loading}</p>;
-  return <Directory key={owner ?? 'guest'} {...props} member={!!owner}/>;
+  return <Directory key={owner ?? 'guest'} {...props} owner={owner}/>;
 }
 
-function Directory({locale, labels: t, member}: Props & {member: boolean}) {
+function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
+  const member = !!owner;
+  const [selected, select] = useState<string>();
   const signIn = useAccountSignIn();
   const authorization = useAccountAuthorization();
   const [mine, setMine] = useState(false);
   useEffect(() => {
-    const sync = () => setMine(member && window.location.hash === '#mine');
+    const sync = () => {
+      const hash = window.location.hash;
+      setMine(member && hash === '#mine');
+      select(member && hash.startsWith('#event-') ? hash.slice(7) : undefined);
+    };
     sync();
     window.addEventListener('hashchange', sync);
     return () => window.removeEventListener('hashchange', sync);
   }, [member]);
   function choose(value: boolean) {
     if (value && !member) { void signIn?.(); return; }
+    select(undefined);
     setMine(value);
     const url = new URL(window.location.href);
     url.hash = value ? 'mine' : '';
@@ -53,9 +62,7 @@ function Directory({locale, labels: t, member}: Props & {member: boolean}) {
     const visibility = () => document.hidden ? hide() : refresh();
     async function load(): Promise<Event[]> {
       if (member) {
-        const {me} = createRegistrationWindowsClient({baseUrl: location.origin, ...authorization,
-          fetcher: (input, init) => fetch(input, {...init, mode: 'same-origin', referrerPolicy: 'strict-origin', redirect: 'error', cache: 'no-store'})});
-        const {rows} = await me.query({}, signal);
+        const {rows} = await createRegistrationWindowsClient({baseUrl: location.origin, ...authorization, fetcher: sameOrigin}).me.query({}, signal);
         return rows.map(row => ({title: row.title, layout: row.layout, member: row}));
       }
       const {rows} = await publicClient().list(signal).catch(error => {
@@ -86,6 +93,12 @@ function Directory({locale, labels: t, member}: Props & {member: boolean}) {
     };
   }, [authorization, member, revision, t.heading]);
   const rows = Array.isArray(events) ? events.filter(e => !mine || e.member?.receipt) : [];
+  const active = selected && rows.find(e => e.member?.eventId === selected)?.member;
+  if (active && owner) {
+    return <EventRegistration key={active.eventId + active.eventVersion} row={active} owner={owner} labels={t}
+      api={createRegistrationWindowsClient({baseUrl: location.origin, ...authorization, fetcher: sameOrigin}).me}
+      back={() => choose(false)} records={() => {choose(true); reload(n => n + 1);}}/>;
+  }
   // The API stops accepting at closesAt. Show the final accepted second.
   const format = (value: string, closing = false) => new Date(Date.parse(value) - (closing ? 1 : 0)).toLocaleString(locale, {dateStyle:'medium', timeStyle:closing ? 'medium' : 'short', timeZone:'Asia/Taipei', hourCycle:'h23'});
   return <main className="shell space-y-6 py-10">
@@ -95,7 +108,6 @@ function Directory({locale, labels: t, member}: Props & {member: boolean}) {
         className="min-h-11 rounded-full px-5 font-semibold aria-pressed:bg-primary-soft aria-pressed:text-primary"
         onClick={() => choose(value)}>{value ? t.mine : t.list}</button>)}
     </div>
-    {mine && member && <a className="inline-flex min-h-11 items-center underline" rel="noreferrer" href={accountSiteUrlForBrowser() + '/registrations#records'}>{t.records}</a>}
     {!member && <button className={primary} onClick={() => void signIn?.()}>{t.login}</button>}
     {!events ? <p role="status">{t.loading}</p> : events === 'failed' ? <p role="alert">{t.failed} <button className="underline" onClick={() => reload(n => n+1)}>{t.retry}</button></p>
       : !rows.length ? member && <p role="status">{mine ? t.noReceipts : t.empty}</p> : <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-paper">
@@ -127,9 +139,10 @@ function Directory({locale, labels: t, member}: Props & {member: boolean}) {
               </details>
             </div>}
           </div>
-          {row && (receipt || canRegister) && <a className={primary + ' max-w-[35%] shrink-0 text-center [overflow-wrap:anywhere]'} rel="noreferrer" href={accountSiteUrlForBrowser() + '/registrations#event-' + row.eventId}>
+          {row && (receipt || canRegister) && <button type="button" className={primary + ' max-w-[35%] shrink-0 text-center [overflow-wrap:anywhere]'}
+            onClick={() => {window.location.hash = 'event-' + row.eventId; select(row.eventId); document.querySelector('main')?.scrollIntoView?.({block:'start'});}}>
             {receipt ? t.manage : t.register}
-          </a>}
+          </button>}
         </li>;
       })}
     </ul>}

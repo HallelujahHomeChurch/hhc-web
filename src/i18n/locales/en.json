@@ -1,5 +1,11 @@
 {
   "registrations": {
+    "eventDetails": "Event details",
+    "trialHint": "Trial only. Register again when registration opens.",
+    "trialSent": "Trial submitted",
+    "confirmRegistration": "Confirm registration",
+    "registrationSending": "Submitting…",
+    "checkRecords": "We could not confirm the result. Check My registrations before trying again.",
     "noReceipts": "No registrations yet.",
     "heading": "Events",
     "list": "Events",

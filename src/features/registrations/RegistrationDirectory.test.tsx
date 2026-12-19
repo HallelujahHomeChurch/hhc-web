@@ -35,7 +35,7 @@ it('limits guests to the public projection and sign-in', async () => {
 
 it('uses the same sign-up action for trial, filters receipts and clears rows when switching accounts', async () => {
   const {rerender} = render(directory());
-  expect(await screen.findByText('報名')).toHaveAttribute('href', expect.stringContaining('/registrations#event-' + row.eventId));
+  expect(await screen.findByText('報名')).toBeVisible();
   expect(screen.queryByText(/尚未開放|試報|不列入正式名單/)).toBeNull();
   fireEvent.click(screen.getByText('我的報名'));
   expect(screen.queryByText('年會')).toBeNull();
@@ -55,7 +55,7 @@ it('keeps confirmed receipts accessible during a pause', async () => {
   fireEvent.click(screen.getByText('查看回執'));
   expect(screen.getByText(/ABCD1234/)).toBeVisible();
   expect(screen.getByText(/14:00/)).toBeVisible();
-  expect(screen.getByText('管理我的報名')).toHaveAttribute('href', expect.stringContaining('/registrations#event-' + row.eventId));
+  expect(screen.getByText('管理我的報名')).toBeVisible();
   expect(screen.queryByText('報名')).toBeNull();
 });
 
@@ -91,12 +91,12 @@ it('keeps registration POSTs same-origin without suppressing WebKit Origin or di
   }
 });
 
-it('lands on receipts for an old account bookmark and keeps the authenticated records route reachable', async () => {
+it('keeps personal records on the website', async () => {
   const before = location.href;
   try {
     history.replaceState(null, '', '#mine');
     render(directory());
-    expect(await screen.findByText('查看所有報名紀錄')).toHaveAttribute('href', expect.stringContaining('/registrations#records'));
+    expect(await screen.findByText('目前沒有報名紀錄。')).toBeVisible();
     expect(screen.getByText('我的報名')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByText('活動列表'));
     expect(location.hash).toBe('');
@@ -119,6 +119,28 @@ it('renders compact rows, leaving paragraphs for the event page', async () => {
   expect(screen.getByText('4/3–4/8')).toBeVisible();
   expect(screen.getByText('吉隆坡')).toBeVisible();
   expect(screen.queryByText('詳細行程與注意事項')).toBeNull();
-  expect(screen.getByRole('link',{name:'報名'})).toHaveAttribute('href',expect.stringContaining(row.eventId));
+  expect(screen.getByRole('button',{name:'報名'})).toBeVisible();
   expect(screen.getByText(/開放/)).toBeVisible();
+});
+
+it('keeps the annual trial on the website and submits only a single signed-in actor and option IDs', async () => {
+  const review = vi.fn(async body => ({state:'pending', mode:'trial',operationId:body.operationId}));
+  const submit = vi.fn(async () => ({state:'pending',mode:'trial',entryId:crypto.randomUUID()}));
+  api.client.mockReturnValue({me:{query:api.query,review,submit}});
+  const question=crypto.randomUUID(), option=crypto.randomUUID();
+  api.query.mockResolvedValue({rows:[{...row,eventVersion:crypto.randomUUID(),programRevision:crypto.randomUUID(),surfaceRevision:crypto.randomUUID(),
+    layout:[{Kind:'paragraph',Text:'活動細節'}],form:{ID:'3d487a41-0ad0-4264-84cc-634274037b16',Pages:[{Questions:[
+    {ID:crypto.randomUUID(),Kind:'member',Field:'phone',Label:'手機'},
+    {ID:question,Kind:'single',Individual:true,Required:true,Label:'是否首次參加',Options:[{Label:'是',ID:option}]}]}]}}]});
+  render(directory());
+  fireEvent.click(await screen.findByRole('button',{name:'報名'}));
+  fireEvent.click(await screen.findByText('活動詳情'));
+  expect(await screen.findByText('活動細節')).toBeVisible();
+  expect(screen.queryByText('手機')).toBeNull();
+  fireEvent.click(screen.getByRole('radio',{name:'是'}));
+  fireEvent.click(screen.getByRole('button',{name:'確認報名'}));
+  expect(await screen.findByText('試報已送出')).toBeVisible();
+  expect(submit).toHaveBeenCalledOnce();
+  expect(review.mock.calls[0][0]).toEqual(expect.objectContaining({mode:'trial',subjects:['a'],application:expect.objectContaining({people:[[{question,values:[option]}]]})}));
+  expect(submit).toHaveBeenCalledWith(review.mock.calls[0][0],expect.any(AbortSignal));
 });

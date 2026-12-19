@@ -1,5 +1,11 @@
 {
   "registrations": {
+    "eventDetails": "행사 안내",
+    "trialHint": "시험 신청입니다. 정식 접수가 시작되면 다시 신청하세요.",
+    "trialSent": "시험 신청을 제출했습니다",
+    "confirmRegistration": "신청 확정",
+    "registrationSending": "제출 중…",
+    "checkRecords": "결과를 확인할 수 없습니다. 다시 제출하기 전에 내 신청을 확인하세요.",
     "noReceipts": "신청 내역이 없습니다.",
     "heading": "행사 신청",
     "list": "행사 목록",

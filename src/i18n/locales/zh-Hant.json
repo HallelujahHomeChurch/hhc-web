@@ -1,5 +1,11 @@
 {
   "registrations": {
+    "eventDetails": "活動詳情",
+    "trialHint": "這是試報，不列入正式名單。正式開放後請重新報名。",
+    "trialSent": "試報已送出",
+    "confirmRegistration": "確認報名",
+    "registrationSending": "送出中…",
+    "checkRecords": "尚未確認送出結果，請先查看我的報名，避免重複送出。",
     "noReceipts": "目前沒有報名紀錄。",
     "heading": "活動報名",
     "list": "活動列表",

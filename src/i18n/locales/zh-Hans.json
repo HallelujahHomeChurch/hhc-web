@@ -1,5 +1,11 @@
 {
   "registrations": {
+    "eventDetails": "活动详情",
+    "trialHint": "这是试报，不计入正式名单。正式开放后请重新报名。",
+    "trialSent": "试报已提交",
+    "confirmRegistration": "确认报名",
+    "registrationSending": "提交中…",
+    "checkRecords": "暂时无法确认结果，请先查看我的报名，避免重复提交。",
     "noReceipts": "目前没有报名记录。",
     "heading": "活动报名",
     "list": "活动列表",

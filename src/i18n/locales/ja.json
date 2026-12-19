@@ -1,5 +1,11 @@
 {
   "registrations": {
+    "eventDetails": "イベント詳細",
+    "trialHint": "テスト申込です。受付開始後に改めてお申し込みください。",
+    "trialSent": "テスト申込を送信しました",
+    "confirmRegistration": "申込を確定",
+    "registrationSending": "送信中…",
+    "checkRecords": "結果を確認できません。再送信の前に申込履歴をご確認ください。",
     "noReceipts": "申込履歴はありません。",
     "heading": "参加申込",
     "list": "イベント一覧",
