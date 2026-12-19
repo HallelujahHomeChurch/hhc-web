@@ -1,3 +1,5 @@
+import type {LiveSummary, RenewalResult} from '@/lib/player-observability';
+
 type Event='loadedmetadata'|'waiting'|'stalled'|'playing'|'pause'|'ratechange'|'seeking'|'seeked'|'timeupdate'|'visibility'|'renew'|'exchange-start'|'exchange-end'|'accepted'|'expired'|'denied'|'error';
 type Sample={event:Event;elapsedMs:number;visibility:DocumentVisibilityState;generation:number;expiresInSeconds?:number;currentTime?:number;rate?:number;paused?:boolean;readyState?:number;buffered?:number[][]};
 declare global {interface Window {hhcPlaybackDiagnostics?:{events:Sample[]}}}
@@ -21,5 +23,62 @@ export function createPlaybackDiagnostics(){
   }
   samples.push(value);if(samples.length>256)samples.shift();
   }catch{/* Diagnostics never interrupt playback or authorization cleanup. */}
+ };
+}
+
+// Aggregate native media events for both HLS paths. The optional local event
+// buffer is independent and never passed to the summary reporter.
+export function createLiveDiagnostics(report:(summary:LiveSummary)=>void){
+ let stalls=0,waitMs=0,recoveryMs:number|null=null,renewal:RenewalResult='none';
+ let waitingSince:number|null=null,playing:HTMLMediaElement|null=null;
+ let dirty=false;
+ const flush=()=>{
+  if(!dirty)return;
+  dirty=false;
+  report({stalls,waitingSeconds:waitMs/1000,recoveryMs,renewal});
+ };
+ const finish=(recovered:boolean)=>{
+  if(waitingSince===null)return;
+  const elapsed=Math.max(0,Math.round(performance.now()-waitingSince));
+  waitingSince=null;waitMs=Math.min(86400000,waitMs+elapsed);dirty=true;
+  if(recovered){recoveryMs=Math.min(3600000,elapsed);flush();}
+ };
+ const reset=()=>{finish(false);playing=null;};
+ return {
+  renewal:(result:RenewalResult)=>{
+   const previous=renewal;
+   renewal=result;dirty=true;
+   if(result==='denied'||result==='expired')reset();
+   if(result!==previous&&(result!=='accepted'||previous!=='none'))flush();
+  },
+  attach:(root:HTMLElement,owner:()=>HTMLMediaElement|null)=>{
+   const local=createPlaybackDiagnostics();
+   const events=['waiting','stalled','playing','pause','seeking','seeked','ended','emptied','error'] as const;
+   const observe=(event:globalThis.Event)=>{
+    const media=owner();
+    if(!media||event.target!==media)return;
+    if(playing!==media)reset();
+    const name=event.type;
+    if(name!=='ended'&&name!=='emptied')local(name as Event,media,0);
+    if(document.hidden||media.paused||media.seeking||media.ended){reset();return;}
+    if(name==='playing'){finish(true);playing=media;return;}
+    if(name!=='waiting'&&name!=='stalled'){reset();return;}
+    // Network stalls can occur with a full buffer. Exclude startup and seek
+    // buffering until the foreground owner has actually played.
+    if(!playing||waitingSince!==null||media.readyState>=3)return;
+    waitingSince=performance.now();stalls=Math.min(1000,stalls+1);
+   };
+   const hide=()=>{reset();flush();};
+   const visibility=()=>{if(document.hidden)hide();};
+   for(const name of events)root.addEventListener(name,observe,true);
+   document.addEventListener('visibilitychange',visibility);
+   window.addEventListener('pagehide',hide);
+   return ()=>{
+    for(const name of events)root.removeEventListener(name,observe,true);
+    document.removeEventListener('visibilitychange',visibility);
+    window.removeEventListener('pagehide',hide);
+    hide();
+   };
+  }
  };
 }

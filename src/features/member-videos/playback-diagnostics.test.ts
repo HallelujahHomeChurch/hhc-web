@@ -18,3 +18,28 @@ it('never interrupts playback when browser media snapshots throw',()=>{
  Object.defineProperty(audio,'buffered',{configurable:true,get:()=>{throw new Error('detached snapshot');}});expect(()=>record('denied',audio,1)).not.toThrow();
  Object.defineProperty(audio,'buffered',{get:()=>({length:1,start:()=>{throw new Error('changed range');},end:()=>2})});expect(()=>record('accepted',audio,2)).not.toThrow();
 });
+
+it('counts native foreground stalls once, discards paused, seeking and background time, and tracks actual recovery',async()=>{
+ const {createLiveDiagnostics}=await import('./playback-diagnostics');
+ const report=vi.fn(),metrics=createLiveDiagnostics(report);
+ const section=document.createElement('div'),video=document.createElement('video'),audio=document.createElement('audio');
+ section.append(video,audio);
+ let now=0,paused=false,seeking=false,hidden=false;
+ vi.spyOn(performance,'now').mockImplementation(()=>now);
+ vi.spyOn(document,'hidden','get').mockImplementation(()=>hidden);
+ Object.defineProperties(video,{paused:{get:()=>paused},seeking:{get:()=>seeking},readyState:{value:2}});
+ const detach=metrics.attach(section,()=>video);
+ const event=(name:string)=>video.dispatchEvent(new Event(name));
+ event('waiting');event('playing');expect(report).not.toHaveBeenCalled();
+ event('waiting');event('stalled');now=2500;event('playing');
+ expect(report).toHaveBeenCalledWith({stalls:1,waitingSeconds:2.5,recoveryMs:2500,renewal:'none'});
+ paused=true;event('pause');event('waiting');now+=10000;paused=false;event('playing');
+ seeking=true;event('seeking');event('waiting');now+=10000;seeking=false;event('seeked');event('playing');
+ event('waiting');now+=1000;hidden=true;document.dispatchEvent(new Event('visibilitychange'));
+ event('waiting');now+=10000;hidden=false;document.dispatchEvent(new Event('visibilitychange'));event('playing');
+ audio.dispatchEvent(new Event('waiting'));
+ metrics.renewal('timeout');
+ expect(report).toHaveBeenLastCalledWith({stalls:2,waitingSeconds:3.5,recoveryMs:2500,renewal:'timeout'});
+ expect(window.hhcPlaybackDiagnostics).toBeUndefined();
+ detach();report.mockClear();event('waiting');event('playing');expect(report).not.toHaveBeenCalled();
+});
