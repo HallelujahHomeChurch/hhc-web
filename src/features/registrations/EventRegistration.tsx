@@ -330,6 +330,7 @@ export function EventRegistration({
         />
       ) : row.form && !append && !row.delegations?.length ? (
         <GeneralRegistration
+          owner={owner}
           key={row.mode + '/' + resume}
           locale={locale}
           row={row}

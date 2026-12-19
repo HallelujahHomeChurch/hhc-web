@@ -14,6 +14,7 @@ vi.mock('@/components/layout/AccountControl', () => ({useAccountAuthorization: (
 
 const t = getMessages('zh-Hant').registrations;
 const id = () => crypto.randomUUID();
+const owner = id();
 const subjectId = id();
 const eventId = id();
 const eventVersion = id();
@@ -74,7 +75,7 @@ function setup(
     },
   }).me;
   const refresh = vi.fn();
-  render(<EventRegistration locale="zh-Hant" labels={t} owner={id()} row={row} resume={0} api={api}
+  render(<EventRegistration locale="zh-Hant" labels={t} owner={owner} row={row} resume={0} api={api}
     refresh={refresh} records={vi.fn()} back={vi.fn()} />);
   return {calls, refresh};
 }
@@ -93,14 +94,14 @@ it.each(['live', 'trial'] as const)('submits a general %s window only after opt-
   send();
   expect(await screen.findByText(mode === 'trial' ? t.trialSent : t.registered)).toBeVisible();
   expect(refresh).toHaveBeenCalledTimes(1);
-  expect(vi.mocked(annualRequest).mock.calls.map(([body]) => body)).toEqual([
+  expect(vi.mocked(annualRequest).mock.calls.map(([body]) => body)).toEqual(mode === 'trial' ? [] : [
     {action: 'annual_self'},
     {...scopes, action: 'general_review', mode, dataUseConsent: true, subjectId, fields: ['name', 'phone']},
   ]);
   expect(calls.map((r) => r.path)).toEqual(['review', 'submit'].map((a) => '/api/operations/me/registrations/windows/' + a));
   expect(calls[1].body).toEqual(calls[0].body);
   expect(calls[0].body).toEqual({
-    mode, eventId, eventVersion, subjects: [subjectId], operationId: expect.any(String),
+    mode, eventId, eventVersion, subjects: [mode === 'trial' ? owner : subjectId], operationId: expect.any(String),
     application: {programRevision, surfaceRevision, common: [{question: attend, values: [yes]}],
       people: [[{question: food, values: [meal]}]]},
   });
