@@ -11,18 +11,19 @@ const button = 'rounded-xl border border-line px-5 py-3 font-semibold disabled:o
 export function MemberPanel({api, binding, locale, checking = false}: {checking?:boolean; api:Api; binding:string; locale:Locale}) {
   const copy = receipts[locale];
   const [receipt, setReceipt] = useState<Receipt>();
-  const [ready, setReady] = useState<'loading'|'ready'|'failed'|'unavailable'>('loading');
+  const [ready, setReady] = useState<'loading'|'ready'|'failed'|'rejected'|'unavailable'>('loading');
   const [busy, setBusy] = useState(false);
   const current = useRef<AbortController | null>(null);
   const [revision, setRevision] = useState(0);
+  const rejected = ready === 'rejected';
   useLayoutEffect(() => {
-    if (checking || receipt) return;
+    if (checking || receipt || rejected) return;
     const request = new AbortController();
     void api.ready(request.signal).then(value => {
       if (!request.signal.aborted) setReady(value ? 'ready' : 'unavailable');
     }).catch(() => { if (!request.signal.aborted) setReady('failed'); });
     return () => request.abort();
-  }, [api, revision, checking, receipt]);
+  }, [api, revision, checking, receipt, rejected]);
   useLayoutEffect(() => () => current.current?.abort(), [api]);
 
   const remaining = useRemaining(receipt?.expiresAt);
@@ -49,8 +50,15 @@ export function MemberPanel({api, binding, locale, checking = false}: {checking?
         setReceipt(prepared);
       }, request.signal);
       if (!request.signal.aborted && prepared) setReceipt({...prepared, state});
-    } catch {
-      if (!request.signal.aborted && !prepared) setReady('failed');
+    } catch (error) {
+      if (request.signal.aborted) return;
+      if (!prepared) setReady('failed');
+      // Only the send response can establish rejection. A failed lookup proves nothing.
+      else if (error instanceof Error && 'status' in error && typeof error.status === 'number'
+        && [400,403,409,410,429].includes(error.status)) {
+        setReceipt(undefined);
+        setReady('rejected');
+      }
     } finally {
       window.removeEventListener('pagehide', cancel);
       document.removeEventListener('visibilitychange', hide);
@@ -77,13 +85,15 @@ export function MemberPanel({api, binding, locale, checking = false}: {checking?
   if (receipt) {
     const pending = receipt.state === 'pending';
     const active = pending || receipt.state === 'unknown';
+    const elapsed = active && remaining === 0;
+    const message = elapsed ? (pending ? copy.expired : copy.unknownExpired) : copy[receipt.state];
     return <section className="mx-auto grid max-w-lg gap-5 rounded-2xl border border-line bg-paper p-6">
       <h1 className="text-2xl font-bold">{labels[locale].title}</h1>
-      <p role="status">{busy ? copy.loading : pending && remaining === 0 ? copy.expired : copy[receipt.state]}</p>
-      {pending && remaining > 0 && <time>{Math.floor(remaining/60)}:{String(remaining%60).padStart(2,'0')}</time>}
+      <p role="status">{busy ? copy.loading : message}</p>
+      {active && remaining > 0 && <time>{Math.floor(remaining/60)}:{String(remaining%60).padStart(2,'0')}</time>}
       {active && <button disabled={busy} className={button} onClick={() => void check('status')}>{copy.status}</button>}
       {pending && remaining > 0 && <button disabled={busy} className={button} onClick={() => void check('revoke')}>{copy.revoke}</button>}
-      {!active && <button className={button} onClick={retry}>{copy.another}</button>}
+      {(!active || elapsed) && <button disabled={busy} className={button} onClick={retry}>{copy.another}</button>}
     </section>;
   }
   if (ready !== 'ready') return <>

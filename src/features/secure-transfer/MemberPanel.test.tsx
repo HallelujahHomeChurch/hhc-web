@@ -29,3 +29,55 @@ it('does not offer a composer while checking access or when all devices are unav
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(api.send).not.toHaveBeenCalled();
 });
+
+async function submitWith(error: Error, ttl = 600000) {
+  const api = {
+    ready: vi.fn().mockResolvedValue(true),
+    send: vi.fn(async (_, prepared) => { prepared('original', Date.now()+ttl); throw error; }),
+    status: vi.fn().mockRejectedValue(Object.assign(Error(), {status:403})),
+    revoke: vi.fn()
+  };
+  render(<MemberPanel api={api} binding="one" locale="en"/>);
+  fireEvent.change(await screen.findByRole('textbox'), {target:{value:'example'}});
+  fireEvent.click(screen.getByText('Send securely'));
+  return api;
+}
+
+it.each([400,403,409,410,429])('allows fresh input after send rejection %i', async status => {
+  const api = await submitWith(Object.assign(Error(), {status}));
+  expect(await screen.findByText(/Message rejected/)).toBeVisible();
+  expect(screen.queryByText('Check status')).toBeNull();
+  fireEvent.click(screen.getByText('Check again'));
+  expect(await screen.findByRole('textbox')).toHaveValue('');
+  expect(api.ready).toHaveBeenCalledTimes(2);
+  expect(api.send).toHaveBeenCalledOnce();
+});
+
+it.each([Error('Invalid transfer response'),Object.assign(Error(), {status:503})])('keeps the original receipt after %s and a denied lookup', async error => {
+  const api = await submitWith(error);
+  fireEvent.click(await screen.findByText('Check status'));
+  expect(await screen.findByText(/Outcome unknown/)).toBeVisible();
+  expect(screen.queryByText('Send another')).toBeNull();
+  api.status.mockResolvedValue('claimed');
+  fireEvent.click(screen.getByText('Check status'));
+  expect(await screen.findByText(/cannot confirm delivery or reading/)).toBeVisible();
+  expect(api.status.mock.calls.map(([id]) => id)).toEqual(['original','original']);
+  expect(api.send).toHaveBeenCalledOnce();
+});
+
+it('offers a way out after an uncertain submission expires without implying non-delivery', async () => {
+  const api = await submitWith(Error(), -1);
+  expect(await screen.findByText(/Expired.*contact staff/i)).toBeVisible();
+  fireEvent.click(screen.getByText('Send another'));
+  expect(await screen.findByRole('textbox')).toHaveValue('');
+  expect(api.send).toHaveBeenCalledOnce();
+});
+
+it('distinguishes an unavailable transfer from a successful delivery', async () => {
+  const api = await submitWith(Error());
+  api.status.mockResolvedValue('unavailable');
+  fireEvent.click(await screen.findByText('Check status'));
+  expect(await screen.findByText(/cannot be delivered or retrieved.*contact staff/)).toBeVisible();
+  expect(screen.queryByText('Revoke')).toBeNull();
+  expect(api.send).toHaveBeenCalledOnce();
+});
