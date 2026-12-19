@@ -12,6 +12,7 @@ type Props = {
   binding: string;
   ready: boolean;
   busy: boolean;
+  passwordEnabled?: boolean;
   /** Local encryption only. The parent handles submission of ciphertext. */
   seal: (draft: {text: string; seconds: Seconds; password?: string}) => void;
 };
@@ -32,14 +33,14 @@ export function TransferComposer(props: Props) {
       </svg>
     </div>
     {props.ready && props.binding
-      ? <Draft key={props.binding} {...props}/>
+      ? <Draft key={props.binding + (props.passwordEnabled ? ':enabled' : ':disabled')} {...props}/>
       : <p role="status">{copy.unavailable}</p>}
   </div>;
 }
 
 const field = 'w-full rounded-xl border border-[var(--hhc-control-border)] bg-paper p-3 text-base focus-visible:outline-2 focus-visible:outline-teal';
 
-function Draft({locale, busy, seal}: Props) {
+function Draft({locale, busy, seal, passwordEnabled}: Props) {
   const copy = labels[locale];
   const id = useId();
   const [text, setText] = useState('');
@@ -92,7 +93,7 @@ function Draft({locale, busy, seal}: Props) {
         </label>)}
       </div>
     </fieldset>
-    <div>
+    {passwordEnabled && <div>
       <label className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold">
         <KeyRound size={18} aria-hidden="true"/>{copy.extra}
         <input type="checkbox" role="switch" checked={password !== undefined} disabled={busy}
@@ -104,7 +105,7 @@ function Draft({locale, busy, seal}: Props) {
           aria-invalid={passwordLength > 128} aria-describedby={id+'-tell'} className={field} value={password} onChange={event => setPassword(event.target.value)}/>
         <p id={id+'-tell'} className="mt-1 text-sm text-muted">{copy.tell} {passwordLength} / 128</p>
       </>}
-    </div>
+    </div>}
     <div className="flex flex-col items-center justify-between gap-4 border-t border-line pt-5 sm:flex-row">
       <span className="flex items-center gap-2 text-sm text-muted"><ShieldCheck size={18} aria-hidden="true"/>{copy.once}</span>
       <button type="submit" disabled={!valid} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary-solid px-6 font-semibold text-primary-foreground hover:bg-primary-solid-hover disabled:opacity-55 sm:w-auto">

@@ -4,7 +4,7 @@ import {TransferComposer} from './TransferComposer';
 
 function setup() {
   const seal = vi.fn();
-  const props = {locale: 'zh-Hant' as const, binding: 'session-a', ready: true, busy: false, seal};
+  const props = {locale: 'zh-Hant' as const, binding: 'session-a', ready: true, busy: false, passwordEnabled:true, seal};
   const view = render(<TransferComposer {...props}/>);
   const text = screen.getByRole('textbox');
   const button = screen.getByRole('button', {name: '安全傳送'});
@@ -77,4 +77,13 @@ describe('member transfer composition', () => {
     view.rerender(<TransferComposer {...props} busy/>);
     expect(screen.getByRole('button')).toBeDisabled();
   });
+});
+
+it('keeps password mode off by default and clears drafts on capability change', () => {
+  const {view, props, type} = setup();
+  type('fixture');
+  fireEvent.click(screen.getByRole('switch'));
+  view.rerender(<TransferComposer {...props} passwordEnabled={undefined}/>);
+  expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+  expect(screen.getByRole('textbox')).toHaveValue('');
 });
