@@ -392,8 +392,15 @@
       transform: translateY(0);
     }
 
+    .site-mobile-tab-bar a > span {
+      max-width: 100%;
+      text-align: center;
+      overflow-wrap: anywhere;
+    }
+
     .site-mobile-tab-bar a {
-      grid-template-rows: 26px 11px;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: 26px auto;
       align-content: center;
       justify-items: center;
       position: relative;
