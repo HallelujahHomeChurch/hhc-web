@@ -16,6 +16,11 @@ const primary = 'inline-flex min-h-11 items-center justify-center rounded-full b
 export function RegistrationDirectory(props: Props) {
   const auth = useAccountAuth();
   const owner = useAccountIdentity();
+  if (auth.status === 'unavailable') return <main className="shell space-y-4 py-12">
+    <h1 className="text-3xl font-bold">{props.labels.heading}</h1>
+    <p role="alert">{props.labels.failed}</p>
+    <button type="button" className={primary} onClick={() => window.location.reload()}>{props.labels.retry}</button>
+  </main>;
   if (auth.status !== 'anonymous' && !owner) return <p className="shell py-12" role="status">{props.labels.loading}</p>;
   return <Directory key={owner ?? 'guest'} {...props} member={!!owner}/>;
 }
@@ -40,7 +45,10 @@ function Directory({locale, labels: t, member}: Props & {member: boolean}) {
         const {rows} = await me.query({}, signal);
         return rows.map(row => ({title: row.title, layout: row.layout, member: row}));
       }
-      const {rows} = await publicClient().list(signal);
+      const {rows} = await publicClient().list(signal).catch(error => {
+        if (error?.status === 404) return {rows: []};
+        throw error;
+      });
       return rows.filter(r => Math.min(Date.parse(r.endsAt), Date.parse(r.visibleUntil)) > Date.now()).map(({layout}) => ({
         title: layout.find(b => b.kind === 'heading')?.text || t.heading,
         layout: layout.map(b => ({Kind: b.kind, Text: b.text}))
@@ -73,8 +81,9 @@ function Directory({locale, labels: t, member}: Props & {member: boolean}) {
         className="min-h-11 rounded-full px-5 font-semibold aria-pressed:bg-primary-soft aria-pressed:text-primary"
         onClick={() => value && !member ? void signIn?.() : setMine(value)}>{value ? t.mine : t.list}</button>)}
     </div>
+    {!member && <button className={primary} onClick={() => void signIn?.()}>{t.login}</button>}
     {!events ? <p role="status">{t.loading}</p> : events === 'failed' ? <p role="alert">{t.failed} <button className="underline" onClick={() => reload(n => n+1)}>{t.retry}</button></p>
-      : !rows.length ? <p role="status">{t.empty}</p> : <div className={rows.length === 1 ? '' : 'grid gap-6 md:grid-cols-2'}>
+      : !rows.length ? member && <p role="status">{mine ? t.noReceipts : t.empty}</p> : <div className={rows.length === 1 ? '' : 'grid gap-6 md:grid-cols-2'}>
       {rows.map(({member: row, title, layout}, i) => {
         const receipt = row?.receipt;
         return <SectionCard as="article" key={row?.eventId ?? i} className={'grid gap-6 p-5 [overflow-wrap:anywhere] md:p-8 ' + (rows.length === 1 ? 'lg:grid-cols-[2fr_1fr]' : '')}>
@@ -90,7 +99,7 @@ function Directory({locale, labels: t, member}: Props & {member: boolean}) {
               {(receipt || row.mode !== 'none') && <a className={primary} rel="noreferrer" href={accountSiteUrlForBrowser() + '/registrations#event-' + row.eventId}>
                 {receipt ? receipt.state === 'confirmed' ? t.receipt : t.progress : row.mode === 'trial' ? t.trial : t.register}
               </a>}
-            </> : <button className={primary} onClick={() => void signIn?.()}>{t.login}</button>}
+            </> : null}
           </div>
           <div className="space-y-3 whitespace-pre-wrap">{layout.filter(b => b.Kind === 'paragraph').map((b,j) => <p key={j}>{b.Text}</p>)}</div>
         </SectionCard>;

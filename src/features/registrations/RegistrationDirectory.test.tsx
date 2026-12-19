@@ -5,7 +5,7 @@ import {RegistrationDirectory} from './RegistrationDirectory';
 
 const api = vi.hoisted(() => ({owner: 'a', query: vi.fn(), list: vi.fn(), auth: {}, login: vi.fn()}));
 vi.mock('@/components/layout/AccountControl', () => ({
-  useAccountAuth: () => ({status: api.owner ? 'authenticated' : 'anonymous'}),
+  useAccountAuth: () => ({status: api.owner === 'offline' ? 'unavailable' : api.owner ? 'authenticated' : 'anonymous'}),
   useAccountIdentity: () => api.owner,
   useAccountSignIn: () => api.login,
   useAccountAuthorization: () => api.auth
@@ -51,4 +51,21 @@ it('keeps confirmed receipts accessible during a pause', async () => {
   fireEvent.click(screen.getByText('我的報名'));
   expect(await screen.findByText('查看回執')).toBeVisible();
   expect(screen.queryByText('立即報名')).toBeNull();
+});
+
+it('keeps sign-in visible when public listings are disabled', async () => {
+  api.owner = '';
+  api.list.mockRejectedValue({status: 404});
+  render(directory());
+  fireEvent.click(await screen.findByText('登入查看報名資格'));
+  expect(api.login).toHaveBeenCalledOnce();
+  expect(screen.queryByText('目前沒有活動。')).toBeNull();
+});
+
+it('offers recovery when the session cannot be resolved', () => {
+  api.owner = 'offline';
+  render(directory());
+  expect(screen.getByRole('alert')).toBeVisible();
+  expect(screen.getByText('重新整理')).toBeVisible();
+  expect(api.query).not.toHaveBeenCalled();
 });

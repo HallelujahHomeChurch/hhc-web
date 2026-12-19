@@ -304,7 +304,7 @@
     display: none;
   }
 
-  @media (max-width: 767px) {
+  @media (width < 768px) {
     body:has(.site-mobile-tab-bar) {
       padding-bottom: calc(62px + env(safe-area-inset-bottom));
     }

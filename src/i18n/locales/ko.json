@@ -1,5 +1,6 @@
 {
   "registrations": {
+    "noReceipts": "신청 내역이 없습니다.",
     "heading": "행사 신청",
     "list": "행사 목록",
     "mine": "내 신청",

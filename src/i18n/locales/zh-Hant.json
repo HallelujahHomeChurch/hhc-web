@@ -1,5 +1,6 @@
 {
   "registrations": {
+    "noReceipts": "目前沒有報名紀錄。",
     "heading": "活動報名",
     "list": "活動列表",
     "mine": "我的報名",
