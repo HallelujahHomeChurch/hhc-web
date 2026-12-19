@@ -1,4 +1,5 @@
 'use client';
+import {labels as transferLabels} from '@/features/secure-transfer/labels';
 import {retryInterruptedRead} from '@/lib/retry-interrupted-read';
 import {onRecovery} from '@/lib/site-worker';
 
@@ -68,6 +69,7 @@ type AccountControlContextValue = {
   auth: AccountAuthState;
   navigation: NavigationPresentation;
   canOpenAdmin: boolean;
+  transferAccess: OrganizationsAccess;
   organizationsAccess: OrganizationsAccess;
   retryOperationsAccess: () => void;
   bulletinAccess: BulletinAccess;
@@ -94,6 +96,10 @@ function isNonEmptyString(value: unknown): value is string {
 export function useAccountIdentity() {
   const account = useContext(AccountControlContext);
   return account?.auth.status === 'authenticated' ? account.auth.session.user.id : null;
+}
+
+export function useTransferAccess() {
+  return useContext(AccountControlContext)?.transferAccess ?? 'loading';
 }
 
 export function useAccountSignIn() {
@@ -183,6 +189,7 @@ export function AccountControlProvider({
   const [bulletinProjection, setBulletinProjection] = useState<{subject: string; access: BulletinAccess} | null>(null);
   const [videoProjection, setVideoProjection] = useState<{subject: string; access: VideoAccess} | null>(null);
   const [managedProjection, setManagedProjection] = useState<{subject: string; status: OrganizationsAccess} | null>(null);
+  const [member, setMember] = useState<{auth: AccountAuthState; access: OrganizationsAccess}>();
   const [scopedAdminAccessFor, setScopedAdminAccessFor] = useState<AccountAuthState | null>(null);
   const [revalidatingAccessFor, setRevalidatingAccessFor] = useState<AccountAuthState | null>(null);
   const retryOperationsAccess = useCallback(() => {
@@ -311,6 +318,7 @@ export function AccountControlProvider({
         const adminAccess = validAdminGrants
           ? resolveAdminAccess([], {status: 'available', snapshot})
           : null;
+        setMember({auth, access: isNonEmptyString(snapshot.churchMembership?.membershipId) ? 'allowed' : 'denied'});
         setScopedAdminAccessFor(adminAccess?.status === 'available' && adminAccess.destinations.length ? auth : null);
         setManagedProjection({subject: auth.session.user.id, status: canReadOrganizations ? 'allowed' : 'denied'});
         setBulletinProjection({
@@ -325,6 +333,7 @@ export function AccountControlProvider({
       .catch((error: unknown) => {
         if (controller.signal.aborted || authRuntime.getSnapshot() !== auth) return;
         captureHandledError(error, {operation: 'operations.access'});
+        setMember({auth, access: 'unavailable'});
         setScopedAdminAccessFor(null);
         setManagedProjection({subject: auth.session.user.id, status: 'unavailable'});
         setBulletinProjection({subject: auth.session.user.id, access: {status: 'unavailable', editions: []}});
@@ -395,6 +404,8 @@ export function AccountControlProvider({
       auth,
       navigation,
       canOpenAdmin,
+      transferAccess: auth.status !== 'authenticated' || auth.session.permissionAvailability.status !== 'available'
+        ? 'unavailable' : member?.auth === auth ? member.access : 'loading',
       organizationsAccess,
       retryOperationsAccess,
       bulletinAccess,
@@ -439,6 +450,8 @@ export function AccountControlView({locale = defaultLocale, menuLabel}: {locale?
         website: {label: labels.website, href: `/${locale}`},
         account: {label: labels.manageAccount, href: `${accountSiteUrl}/profile`},
         booking: bookingUrl ? {label: labels.booking, href: bookingUrl} : undefined,
+        ...(process.env.NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK?.trim() && context.transferAccess === 'allowed'
+          ? {secureTransfer: {label: transferLabels[locale].title, href: `/${locale}/secure`}} : {}),
         admin: adminUrl ? {label: labels.adminManagement, href: adminUrl} : undefined
       }}
       onSignOut={() => void signOut()}

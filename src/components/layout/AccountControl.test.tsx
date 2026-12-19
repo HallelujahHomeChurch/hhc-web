@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {AccountSessionError, createNavigationPresentation} from '@hallelujahhomechurch/account-client';
 import type {AccountSessionClient} from '@hallelujahhomechurch/account-client';
-import {AccountControl, AccountControlProvider, AccountControlView, BulletinAccessGate, useBulletinAccess, useOrganizationsAccess, useAccountIdentity, webOAuthConfigForBrowser, webPassiveSsoAttemptKey} from './AccountControl';
+import {AccountControl, AccountControlProvider, AccountControlView, BulletinAccessGate, useBulletinAccess, useOrganizationsAccess, useTransferAccess, useAccountIdentity, webOAuthConfigForBrowser, webPassiveSsoAttemptKey} from './AccountControl';
 
 vi.mock('next/navigation', () => ({useRouter: () => ({replace: vi.fn()})}));
 
@@ -152,6 +152,17 @@ describe('AccountControl', () => {
     await userEvent.click(await screen.findByRole('button', {name: labels.menu}));
     expect(await screen.findByText('new@example.test')).toBeVisible();
     expect(screen.queryByRole('menuitem', {name: labels.adminManagement})).not.toBeInTheDocument();
+  });
+
+  it('drops transfer eligibility when membership is no longer confirmed', async () => {
+    const fetcher = vi.fn(async () => Response.json({...managedAccessSnapshot, responsibilities:[]}));
+    vi.stubGlobal('fetch', fetcher);
+    function Access() { return <p>{useTransferAccess()}</p>; }
+    render(<AccountControlProvider client={sessionClient([])} labels={labels}><Access /></AccountControlProvider>);
+    await screen.findByText('allowed');
+    fetcher.mockImplementation(async () => Response.json({...managedAccessSnapshot, churchMembership: undefined}));
+    fireEvent(window, new Event('focus'));
+    await screen.findByText('denied');
   });
 
   it('removes management from the avatar even for a delegated manager', async () => {
