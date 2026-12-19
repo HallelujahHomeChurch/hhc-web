@@ -529,3 +529,14 @@ body:has(.site-header-account .hhc-account-menu__trigger[aria-expanded="true"], 
   .site-header-wordmark { display: none; }
   #site-navigation a { padding-inline: 4px; font-size: 14px; }
 }
+
+/* Equal side tracks keep the menu centered until a translated brand or
+   enlarged controls need more room. Keep the links in normal flow. */
+@media (min-width: 768px) {
+  .site-header-row:has(#site-navigation) {
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) max-content minmax(max-content, 1fr);
+  }
+  .site-header-row:has(#site-navigation) .site-header-brand { justify-self: start; }
+  #site-navigation { position: static; translate: none; align-self: stretch; height: auto; }
+}
