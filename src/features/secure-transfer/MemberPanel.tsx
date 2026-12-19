@@ -1,6 +1,7 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import type {memberTransfers, TransferState} from '@hallelujahhomechurch/operations-client/secure-transfer';
 import type {Locale} from '@/i18n/locales';
+import {SendNotStarted} from './post';
 import {TransferComposer} from './TransferComposer';
 import {labels, receipts} from './labels';
 
@@ -11,11 +12,11 @@ const button = 'rounded-xl border border-line px-5 py-3 font-semibold disabled:o
 export function MemberPanel({api, binding, locale, checking = false}: {checking?:boolean; api:Api; binding:string; locale:Locale}) {
   const copy = receipts[locale];
   const [receipt, setReceipt] = useState<Receipt>();
-  const [ready, setReady] = useState<'loading'|'ready'|'failed'|'rejected'|'unavailable'>('loading');
+  const [ready, setReady] = useState<'loading'|'ready'|'failed'|'notSent'|'rejected'|'unavailable'>('loading');
   const [busy, setBusy] = useState(false);
   const current = useRef<AbortController | null>(null);
   const [revision, setRevision] = useState(0);
-  const rejected = ready === 'rejected';
+  const rejected = ready === 'rejected' || ready === 'notSent';
   useLayoutEffect(() => {
     if (checking || receipt || rejected) return;
     const request = new AbortController();
@@ -53,11 +54,12 @@ export function MemberPanel({api, binding, locale, checking = false}: {checking?
     } catch (error) {
       if (request.signal.aborted) return;
       if (!prepared) setReady('failed');
-      // Only the send response can establish rejection. A failed lookup proves nothing.
-      else if (error instanceof Error && 'status' in error && typeof error.status === 'number'
-        && [400,403,409,410,429].includes(error.status)) {
+      // These outcomes apply only to send. A failed lookup proves nothing.
+      else if (error instanceof SendNotStarted || (error instanceof Error
+        && 'status' in error && typeof error.status === 'number'
+        && [400,401,403,404,405,409,410,413,415,429].includes(error.status))) {
         setReceipt(undefined);
-        setReady('rejected');
+        setReady(error instanceof SendNotStarted ? 'notSent' : 'rejected');
       }
     } finally {
       window.removeEventListener('pagehide', cancel);
@@ -86,7 +88,7 @@ export function MemberPanel({api, binding, locale, checking = false}: {checking?
     const pending = receipt.state === 'pending';
     const active = pending || receipt.state === 'unknown';
     const elapsed = active && remaining === 0;
-    const message = elapsed ? (pending ? copy.expired : copy.unknownExpired) : copy[receipt.state];
+    const message = elapsed ? copy.unknownExpired : copy[receipt.state];
     return <section className="mx-auto grid max-w-lg gap-5 rounded-2xl border border-line bg-paper p-6">
       <h1 className="text-2xl font-bold">{labels[locale].title}</h1>
       <p role="status">{busy ? copy.loading : message}</p>

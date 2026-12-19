@@ -1,5 +1,6 @@
 import {fireEvent, render, screen} from '@testing-library/react';
 import {expect, it, vi} from 'vitest';
+import {transferPost} from './post';
 import {MemberPanel} from './MemberPanel';
 
 it('checks an ambiguous write by its original id and never resends', async () => {
@@ -43,7 +44,7 @@ async function submitWith(error: Error, ttl = 600000) {
   return api;
 }
 
-it.each([400,403,409,410,429])('allows fresh input after send rejection %i', async status => {
+it.each([400,401,403,404,405,409,410,413,415,429])('allows fresh input after send rejection %i', async status => {
   const api = await submitWith(Object.assign(Error(), {status}));
   expect(await screen.findByText(/Message rejected/)).toBeVisible();
   expect(screen.queryByText('Check status')).toBeNull();
@@ -79,5 +80,31 @@ it('distinguishes an unavailable transfer from a successful delivery', async () 
   fireEvent.click(await screen.findByText('Check status'));
   expect(await screen.findByText(/cannot be delivered or retrieved.*contact staff/)).toBeVisible();
   expect(screen.queryByText('Revoke')).toBeNull();
+  expect(api.send).toHaveBeenCalledOnce();
+});
+
+it('treats a locally elapsed pending receipt as uncertain until the server confirms expiry', async () => {
+  const api = await submitWith(Error(), -1);
+  api.status.mockResolvedValueOnce('pending').mockResolvedValueOnce('expired');
+  fireEvent.click(await screen.findByText('Check status'));
+  expect(await screen.findByText(/Expired.*contact staff/i)).toBeVisible();
+  expect(screen.queryByText('Revoke')).toBeNull();
+  fireEvent.click(screen.getByText('Check status'));
+  expect(await screen.findByText('Expired')).toBeVisible();
+  expect(api.send).toHaveBeenCalledOnce();
+});
+
+it.each([false,true])('allows re-entry if token acquisition fails before dispatch (throws %s)', async throws => {
+  const post = transferPost(async () => {
+    if (throws) throw Error();
+    return null;
+  });
+  const error = await post('/api/operations/me/secure-transfer/send', {}).catch(reason => reason);
+  expect(error).toBeInstanceOf(Error);
+  const api = await submitWith(error as Error);
+  expect(await screen.findByText(/Message not sent/)).toBeVisible();
+  expect(screen.queryByText('Check status')).toBeNull();
+  fireEvent.click(screen.getByText('Check again'));
+  expect(await screen.findByRole('textbox')).toHaveValue('');
   expect(api.send).toHaveBeenCalledOnce();
 });
