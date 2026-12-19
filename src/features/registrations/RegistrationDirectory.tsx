@@ -1,6 +1,7 @@
 'use client';
 
-import {useEffect, useState, useRef, useMemo} from 'react';
+import dynamic from 'next/dynamic';
+import {useCallback, useEffect, useState, useRef, useMemo} from 'react';
 import {
   createRegistrationWindowsClient,
   type RegistrationWindowMember,
@@ -18,6 +19,8 @@ import type {Locale} from '@/i18n/locales';
 
 import {EventRegistration} from './EventRegistration';
 import {publicClient} from './client';
+
+const RegistrationHistory = dynamic(() => import('./RegistrationHistory'));
 
 type Props = {locale: Locale; labels: ReturnType<typeof getMessages>['registrations']};
 type Event = Pick<RegistrationWindowMember, 'title' | 'layout'> & {member?: RegistrationWindowMember};
@@ -87,6 +90,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   }
   const [events, setEvents] = useState<Event[] | 'failed'>();
   const [revision, reload] = useState(0);
+  const refreshDirectory = useCallback(() => reload((n) => n + 1), []);
   useEffect(() => {
     const controller = new AbortController();
     const {signal} = controller;
@@ -165,6 +169,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   const rows = Array.isArray(events)
     ? events.filter((e) => !mine || e.member?.receipt || e.member?.delegations?.length)
     : [];
+  const windows = mine && Array.isArray(events) ? events.flatMap(({member}) => member ? [member] : []) : [];
   const active = selected && rows.find((e) => e.member?.eventId === selected)?.member;
   if (active && owner && api) {
     return (
@@ -177,7 +182,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
           owner={owner}
           labels={t}
           api={api}
-          refresh={() => reload((n) => n + 1)}
+          refresh={refreshDirectory}
           back={() => choose(false)}
           records={() => {
             choose(true);
@@ -227,7 +232,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
           </button>
         </p>
       ) : !rows.length ? (
-        member && <p role="status">{mine ? t.noReceipts : t.empty}</p>
+        member && !mine && <p role="status">{t.empty}</p>
       ) : (
         <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-paper">
           {rows.map(({member: row, title, layout}, i) => {
@@ -303,6 +308,16 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
             );
           })}
         </ul>
+      )}
+      {mine && member && Array.isArray(events) && (
+        <RegistrationHistory
+          locale={locale}
+          key={JSON.stringify(windows.map((w) => [w.eventId, w.eventVersion, w.phase, w.receipt?.entryVersion]))}
+          windows={windows}
+          loading={t.loading}
+          empty={rows.length ? undefined : t.noReceipts}
+          refresh={refreshDirectory}
+        />
       )}
     </main>
   );

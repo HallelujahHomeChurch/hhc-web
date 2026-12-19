@@ -53,6 +53,9 @@ const api = vi.hoisted(() => ({
   login: vi.fn(),
   cancel: vi.fn(),
   group: vi.fn(),
+  history: vi.fn(),
+  pass: vi.fn(),
+  preferences: vi.fn(),
 }));
 vi.mock('@/components/layout/AccountControl', () => ({
   useAccountAuth: () => ({
@@ -68,6 +71,9 @@ vi.mock('@hallelujahhomechurch/operations-client', () => ({
 vi.mock('./memberClient', async (original) => ({
   ...(await original<typeof import('./memberClient')>()),
   memberClient: () => ({
+    queryMyRegistrations: api.history,
+    issueMyRegistrationPass: api.pass,
+    myRegistrationPreferences: api.preferences,
     myRegistrationCompanions: api.group,
     requestMyRegistrationCancellation: api.cancel,
   }),
@@ -90,6 +96,7 @@ beforeEach(() => {
   history.replaceState(null, '', location.pathname);
   vi.clearAllMocks();
   api.owner = 'a';
+  api.history.mockResolvedValue({total:0, rows:[], intakeEnabled:false});
   api.client.mockReturnValue({me: {query: api.query}});
   api.query.mockResolvedValue({rows: [row]});
 });
@@ -1373,4 +1380,202 @@ it('changes one caregiver and displays pending status only for that caregiver an
     },
     expect.any(AbortSignal),
   );
+});
+
+const historyEntry = {
+  eventId: crypto.randomUUID(),
+  eventVersion: crypto.randomUUID(),
+  entryId: 'bdcdef01-4bb4-48e8-9502-d3dbe367d665',
+  entryVersion: crypto.randomUUID(),
+  state: 'confirmed',
+  endsAt: '2099-01-01T00:00:00Z',
+  labels: ['報名 12340001', '報名 12340002'],
+  subjects: [crypto.randomUUID(), crypto.randomUUID()],
+};
+const historyPage = {intakeEnabled: false, total: 1, rows: [historyEntry]};
+
+function mine() {
+  history.replaceState(null, '', '#mine');
+  return render(directory());
+}
+
+it('shows a pass for just the chosen participant, clears it on sign-out and keeps legacy settings gated', async () => {
+  api.history.mockResolvedValue(historyPage);
+  const code = crypto.randomUUID();
+  api.pass.mockResolvedValueOnce({code});
+  const {rerender} = mine();
+  fireEvent.click(await screen.findByText('報到碼 · 報名 12340002'));
+  expect(await screen.findByText(code)).toBeVisible();
+  expect(screen.getByLabelText('報到碼 · 報名 12340002').tagName).toBe('svg');
+  expect(api.pass).toHaveBeenCalledWith(
+    historyEntry.eventId,
+    {
+      entryId: historyEntry.entryId,
+      eventVersion: historyEntry.eventVersion,
+      subjectId: historyEntry.subjects[1],
+    },
+    expect.any(AbortSignal),
+  );
+  expect(screen.queryByText(/機票與提醒|同行與室友/)).toBeNull();
+  api.owner = 'offline';
+  rerender(directory());
+  expect(screen.queryByText(code)).toBeNull();
+});
+
+it('pages through ordinary entries, excludes annual windows and allows scheduled family query and leave only', async () => {
+  const general = {...historyEntry, windowKind: 'general'};
+  api.history
+    .mockResolvedValueOnce({
+      ...historyPage,
+      preferencesEnabled: true,
+      total: 6,
+      rows: [{...historyEntry, windowKind: 'annual'}],
+    })
+    .mockResolvedValueOnce({...historyPage, preferencesEnabled: true, total: 6, rows: [general]});
+  const revision = crypto.randomUUID();
+  api.group.mockResolvedValueOnce({enabled: false, joined: true, automatic: true, rows: [], revision});
+  api.group.mockResolvedValueOnce({enabled: false, joined: false, rows: [], revision: crypto.randomUUID()});
+  mine();
+  const next = await screen.findByText('下一頁');
+  expect(screen.queryByText(/BDCDEF01/)).toBeNull();
+  fireEvent.click(next);
+  fireEvent.click(await screen.findByText('同行與室友 · 報名 12340001'));
+  expect(api.history).toHaveBeenLastCalledWith({page: 2, pageSize: 5}, expect.any(AbortSignal));
+  expect(screen.queryByText(/機票與提醒/)).toBeNull();
+  fireEvent.click(await screen.findByText('退出同行群組'));
+  fireEvent.click(screen.getByText('確認退出'));
+  expect(await screen.findByText('還沒有其他同行者加入。')).toBeVisible();
+  expect(api.group).toHaveBeenLastCalledWith(
+    historyEntry.eventId,
+    expect.objectContaining({
+      subjectId: historyEntry.subjects[0],
+      action: 'leave',
+      revision,
+    }),
+    expect.any(AbortSignal),
+  );
+  expect(screen.queryByText('建立邀請')).toBeNull();
+});
+
+it('uses preference revisions for old entries and erases the active participant on permission failure', async () => {
+  const revision = crypto.randomUUID();
+  api.history.mockResolvedValue({...historyPage, preferencesEnabled: true});
+  api.preferences
+    .mockResolvedValueOnce({travel: false, reminders: false, revision})
+    .mockRejectedValueOnce({status: 403});
+  mine();
+  fireEvent.click(await screen.findByText('機票與提醒 · 報名 12340001'));
+  fireEvent.click(await screen.findByText('同意接收繳費提醒'));
+  expect(await screen.findByText('目前沒有權限，請確認登入帳號。')).toBeVisible();
+  expect(api.preferences).toHaveBeenLastCalledWith(
+    historyEntry.eventId,
+    expect.objectContaining({
+      subjectId: historyEntry.subjects[0],
+      action: 'reminders',
+      allow: true,
+      revision,
+    }),
+    expect.any(AbortSignal),
+  );
+  expect(screen.queryByText(/12340001|BDCDEF01/)).toBeNull();
+});
+
+it('shows every participant before requesting cancellation and then reloads the registration state', async () => {
+  api.history.mockResolvedValueOnce(historyPage).mockResolvedValueOnce({
+    ...historyPage,
+    rows: [{...historyEntry, state: 'cancel_pending'}],
+  });
+  api.cancel.mockResolvedValueOnce({
+    entryId: historyEntry.entryId,
+    entryVersion: crypto.randomUUID(),
+    state: 'cancel_pending',
+    full: false,
+    late: false,
+  });
+  mine();
+  fireEvent.click(await screen.findByText('申請取消'));
+  expect(screen.getByText('報名 12340002')).toBeVisible();
+  expect(api.cancel).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('送出申請'));
+  expect(await screen.findByText('取消申請待審核，原安排仍有效。')).toBeVisible();
+  expect(api.cancel).toHaveBeenCalledWith(
+    historyEntry.eventId,
+    historyEntry.entryId,
+    expect.objectContaining({
+      entryVersion: historyEntry.entryVersion,
+      eventVersion: historyEntry.eventVersion,
+      operationId: expect.any(String),
+    }),
+    expect.any(AbortSignal),
+  );
+});
+
+it('refuses mismatched labels without exposing raw participant ids', async () => {
+  api.history.mockResolvedValue({...historyPage, rows: [{...historyEntry, labels: ['報名 12340001']}]});
+  mine();
+  expect(await screen.findByText(/無法核對參加者標籤/)).toBeVisible();
+  expect(screen.queryByText(historyEntry.subjects[0])).toBeNull();
+  expect(screen.queryByText('申請取消')).toBeNull();
+});
+
+it('does not offer general actions on a known annual window when an older history response omitted the kind', async () => {
+  api.query.mockResolvedValueOnce({
+    rows: [
+      {
+        ...row,
+        eventId: historyEntry.eventId,
+        form: {ID: annualForm},
+        receipt: {
+          state: 'confirmed',
+          mode: 'live',
+          entryId: historyEntry.entryId,
+          submittedAt: '2098-01-01T00:00:00Z',
+        },
+      },
+    ],
+  });
+  api.history.mockResolvedValueOnce({...historyPage, preferencesEnabled: true});
+  mine();
+  expect(await screen.findByText('管理我的報名')).toBeVisible();
+  await vi.waitFor(() => expect(api.history).toHaveBeenCalledOnce());
+  expect(screen.queryByText(/報到碼 ·|機票與提醒|申請取消/)).toBeNull();
+});
+
+it('aborts a pending pass request on pagehide and never renders a late response', async () => {
+  api.history.mockResolvedValue(historyPage);
+  const code = crypto.randomUUID();
+  const response = Promise.withResolvers<{code: string}>();
+  api.pass.mockReturnValueOnce(response.promise);
+  mine();
+  fireEvent.click(await screen.findByText('報到碼 · 報名 12340001'));
+  const signal = api.pass.mock.calls[0][2] as AbortSignal;
+  fireEvent(window, new Event('pagehide'));
+  expect(signal.aborted).toBe(true);
+  response.resolve({code});
+  fireEvent(window, new Event('pageshow'));
+  expect(await screen.findByText('報到碼 · 報名 12340001')).toBeVisible();
+  expect(screen.queryByText(code)).toBeNull();
+});
+
+it('ignores unrequested invitation secrets from companion reads', async () => {
+  api.history.mockResolvedValue({...historyPage, preferencesEnabled: true});
+  api.group.mockResolvedValueOnce({
+    enabled: true,
+    joined: true,
+    rows: [],
+    revision: crypto.randomUUID(),
+    code: 'ABCDEF234567ABCD',
+  });
+  mine();
+  fireEvent.click(await screen.findByText('同行與室友 · 報名 12340001'));
+  expect(await screen.findByText('無法讀取報名，請檢查連線。')).toBeVisible();
+  expect(screen.queryByText('ABCDEF234567ABCD')).toBeNull();
+});
+
+it('hides ordinary history actions for a paused window even when the history response is older', async () => {
+  api.query.mockResolvedValueOnce({rows: [{...row, eventId: historyEntry.eventId, phase: 'paused', mode: 'none'}]});
+  api.history.mockResolvedValueOnce({...historyPage, rows: [{...historyEntry, windowKind: 'general'}]});
+  mine();
+  expect(await screen.findByText(getMessages('zh-Hant').registrations.noReceipts)).toBeVisible();
+  expect(screen.queryByText(/報到碼 ·|申請取消|BDCDEF01/)).toBeNull();
 });
