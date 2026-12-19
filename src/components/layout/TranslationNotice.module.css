@@ -1,0 +1,41 @@
+.notice {
+  display: contents;
+}
+
+.notice :global(.hhc-toast-region) {
+  bottom: calc(var(--site-bottom-inset, env(safe-area-inset-bottom, 0px)) + 12px);
+  z-index: 30;
+}
+
+/* Ordinary pages use a column layout. At the end of the document, give
+   the notice its own space so the last footer action can scroll clear. */
+:global(:where([data-locale]:has(> .site-top-chrome):has(> .site-footer))) > .notice :global(.hhc-toast-region):not(:empty) {
+  position: sticky;
+  order: 1;
+  align-self: flex-end;
+  right: auto;
+  margin: 12px 20px;
+}
+
+.notice :global(.hhc-toast) {
+  max-height: 50dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.notice :global(.hhc-toast__dismiss) {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+}
+
+/* Keep a first-visit notice away from a player docked in a lower corner. */
+:global(body:has([data-presentation="mini"][data-top="false"])) .notice :global(.hhc-toast-region) {
+  position: fixed;
+  right: 20px;
+  margin: 0;
+  top: calc(var(--site-top-chrome-height, var(--reader-tabs-height, env(safe-area-inset-top, 0px))) + 12px);
+  bottom: auto;
+  z-index: 25;
+}

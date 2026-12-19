@@ -128,7 +128,10 @@
 .host[data-compact='false'] .sourcePanel:not([hidden]) {display:block;}
 .host[data-presentation='mini'] .sourcePanel {max-height:var(--mini-source-height,0px);}
 .host[data-presentation='mini'][data-compact='true'] {--hhc-mini-actions-opacity:1;--hhc-mini-actions-pointer-events:auto;}
-.host[data-presentation='mini'][data-compact='false'] {--hhc-mini-actions-opacity:0;--hhc-mini-actions-pointer-events:none;}
+@media (hover:none), (any-pointer:coarse) {
+  .host[data-presentation='mini'][data-compact='false'] {--hhc-mini-actions-opacity:1;--hhc-mini-actions-pointer-events:auto;}
+  .host[data-presentation='mini'][data-compact='false'] .close {background:rgb(0 0 0 / 60%);}
+}
 .host[data-presentation='mini'][data-compact='false']:is(:hover,[data-keyboard-focus='true']) {--hhc-mini-actions-opacity:1;--hhc-mini-actions-pointer-events:auto;}
 .host[data-presentation='mini'] .close {opacity:var(--hhc-mini-actions-opacity,1);pointer-events:var(--hhc-mini-actions-pointer-events,auto);background:transparent;}
 .host[data-presentation='mini'][data-compact='true'] .close {background:rgb(0 0 0 / 60%);}

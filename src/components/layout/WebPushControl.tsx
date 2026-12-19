@@ -6,6 +6,7 @@ import {IconButton} from '@hallelujahhomechurch/ui';
 import type {Locale} from '@/i18n/locales';
 import {afterPageLoad, onRecovery, registerSiteWorker} from '@/lib/site-worker';
 import {getSharedPushConfig} from '@/lib/browser-bootstrap';
+import {whenPromptIdle} from './prompt-idle';
 import {useAccountAuth} from './AccountControl';
 import {isIOSDevice, isStandaloneWebApp} from '@/lib/pwa-capabilities';
 import {captureHandledError} from '@/lib/observability';
@@ -77,11 +78,15 @@ function syncOnce(key: string, value: string, operation: () => Promise<boolean>)
 }
 
 function clearPushSyncState() {
-  sessionStorage.removeItem(legacyRegistrationSyncKey);
-  sessionStorage.removeItem(accountBindingSyncKey);
-  localStorage.removeItem(registrationStateKey);
-  localStorage.removeItem(registrationLeaseKey);
-  localStorage.removeItem(registrationCooldownKey);
+  try {
+    sessionStorage.removeItem(legacyRegistrationSyncKey);
+    sessionStorage.removeItem(accountBindingSyncKey);
+    localStorage.removeItem(registrationStateKey);
+    localStorage.removeItem(registrationLeaseKey);
+    localStorage.removeItem(registrationCooldownKey);
+  } catch {
+    // An unavailable cache must not prevent showing blocked-permission help.
+  }
 }
 
 function storedFingerprint(key: string) {
@@ -220,12 +225,17 @@ function capturePushError(error: unknown, operation: string, locale: Locale, pha
 export function WebPushControl({labels, locale, autoPrompt = false}: WebPushControlProps) {
   const account = useAccountAuth();
   const [state, setState] = useState<State>('checking');
-  const [showPrompt, setShowPrompt] = useState(false);
+  const subject = account.status === 'authenticated' ? account.session.user.id : account.status === 'anonymous' ? 'anonymous' : null;
+  const visit = useRef<{subject: string; eligible: boolean} | null>(null);
+  const [prompt, setPrompt] = useState<{kind: 'automatic' | 'manual'; subject: string | null} | null>(null);
+  const [focused, setFocused] = useState(false);
+  const [hovered, setHovered] = useState(false);
   const [bindingPending, setBindingPending] = useState(false);
   const [setupAttempt, setSetupAttempt] = useState(0);
   const registration = useRef<ServiceWorkerRegistration | null>(null);
   const vapidPublicKey = useRef('');
   const promptTitleId = useId();
+  const promptTrigger = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -279,14 +289,39 @@ export function WebPushControl({labels, locale, autoPrompt = false}: WebPushCont
   }, [state, setupAttempt]);
 
   useEffect(() => {
-    if (!autoPrompt || state !== 'off' || Notification.permission !== 'default') return;
-    const visits = Number.parseInt(localStorage.getItem(promptVisitKey) ?? '0', 10) || 0;
-    localStorage.setItem(promptVisitKey, String(visits + 1));
-    const snoozeUntil = Number.parseInt(localStorage.getItem(promptSnoozeKey) ?? '0', 10) || 0;
-    if (visits < 1 || snoozeUntil > Date.now()) return;
-    const timer = window.setTimeout(() => setShowPrompt(true), promptDelay);
-    return () => window.clearTimeout(timer);
-  }, [autoPrompt, state]);
+    if (visit.current && visit.current.subject !== subject) visit.current.eligible = false;
+    if (!autoPrompt || !subject || state !== 'off' || Notification.permission !== 'default') return;
+    if (!visit.current) {
+      let eligible = false;
+      try {
+        const visits = Number.parseInt(localStorage.getItem(promptVisitKey) ?? '0', 10) || 0;
+        localStorage.setItem(promptVisitKey, String(visits + 1));
+        eligible = visits > 0;
+      } catch {
+        // A first visit cannot be distinguished from a repeat without storage.
+      }
+      visit.current = {subject, eligible};
+    }
+    const current = visit.current;
+    if (!current.eligible) return;
+    let cancelWait: (() => void) | undefined;
+    const timer = window.setTimeout(() => {
+      cancelWait = whenPromptIdle(() => {
+        if (!current.eligible || Notification.permission !== 'default') return;
+        try {
+          if (Number(localStorage.getItem(promptSnoozeKey)) > Date.now()) return;
+        } catch {
+          return;
+        }
+        current.eligible = false;
+        setPrompt({kind: 'automatic', subject});
+      }, {avoidPlayer: true});
+    }, promptDelay);
+    return () => {
+      window.clearTimeout(timer);
+      cancelWait?.();
+    };
+  }, [autoPrompt, state, subject]);
 
   useEffect(() => {
     if (!bindingPending || state !== 'on') return;
@@ -312,6 +347,8 @@ export function WebPushControl({labels, locale, autoPrompt = false}: WebPushCont
     };
   }, [account, bindingPending, locale, state]);
 
+  const shouldYield = prompt?.kind === 'automatic' && !autoPrompt && !focused && !hovered && state !== 'pending';
+  if (prompt && (prompt.subject !== subject || shouldYield)) setPrompt(null);
   if (state === 'unsupported') return null;
 
   const pending = state === 'checking' || state === 'pending';
@@ -326,7 +363,7 @@ export function WebPushControl({labels, locale, autoPrompt = false}: WebPushCont
     const serviceWorker = registration.current;
     if (!serviceWorker || !vapidPublicKey.current || pending) return;
     if (state === 'denied') {
-      setShowPrompt(true);
+      setPrompt({kind: 'manual', subject});
       return;
     }
     setState('pending');
@@ -342,7 +379,7 @@ export function WebPushControl({labels, locale, autoPrompt = false}: WebPushCont
         if (!response.ok || !(await current.unsubscribe())) throw new Error('unsubscribe failed');
         clearPushSyncState();
         setState('off');
-        setShowPrompt(false);
+        setPrompt(null);
         return;
       }
 
@@ -363,7 +400,7 @@ export function WebPushControl({labels, locale, autoPrompt = false}: WebPushCont
       const bound = await bindInstallationToAccount(account);
       setBindingPending(!bound);
       setState('on');
-      setShowPrompt(false);
+      setPrompt(null);
     } catch (error) {
       capturePushError(error, 'push.update', locale);
       setState('error');
@@ -371,13 +408,18 @@ export function WebPushControl({labels, locale, autoPrompt = false}: WebPushCont
   }
 
   function deferPrompt(duration: number) {
-    localStorage.setItem(promptSnoozeKey, String(Date.now() + duration));
-    setShowPrompt(false);
+    try {
+      localStorage.setItem(promptSnoozeKey, String(Date.now() + duration));
+    } catch {
+      // Dismiss this invitation even if the preference cannot be saved.
+    }
+    setPrompt(null);
+    if (prompt?.kind === 'manual') promptTrigger.current?.focus({preventScroll: true});
   }
 
   const standalone = typeof window !== 'undefined' && isStandaloneWebApp();
   const requiresInstall = typeof window !== 'undefined' && isIOSDevice() && !standalone;
-  const promptBody = state === 'denied' ? labels.denied : requiresInstall ? labels.installPrompt : labels.promptBody;
+  const promptBody = state === 'error' ? labels.error : state === 'denied' ? labels.denied : requiresInstall ? labels.installPrompt : labels.promptBody;
 
   return (
     <>
@@ -386,16 +428,30 @@ export function WebPushControl({labels, locale, autoPrompt = false}: WebPushCont
         aria-label={label}
         data-account-binding={bindingPending ? 'retrying' : undefined}
         isDisabled={pending}
-        onPress={() => void updateSubscription()}
+        onPress={event => {
+          if (state === 'denied' && event.target instanceof HTMLElement) promptTrigger.current = event.target;
+          void updateSubscription();
+        }}
         variant="soft"
         size="lg"
         icon={pending ? <LoaderCircle className="size-5 animate-spin" aria-hidden="true" /> : state === 'on' ? <BellOff className="size-5" aria-hidden="true" /> : <Bell className="size-5" aria-hidden="true" />}
       />
-      {showPrompt ? (
+      {prompt ? (
         <section
           role="dialog"
           aria-labelledby={promptTitleId}
-          className="fixed bottom-5 right-5 z-50 grid w-[min(360px,calc(100vw-32px))] gap-4 rounded-lg border border-line bg-paper p-5 shadow-xl max-[620px]:bottom-24 max-[620px]:left-4 max-[620px]:right-4"
+          data-push-prompt={prompt.kind}
+          onFocus={() => setFocused(true)}
+          onBlur={event => {if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);}}
+          onPointerEnter={event => {if (event.pointerType !== 'touch') setHovered(true);}}
+          onPointerLeave={() => setHovered(false)}
+          onKeyDown={event => {
+            if (event.key === 'Escape') {
+              event.stopPropagation();
+              deferPrompt(dismissCooldown);
+            }
+          }}
+          className="fixed bottom-[calc(var(--site-bottom-inset,env(safe-area-inset-bottom,0px))+12px)] right-4 z-40 grid max-h-[calc(100dvh-var(--site-bottom-inset,env(safe-area-inset-bottom,0px))-24px)] w-[min(360px,calc(100vw-32px))] gap-4 overflow-y-auto overscroll-contain rounded-lg border border-line bg-paper p-5 shadow-xl [overflow-wrap:anywhere]"
         >
           <div className="flex items-start justify-between gap-4">
             <div className="grid gap-1.5">
@@ -406,18 +462,18 @@ export function WebPushControl({labels, locale, autoPrompt = false}: WebPushCont
               type="button"
               aria-label={labels.promptDismiss}
               onClick={() => deferPrompt(dismissCooldown)}
-              className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-primary-soft hover:text-primary"
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-primary-soft hover:text-primary"
             >
               <X className="size-4" aria-hidden="true" />
             </button>
           </div>
-          <div className="flex justify-end gap-3">
-            <button type="button" onClick={() => deferPrompt(laterCooldown)} className="min-h-10 px-3 font-semibold text-muted hover:text-primary">
+          <div className="flex flex-wrap justify-end gap-3">
+            <button type="button" onClick={() => deferPrompt(laterCooldown)} className="min-h-11 px-3 font-semibold text-muted hover:text-primary">
               {labels.promptLater}
             </button>
             {state !== 'denied' && !requiresInstall ? (
-              <button type="button" onClick={updateSubscription} className="min-h-10 rounded-full bg-primary-solid px-4 font-semibold text-primary-foreground hover:bg-primary-solid-hover">
-                {labels.promptAction}
+              <button type="button" disabled={pending} onClick={updateSubscription} className="min-h-11 rounded-full bg-primary-solid px-4 font-semibold text-primary-foreground hover:bg-primary-solid-hover">
+                {pending ? labels.pending : labels.promptAction}
               </button>
             ) : null}
           </div>

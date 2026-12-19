@@ -110,9 +110,11 @@ function AuthorizedReader(props: Props & {accountId: string; readerTheme: Return
     if (!session.allowAction()) {event.preventDefault(); event.stopPropagation();}
   };
   if (session.value) return <>
-    <div onClickCapture={guard} onKeyDownCapture={guard} onPointerDownCapture={guard} onCopyCapture={guard}>
-    {session.offline ? <p role="status">{m.offlineNotice}</p> : null}
-    {session.loginRequired ? <button type="button" onClick={() => void signIn?.()}>{m.signIn}</button> : null}
+    <div className="reader-session" onClickCapture={guard} onKeyDownCapture={guard} onPointerDownCapture={guard} onCopyCapture={guard}>
+    {session.offline || session.loginRequired ? <div className="reader-session-notice" ref={mobileBarRef}>
+      {session.offline ? <p role="status">{m.offlineNotice}</p> : null}
+      {session.loginRequired ? <button type="button" onClick={() => void signIn?.()}>{m.signIn}</button> : null}
+    </div> : null}
     <ReaderDocument readerTheme={props.readerTheme} key={`${session.value.document.documentId}:${session.value.document.revision}`} value={session.value} selector={selector} messages={m} api={api} documentNavigation={props.offlineShell || session.offline} offline={session.offline} allowAction={session.allowAction} onFailure={session.privateFailure} onUpdated={session.acceptSaved} suspended={false} backHref={`/${props.locale}/literature-ministry`} offlineControl={<OfflineControl api={api} value={session.value} selector={selector} locale={props.locale} messages={m} onSaved={session.acceptSaved} onFailure={session.privateFailure}/>}/>
   </div></>;
   return <ReaderSessionStatus props={props} session={session} signIn={signIn}/>;
@@ -154,7 +156,7 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
   const [exportRequest, setExportRequest] = useState<{ids: string[]; generation: number} | null>(null);
   const storageKey = `weekly-reader-position:${selector.accountId}:${value.document.documentId}:${value.document.revision}`;
   const paperRef = useRef<HTMLDivElement>(null);
-  const [mobile, setMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches);
+  const [mobile, setMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(width < 768px)').matches);
   const [readingMode, setReadingMode] = useState<ReadingMode | null>(() => readReadingMode(storageKey));
   const reflow = readingMode !== 'paper';
   const currentReflow = useRef(reflow);
@@ -431,6 +433,21 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
   const navigationLabel = mobile || reflow ? m.contents : m.thumbnails;
   const iphoneStandalone = useSyncExternalStore(subscribeStandalone, iphoneStandaloneSnapshot, serverStandaloneSnapshot);
   const {visible: chromeVisible, reveal: revealChrome} = useScrollChrome({root: viewportRef, blocked: !mobile || !!panel || !!notes || selected.length > 0 || suspended});
+  // Release space for external notices only once the animated toolbar is offscreen.
+  // Its full reserve inside the reading viewport remains constant.
+  useLayoutEffect(() => {
+    const bar = chromeRef.current?.querySelector<HTMLElement>('.reader-topbar');
+    if (!bar || !mobile || chromeVisible) return;
+    const sync = () => bar.toggleAttribute('data-offscreen', bar.getBoundingClientRect().top >= window.innerHeight - 0.5);
+    sync();
+    bar.addEventListener('transitionend', sync);
+    bar.addEventListener('transitioncancel', sync);
+    return () => {
+      bar.removeEventListener('transitionend', sync);
+      bar.removeEventListener('transitioncancel', sync);
+      bar.removeAttribute('data-offscreen');
+    };
+  }, [chromeVisible, mobile]);
   const readingInset = useCallback(() => Math.max(viewportRef.current?.getBoundingClientRect().top ?? 0, mobile && chromeVisible ? chromeRef.current?.querySelector('.reader-tabbar')?.getBoundingClientRect().bottom ?? 0 : 0) + (paperRef.current?.querySelector<HTMLElement>('.hhc-reading-edition > nav')?.offsetHeight ?? 0) + 8, [mobile, chromeVisible]);
   useEffect(() => {
     const root = viewportRef.current;
@@ -582,14 +599,14 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
     const visual = window.visualViewport;
     const changed = () => {
       setNativeZoomed((visual?.scale ?? 1) > 1);
-      chromeRef.current?.style.setProperty('--reader-panel-height', `${visual?.height ?? window.innerHeight}px`);
-      chromeRef.current?.style.setProperty('--reader-panel-top', `${visual?.offsetTop ?? 0}px`);
+      documentRef.current?.style.setProperty('--reader-panel-height', `${visual?.height ?? window.innerHeight}px`);
+      documentRef.current?.style.setProperty('--reader-panel-top', `${visual?.offsetTop ?? 0}px`);
     };
     changed(); visual?.addEventListener('resize', changed); visual?.addEventListener('scroll', changed); window.addEventListener('resize', changed);
     return () => {visual?.removeEventListener('resize', changed); visual?.removeEventListener('scroll', changed); window.removeEventListener('resize', changed);};
   }, []);
   useEffect(() => {
-    const query = window.matchMedia('(max-width: 767px)');
+    const query = window.matchMedia('(width < 768px)');
     const changed = () => setMobile(query.matches);
     changed(); query.addEventListener('change', changed);
     const root = viewportRef.current;
@@ -921,7 +938,7 @@ function ReaderDocument({value, selector, messages: m, api, offline, documentNav
         flushSync(() => setRecoveryDrafts({}));
         return true;
       }} search={<IconButton variant="ghost" aria-label={m.search} title={m.search} aria-expanded={panel === 'search'} onPress={event => {void openPanel('search', event.target);}} icon={<Search size={20} aria-hidden="true"/>}/>}/>
-      <header ref={mobile ? mobileBarRef : undefined} className={mobile ? "reader-topbar site-mobile-tab-bar" : "reader-topbar"} data-mobile-hidden={!chromeVisible} data-iphone-standalone={iphoneStandalone || undefined} aria-label={m.title}>
+      <header ref={mobileBarRef} className={mobile ? "reader-topbar site-mobile-tab-bar" : "reader-topbar"} data-mobile-hidden={!chromeVisible} data-iphone-standalone={iphoneStandalone || undefined} aria-label={m.title}>
         <IconButton variant="ghost" aria-label={navigationLabel} title={navigationLabel} aria-expanded={panel === 'pages'} onPress={event => {void openPanel('pages', event.target);}} icon={<PanelLeft size={20} aria-hidden="true"/>}/>
         <IconButton variant="ghost" aria-label={m.typography} aria-expanded={panel === 'type'} onPress={event => {void openPanel('type', event.target);}} icon={<ALargeSmall size={20} aria-hidden="true"/>}/>
         <IconButton variant="ghost" aria-label={theme === 'dark' ? m.lightMode : m.darkMode} title={theme === 'dark' ? m.lightMode : m.darkMode} aria-pressed={theme === 'dark'} onPress={toggleTheme} icon={theme === 'dark' ? <Sun size={20} aria-hidden="true"/> : <Moon size={20} aria-hidden="true"/>}/>

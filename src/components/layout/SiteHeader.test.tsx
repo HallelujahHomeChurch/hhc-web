@@ -6,6 +6,7 @@ import type {SiteLayout} from '@/features/site-layout/types';
 import en from '@/i18n/locales/en.json';
 import ja from '@/i18n/locales/ja.json';
 import ko from '@/i18n/locales/ko.json';
+import zhHans from '@/i18n/locales/zh-Hans.json';
 import zhHant from '@/i18n/locales/zh-Hant.json';
 import {AccountControlProvider, BulletinAccessGate, useAccountAuth} from './AccountControl';
 import {SiteHeader} from './SiteHeader';
@@ -30,19 +31,7 @@ const anonymousSessionClient: AccountSessionClient = {
   logoutAll: async () => undefined
 };
 
-const accountLabels = {
-  menu: '帳號選單',
-  website: '官網',
-  booking: '資源預約', projectionSystem: '投影系統', projectionWindowLabel: '另開視窗', projectionPopupBlocked: '瀏覽器阻擋開啟視窗。',
-  adminManagement: '後台管理',
-  organizationManagement: '小家',
-  manageAccount: '管理帳號',
-  signIn: '登入',
-  signOut: '登出',
-  signOutBlocked: '請關閉其他分頁',
-  signOutError: '登出失敗',
-  unsyncedWarning: '尚有未同步的變更，是否繼續？'
-};
+const accountLabels = zhHant.site.account;
 
 const layout: SiteLayout = {
   locale: 'zh-Hant',
@@ -110,7 +99,7 @@ describe('SiteHeader', () => {
   });
 
   it.each(['/zh-Hant/member-videos','/video/aB_012-xyzQ'])('keeps video search available on %s before qualification resolves', async pathname => {
-    render(<NextIntlClientProvider locale="zh-Hant" messages={zhHant}><SiteHeader layout={layout} locale="zh-Hant" pathname={pathname} sessionClient={anonymousSessionClient} /></NextIntlClientProvider>);
+    render(<NextIntlClientProvider locale="zh-Hant" messages={zhHant}><SiteHeader layout={layout} locale="zh-Hant" pathname={pathname} sessionClient={{...anonymousSessionClient, getSession: () => new Promise(() => {})}} /></NextIntlClientProvider>);
     const search = screen.getByRole('button', {name: '搜尋影片'});
     fireEvent.click(search);
     const input = await screen.findByRole('searchbox', {name: '搜尋影片'});
@@ -420,7 +409,11 @@ describe('SiteHeader', () => {
     });
   });
 
-  it('hides mobile chrome when scrolling down and restores it when scrolling up', () => {
+  it.each([false, true])('keeps the website bar reachable while the top hides (installed iPhone %s)', standalone => {
+    if (standalone) {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPhone');
+      vi.stubGlobal('matchMedia', (query: string) => ({matches: query === '(display-mode: standalone)'}));
+    }
     let scrollY = 0;
     let animationFrame: FrameRequestCallback | undefined;
     vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => scrollY);
@@ -448,7 +441,7 @@ describe('SiteHeader', () => {
     });
     expect(topChrome).toHaveAttribute('data-mobile-hidden', 'true');
     expect(header).not.toHaveAttribute('data-mobile-hidden');
-    expect(mobileNavigation).toHaveAttribute('data-mobile-hidden', 'true');
+    expect(mobileNavigation).toHaveAttribute('data-mobile-hidden', String(standalone));
 
     scrollY = 12;
     act(() => {
@@ -589,9 +582,9 @@ describe('SiteHeader', () => {
   });
 });
 
-it.each(['/zh-Hant','/zh-Hant/news','/zh-Hant/member-videos-other','/video/short','/video/aB_012-xyzQ/extra'])('shows a disabled search on other routes: %s',pathname=>{
+it.each(['/zh-Hant','/zh-Hant/news','/zh-Hant/member-videos-other','/video/short','/video/aB_012-xyzQ/extra'])('omits the unavailable search on other routes: %s',pathname=>{
  render(<NextIntlClientProvider locale="zh-Hant" messages={zhHant}><SiteHeader layout={layout} locale="zh-Hant" pathname={pathname} sessionClient={anonymousSessionClient}/></NextIntlClientProvider>);
- expect(screen.getByRole('button',{name:'搜尋（尚未開放）'})).toBeDisabled();
+ expect(screen.queryByRole('button',{name:'搜尋（尚未開放）'})).not.toBeInTheDocument();
 });
 
 
@@ -620,4 +613,120 @@ it.each([true, false])('places delegated management before My, with no managemen
   fireEvent.click(screen.getByRole('button', {name: '帳號選單'}));
   expect(await screen.findByRole('menu')).toBeInTheDocument();
   expect(screen.queryByRole('menuitem', {name: '小家'})).not.toBeInTheDocument();
+});
+
+it('skips to active content without replacing the registrations tab or focusing a retained library', () => {
+  window.history.replaceState(null, '', '/zh-Hant/registrations#mine');
+  const length = window.history.length;
+  const view = render(<NextIntlClientProvider locale="zh-Hant" messages={zhHant}>
+    <SiteHeader layout={layout} locale="zh-Hant" pathname="/zh-Hant/registrations" sessionClient={anonymousSessionClient}/>
+    <div inert aria-hidden="true"><main>Old results</main></div>
+    <main>My registrations</main>
+  </NextIntlClientProvider>);
+  const skip = screen.getByRole('button', {name: '跳至主要內容'});
+  // WebKit's default keyboard mode skips native buttons without explicit tabindex.
+  expect(skip).toHaveAttribute('tabindex', '0');
+  fireEvent.click(skip);
+  expect(screen.getByText('My registrations')).toHaveFocus();
+  expect(location.hash).toBe('#mine');
+  expect(history.length).toBe(length);
+  view.unmount();
+  window.history.replaceState(null, '', '/');
+});
+
+it('provides a stable skip target while there is no main yet', () => {
+  render(<NextIntlClientProvider locale="zh-Hant" messages={zhHant}>
+    <SiteHeader layout={layout} locale="zh-Hant" pathname="/zh-Hant/registrations" sessionClient={anonymousSessionClient}/>
+    <p role="status">Loading</p>
+  </NextIntlClientProvider>);
+  fireEvent.click(screen.getByRole('button', {name: '跳至主要內容'}));
+  expect(screen.getByRole('navigation', {name:'選單'}).nextElementSibling).toHaveFocus();
+});
+
+it('uses the confirmed anonymous share-page exit instead of a members-only search', async () => {
+  render(<NextIntlClientProvider locale="zh-Hant" messages={zhHant}>
+    <SiteHeader layout={layout} locale="zh-Hant" pathname="/video/aB_012-xyzQ" sessionClient={anonymousSessionClient}/>
+  </NextIntlClientProvider>);
+  await within(screen.getByRole('banner')).findByRole('button', {name: '登入'});
+  expect(screen.queryByRole('button', {name: '搜尋影片'})).not.toBeInTheDocument();
+  expect(screen.getByRole('link',{name:/哈利路亞家教會/})).toHaveAttribute('href','/zh-Hant');
+});
+
+const translations = {'zh-Hant': zhHant, 'zh-Hans': zhHans, en, ja, ko};
+for (const locale of Object.keys(translations) as Array<keyof typeof translations>) {
+  it.each(['G','M0','M1','M2','M3','M4','M5','M6','M7'])('orders both '+locale+' navigations for %s', async identity => {
+    localStorage.clear();
+    vi.stubEnv('NEXT_PUBLIC_MEMBER_VIDEO_NAV_ENABLED', 'true');
+    const guest = identity === 'G';
+    const bits = guest ? 0 : Number(identity.slice(1));
+    const literature = Boolean(bits & 1), video = Boolean(bits & 2), group = Boolean(bits & 4);
+    const entitlements = [
+      ...(literature ? ['bulletin.general.zh-Hant.access'] : []),
+      ...(video ? ['video.meeting-recordings.access'] : [])
+    ].map((entitlementCode,index) => ({assignmentId: String(index), entitlementCode, validFrom:'2026-09-17T00:00:00Z'}));
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      memberships: [], orgRoles: [], qualifications: [], version: 'a'.repeat(64), entitlements,
+      churchMembership: group ? {membershipId: 'm', church:{id:'church',kind:'church',name:'Church',status:'active'}} : null,
+      responsibilities: group ? [{responsibilityId:'r',orgUnit:{id:'church',kind:'church',name:'Church',status:'active'}}] : []
+    })));
+    const client: AccountSessionClient = guest ? anonymousSessionClient : {...anonymousSessionClient,
+      getSession: async () => ({authenticated:true,user:{id:identity,email:'example@example.test',display_name:'Member',avatar_url:null},permissions:[],permission_availability:{status:'available'}}),
+      issueAccessToken: async () => ({accessToken:'test-token',expiresIn:900})
+    };
+    const messages = translations[locale];
+    const {nav,account} = messages.site;
+    const header = layout.header.map((item,i) => ({...item, href:'/'+locale+'/'+item.key,label:[nav.about,nav.news,nav.literatureMinistry][i]}));
+    const pathname = '/'+locale+'/registrations';
+    const {container} = render(<NextIntlClientProvider locale={locale} messages={messages}>
+      <SiteHeader layout={{...layout,locale,header}} locale={locale} pathname={pathname} sessionClient={client}/>
+    </NextIntlClientProvider>);
+    const desktop = container.querySelector('#site-navigation')!;
+    const mobile = container.querySelector('.site-mobile-tab-bar')!;
+    const names = (bar: Element) => Array.from(bar.querySelectorAll('a'), link => link.textContent);
+    await waitFor(() => expect(names(mobile)).toEqual([
+      literature ? nav.literatureMinistry : nav.news, video ? nav.memberVideos : nav.about,
+      ...(group ? [nav.organizations] : []), ...(guest ? [account.booking] : []), nav.registrations
+    ]));
+    await waitFor(() => expect(mobile.lastElementChild).toHaveTextContent(guest ? account.signIn : nav.my));
+    expect(names(desktop)).toEqual([nav.about,nav.news,...(literature ? [nav.literatureMinistry] : []),
+      ...(video ? [nav.memberVideos] : []),...(group ? [nav.organizations] : []),nav.registrations,...(guest ? [account.booking] : [])]);
+    for (const bar of [desktop,mobile]) {
+      expect(bar.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+      expect(bar.querySelector('[aria-current="page"]')).toHaveAttribute('href', pathname);
+    }
+    expect(mobile.children).toHaveLength(group || guest ? 5 : 4);
+    expect(mobile.lastElementChild?.querySelector('button')).toHaveAccessibleName(guest ? account.signIn : nav.my);
+    expect(container.querySelector('.site-header-account button')).toHaveAccessibleName(guest ? account.signIn : account.menu);
+  });
+}
+
+it('reserves only the current bar border box, including wrapping and the safe area', async () => {
+  const {siteBarRef} = await import('./useSiteBar');
+  const updates: Array<() => void> = [];
+  const disconnect = vi.fn();
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(update: () => void) { updates.push(update); }
+    observe() {}
+    disconnect = disconnect;
+  });
+  const height = () => document.documentElement.style.getPropertyValue('--site-bar-height');
+  function mount(px: number) {
+    const bar = document.createElement('nav');
+    const measure = vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 320, px));
+    return {measure, remove: siteBarRef(bar)!};
+  }
+  const first = mount(63);
+  expect(height()).toBe('63px');
+  first.measure.mockReturnValue(new DOMRect(0, 0, 320, 92.5));
+  updates[0]();
+  expect(height()).toBe('92.5px');
+  const second = mount(77);
+  first.remove();
+  updates[0]();
+  expect(height()).toBe('77px');
+  second.measure.mockReturnValue(new DOMRect());
+  updates[1]();
+  expect(height()).toBe('');
+  second.remove();
+  expect(disconnect).toHaveBeenCalledTimes(2);
 });

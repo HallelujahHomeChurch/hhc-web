@@ -1,7 +1,8 @@
 'use client';
 
 import {useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties} from 'react';
-import {mobileBarRef, useScrollChrome} from './useScrollChrome';
+import {siteBarRef, useAccountBreakpoint} from './useSiteBar';
+import {useScrollChrome} from './useScrollChrome';
 import Link from 'next/link';
 import {NavigationPendingIndicator} from '@/components/ui/NavigationPendingIndicator';
 import Image from 'next/image';
@@ -9,15 +10,14 @@ import {BookOpenText, CalendarDays, ClipboardList, Newspaper, PlaySquare, UsersR
 import {useTranslations} from 'next-intl';
 import {VideoSearchField} from '@/features/member-videos/VideoSearchField';
 import {videoPublicIdPattern} from '@/features/member-videos/share';
-import {OrganizationsSearch} from '@/features/organizations/OrganizationsSearch';
-import {ExpandableSearchField} from '@hallelujahhomechurch/ui';
+import {OrganizationsSearch, useOrganizationsSearch} from '@/features/organizations/OrganizationsSearch';
 import type {AccountSessionClient} from '@hallelujahhomechurch/account-client';
 import type {SiteLayout} from '@/features/site-layout/types';
 import type {Locale} from '@/i18n/locales';
 import {isIPhoneDevice, isStandaloneWebApp} from '@/lib/pwa-capabilities';
 import {bookingSiteUrlForBrowser} from '@/lib/account-origin';
 import {StatementStrip} from '@/components/statements/StatementStrip';
-import {AccountControlScope, AccountControlView, useNavigationPresentation, useAccountAuth, useAccountIdentity} from './AccountControl';
+import {AccountControlScope, AccountControlView, useNavigationPresentation, useAccountAuth, useAccountIdentity, useVideoAccess} from './AccountControl';
 
 export type SiteHeaderProps = {
   layout: SiteLayout;
@@ -41,22 +41,7 @@ const icons = {
 
 export function SiteHeader(props: SiteHeaderProps) {
   const t = useTranslations('site');
-  const accountLabels = {
-    menu: t('account.menu'),
-    website: t('account.website'),
-    booking: t('account.booking'),
-    projectionSystem: t('account.projectionSystem'),
-    projectionWindowLabel: t('account.projectionWindowLabel'),
-    projectionPopupBlocked: t('account.projectionPopupBlocked'),
-    adminManagement: t('account.adminManagement'),
-    manageAccount: t('account.manageAccount'),
-    organizationManagement: t('account.organizationManagement'),
-    signIn: t('account.signIn'),
-    signOut: t('account.signOut'),
-    signOutBlocked: t('account.signOutBlocked'),
-    signOutError: t('account.signOutError'),
-    unsyncedWarning: t('account.unsyncedWarning')
-  };
+  const accountLabels = t.raw('account');
   return <AccountControlScope client={props.sessionClient} labels={accountLabels}><SiteHeaderContent {...props} /></AccountControlScope>;
 }
 
@@ -66,9 +51,12 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
   const navigation = useNavigationPresentation();
   const canManageOrganizations = navigation.sources.operations?.ids.includes('organizations') === true;
   const owner = useAccountIdentity();
-  const isGuest = useAccountAuth().status === 'anonymous';
+  const {status} = useAccountAuth();
+  const isGuest = status === 'anonymous';
+  const videoAccess = useVideoAccess();
+  const organizationsSearch = useOrganizationsSearch();
   const bookingUrl = isGuest ? bookingSiteUrlForBrowser() : null;
-  const mobileAccountLabel = t(isGuest ? 'account.signIn' : 'nav.my');
+  const mobileAccountLabel = t({checking: 'account.checking', unavailable: 'account.retry', anonymous: 'account.signIn', authenticated: 'nav.my'}[status]);
   const canReadBulletin = navigation.sources.operations?.ids.includes('literature-ministry') === true;
   const canWatchVideo = navigation.sources.operations?.ids.includes('member-videos') === true;
   const registration = {key: 'registrations', label: t('nav.registrations'), href: `/${locale}/registrations`, icon: ClipboardList};
@@ -85,15 +73,31 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
   const accountColumn = mobileNavItems.length + (bookingUrl ? 3 : 2);
   const videoRoot = `/${locale}/member-videos`;
   const shortVideoPage = pathname.startsWith('/video/') && videoPublicIdPattern.test(pathname.slice('/video/'.length));
-  const videoWatchPage = shortVideoPage || (pathname.startsWith(`${videoRoot}/`) && pathname !== `${videoRoot}/`) || ((pathname === videoRoot || pathname === `${videoRoot}/`) && Boolean(searchQuery.trim()));
-  const videoSearchEnabled = shortVideoPage || pathname === videoRoot || pathname.startsWith(`${videoRoot}/`);
-  const searchKey = `${pathname}:${searchQuery}`;
-  const [searchState, setSearchState] = useState({pathname:searchKey, open: false});
-  const searchOpen = searchState.pathname === searchKey && searchState.open;
+  const unavailableShare = shortVideoPage && (isGuest || videoAccess === 'denied');
+  const videoWatchPage = (shortVideoPage && !unavailableShare) || (pathname.startsWith(`${videoRoot}/`) && pathname !== `${videoRoot}/`) || ((pathname === videoRoot || pathname === `${videoRoot}/`) && Boolean(searchQuery.trim()));
+  const videoSearchEnabled = (shortVideoPage && !unavailableShare) || pathname === videoRoot || pathname.startsWith(`${videoRoot}/`);
+  const memberSearchEnabled = organizationsSearch?.available && pathname.startsWith(`/${locale}/organizations/`);
+  const searchKey = videoSearchEnabled || memberSearchEnabled ? `${owner}:${pathname}:${searchQuery}` : null;
+  const [searchState, setSearchState] = useState({key: searchKey, open: false});
+  if (searchState.key !== searchKey) setSearchState({key: searchKey, open: false});
+  const searchOpen = searchState.open && searchState.key === searchKey;
   const rowRef = useRef<HTMLDivElement>(null);
   const brandRef = useRef<HTMLAnchorElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const accountRef = useRef<HTMLDivElement>(null);
+  const mobileAccountRef = useRef<HTMLDivElement>(null);
+  const menuKey = useAccountBreakpoint(accountRef, mobileAccountRef);
+  const contentStart = useRef<HTMLSpanElement>(null);
+  function skipNavigation() {
+    const start = contentStart.current;
+    if (!start) return;
+    const main = Array.from((start.closest('[data-locale]') ?? document).querySelectorAll('main'))
+      .find(node => !node.closest('[hidden], [inert], [aria-hidden="true"]') && node.checkVisibility?.() !== false);
+    const target = main ?? start;
+    if (!target.hasAttribute('tabindex')) target.tabIndex = -1;
+    target.focus({preventScroll: true});
+    target.scrollIntoView?.({block:'start'});
+  }
   const [searchLayout, setSearchLayout] = useState({replaceNav: false, start: 0, end: 0});
   useLayoutEffect(() => {
     const row = rowRef.current, brand = brandRef.current, nav = navRef.current, account = accountRef.current;
@@ -102,7 +106,7 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
     const measure = () => {
       if (!active) return;
       const bounds = row.getBoundingClientRect(), brandBounds = brand.getBoundingClientRect(), accountBounds = account.getBoundingClientRect();
-      const next = {replaceNav: Boolean(nav && nav.getBoundingClientRect().right + 16 > accountBounds.left - 16 - 280), start: brandBounds.right - bounds.left + 16, end: bounds.right - accountBounds.left + 16};
+      const next = {replaceNav: Boolean(nav && nav.getBoundingClientRect().right + 16 > accountBounds.left - 16 - 340), start: brandBounds.right - bounds.left + 16, end: bounds.right - accountBounds.left + 16};
       setSearchLayout(previous => previous.replaceNav === next.replaceNav && previous.start === next.start && previous.end === next.end ? previous : next);
     };
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
@@ -136,6 +140,7 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
   );
   return (
     <>
+      {showNavigation && <button type="button" tabIndex={0} className="site-skip" onClick={skipNavigation}>{t('nav.skip')}</button>}
       <div ref={chromeRef} className="site-top-chrome sticky top-0 z-10" data-mobile-hidden={!mobileChromeVisible}>
         <header data-search-open={searchOpen} data-search-replaces-nav={searchLayout.replaceNav} className="site-header border-b border-line/70 backdrop-blur-xl" data-iphone-standalone={iphoneStandalone || undefined}>
           <div ref={rowRef} style={{'--site-search-start': `${searchLayout.start}px`, '--site-search-end': `${searchLayout.end}px`} as CSSProperties} className="site-header-row relative flex min-h-[76px] w-full items-center gap-6 px-6 max-[768px]:min-h-[68px] max-[768px]:px-4">
@@ -171,22 +176,27 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
                     {item.href.startsWith('/')&&!item.href.startsWith('//')?<NavigationPendingIndicator/>:null}
                   </Link>
                 ))}
-                <Link href={registration.href} aria-current={isActive(registration.href) ? 'page' : undefined} className={desktopNavLinkClassName + ' aria-[current=page]:text-primary'}>
+                <Link href={registration.href} aria-current={isActive(registration.href) ? 'page' : undefined} data-active={isActive(registration.href) || undefined} className={desktopNavLinkClassName + ' data-[active=true]:text-primary data-[active=true]:after:scale-x-100'}>
                   {registration.label}<NavigationPendingIndicator/>
                 </Link>
                 {bookingUrl ? <a href={bookingUrl} className={desktopNavLinkClassName}>{bookingLabel}</a> : null}
             </nav> : null}
             <div className="site-header-controls ml-auto flex shrink-0 items-center gap-4">
-              <div className="site-header-search">
-                {pathname === `/${locale}/organizations` || pathname.startsWith(`/${locale}/organizations/`) ? <OrganizationsSearch key={`${owner}:${searchKey}`} onExpandedChange={open => setSearchState({pathname: searchKey, open})} /> : videoSearchEnabled ? <VideoSearchField key={searchKey} locale={locale} query={searchQuery} isLibrary={pathname===videoRoot} label={t('search.video.label')} submitLabel={t('search.submit')} clearLabel={t('search.clear')} closeLabel={t('search.close')} placeholder={t('search.video.placeholder')} onExpandedChange={open=>setSearchState({pathname:searchKey,open})}/> : <ExpandableSearchField label={t('search.unavailable')} submitLabel={t('search.submit')} clearLabel={t('search.clear')} isDisabled/>}
-              </div>
-              <div ref={accountRef} className="site-header-account shrink-0" data-mobile-retained={!showNavigation}><AccountControlView locale={locale} /></div>
+              {(memberSearchEnabled || videoSearchEnabled) && <div className="site-header-search">
+                {memberSearchEnabled
+                  ? <OrganizationsSearch key={searchKey} onExpandedChange={open => setSearchState({key: searchKey, open})}/>
+                  : <VideoSearchField key={searchKey} locale={locale} query={searchQuery} isLibrary={pathname === videoRoot}
+                      label={t('search.video.label')} submitLabel={t('search.submit')} clearLabel={t('search.clear')}
+                      closeLabel={t('search.close')} placeholder={t('search.video.placeholder')}
+                      onExpandedChange={open => setSearchState({key: searchKey, open})}/>}
+              </div>}
+              <div ref={accountRef} className="site-header-account shrink-0" data-mobile-retained={!showNavigation}><AccountControlView key={menuKey} locale={locale} /></div>
             </div>
           </div>
         </header>
         <StatementStrip />
       </div>
-      {showNavigation ? <nav ref={mobileBarRef} className="site-mobile-tab-bar" style={{gridTemplateColumns: `repeat(${accountColumn}, minmax(0, 1fr))`}} aria-label={t('nav.menu')} data-mobile-hidden={!mobileChromeVisible} data-iphone-standalone={iphoneStandalone || undefined}>
+      {showNavigation ? <nav ref={siteBarRef} className="site-mobile-tab-bar" style={{gridTemplateColumns: `repeat(${accountColumn}, minmax(0, 1fr))`}} aria-label={t('nav.menu')} data-mobile-hidden={iphoneStandalone && !mobileChromeVisible} data-iphone-standalone={iphoneStandalone || undefined}>
         {mobileNavItems.map((item, index) => {
           const Icon = item.icon;
           const active = isActive(item.href);
@@ -207,11 +217,12 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
           <span>{registration.label}</span>
           <NavigationPendingIndicator/>
         </Link>
-        <div className="site-mobile-account" data-label={mobileAccountLabel} style={{gridColumn: accountColumn, gridRow: 1}}>
-          <AccountControlView locale={locale} menuLabel={mobileAccountLabel} />
+        <div ref={mobileAccountRef} className="site-mobile-account" data-label={mobileAccountLabel} style={{gridColumn: accountColumn, gridRow: 1}}>
+          <AccountControlView key={menuKey} locale={locale} menuLabel={mobileAccountLabel} />
           <span aria-hidden="true">{mobileAccountLabel}</span>
         </div>
       </nav> : null}
+      {showNavigation && <span ref={contentStart} className="site-content-start" tabIndex={-1}/>}
     </>
   );
 }

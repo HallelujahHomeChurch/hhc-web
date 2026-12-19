@@ -104,7 +104,7 @@ export default async function HomePage({params}: HomePageProps) {
           <LocationSection scheduleLink={{href: `/${locale}/meetings`, label: messages.meetings.title}} title={content.locationsTitle} mapLabel={content.mapLink} items={locations} />
         </div>
       </main>
-      <SiteFooter layout={layout} locale={locale} pathname={`/${locale}`} />
+      <SiteFooter home layout={layout} locale={locale} pathname={`/${locale}`} />
     </>
   );
 }

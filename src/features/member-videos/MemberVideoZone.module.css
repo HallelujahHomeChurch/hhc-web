@@ -183,8 +183,12 @@
  .watch:has([data-live-chat][data-open="false"]) [data-video-interactions]>:global(.hhc-media-channel-bar) {grid-row:4}
 }
 
-@media(max-width:767px) {
- :global(body):has(.watch [data-video-watch]) :global(.site-mobile-tab-bar) {display:none;}
+@media(width < 768px) {
+ :global(body):has(.watch [data-video-watch]) {
+   --site-bottom-inset:env(safe-area-inset-bottom, 0px);
+   padding-bottom:0;
+ }
+ :global(body):has(.watch [data-video-watch]) :global(nav.site-mobile-tab-bar) {display:none;}
  :global(body):has(.watch [data-video-watch]) :global(.site-top-chrome[data-mobile-hidden="true"]:not(:focus-within)) {margin-bottom:calc(-1 * var(--site-top-chrome-height));}
  .watch,.watch .video {row-gap:8px;}
  .watchTitle {padding-top:2px;}
