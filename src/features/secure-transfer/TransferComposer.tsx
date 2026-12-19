@@ -1,5 +1,6 @@
 'use client';
 
+import {flushSync} from 'react-dom';
 import {KeyRound, Send, ShieldCheck} from 'lucide-react';
 import {useEffect, useId, useState} from 'react';
 import type {Locale} from '@/i18n/locales';
@@ -51,8 +52,7 @@ function Draft({locale, busy, seal, passwordEnabled}: Props) {
   const valid = passwordLength <= 128 && !busy && !!text.trim() && count <= 4000 && (password === undefined || !!password.trim());
   useEffect(() => {
     function clear() {
-      setText('');
-      setPassword(undefined);
+      flushSync(() => {setText(''); setPassword(undefined);});
     }
     function hide() { if (document.hidden) clear(); }
     window.addEventListener('pagehide', clear);

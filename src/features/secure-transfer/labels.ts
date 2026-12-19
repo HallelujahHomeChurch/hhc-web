@@ -43,3 +43,31 @@ export const labels: Record<Locale, Copy> = {
     once: '수신하거나 만료되면 자동 삭제', send: '안전 전송', busy: '전송 중…'
   }
 };
+
+export const receipts = {
+  'zh-Hant': {
+    login:'登入後傳送', denied:'僅限有效會員傳送。', loading:'正在確認收件狀態…', failed:'無法傳送，請重新確認會籍與收件狀態。',
+    pending:'等待同工領取', claimed:'已領取，無法確認是否已閱讀。', expired:'已到期', revoked:'已撤回', unavailable:'訊息已無法領取。',
+    unknown:'結果尚未確認，請查詢狀態，勿重送。', status:'查詢狀態', revoke:'撤回', retry:'重新確認', another:'傳送另一則'
+  },
+  'zh-Hans': {
+    login:'登录后传送', denied:'仅限有效会员传送。', loading:'正在确认接收状态…', failed:'无法传送，请重新确认会籍与接收状态。',
+    pending:'等待同工领取', claimed:'已领取，无法确认是否已阅读。', expired:'已到期', revoked:'已撤回', unavailable:'消息已无法领取。',
+    unknown:'结果尚未确认，请查询状态，勿重送。', status:'查询状态', revoke:'撤回', retry:'重新确认', another:'传送另一则'
+  },
+  en: {
+    login:'Sign in to send', denied:'Only active members can send.', loading:'Checking availability…', failed:'Unable to send. Check membership and availability again.',
+    pending:'Waiting for pickup', claimed:'Claimed. Reading is not confirmed.', expired:'Expired', revoked:'Revoked', unavailable:'Message unavailable.',
+    unknown:'Outcome unknown. Check status before sending anything else.', status:'Check status', revoke:'Revoke', retry:'Check again', another:'Send another'
+  },
+  ja: {
+    login:'ログインして送信', denied:'有効な会員のみ送信できます。', loading:'受信状況を確認中…', failed:'送信できません。会員資格と受信状況を再確認してください。',
+    pending:'受取待ち', claimed:'受取済み。既読かどうかは確認できません。', expired:'期限切れ', revoked:'取り消しました', unavailable:'受け取れません。',
+    unknown:'結果が不明です。再送せずに状況を確認してください。', status:'状況を確認', revoke:'取り消す', retry:'再確認', another:'別のメッセージを送信'
+  },
+  ko: {
+    login:'로그인하여 전송', denied:'유효한 회원만 전송할 수 있습니다.', loading:'수신 가능 여부 확인 중…', failed:'전송할 수 없습니다. 회원 자격과 수신 상태를 다시 확인하세요.',
+    pending:'수신 대기 중', claimed:'수신 완료. 읽었는지는 확인할 수 없습니다.', expired:'만료됨', revoked:'취소됨', unavailable:'수신할 수 없습니다.',
+    unknown:'결과를 알 수 없습니다. 다시 보내지 말고 상태를 확인하세요.', status:'상태 확인', revoke:'취소', retry:'다시 확인', another:'새 메시지 전송'
+  }
+};
