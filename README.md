@@ -590,7 +590,9 @@ The manifest, lockfile and locale dependency fixture pin that published artifact
 
 The optional member route is `/{locale}/secure`. It is disabled unless
 `NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK` contains the independently verified
-**public** ES256 roster key as JSON. Never place a private key here. Leave
+**public** ES256 roster key as JSON. Production reads the optional repository
+variable `SECURE_TRANSFER_PUBLIC_JWK`. It must contain exactly kty, crv, x and y.
+An empty value keeps the member page disabled. Never place a private key here. Leave
 `NEXT_PUBLIC_SECURE_TRANSFER_PASSWORD` unset until password interoperability
 and device acceptance are reviewed. Both settings are build-time inputs.
 The avatar entry requires a current Operations church membership. The server
