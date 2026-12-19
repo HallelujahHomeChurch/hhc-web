@@ -5,6 +5,7 @@ import {StayRecord} from './Stay';
 import {FamilyGroup} from './FamilyGroup';
 import {AnnualRegistration} from './AnnualRegistration';
 import {annualForm} from './annual';
+import {GeneralRegistration} from './GeneralRegistration';
 import {PassportFollowUp} from './PassportFields';
 import {useAccountAuthorization} from '@/components/layout/AccountControl';
 import {useState, useEffect, useRef, useMemo} from 'react';
@@ -326,6 +327,22 @@ export function EventRegistration({
           records={records}
           busy={busy}
           setBusy={setBusy}
+        />
+      ) : row.form && !append && !row.delegations?.length ? (
+        <GeneralRegistration
+          key={row.mode + '/' + resume}
+          locale={locale}
+          row={row}
+          auth={auth}
+          api={api}
+          labels={t}
+          busy={busy}
+          setBusy={setBusy}
+          records={records}
+          done={(value) => {
+            setReceipt(value);
+            refresh();
+          }}
         />
       ) : row.delegations?.length ? null : (
         <p role="status">{t.failed}</p>

@@ -13,6 +13,7 @@ const actions = new Set([
   'annual_save_guest',
   'annual_self',
   'annual_review',
+  'general_review',
   'annual_profile_update',
   'annual_authorize',
   'annual_authorize_photo',
@@ -191,7 +192,7 @@ export async function annualRequest(
     )
       throw new AnnualTransportError();
     const photo = body.action === 'annual_authorize_photo';
-    if ((photo || body.action === 'annual_authorize') && body.dataUseConsent !== true)
+    if ((photo || body.action === 'annual_authorize' || body.action === 'general_review') && body.dataUseConsent !== true)
       throw new AnnualTransportError();
     const image = body.imageBase64;
     if (

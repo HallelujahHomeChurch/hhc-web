@@ -142,6 +142,22 @@ describe('annual www transport', () => {
     expect(requests).toHaveLength(2);
   });
 
+  it('requires explicit consent for the scoped general profile check', async () => {
+    const body = {
+      action: 'general_review', mode: 'trial', subjectId: subject, fields: ['name'],
+      eventId: crypto.randomUUID(), eventVersion: crypto.randomUUID(),
+      programRevision: crypto.randomUUID(), surfaceRevision: crypto.randomUUID(),
+    };
+    const {call, requests} = setup('', undefined, (payload) => {
+      expect(payload).toEqual({...body, dataUseConsent: true, purpose: 'member_edit'});
+      return {payload: {available: ['name'], expiresAt: 42}};
+    });
+    await expect(call(body)).rejects.toThrow();
+    await expect(call({...body, dataUseConsent: false})).rejects.toThrow();
+    expect(requests).toHaveLength(0);
+    await expect(call({...body, dataUseConsent: true})).resolves.toEqual({available: ['name'], expiresAt: 42});
+  });
+
   it('never sends a generic profile request, factor or oversized answer', async () => {
     const {call, requests} = setup();
     await expect(call({action: 'subjects'})).rejects.toThrow();
