@@ -42,4 +42,7 @@ it('isolates header member search across routes and account changes, ignoring st
  state.owner='other'
  view.rerender(<OrganizationsShell locale="zh-Hant" messages={messages["zh-Hant"]} heroTitle={organizationCopy["zh-Hant"].heroTitle} heroSubtitle={organizationCopy["zh-Hant"].heroSubtitle} layout={layout}><Probe /></OrganizationsShell>)
  expect(screen.getByText('disabled:')).toBeInTheDocument()
+ state.owner='owner'
+ view.rerender(<OrganizationsShell locale="zh-Hant" messages={messages["zh-Hant"]} heroTitle={organizationCopy["zh-Hant"].heroTitle} heroSubtitle={organizationCopy["zh-Hant"].heroSubtitle} layout={layout}><Probe /></OrganizationsShell>)
+ expect(screen.getByText('disabled:')).toBeInTheDocument()
 })

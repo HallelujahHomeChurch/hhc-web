@@ -39,7 +39,7 @@ export function useScrollChrome({root, blocked = false, resetKey, watchPlayback 
     const playing = (event: Event) => {
       const video = event.target;
       const watch = video instanceof HTMLVideoElement && video.closest('[data-video-watch],[data-vod-watch]');
-      if (!watch || playingWatch === watch || !window.matchMedia('(max-width:767px)').matches) return;
+      if (!watch || playingWatch === watch || !window.matchMedia('(width < 768px)').matches) return;
       playingWatch = watch;
       if (!isBlocked()) {
         ignored.current = true;

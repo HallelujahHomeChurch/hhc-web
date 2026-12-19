@@ -1,5 +1,5 @@
 'use client'
-import {useCallback, useLayoutEffect, useRef, useState, type ReactNode} from 'react'
+import {useCallback, useState, type ReactNode} from 'react'
 import {usePathname} from 'next/navigation'
 import {useAccountIdentity, useOrganizationsAccess} from '@/components/layout/AccountControl'
 import {SiteHeader} from '@/components/layout/SiteHeader'
@@ -18,16 +18,18 @@ export function OrganizationsShell({locale, layout, messages, heroTitle, heroSub
   const owner = useAccountIdentity()
   const access = useOrganizationsAccess()
   const scope = `${owner}:${pathname}`
-  const currentScope = useRef(scope)
-  useLayoutEffect(() => { currentScope.current = scope }, [scope])
   const root = `/${locale}/organizations`
   const unitId = pathname.startsWith(`${root}/`) && pathname.slice(root.length + 1).split('/').length === 1 ? pathname.slice(root.length + 1) : ''
-  const [search, setSearch] = useState({scope: '', query: ''})
-  const [availability, setAvailability] = useState({scope: '', available: false})
+  const [search, setSearch] = useState({scope, query: '', available: false})
+  // Drop the previous draft even if the next account never types anything.
+  if (search.scope !== scope) setSearch({scope, query: '', available: false})
   const setAvailable = useCallback((status: {unitId: string; available: boolean}) => {
-    if (currentScope.current === scope && status.unitId === unitId) setAvailability({scope, available: status.available})
+    if (status.unitId === unitId) setSearch(previous => previous.scope === scope && previous.available !== status.available
+      ? {...previous, available: status.available} : previous)
   }, [scope, unitId])
-  return <OrganizationsSearchContext.Provider value={{query: search.scope === scope ? search.query : '', setQuery: query => setSearch({scope, query}), available: access.status === 'allowed' && Boolean(unitId) && availability.scope === scope && availability.available, setAvailable}}>
+  const setQuery = (query: string) => setSearch(previous => previous.scope === scope ? {...previous, query} : previous)
+  const available = access.status === 'allowed' && Boolean(unitId) && search.available
+  return <OrganizationsSearchContext.Provider value={{query: search.query, setQuery, available, setAvailable}}>
     <SiteHeader layout={layout} locale={locale} pathname={pathname} />
     <OrganizationsGate locale={locale} messages={messages} loadingFallback={pathname===root?<OrganizationRootsSkeleton label={messages.organizations.loading}/>:pathname.includes('/members/')?<OrganizationMemberSkeleton label={messages.organizations.loading}/>:<OrganizationDirectorySkeleton label={messages.organizations.loading}/>}>
       <main className="organizations">
