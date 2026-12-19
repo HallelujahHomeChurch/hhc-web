@@ -346,10 +346,8 @@
       max-height: min(70dvh, 480px);
       overflow-y: auto;
       transform: none !important;
-      padding: 8px;
-      border-radius: 16px;
+      padding: 0;
     }
-    body:has(.site-mobile-account [aria-expanded="true"]) .hhc-menu__item { min-height: 44px; }
 
     .site-mobile-tab-bar {
       position: fixed;
