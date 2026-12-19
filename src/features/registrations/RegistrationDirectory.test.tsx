@@ -33,10 +33,10 @@ it('limits guests to the public projection and sign-in', async () => {
   expect(api.login).toHaveBeenCalledOnce();
 });
 
-it('shows trial consequences, filters receipts and clears rows when switching accounts', async () => {
+it('uses the same sign-up action for trial, filters receipts and clears rows when switching accounts', async () => {
   const {rerender} = render(directory());
-  expect(await screen.findByText('開始試報')).toHaveAttribute('href', expect.stringContaining('/registrations#event-' + row.eventId));
-  expect(screen.getByText(/不列入正式名單/)).toBeVisible();
+  expect(await screen.findByText('報名')).toHaveAttribute('href', expect.stringContaining('/registrations#event-' + row.eventId));
+  expect(screen.queryByText(/尚未開放|試報|不列入正式名單/)).toBeNull();
   fireEvent.click(screen.getByText('我的報名'));
   expect(screen.queryByText('年會')).toBeNull();
   fireEvent.click(screen.getByText('活動列表'));
@@ -56,7 +56,7 @@ it('keeps confirmed receipts accessible during a pause', async () => {
   expect(screen.getByText(/ABCD1234/)).toBeVisible();
   expect(screen.getByText(/14:00/)).toBeVisible();
   expect(screen.getByText('管理我的報名')).toHaveAttribute('href', expect.stringContaining('/registrations#event-' + row.eventId));
-  expect(screen.queryByText('立即報名')).toBeNull();
+  expect(screen.queryByText('報名')).toBeNull();
 });
 
 it('keeps sign-in visible when public listings are disabled', async () => {
@@ -79,7 +79,7 @@ it('offers recovery when the session cannot be resolved', () => {
 
 it('keeps registration POSTs same-origin without suppressing WebKit Origin or disclosing a page path', async () => {
   render(directory());
-  await screen.findByText('開始試報');
+  await screen.findByText('報名');
   const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'));
   try {
     await api.client.mock.calls[0][0].fetcher('/api/operations/me/registrations/windows/query', {method: 'POST'});
@@ -100,7 +100,7 @@ it('lands on receipts for an old account bookmark and keeps the authenticated re
     expect(screen.getByText('我的報名')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByText('活動列表'));
     expect(location.hash).toBe('');
-    expect(await screen.findByText('開始試報')).toBeVisible();
+    expect(await screen.findByText('報名')).toBeVisible();
   } finally { history.replaceState(null, '', before); }
 });
 
@@ -108,4 +108,17 @@ it('shows the last accepted second in Taipei for an exclusive midnight cutoff', 
   api.query.mockResolvedValue({rows:[{...row, opensAt:'2026-12-20T04:00:00Z', closesAt:'2026-12-31T16:00:00Z'}]});
   render(directory());
   expect(await screen.findByText(/23:59:59/)).toHaveTextContent(/2026.*12.*31.*23:59:59/);
+});
+
+it('renders compact rows, leaving paragraphs for the event page', async () => {
+  const layout = [{Kind:'schedule',Text:'4/3–4/8'}, {Kind:'location',Text:'吉隆坡'}, {Kind:'paragraph',Text:'詳細行程與注意事項'}];
+  api.query.mockResolvedValue({rows:[{...row, layout, mode:'live', phase:'open'},
+    {...row, eventId:crypto.randomUUID(), title:'第二場', mode:'none'}]});
+  render(directory());
+  expect(await screen.findAllByRole('listitem')).toHaveLength(2);
+  expect(screen.getByText('4/3–4/8')).toBeVisible();
+  expect(screen.getByText('吉隆坡')).toBeVisible();
+  expect(screen.queryByText('詳細行程與注意事項')).toBeNull();
+  expect(screen.getByRole('link',{name:'報名'})).toHaveAttribute('href',expect.stringContaining(row.eventId));
+  expect(screen.getByText(/開放/)).toBeVisible();
 });

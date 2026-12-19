@@ -3,7 +3,7 @@
 import {useEffect, useState} from 'react';
 import {createRegistrationWindowsClient, type RegistrationWindowMember} from '@hallelujahhomechurch/operations-client';
 import {useAccountAuth, useAccountAuthorization, useAccountIdentity, useAccountSignIn} from '@/components/layout/AccountControl';
-import {SectionCard} from '@/components/ui/SectionCard';
+import {CalendarDays} from 'lucide-react';
 import type {getMessages} from '@/i18n/messages';
 import type {Locale} from '@/i18n/locales';
 import {accountSiteUrlForBrowser} from '@/lib/account-origin';
@@ -98,32 +98,40 @@ function Directory({locale, labels: t, member}: Props & {member: boolean}) {
     {mine && member && <a className="inline-flex min-h-11 items-center underline" rel="noreferrer" href={accountSiteUrlForBrowser() + '/registrations#records'}>{t.records}</a>}
     {!member && <button className={primary} onClick={() => void signIn?.()}>{t.login}</button>}
     {!events ? <p role="status">{t.loading}</p> : events === 'failed' ? <p role="alert">{t.failed} <button className="underline" onClick={() => reload(n => n+1)}>{t.retry}</button></p>
-      : !rows.length ? member && <p role="status">{mine ? t.noReceipts : t.empty}</p> : <div className={rows.length === 1 ? '' : 'grid gap-6 md:grid-cols-2'}>
+      : !rows.length ? member && <p role="status">{mine ? t.noReceipts : t.empty}</p> : <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-paper">
       {rows.map(({member: row, title, layout}, i) => {
         const receipt = row?.receipt;
-        return <SectionCard as="article" key={row?.eventId ?? i} className={'grid gap-6 p-5 [overflow-wrap:anywhere] md:p-8 ' + (rows.length === 1 ? 'lg:grid-cols-[2fr_1fr]' : '')}>
-          <div className="space-y-3">
-            <h2 className="text-2xl font-bold">{title}</h2>
-            {layout.filter(b => b.Kind === 'schedule' || b.Kind === 'location').map((b,j) => <p key={j}>{b.Text}</p>)}
+        const canRegister = row && row.mode !== 'none';
+        const startsLater = row?.phase === 'scheduled' && !canRegister;
+        const schedule = layout.find(b => b.Kind === 'schedule')?.Text;
+        const location = layout.find(b => b.Kind === 'location')?.Text;
+        return <li key={row?.eventId ?? i} className="flex items-center gap-3 px-3 py-5 sm:gap-5 sm:px-6">
+          <div aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary sm:h-18 sm:w-24">
+            <CalendarDays className="size-6 sm:size-8" strokeWidth={1.6}/>
           </div>
-          <div className="space-y-3 lg:row-span-2">
-            {row ? <>
-              <strong>{receipt ? t[receipt.state] : t[row.phase]}</strong>
-              {receipt && <details key={receipt.entryId}>
-                <summary className="cursor-pointer py-3 font-semibold underline">{receipt.state === 'confirmed' ? t.receipt : t.progress}</summary>
+          <div className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere]">
+            <h2 className="text-base font-bold leading-snug text-ink sm:text-xl">{title}</h2>
+            {(schedule || location) && <p className="flex flex-wrap gap-x-3 text-sm text-muted">
+              {schedule && <span>{schedule}</span>}{location && <span>{location}</span>}
+            </p>}
+            {row && !receipt && <p className="text-sm">
+              {canRegister ? <>{t.deadline} {format(row.closesAt, true)}</> :
+                startsLater ? <>{t.opening} {format(row.opensAt)}</> : t[row.phase]}
+            </p>}
+            {receipt && <div className="text-sm">
+              <strong>{t[receipt.state]}</strong>
+              <details key={receipt.entryId}>
+                <summary className="cursor-pointer py-2 font-semibold underline">{receipt.state === 'confirmed' ? t.receipt : t.progress}</summary>
                 <p>{t.number} · {receipt.entryId.slice(0,8).toUpperCase()}</p>
                 <p>{t.submitted} · <time dateTime={receipt.submittedAt}>{format(receipt.submittedAt)}</time></p>
-              </details>}
-              <p>{t.period}<br/>{format(row.opensAt)} – {format(row.closesAt, true)}</p>
-              {row.mode === 'trial' && <p role="status">{t.warning}</p>}
-              {(receipt || row.mode !== 'none') && <a className={primary} rel="noreferrer" href={accountSiteUrlForBrowser() + '/registrations#event-' + row.eventId}>
-                {receipt ? t.manage : row.mode === 'trial' ? t.trial : t.register}
-              </a>}
-            </> : null}
+              </details>
+            </div>}
           </div>
-          <div className="space-y-3 whitespace-pre-wrap">{layout.filter(b => b.Kind === 'paragraph').map((b,j) => <p key={j}>{b.Text}</p>)}</div>
-        </SectionCard>;
+          {row && (receipt || canRegister) && <a className={primary + ' max-w-[35%] shrink-0 text-center [overflow-wrap:anywhere]'} rel="noreferrer" href={accountSiteUrlForBrowser() + '/registrations#event-' + row.eventId}>
+            {receipt ? t.manage : t.register}
+          </a>}
+        </li>;
       })}
-    </div>}
+    </ul>}
   </main>;
 }
