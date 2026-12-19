@@ -144,7 +144,6 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
   const title = useRef<HTMLHeadingElement>(null);
   const navigation = useRef<'list' | 'history' | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  const clickedPage = useRef<string | null>(null);
   const positions = useRef(new Map<string, {top: number; pager: string | null}>());
   const rememberList = (pager: string | null) => {
     positions.current.set(archiveKey, {top: window.scrollY, pager});
@@ -214,10 +213,7 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
           {latestState === 'ready' && latestIssue?.versions.length ? <VersionLinks labels={messages} mode={entryMode} locale={locale} readOnlineLabel={messages.readOnline} issue={latestIssue} workflow={api} preparingLabel={messages.downloading} readyLabel={messages.downloadReady} errorLabel={messages.downloadError} /> : null}
         </aside> : null}
 
-      <div ref={list} onClickCapture={event => {
-        // Touch navigation does not always focus the activated link.
-        clickedPage.current = event.target instanceof Element ? event.target.closest('nav a')?.getAttribute('aria-label') ?? null : null;
-      }}>
+      <div ref={list}>
         <div className="mb-5 flex items-end justify-between gap-4 max-[620px]:grid">
           <h3 ref={title} tabIndex={-1} className="text-2xl font-semibold text-ink">{target ? formatIssueNumber(locale, target.issueNumber) ?? messages.latestLabel : messages.allIssuesTitle}</h3>
           {target ? <Button href={getPageHref(locale, series, 1, entryMode)} variant="outline">{messages.allIssuesTitle}</Button> : <p className="text-sm font-semibold text-muted">{messages.paginationNote}</p>}
@@ -244,7 +240,7 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
             labels={{navigation: messages.paginationLabel, previous: messages.previousPage, next: messages.nextPage,
               pageLabel: messages.pageLabel, jumpToPage: messages.jumpToPage}}
             href={number => getPageHref(locale, series, number, entryMode, null, filters)}
-            onNavigate={() => rememberList(clickedPage.current)} onJump={number => navigate(number, filters, messages.jumpToPage)}/>
+            onNavigate={rememberList} onJump={number => navigate(number, filters, messages.jumpToPage)}/>
         ) : null}
       </div>
     </div>
