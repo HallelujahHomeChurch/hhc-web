@@ -184,7 +184,7 @@ export function GeneralRegistration({row, api, auth, owner, locale, labels: t, b
           <input type="checkbox" name="dataUseConsent" required checked={consent}
             className="size-5 shrink-0 accent-primary-solid" aria-describedby={mode === 'live' ? 'general-usage' : undefined}
             onChange={(e) => agree(e.target.checked)} />
-          {t.party.dataConfirm}
+          {mode === 'trial' ? t.party.trialConfirm : t.party.dataConfirm}
         </label>
       </fieldset>
       {notice && <p role="alert">{notice}</p>}

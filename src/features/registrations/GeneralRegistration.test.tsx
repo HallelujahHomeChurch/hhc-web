@@ -79,19 +79,20 @@ function setup(
     refresh={refresh} records={vi.fn()} back={vi.fn()} />);
   return {calls, refresh};
 }
-function send() {
-  fireEvent.click(screen.getByRole('checkbox', {name: t.party.dataConfirm}));
+function send(name = t.party.dataConfirm) {
+  fireEvent.click(screen.getByRole('checkbox', {name}));
   fireEvent.click(screen.getByText(t.confirmRegistration));
 }
 
 it.each(['live', 'trial'] as const)('submits a general %s window only after opt-in and a matching review', async (mode) => {
   const {calls, refresh} = setup(mode === 'trial' ? {mode, opensAt: '2099-01-01', phase: 'scheduled'} : {});
-  expect(screen.getByRole('checkbox', {name: t.party.dataConfirm})).not.toBeChecked();
+  const name = mode === 'trial' ? t.party.trialConfirm : t.party.dataConfirm;
+  expect(screen.getByRole('checkbox', {name})).not.toBeChecked();
   fireEvent.click(screen.getByLabelText('用餐'));
   fireEvent.click(screen.getByLabelText('素食'));
   expect(screen.getByText(t.confirmRegistration)).toBeDisabled();
   expect(annualRequest).not.toHaveBeenCalled();
-  send();
+  send(name);
   expect(await screen.findByText(mode === 'trial' ? t.trialSent : t.registered)).toBeVisible();
   expect(refresh).toHaveBeenCalledTimes(1);
   expect(vi.mocked(annualRequest).mock.calls.map(([body]) => body)).toEqual(mode === 'trial' ? [] : [
