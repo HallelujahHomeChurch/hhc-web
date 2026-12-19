@@ -41,7 +41,7 @@ function Directory({locale, labels: t, member}: Props & {member: boolean}) {
     async function load(): Promise<Event[]> {
       if (member) {
         const {me} = createRegistrationWindowsClient({baseUrl: location.origin, ...authorization,
-          fetcher: (input, init) => fetch(input, {...init, mode: 'same-origin', referrerPolicy: 'same-origin', referrer: ''})});
+          fetcher: (input, init) => fetch(input, {...init, mode: 'same-origin', referrerPolicy: 'strict-origin', redirect: 'error', cache: 'no-store'})});
         const {rows} = await me.query({}, signal);
         return rows.map(row => ({title: row.title, layout: row.layout, member: row}));
       }

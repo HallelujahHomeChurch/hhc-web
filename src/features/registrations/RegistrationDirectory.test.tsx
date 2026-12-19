@@ -3,14 +3,14 @@ import {beforeEach, expect, it, vi} from 'vitest';
 import {getMessages} from '@/i18n/messages';
 import {RegistrationDirectory} from './RegistrationDirectory';
 
-const api = vi.hoisted(() => ({owner: 'a', query: vi.fn(), list: vi.fn(), auth: {}, login: vi.fn()}));
+const api = vi.hoisted(() => ({owner: 'a', query: vi.fn(), list: vi.fn(), auth: {}, client: vi.fn(), login: vi.fn()}));
 vi.mock('@/components/layout/AccountControl', () => ({
   useAccountAuth: () => ({status: api.owner === 'offline' ? 'unavailable' : api.owner ? 'authenticated' : 'anonymous'}),
   useAccountIdentity: () => api.owner,
   useAccountSignIn: () => api.login,
   useAccountAuthorization: () => api.auth
 }));
-vi.mock('@hallelujahhomechurch/operations-client', () => ({createRegistrationWindowsClient: () => ({me: {query: api.query}})}));
+vi.mock('@hallelujahhomechurch/operations-client', () => ({createRegistrationWindowsClient: api.client}));
 vi.mock('./client', () => ({publicClient: () => api}));
 const directory = () => <RegistrationDirectory locale="zh-Hant" labels={getMessages('zh-Hant').registrations}/>;
 const row = {title: '年會', layout: [], eventId: crypto.randomUUID(), opensAt:'2098-01-01', closesAt:'2099-01-01', mode:'trial', phase:'scheduled'};
@@ -18,6 +18,7 @@ const row = {title: '年會', layout: [], eventId: crypto.randomUUID(), opensAt:
 beforeEach(() => {
   vi.clearAllMocks();
   api.owner = 'a';
+  api.client.mockReturnValue({me: {query: api.query}});
   api.query.mockResolvedValue({rows:[row]});
 });
 
@@ -72,4 +73,19 @@ it('offers recovery when the session cannot be resolved', () => {
   expect(screen.getByRole('alert')).toBeVisible();
   expect(screen.getByText('重新整理')).toBeVisible();
   expect(api.query).not.toHaveBeenCalled();
+});
+
+
+it('keeps registration POSTs same-origin without suppressing WebKit Origin or disclosing a page path', async () => {
+  render(directory());
+  await screen.findByText('開始試報');
+  const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'));
+  try {
+    await api.client.mock.calls[0][0].fetcher('/api/operations/me/registrations/windows/query', {method: 'POST'});
+    const options = request.mock.calls.at(-1)?.[1];
+    expect(options).toMatchObject({mode: 'same-origin', referrerPolicy: 'strict-origin', redirect: 'error', cache: 'no-store'});
+    expect(options).not.toHaveProperty('referrer');
+  } finally {
+    request.mockRestore();
+  }
 });
