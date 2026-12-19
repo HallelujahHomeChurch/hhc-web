@@ -20,6 +20,17 @@ vi.mock('@/components/layout/AccountControl', () => ({
 vi.mock('@/lib/observability', () => ({captureHandledError}));
 vi.mock('next/navigation', () => ({useSearchParams: () => new URLSearchParams(search.value), useRouter: () => ({replace, push})}));
 
+vi.mock('next/link', async original => ({
+  ...await original<typeof import('next/link')>(),
+  default: ({href, onNavigate, scroll, ...props}: import('react').ComponentProps<typeof import('next/link').default>) => {
+    void scroll;
+    return <a {...props} href={String(href)} onClick={event => {
+      event.preventDefault();
+      onNavigate?.({preventDefault: () => {}});
+    }}/>;
+  }
+}));
+
 const baseMessages = {
   eyebrow: 'Weekly Paper', archiveTitle: 'Downloads', archiveIntro: 'Available languages', latestLabel: 'Latest',
   general: 'General bulletin', children: "Children's bulletin",
@@ -387,8 +398,33 @@ describe('weekly archive controls', () => {
     window.dispatchEvent(new PopStateEvent('popstate'));
     view.rerender(archive());
     await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, window.scrollY));
+    expect(screen.getByRole('button', {name: /Go to page/})).toHaveFocus();
     await userEvent.click(screen.getByRole('tab', {name: 'Read online'}));
     expect(replace).toHaveBeenCalledWith('/en/literature-ministry?series=general&mode=online&year=2026', {scroll: false});
+  });
+
+  it.each([
+    ['Page 2', false], ['Next', false], ['Next', true]
+  ] as const)('restores scroll and focus after %s (outside focus %s)', async (name, outsideFocused) => {
+    mockPages();
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const scrollY = vi.spyOn(window, 'scrollY', 'get').mockReturnValue(1743);
+    const page = () => <><button>Outside</button>{archive()}</>;
+    const view = render(page());
+    await userEvent.click(await screen.findByRole('link', {name}));
+    search.value = 'page=2';
+    view.rerender(page());
+    await waitFor(() => expect(screen.getByRole('heading', {name: 'History'})).toHaveFocus());
+    await userEvent.type(screen.getByRole('searchbox'), 'invalid{Enter}');
+    expect(screen.getByRole('searchbox')).toBeInvalid();
+    const outside = screen.getByRole('button', {name: 'Outside'});
+    if (outsideFocused) outside.focus();
+    scrollY.mockReturnValue(0);
+    search.value = '';
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    view.rerender(page());
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 1743));
+    expect(outsideFocused ? outside : screen.getByRole('link', {name})).toHaveFocus();
   });
 
   it('corrects a stale page URL to the last online page', async () => {

@@ -589,10 +589,16 @@
   }
 }
 
-body:has(.site-top-chrome)::after { content: ""; position: fixed; inset: 0; z-index: 50; background: rgb(0 0 0 / 12%); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); opacity: 0; pointer-events: none; transition: opacity 150ms ease; }
-body:has(.site-header-account .hhc-account-menu__trigger[aria-expanded="true"], .site-mobile-account .hhc-account-menu__trigger[aria-expanded="true"])::after { opacity: 1; pointer-events: auto; }
-@media (prefers-reduced-motion: reduce) {
-  body:has(.site-top-chrome)::after { transition: none; }
+/* Even at opacity zero, a fixed backdrop can stop Safari extending the tab bar's
+   surface under its controls. Only create the backdrop while the menu is open. */
+body:has(.site-header-account .hhc-account-menu__trigger[aria-expanded="true"], .site-mobile-account .hhc-account-menu__trigger[aria-expanded="true"])::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgb(0 0 0 / 12%);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
 }
 
 @media (768px <= width < 1024px) {
@@ -631,6 +637,9 @@ body:has(.site-header-account .hhc-account-menu__trigger[aria-expanded="true"], 
   }
   #site-navigation a[aria-current] { color: var(--hhc-brand-strong); }
   #site-navigation a[aria-current] [data-navigation-pending] { top: 0; bottom: auto; }
+}
+@media (forced-colors: active) {
+  #site-navigation a[aria-current]::after { border-bottom: 2px solid currentColor; }
 }
 @media (768px <= width < 1320px) {
   #site-navigation:has(> :nth-child(5)) a { padding-inline: 6px; font-size: .875rem; }

@@ -143,9 +143,11 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
 
   const title = useRef<HTMLHeadingElement>(null);
   const navigation = useRef<'list' | 'history' | null>(null);
-  const positions = useRef(new Map<string, number>());
-  const rememberList = () => {
-    positions.current.set(archiveKey, window.scrollY);
+  const list = useRef<HTMLDivElement>(null);
+  const clickedPage = useRef<string | null>(null);
+  const positions = useRef(new Map<string, {top: number; pager: string | null}>());
+  const rememberList = (pager: string | null) => {
+    positions.current.set(archiveKey, {top: window.scrollY, pager});
     navigation.current = 'list';
   };
   useEffect(() => {
@@ -164,17 +166,26 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
     if (action === 'list') {
       title.current?.focus({preventScroll: true});
       title.current?.scrollIntoView?.({block: 'start'});
-    } else if (action === 'history' && positions.current.has(archiveKey)) {
-      window.scrollTo(0, positions.current.get(archiveKey)!);
+    } else if (action === 'history') {
+      const saved = positions.current.get(archiveKey);
+      if (!saved) return;
+      window.scrollTo(0, saved.top);
+      const root = list.current;
+      if (!saved.pager || !root || (document.activeElement !== document.body && !root.contains(document.activeElement))) return;
+      // The loading skeleton replaces the pager, so resolve the original control again.
+      const control = saved.pager === messages.jumpToPage
+        ? root.querySelector<HTMLButtonElement>('nav button[aria-haspopup="listbox"]')
+        : Array.from(root.querySelectorAll<HTMLAnchorElement>('nav a')).find(link => link.getAttribute('aria-label') === saved.pager);
+      control?.focus({preventScroll: true});
     }
-  }, [archive, archiveKey, archiveState, issue, locale, mode, page, router, series, targeted, year]);
+  }, [archive, archiveKey, archiveState, issue, locale, messages.jumpToPage, mode, page, router, series, targeted, year]);
 
   if (!canRead || !series) return null;
   if (!targetAvailable) return <section className="shell py-6"><p role="status">{messages.empty}</p><Button href={`/${locale}/literature-ministry`} variant="outline">{messages.allIssuesTitle}</Button></section>;
 
-  const navigate = (nextPage: number, nextFilters: ArchiveFilters) => {
+  const navigate = (nextPage: number, nextFilters: ArchiveFilters, pager: string | null = null) => {
     if (nextPage === page && nextFilters.issue === issue && nextFilters.year === year) return;
-    rememberList();
+    rememberList(pager);
     router.push(getPageHref(locale, series, nextPage, mode, null, nextFilters), {scroll: false});
   };
   const latestIssueLabel = formatIssueNumber(locale, latestIssue?.issueNumber);
@@ -203,7 +214,10 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
           {latestState === 'ready' && latestIssue?.versions.length ? <VersionLinks labels={messages} mode={entryMode} locale={locale} readOnlineLabel={messages.readOnline} issue={latestIssue} workflow={api} preparingLabel={messages.downloading} readyLabel={messages.downloadReady} errorLabel={messages.downloadError} /> : null}
         </aside> : null}
 
-      <div>
+      <div ref={list} onClickCapture={event => {
+        // Touch navigation does not always focus the activated link.
+        clickedPage.current = event.target instanceof Element ? event.target.closest('nav a')?.getAttribute('aria-label') ?? null : null;
+      }}>
         <div className="mb-5 flex items-end justify-between gap-4 max-[620px]:grid">
           <h3 ref={title} tabIndex={-1} className="text-2xl font-semibold text-ink">{target ? formatIssueNumber(locale, target.issueNumber) ?? messages.latestLabel : messages.allIssuesTitle}</h3>
           {target ? <Button href={getPageHref(locale, series, 1, entryMode)} variant="outline">{messages.allIssuesTitle}</Button> : <p className="text-sm font-semibold text-muted">{messages.paginationNote}</p>}
@@ -230,7 +244,7 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
             labels={{navigation: messages.paginationLabel, previous: messages.previousPage, next: messages.nextPage,
               pageLabel: messages.pageLabel, jumpToPage: messages.jumpToPage}}
             href={number => getPageHref(locale, series, number, entryMode, null, filters)}
-            onNavigate={rememberList} onJump={number => navigate(number, filters)}/>
+            onNavigate={() => rememberList(clickedPage.current)} onJump={number => navigate(number, filters, messages.jumpToPage)}/>
         ) : null}
       </div>
     </div>
