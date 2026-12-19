@@ -623,7 +623,10 @@ it('skips to active content without replacing the registrations tab or focusing 
     <div inert aria-hidden="true"><main>Old results</main></div>
     <main>My registrations</main>
   </NextIntlClientProvider>);
-  fireEvent.click(screen.getByRole('button', {name: '跳至主要內容'}));
+  const skip = screen.getByRole('button', {name: '跳至主要內容'});
+  // WebKit's default keyboard mode skips native buttons without explicit tabindex.
+  expect(skip).toHaveAttribute('tabindex', '0');
+  fireEvent.click(skip);
   expect(screen.getByText('My registrations')).toHaveFocus();
   expect(location.hash).toBe('#mine');
   expect(history.length).toBe(length);
