@@ -599,4 +599,19 @@ The avatar entry requires a current Operations church membership. The server
 checks eligibility separately. Only the issued transfer ID may be used for
 status checks after an uncertain submission. Closing this page loses that ID.
 
-Use the published Operations SDK and UI package pinned to 1.1.80. Never use a local package link for a release.
+Use the published Operations SDK pinned to 1.1.81 and the UI package pinned to 1.1.80. Never use a local package link for a release.
+
+### Registration history and general events
+
+My registrations keeps existing member history, participant QR passes, companion
+choices, reminders, ticket preferences and cancellation on the authenticated
+website. Only legacy entries support the old preferences. General windows keep
+their own form and trial version. Annual windows use the protected original
+application. Keep the legacy intake endpoint closed. Before retiring the Account
+entry, verify these same-origin paths through Gateway and the Account and
+Operations eligibility checks with synthetic records.
+
+The encrypted general_review request requires active consent and the current
+applicant's subject. Account verifies the exact field set and mode with Operations.
+The website receives availability only. Revalidate after a lost response or a
+change of event, version or mode.
