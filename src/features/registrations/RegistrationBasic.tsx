@@ -33,6 +33,9 @@ export function RegistrationBasic({
   locale: string;
 }) {
   const [draft, setDraft] = useState<Basic>();
+  // A background refresh must never authorize an old draft against a newer receipt.
+  const [draftVersion, setDraftVersion] = useState<string>();
+  const stale = !!draft && (!person.basicVersion || person.basicVersion !== draftVersion);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const request = useRef<AbortController | null>(null);
@@ -45,7 +48,7 @@ export function RegistrationBasic({
   if (!b) return null;
   const format = (v: string) => new Date(v).toLocaleString(locale, {timeZone: 'Asia/Taipei', hour12: false});
   async function save() {
-    if (!draft || !person.basicVersion || request.current || document.hidden) return;
+    if (!draft || stale || !draftVersion || request.current || document.hidden) return;
     const {familyName, givenName, mobile, birthDate, gender} = asProfile({...draft, email: ''});
     const issue = firstApplicantIssue({...draft, email: ''}, t);
     if (issue) {
@@ -65,7 +68,7 @@ export function RegistrationBasic({
           entryId,
           subjectId: await self(auth, signal),
           participantId: person.subjectId,
-          basicVersion: person.basicVersion,
+          basicVersion: draftVersion,
           basic: {familyName, givenName, mobile, birthDate, gender, needs: draft.needs.trim()},
         },
         auth,
@@ -96,7 +99,10 @@ export function RegistrationBasic({
             open={
               editing && person.basicVersion
                 ? () => {
-                    if (editor.start()) setDraft({...asInput({...b, email: ''}), needs: b.needs});
+                    if (editor.start()) {
+                      setDraftVersion(person.basicVersion);
+                      setDraft({...asInput({...b, email: ''}), needs: b.needs});
+                    }
                   }
                 : undefined
             }
@@ -139,9 +145,9 @@ export function RegistrationBasic({
               />
             </label>
             <p className="text-sm text-muted">{t.savedOnly}</p>
-            {error && (
+            {(stale || error) && (
               <p role="alert">
-                {error}{' '}
+                {stale ? t.party.reconnect : error}{' '}
                 <button
                   type="button"
                   className="underline"
@@ -157,7 +163,7 @@ export function RegistrationBasic({
               <button type="button" onClick={editor.back} className="min-h-11 px-3">
                 {t.cancelEdit}
               </button>
-              <button className="min-h-11 rounded-full bg-primary-solid text-primary-foreground px-4">
+              <button disabled={stale} className="disabled:opacity-50 min-h-11 rounded-full bg-primary-solid text-primary-foreground px-4">
                 {busy ? t.loading : t.saveChanges}
               </button>
             </div>

@@ -126,7 +126,8 @@ export function AnnualPeople(props: Props) {
       p.ticketChange !== 'pending' &&
       ['missing', 'returned', 'confirm', 'closed', 'failed'].includes(ticketStates[p.subjectId]),
   );
-  const pendingTasks = tasks.filter(p=>['missing','returned','confirm'].includes(ticketStates[p.subjectId]));
+  const pendingTasks = members.filter(p => p.state === 'active' &&
+    (p.contactPending || (tasks.includes(p) && ['missing','returned','confirm'].includes(ticketStates[p.subjectId]))));
   const waiting = pendingTasks.length;
   const [savedPerson,showSaved]=useState<string>();
   const [attempt, retry] = useState(0);
@@ -221,7 +222,7 @@ export function AnnualPeople(props: Props) {
           {waiting > 0 && (
             <span className="ml-2 text-sm font-normal text-muted">
               {waiting} {t.party.count}
-              {pendingTasks.some(p=>ticketStates[p.subjectId]==='confirm') ? t.actionNeeded : t.party.wait}
+              {pendingTasks.some(p=>p.contactPending || ticketStates[p.subjectId]==='confirm') ? t.actionNeeded : t.party.wait}
             </span>
           )}
         </h2>
@@ -274,7 +275,7 @@ export function AnnualPeople(props: Props) {
               member.stay?.choice,
             ].join('/')}
             {...props}
-            reloadBasic={(saved)=>{if(saved)showSaved(member.subjectId);retry(n=>n+1)}}
+            reloadBasic={(saved)=>{showSaved(saved ? member.subjectId : undefined);retry(n=>n+1)}}
             onTicket={onTicket}
             childNames={members
               .filter((m) => m.requiresCare && m.state === 'active')

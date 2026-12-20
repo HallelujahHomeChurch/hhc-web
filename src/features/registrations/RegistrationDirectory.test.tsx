@@ -2626,3 +2626,20 @@ it('counts missing passport and contact once per active person without requestin
   expect(reads).toHaveBeenCalledTimes(2);
   for(const [payload] of reads.mock.calls)expect(payload).toEqual({action:'annual_ticket_status',entryId,eventId:event.eventId,subjectId:expect.any(String)});
 });
+
+it('does not rebase a dirty registration draft onto a newer version after refresh',async()=>{
+  const {RegistrationBasic}=await import('./RegistrationBasic');
+  const basic={familyName:'合成',givenName:'會員',mobile:'+886912345678',gender:'male',birthDate:'1990-01-01',needs:''};
+  const props={auth:{getAccessToken:vi.fn(),refreshAfterUnauthorized:vi.fn()},locale:'zh-Hant',labels:getMessages('zh-Hant').registrations,
+    eventId:event.eventId,entryId:crypto.randomUUID(),editing:true,reload:vi.fn()};
+  const person={subjectId:id,name:'合成會員',basicVersion:crypto.randomUUID(),basic};
+  const {rerender}=render(<RegistrationBasic {...props} person={person}/>);
+  fireEvent.click(screen.getByRole('button',{name:'更正 · 合成會員 · 基本資料'}));
+  fireEvent.change(screen.getByLabelText('手機'),{target:{value:'0923456789'}});
+  rerender(<RegistrationBasic {...props} person={{...person,basicVersion:crypto.randomUUID()}}/>);
+  expect(screen.getByLabelText('手機')).toHaveValue('0923456789');
+  expect(screen.getByRole('alert')).toHaveTextContent('資料已變更');
+  expect(screen.getByText('儲存變更')).toBeDisabled();
+  fireEvent.submit(screen.getByText('儲存變更').closest('form')!);
+  expect(annualRequest).not.toHaveBeenCalled();
+});
