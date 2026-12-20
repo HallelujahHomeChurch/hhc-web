@@ -593,7 +593,6 @@ function RecordPerson({
               {t.party.stayPending} · {t.party[pendingStay.choice]}
             </p>
           )}
-          {delegated && cutoff && <span>{stayClosed ? t.stayClosed : t.stayCutoff.replace('{time}', new Date(cutoff).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}))}</span>}
           {familyLocked && (delegated || ('splitAuthority' in row && row.splitAuthority === true)) && (
             <p>
               {familyNotice(
@@ -729,6 +728,7 @@ function RecordPerson({
           </button>
         </p>
       )}
+      {delegated && member.stay && cutoff && <span>{stayClosed ? t.stayClosed : t.stayCutoff.replace('{time}', new Date(cutoff).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}))}</span>}
     </fieldset>
   );
 }
