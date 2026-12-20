@@ -1,6 +1,6 @@
 import {RegistrationField, useEditor} from './RegistrationField';
 import {Field} from '@hallelujahhomechurch/ui';
-import {useContext, useEffect, useEffectEvent, useRef, useState} from 'react';
+import {useContext, useEffect, useLayoutEffect, useEffectEvent, useRef, useState} from 'react';
 import type {getMessages} from '@/i18n/messages';
 import {complete, passportIssue, passportKeys, self, validId, type Auth, type Passport} from './annual';
 import {PassportCountrySelect} from './PassportCountrySelect';
@@ -211,7 +211,7 @@ function Ticket({
   );
   const previewRequested = useEffectEvent(() => reviewing);
   const [lastResume, resumed] = useState(resume);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const id = personId ?? current?.subjectId;
     if (!id || !onTicket) return;
     const state = failed
@@ -222,7 +222,7 @@ function Ticket({
           ? 'closed'
           : current.state;
     onTicket(id, state);
-    return () => onTicket(id, 'loading');
+    return () => onTicket(id, 'unmounted');
   }, [current, failed, expired, onTicket, personId, resume, lastResume]);
   const accept = useEffectEvent((info: Status, subjectId: string) => {
     if (
