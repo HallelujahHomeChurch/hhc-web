@@ -1,7 +1,7 @@
 import {Field} from '@hallelujahhomechurch/ui';
 import {useContext, useEffect, useEffectEvent, useRef, useState} from 'react';
 import type {getMessages} from '@/i18n/messages';
-import {complete, passportIssue, self, validId, type Auth, type Passport} from './annual';
+import {complete, passportIssue, passportKeys, self, validId, type Auth, type Passport} from './annual';
 import {PassportCountrySelect} from './PassportCountrySelect';
 import {RegistrationDate, RegistrationMasked} from './RegistrationControls';
 import {PassportScan} from './PassportScan';
@@ -76,6 +76,8 @@ export function PassportFields({
 }
 
 type Status = {
+  canConfirmPassport?: boolean;
+  passport?: Passport;
   agentVersion?: string;
   returnId?: string;
   until?: string;
@@ -85,6 +87,17 @@ type Status = {
   participant?: string;
   travelVersion?: string;
 };
+
+function allowsConfirmation(info: Status) {
+  return info.canConfirmPassport === true && !info.agentVersion && !info.returnId && !info.participant &&
+    info.state !== 'returned' && (!info.until || Date.parse(info.until) > Date.now());
+}
+
+function reviewable(passport?: Passport): passport is Required<Passport> {
+  return !!passport && Object.keys(passport).length === passportKeys.length &&
+    passportKeys.every((key) => typeof passport[key] === 'string') && complete(passport);
+}
+
 type Props = {
   locale: Locale;
   resume?: number;
@@ -95,7 +108,11 @@ type Props = {
   auth: Auth;
   labels: Labels;
 };
-export function PassportFollowUp({
+export function PassportFollowUp(props: Props) {
+  return <Ticket key={[props.eventId, props.entryId, props.dependent].join('/')} {...props} />;
+}
+
+function Ticket({
   locale,
   resume = 0,
   onTicket,
@@ -105,6 +122,7 @@ export function PassportFollowUp({
   auth,
   labels: t,
 }: Props) {
+  const masked = useContext(RegistrationMasked);
   const [current, setCurrent] = useState<Status & {subjectId: string}>();
   const [picking, setPicking] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -140,7 +158,8 @@ export function PassportFollowUp({
   const accept = useEffectEvent((info: Status, subjectId: string) => {
     if (
       current &&
-      (current.revision !== info.revision ||
+      (current.subjectId !== subjectId ||
+        current.revision !== info.revision ||
         current.agentVersion !== info.agentVersion ||
         current.returnId !== info.returnId ||
         current.travelVersion !== info.travelVersion)
@@ -150,20 +169,28 @@ export function PassportFollowUp({
       showRechecked(true);
       setUpdated(false);
     }
+    setBusy(false);
     setFailed(false);
     setCurrent({...info, subjectId});
     resumed(resume);
   });
   useEffect(() => {
+    if (masked) return;
     const controller = new AbortController();
     const {signal} = controller;
     async function load() {
       const subjectId = dependent ?? (await self(auth, signal));
+      const query = {action: 'annual_ticket_status', subjectId, eventId, entryId};
+      let preview = !dependent;
       const info = (await annualRequest(
-        {action: 'annual_ticket_status', subjectId, eventId, entryId},
-        auth,
-        signal,
-      )) as Status;
+        preview ? {...query, includePassport: true} : query, auth, signal,
+      ).catch((error) => {
+        // Older services reject the additional read field. Never replay a write.
+        signal.throwIfAborted();
+        if (!preview || error?.status !== 400) throw error;
+        preview = false;
+        return annualRequest(query, auth, signal);
+      })) as Status;
       if (
         info.entryId !== entryId ||
         !validId(info.revision) ||
@@ -172,7 +199,10 @@ export function PassportFollowUp({
         (dependent && !info.participant && !validId(info.agentVersion) && !validId(info.returnId))
       )
         throw Error();
-      if (!signal.aborted) accept(info, subjectId);
+      const canConfirmPassport = preview && allowsConfirmation(info);
+      const passport = canConfirmPassport && info.state === 'review' && reviewable(info.passport)
+        ? info.passport : undefined;
+      if (!signal.aborted) accept({...info, canConfirmPassport, passport}, subjectId);
     }
     load().catch(() => {
       if (!signal.aborted) {
@@ -184,23 +214,31 @@ export function PassportFollowUp({
     });
     return () => {
       controller.abort();
+      pending.current?.abort();
+      pending.current = null;
     };
-  }, [dependent, eventId, entryId, auth, attempt, resume]);
-  useEffect(() => () => pending.current?.abort(), []);
-  async function save() {
+  }, [dependent, eventId, entryId, auth, attempt, resume, masked]);
+  async function save(confirmExisting = false) {
     if (
       document.hidden ||
+      masked ||
       picking ||
       scanning ||
       expired ||
       resume !== lastResume ||
       !current ||
       pending.current ||
-      (current.state !== 'missing' && current.state !== 'returned' && !editing)
+      (current.until && !(Date.parse(current.until) > Date.now()))
     )
       return;
-    const {subjectId, revision, travelVersion} = current;
-    if (manual ? !complete(manual) : !validId(travelVersion)) return;
+    const {subjectId, revision, travelVersion, canConfirmPassport} = current;
+    if (confirmExisting) {
+      if (editing || !canConfirmPassport || current.state !== 'review' || !reviewable(current.passport)) return;
+    } else {
+      if (current.state !== 'missing' && current.state !== 'returned' && !editing) return;
+      if (manual ? !complete(manual) : !validId(travelVersion)) return;
+    }
+    const confirmManual = !!manual && canConfirmPassport && !confirmExisting;
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
@@ -214,23 +252,32 @@ export function PassportFollowUp({
           ...(current.agentVersion ? {agentVersion: current.agentVersion} : {}),
           ...(current.returnId ? {returnId: current.returnId} : {}),
           delegateToOffice: true,
-          ...(manual
-            ? {action: 'annual_ticket_manual', passport: manual}
-            : {action: 'annual_ticket_amend', travelVersion}),
+          ...(confirmExisting || confirmManual ? {passportConfirmed: true} : {}),
+          ...(confirmExisting
+            ? {action: 'annual_ticket_confirm'}
+            : manual
+              ? {action: 'annual_ticket_manual', passport: manual}
+              : {action: 'annual_ticket_amend', travelVersion}),
         },
         auth,
         controller.signal,
       )) as Status;
       if (
         result.entryId !== entryId ||
-        result.state !== 'review' ||
         !validId(result.revision) ||
-        result.revision === revision
+        (confirmExisting
+          ? result.state !== 'ready' || result.revision !== revision
+          : result.revision === revision || (result.state !== 'review' && !(confirmManual && result.state === 'ready')))
       )
         throw Error();
       if (!controller.signal.aborted) {
         setManual(undefined);
-        setCurrent({...result, subjectId, participant: current.participant});
+        setCurrent({
+          ...result, subjectId, participant: current.participant, passport: undefined,
+          canConfirmPassport: canConfirmPassport && allowsConfirmation(result),
+        });
+        // A saved-version amendment has not shown its actual document yet.
+        if (canConfirmPassport && !manual && !confirmExisting) retry((n) => n + 1);
         setEditing(false);
         setUpdated(true);
         showRechecked(false);
@@ -244,7 +291,7 @@ export function PassportFollowUp({
         retry((n) => n + 1);
       }
     } finally {
-      pending.current = null;
+      if (pending.current === controller) pending.current = null;
       if (!controller.signal.aborted) setBusy(false);
     }
   }
@@ -268,9 +315,14 @@ export function PassportFollowUp({
       </div>
     );
   if (!current) return <p>{t.loading}</p>;
+  // Keep the file input mounted while the camera takes over. Remove the
+  // document preview until the resumed session revalidates this revision.
+  const hidden = masked || resume !== lastResume;
+  const passport = hidden ? undefined : current.passport;
+  const confirmManual = manual && current.canConfirmPassport;
 
   return (
-    <section hidden={resume !== lastResume} className="space-y-3 rounded-xl border border-line p-4">
+    <section hidden={hidden} className="space-y-3 rounded-xl border border-line p-4" data-sentry-block data-sentry-mask>
       {current.participant && <h3 className="font-semibold">{current.participant}</h3>}
       {rechecked && <p role="alert">{t.party.reconnect}</p>}
       {updated && <p role="status">{t.originalEntry}</p>}
@@ -289,9 +341,35 @@ export function PassportFollowUp({
                 ? t.reviewPassport
                 : t.readyPassport}
           </p>
+          {!expired && passport && (
+            <>
+              <dl className="grid gap-3 wrap-anywhere sm:grid-cols-2">
+                <div>
+                  <dt className="text-sm text-muted">{t.passportName}</dt>
+                  <dd>{passport.passportFamilyName}, {passport.passportGivenName}</dd>
+                </div>
+                {(['passportNumber', 'passportExpiry', 'nationality', 'issuingCountry'] as const).map((key) => (
+                  <div key={key}>
+                    <dt className="text-sm text-muted">{t[key]}</dt>
+                    <dd>{passport[key]}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p>{t.confirmPassportHint}</p>
+              <button
+                type="button"
+                className="me-4 min-h-12 rounded-full bg-primary-solid px-4 text-primary-foreground"
+                disabled={busy}
+                onClick={() => void save(true)}
+              >
+                {t.confirmPassport}
+              </button>
+            </>
+          )}
           {!expired && (
             <button
               type="button"
+              disabled={busy}
               className="min-h-11 underline"
               onClick={() => {
                 setEditing(true);
@@ -335,12 +413,13 @@ export function PassportFollowUp({
               change={(value) => setManual(Object.values(value).some((v) => v.trim()) ? value : undefined)}
             />
             {manual && !complete(manual) && <p role="alert">{t.party.incomplete.split(/[。.!]/)[0]}</p>}
+            {confirmManual && <p>{t.confirmPassportHint}</p>}
             {(manual || current.travelVersion) && (
               <button
                 className="min-h-12 rounded-full bg-primary-solid px-4 text-primary-foreground"
                 disabled={picking || scanning || (!!manual && !complete(manual))}
               >
-                {manual ? t.verifyPassport : t.usePassport + ' · ' + t.assisted}
+                {confirmManual ? t.confirmPassport : manual ? t.verifyPassport : t.usePassport + ' · ' + t.assisted}
               </button>
             )}
           </fieldset>

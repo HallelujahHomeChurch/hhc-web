@@ -20,6 +20,7 @@ const actions = new Set([
   'annual_authorize_photo',
   'annual_resume',
   'annual_ticket_status',
+  'annual_ticket_confirm',
   'annual_ticket_manual',
   'annual_ticket_amend',
 ]);
