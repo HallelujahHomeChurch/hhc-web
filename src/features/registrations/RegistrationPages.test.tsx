@@ -159,3 +159,10 @@ describe('anonymous registration pilot', () => {
     expect(await screen.findByText(labels.missing)).toBeVisible();
   });
 });
+
+it.each(['zh-Hant','zh-Hans','en','ja','ko'] as const)('distinguishes edit from submit in %s',locale=>{
+  const party=getMessages(locale).registrations.party;
+  expect(party.edit).toBeTruthy();
+  expect(party.edit).not.toEqual(party.confirmEdit);
+  expect(party.fill).not.toEqual(party.fix);
+});

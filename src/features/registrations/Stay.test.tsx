@@ -92,7 +92,7 @@ it('keeps an older, unreadable invite valid until its owner confirms replacement
 
 it.each([{locked: true}, {familyLocked: true}, {awaitingHost: true}])('hides invitation when unavailable %j', async (flags) => {
   setup({...current, ...flags});
-  await screen.findByText(/住宿安排 · /);
+  await screen.findByText('住宿安排');
   expect(screen.queryByText(code)).toBeNull();
   expect(screen.queryByText('複製邀請連結')).toBeNull();
   expect(screen.queryByText('產生新邀請碼')).toBeNull();
@@ -102,8 +102,8 @@ it('creates a group from the same receipt and uses its returned code', async () 
   const {stay} = setup({...current, choice: 'office', code: undefined, groupId: undefined});
   fireEvent.click(await screen.findByText('邀請同住人'));
   expect(await screen.findByLabelText('我來邀請同住人')).toBeChecked();
-  await waitFor(() => expect(action('變更住宿')).toBeEnabled());
-  click('變更住宿');
+  await waitFor(() => expect(action('送出住宿申請')).toBeEnabled());
+  click('送出住宿申請');
   await screen.findByText(code);
   expect(stay.mock.calls.at(-1)![0]).toEqual({
     entryId, eventId, stay: {action: 'change', create: true, choice: 'friends', revision: current.revision},
@@ -124,7 +124,7 @@ it('shows the current arrangement and a separate warning for invalidated pending
   expect(await screen.findByText(labels.party.pendingInvalid)).toBeVisible();
   expect(screen.getByText(code)).toBeVisible();
   expect(screen.queryByText('輸入邀請碼')).toBeNull();
-  expect(screen.queryByText('變更住宿')).toBeNull();
+  expect(screen.queryByText('送出住宿申請')).toBeNull();
 });
 
 it('states that a pending group must be approved before sharing', async () => {
@@ -154,13 +154,18 @@ it('shares a fragment-only invitation on supported devices and preserves manual 
 it('does not drop the current group when opening and closing the editor', async () => {
   const {stay} = setup();
   await screen.findByText(code);
-  click('變更住宿');
+  click('更正 · 住宿安排');
   expect(await screen.findByLabelText('稍後再找')).not.toBeChecked();
-  expect(action('變更住宿')).toBeDisabled();
+  expect(action('送出住宿申請')).toBeDisabled();
   fireEvent.click(screen.getByLabelText('稍後再找'));
   expect(screen.getByText(labels.party.moveWarning)).toBeVisible();
-  await waitFor(() => expect(action('變更住宿')).toBeEnabled());
+  await waitFor(() => expect(action('送出住宿申請')).toBeEnabled());
+  const discard = vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
   click('返回');
+  expect(action('送出住宿申請')).toBeEnabled();
+  expect(discard).toHaveBeenCalledWith(labels.party.discard);
+  click('返回');
+  discard.mockRestore();
   expect(await screen.findByText(code)).toBeVisible();
   expect(stay.mock.calls.every(([q]) => ['status', 'family'].includes(q.stay.action))).toBe(true);
 });
@@ -245,7 +250,7 @@ it('keeps the active request alive while the registration list is refreshed', as
 it('checks for a new code immediately on leaving the editor without showing the old code', async () => {
   const {stay, reload} = setup();
   await screen.findByText(code);
-  click('變更住宿');
+  click('更正 · 住宿安排');
   await screen.findByLabelText('稍後再找');
   stay.mockResolvedValue({...current, revision: crypto.randomUUID(), code: newCode});
   await act(async () => reload());
@@ -265,4 +270,12 @@ it('clears withdrawal feedback when another device issues a new invitation', asy
   reload();
   await screen.findByText(newCode);
   expect(screen.queryByText(labels.party.revoked)).toBeNull();
+});
+
+it('opens a scoped stay editor and backs out without changing the booking',async()=>{
+  const {stay}=setup(current);
+  fireEvent.click(await screen.findByRole('button',{name:'更正 · 住宿安排'}));
+  fireEvent.click(screen.getByText('返回'));
+  expect(await screen.findByRole('button',{name:'更正 · 住宿安排'})).toHaveFocus();
+  expect(stay.mock.calls.every(([q])=>['status','family'].includes(q.stay.action))).toBe(true);
 });
