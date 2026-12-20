@@ -1,3 +1,4 @@
+import {CancellationDialog,dangerButton} from './CancellationDialog';
 import {RegistrationBasic,type BasicRecord} from './RegistrationBasic';
 import {CardEditing} from './RegistrationField';
 import {savedType,guestLabel,guestPolicy,possibleGuests} from './GuestPolicy';
@@ -424,7 +425,7 @@ function RecordPerson({
       pending.current = null;
       if (!signal.aborted) {
         setBusy(false);
-        if(succeeded){setConfirm(undefined);setStayEdit(undefined);setEditing(false)}
+        if(succeeded || action==='cancel'){setConfirm(undefined);setStayEdit(undefined);setEditing(false)}
       }
     }
   }
@@ -758,7 +759,8 @@ function RecordPerson({
             )}
             {canCancel && !caregiverBlocked && (!solo || !row.receipt?.entryVersion) && (
               <button
-                className="min-h-11 border-t border-line w-full text-left text-sm text-muted underline underline-offset-4"
+                className={dangerButton+' ml-auto'}
+                aria-haspopup="dialog"
                 aria-label={t.party.cancelOne + ' · ' + person.name}
                 onClick={() => start('cancel')}
               >
@@ -776,25 +778,23 @@ function RecordPerson({
               ))}
           </div>
         )}
-        {!hasPending &&
-          ((confirm === 'cancel' && !caregiverBlocked) || (confirm === 'reapply' && !needsCaregiver)) && (
-            <div className="space-y-2">
-              {confirm === 'cancel' && (
-                <p>
-                  {member.bookingState && t.party[member.bookingState] + ' · '}
-                  {t.party.follow}
-                </p>
-              )}
-              <button className={button} onClick={() => void run(confirm)}>
-                {person.name} · {confirm === 'cancel' ? t.party.cancelOne : t.party.reapply}
-              </button>
-              <button className={button + ' ml-4'} onClick={editor.back}>
-                {t.party.back}
-              </button>
-            </div>
-          )}
+        {confirm==='cancel' && canCancel && !caregiverBlocked && (
+          <CancellationDialog labels={t} title={person.name+' · '+t.party.cancelOne} busy={busy}
+            dismiss={editor.back} confirm={()=>void run('cancel')}>
+            <strong>{row.title} · {person.name}</strong>
+            <p>{member.bookingState && t.party[member.bookingState]+' · '}{t.party.follow}</p>
+            {isFirst && row.stayEnabled && !row.stayLocked && !stayStatus?.locked && <p>{t.stayImpact}</p>}
+            {error && <p role="alert">{t.checkRecords}</p>}
+          </CancellationDialog>
+        )}
+        {!hasPending && confirm==='reapply' && !needsCaregiver && (
+          <div className="space-y-2">
+            <button className={button} onClick={()=>void run('reapply')}>{person.name} · {t.party.reapply}</button>
+            <button className={button+' ml-4'} onClick={editor.back}>{t.party.back}</button>
+          </div>
+        )}
       </div>
-      {error && (
+      {error && confirm!=='cancel' && (
         <p role="alert">
           {t.party.reconnect}{' '}
           <button className={button} onClick={refresh}>
