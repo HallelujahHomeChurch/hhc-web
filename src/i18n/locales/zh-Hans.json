@@ -238,6 +238,9 @@
     "number": "报名编号",
     "submitted": "提交时间（台湾）",
     "records": "查看所有报名记录",
+    "manageShort": "管理",
+    "viewRecord": "查看记录",
+    "actionNeeded": "待处理",
     "manage": "管理我的报名",
     "period": "报名期间（台湾时间，不含截止时刻）",
 

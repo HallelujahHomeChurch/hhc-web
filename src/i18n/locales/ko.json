@@ -238,6 +238,9 @@
     "number": "신청 번호",
     "submitted": "제출 시각(대만 시간)",
     "records": "전체 신청 내역 보기",
+    "manageShort": "관리",
+    "viewRecord": "기록 보기",
+    "actionNeeded": "확인 필요",
     "manage": "내 신청 관리",
     "period": "신청 기간(대만 시간, 마감 시각 제외)",
 

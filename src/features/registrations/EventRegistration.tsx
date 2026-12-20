@@ -45,7 +45,7 @@ export function EventRegistration({
   const editor = useEditScope();
   const session = useAccountAuthorization();
   const title = useRef<HTMLHeadingElement>(null);
-  const backLabel = fromMine ? t.party.back + ' · ' + t.mine : t.list;
+  const backLabel = t.party.back;
   useEffect(() => {
     title.current?.focus({preventScroll: true});
     title.current?.closest('main')?.scrollIntoView?.({block: 'start'});
@@ -171,6 +171,7 @@ export function EventRegistration({
     <main data-registration-page data-registration-management={saved || row.delegations?.length ? true : undefined} data-sentry-block data-sentry-mask className="shell max-w-3xl space-y-3 py-3 sm:space-y-5 sm:py-7 [overflow-wrap:anywhere]">
       <button
         className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary"
+        aria-label={append ? undefined : t.party.back + ' · ' + (fromMine ? t.mine : t.list)}
         disabled={busy}
         onClick={append ? () => setAppend(false) : () => { if (editor.release()) back(); }}
       >
@@ -214,9 +215,6 @@ export function EventRegistration({
               <h2 className="font-bold text-ink">{saved.state === "pending" ? <><span>{t.registered}</span> · {t.pending}</> : t[saved.state]}</h2>
               <p className="text-sm text-muted">{t.number} · {saved.entryId.slice(0, 8).toUpperCase()}</p>
             </div>
-            {!fromMine && <button className="min-h-11 text-sm font-semibold text-primary" onClick={() => { if (editor.release()) records(); }}>
-              {t.mine}
-            </button>}
           </div>
           {!added && saved.mode === 'live' && !!participants?.length && (
             <>
