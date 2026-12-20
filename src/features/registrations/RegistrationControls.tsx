@@ -45,7 +45,10 @@ export function RegistrationDate({
   );
 }
 
-export function RegistrationGender({labels: t, value, onChange, disabled}: FieldProps) {
+export function RegistrationGender({labels: t, value, onChange, disabled, original}: FieldProps & {original?: string}) {
+  // Offer the saved value only to its owner, even after changing the selection.
+  const retained = original === 'other' ? [{id: original, label: t.otherGender}]
+    : original === 'prefer_not_to_say' ? [{id: original, label: t.privateGender}] : [];
   if (useContext(RegistrationMasked)) return null;
   return (
     <div
@@ -56,13 +59,14 @@ export function RegistrationGender({labels: t, value, onChange, disabled}: Field
       <Select
         label={t.profileFields.gender}
         placeholder="—"
-        selectedKey={!value ? 'unset' : value === 'male' || value === 'female' ? value : ''}
+        selectedKey={value || 'unset'}
         onSelectionChange={(id) => onChange(id === 'unset' ? '' : id)}
         isDisabled={disabled}
         items={[
           {id: 'unset', label: t.unspecified},
           {id: 'male', label: t.male},
           {id: 'female', label: t.female},
+          ...retained,
         ]}
       />
     </div>

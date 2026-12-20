@@ -3152,3 +3152,101 @@ it.each(['review', 'ready'])('shows the %s self passport in the card and require
   ]);
   expect(screen.queryByDisplayValue(examplePassport.passportNumber)).toBeNull();
 });
+
+it.each([
+  ['other', '其他'],
+  ['prefer_not_to_say', '不願透露'],
+])('retains a saved %s choice through a mobile-only edit', async (gender, label) => {
+  const {participants} = participantFixture(['active']);
+  const basic = {
+    familyName: '合成',
+    givenName: '甲',
+    gender,
+    mobile: '+886912345678',
+    birthDate: '1991-01-02',
+    needs: '',
+  };
+  const row = {
+    subjectId: participants[0].subjectId,
+    kind: 'self',
+    name: '合成甲',
+    basicVersion: crypto.randomUUID(),
+    basic,
+  };
+  const sent = vi.fn();
+  vi.mocked(annualRequest).mockImplementation(async (b) => {
+    if (b.action === 'annual_self') return {subjectId: id};
+    if (b.action === 'annual_people') return {people: [row]};
+    sent(b);
+    return {saved: true};
+  });
+  fireEvent.click(await screen.findByText('管理'));
+  const edit = await screen.findByRole('button', {name: '編輯 · 合成甲'});
+  const field = () => screen.getByRole('button', {name: /性別/});
+  expect(field()).toHaveTextContent(label);
+  fireEvent.click(edit);
+  await userEvent.click(field());
+  expect(screen.getAllByRole('option')).toHaveLength(4);
+  await userEvent.click(screen.getByRole('option', {name: '女'}));
+  await userEvent.click(field());
+  await userEvent.click(screen.getByRole('option', {name: label}));
+  expect(screen.getByText('儲存變更')).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('手機'), {target: {value: '0923456789'}});
+  fireEvent.click(screen.getByText('儲存變更'));
+  await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+  expect(sent.mock.calls[0][0]).toMatchObject({
+    action: 'annual_basic_update',
+    basic: {...basic, mobile: '+886923456789'},
+  });
+});
+
+it.each([true, false])(
+  'does not split an old single name or send basic changes during emergency updates (locked=%s)',
+  async (identityLocked) => {
+    const {participants} = participantFixture(['active']);
+    const basic = {
+      familyName: '合成姓名',
+      givenName: '',
+      gender: 'other',
+      mobile: '+886912345678',
+      birthDate: '1991-01-02',
+      needs: '',
+    };
+    const row = {
+      subjectId: participants[0].subjectId,
+      kind: 'self',
+      name: '合成姓名',
+      basicVersion: crypto.randomUUID(),
+      basic,
+      identityLocked,
+      emergencyVersion: crypto.randomUUID(),
+      canEditEmergency: true,
+      emergencyContact: {name: '範例', phone: '+886911111111'},
+    };
+    const sent = vi.fn();
+    vi.mocked(annualRequest).mockImplementation(async (b) => {
+      if (b.action === 'annual_self') return {subjectId: id};
+      if (b.action === 'annual_people') return {people: [row]};
+      sent(b);
+      return {saved: true};
+    });
+    fireEvent.click(await screen.findByText('管理'));
+    const edit = await screen.findByRole('button', {name: '編輯 · 合成姓名'});
+    expect(screen.getByText(/原報名未分列姓和名/)).toBeVisible();
+    expect(screen.queryByLabelText('姓氏')).toBeNull();
+    fireEvent.click(edit);
+    if (identityLocked) {
+      expect(screen.getByLabelText('手機')).toBeDisabled();
+      expect(screen.getByLabelText(/合成姓名 特殊需求/)).toBeDisabled();
+      expect(screen.getByRole('button', {name: /性別/})).toHaveTextContent('其他');
+      expect(screen.queryByLabelText('名字')).toBeNull();
+    } else {
+      expect(screen.getByLabelText('姓氏')).toHaveValue('');
+      expect(screen.getByLabelText('名字')).toHaveValue('');
+    }
+    fireEvent.change(screen.getByLabelText('聯絡人電話'), {target: {value: '0923456789'}});
+    fireEvent.click(screen.getByText('儲存變更'));
+    await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+    expect(sent.mock.calls[0][0].action).toBe('annual_emergency_update');
+  },
+);

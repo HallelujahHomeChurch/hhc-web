@@ -24,6 +24,14 @@ import {
   type SaveSection,
   type Draft,
 } from './participantChanges';
+function originalFields(source: Snapshot) {
+  if (!source.basic) return;
+  const fields = asInput({...source.basic, email: source.registrationEmail ?? ''});
+  if (fields.familyName.trim() && fields.givenName.trim()) return fields;
+  // A single legacy name is not evidence about its individual components.
+  return {...fields, familyName: '', givenName: ''};
+}
+
 type PersonAction = 'cancel' | 'reapply';
 function ticketLabel(member: Person, t: Labels) {
   const key = currentFlight(member);
@@ -242,18 +250,21 @@ export function ParticipantCard({
       (row.ticketFollowUp && person.kind === 'self') ||
       row.dependentTicketSubjects?.includes(subjectId));
   const basicClosed = useStayDeadline(person.basicUntil);
-  const canBasic = !!person.basicVersion && !basicClosed;
+  const fullName = person.basic && (!person.basic.familyName.trim() || !person.basic.givenName.trim())
+    ? person.name : undefined;
+  const lockedName = !!fullName && person.identityLocked;
+  const canBasic = !!person.basicVersion && !basicClosed && !lockedName;
   const canEdit =
     canBasic || canContact || canFlight || canFirst || personalAllowed || sharedAllowed || showPassport;
   const profile =
-    draft?.basic ?? (person.basic && asInput({...person.basic, email: person.registrationEmail ?? ''}));
+    draft?.basic ?? originalFields(person);
   const target = draft?.target ?? original;
   const flightChanged = !!target && target !== original;
   const firstChanged = editing && draft.firstTime !== member.firstTime;
   const basicChanged = !!(
     draft?.basic &&
     draft.source.basic &&
-    (changed({...draft.source.basic, email: ''}, asProfile(draft.basic)) ||
+    (changed(asProfile(originalFields(draft.source)!), asProfile(draft.basic)) ||
       draft.needs !== draft.source.basic.needs)
   );
   const contactChanged =
@@ -334,7 +345,7 @@ export function ParticipantCard({
     setDraft({
       source: person,
       revision,
-      basic: person.basic && asInput({...person.basic, email: person.registrationEmail ?? ''}),
+      basic: originalFields(person),
       needs: person.basic?.needs ?? person.needs ?? '',
       contact: person.emergencyContact,
       firstTime: member.firstTime,
@@ -502,6 +513,8 @@ export function ParticipantCard({
                 <ApplicantFields
                   labels={t}
                   eventOnly
+                  originalGender={person.basic?.gender}
+                  originalFullName={fullName}
                   verifiedEmail={!!profile.email}
                   value={profile}
                   disabled={!editing || busy || !canBasic}
@@ -514,8 +527,8 @@ export function ParticipantCard({
                     {person.registrationContactSource === 'applicant' ? t.applicantSource : t.participantSource}
                   </p>
                 )}
-                {!canBasic && <p className="text-sm text-muted">{t.expiredBasic}</p>}
-                {person.identityLocked && <p className="text-sm text-muted">{t.ticketLocked}</p>}
+                {!canBasic && !lockedName && <p className="text-sm text-muted">{t.expiredBasic}</p>}
+                {person.identityLocked && !lockedName && <p className="text-sm text-muted">{t.ticketLocked}</p>}
                 {editing && <p className="text-sm text-muted">{t.savedOnly}</p>}
               </div>
             )

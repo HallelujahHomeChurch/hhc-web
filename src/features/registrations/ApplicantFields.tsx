@@ -32,6 +32,8 @@ export function asProfileMobile(mobile: string) {
     .replace(/^09(\d{8})$/, '+8869$1');
 }
 type Props = {
+  originalGender?: string;
+  originalFullName?: string;
   identityLocked?: boolean;
   eventOnly?: boolean;
   disabled?: boolean;
@@ -41,6 +43,8 @@ type Props = {
   change: (value: Editable) => void;
 };
 export function ApplicantFields({
+  originalGender,
+  originalFullName,
   identityLocked,
   eventOnly,
   disabled,
@@ -53,7 +57,13 @@ export function ApplicantFields({
   return (
     <fieldset className="grid min-w-0 grid-cols-2 gap-3 sm:gap-4">
       <legend className="pb-3 text-lg font-bold">{eventOnly ? t.basicTitle : t.applicant}</legend>
-      {(['familyName', 'givenName'] as const).map((key) => (
+      {originalFullName && (
+        <div className="col-span-full">
+          <p className="font-semibold">{t.profileFields.name} · {originalFullName}</p>
+          <p className="text-sm text-muted">{identityLocked ? t.legacyLockedName : t.legacyFullName}</p>
+        </div>
+      )}
+      {(!originalFullName || (!identityLocked && !disabled)) && (['familyName', 'givenName'] as const).map((key) => (
         <label className={label} key={key}>
           {t[key]}
           <Input
@@ -80,6 +90,7 @@ export function ApplicantFields({
       <div className="col-span-full min-w-0 min-[390px]:col-span-1">
         <RegistrationGender
           labels={t}
+          original={originalGender}
           value={value.gender}
           disabled={disabled || identityLocked}
           onChange={(id) => set('gender', id)}

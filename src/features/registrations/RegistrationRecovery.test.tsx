@@ -4,6 +4,7 @@ import type {RegistrationWindowMember} from '@hallelujahhomechurch/operations-cl
 import {getMessages} from '@/i18n/messages';
 import {annualRequest} from './annualTransport';
 import {type Auth} from './annual';
+import {RegistrationGender} from './RegistrationControls';
 import {RegistrationTasks} from './RegistrationTasks';
 import {saveParticipant, type Person} from './participantChanges';
 import {sameStay, StayFields, stayRequest} from './Stay';
@@ -134,3 +135,20 @@ it('selects the current group without requesting or submitting an invitation cod
   expect(change).toHaveBeenCalledWith({choice: 'friends', code: ''});
   expect(() => stayRequest(change.mock.calls[0][0])).toThrow();
 });
+
+it.each(['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'] as const)(
+  'keeps a saved gender visible and distinct from missing in %s',
+  (locale) => {
+    const copy = getMessages(locale).registrations;
+    const field = (value: string) => (
+      <RegistrationGender labels={copy} value={value} original={value} onChange={vi.fn()} disabled />
+    );
+    const {rerender} = render(field('other'));
+    expect(screen.getByRole('button')).toHaveTextContent(copy.otherGender);
+    rerender(field('prefer_not_to_say'));
+    expect(screen.getByRole('button')).toHaveTextContent(copy.privateGender);
+    expect(copy.privateGender).not.toBe(copy.unspecified);
+    rerender(field(''));
+    expect(screen.getByRole('button')).toHaveTextContent(copy.unspecified);
+  },
+);

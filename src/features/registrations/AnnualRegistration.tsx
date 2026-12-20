@@ -650,6 +650,7 @@ export function AnnualRegistration({
                       labels={t}
                       verifiedEmail={verifiedEmail}
                       value={fields}
+                      originalGender={directory.editable.gender}
                       change={setFields}
                     />
                   )}
