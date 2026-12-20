@@ -116,7 +116,8 @@ function Details({eventId, entryId, request, locale, labels: t, name}: Props & {
     }
   }
 
-  return <>{heading}<form className="grid gap-4 border-y border-line py-4" onSubmit={e => {e.preventDefault(); void save();}}>
+  // Reserve the validation line so blur after a correction cannot move Submit out from under the pointer.
+  return <>{heading}<form className="grid gap-4 border-y border-line py-4 [&_.hhc-field]:grid-rows-[auto_auto_minmax(1lh,auto)]" onSubmit={e => {e.preventDefault(); void save();}}>
     {sections.map(({position, pages, answers}) => pages.length > 0 &&
       <fieldset key={position} disabled={busy} className="grid min-w-0 gap-4">
         {position > 0 && <legend className="font-semibold">{participant} {position} {name(position)}</legend>}
