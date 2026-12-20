@@ -261,7 +261,10 @@ export function WebPushControl({labels, locale, autoPrompt = false}: WebPushCont
         registration.current = serviceWorker;
         vapidPublicKey.current = config.vapidPublicKey;
         phase = 'subscription';
-        const subscription = await serviceWorker.pushManager.getSubscription();
+        // Desktop WebKit can restart the page when queried before notification consent.
+        const subscription = Notification.permission === 'granted'
+          ? await serviceWorker.pushManager.getSubscription()
+          : null;
         if (!active) return;
         if (subscription) {
           void reconcileSubscription(subscription, locale, account, () => active).then((synced) => {
@@ -327,6 +330,11 @@ export function WebPushControl({labels, locale, autoPrompt = false}: WebPushCont
     if (!bindingPending || state !== 'on') return;
     let active = true;
     const timer = window.setTimeout(() => {
+      if (Notification.permission !== 'granted') {
+        setBindingPending(false);
+        setState(Notification.permission === 'denied' ? 'denied' : 'off');
+        return;
+      }
       void registration.current?.pushManager.getSubscription().then(async (subscription) => {
         if (!active) return;
         if (!subscription) {
@@ -362,15 +370,22 @@ export function WebPushControl({labels, locale, autoPrompt = false}: WebPushCont
     }
     const serviceWorker = registration.current;
     if (!serviceWorker || !vapidPublicKey.current || pending) return;
-    if (state === 'denied') {
+    if (Notification.permission === 'denied') {
+      setState('denied');
       setPrompt({kind: 'manual', subject});
       return;
     }
     setState('pending');
 
     try {
-      const current = await serviceWorker.pushManager.getSubscription();
-      if (current) {
+      if (state === 'on') {
+        const current = Notification.permission === 'granted' ? await serviceWorker.pushManager.getSubscription() : null;
+        if (!current) {
+          clearPushSyncState();
+          setBindingPending(false);
+          setState('off');
+          return;
+        }
         const response = await fetch('/api/engagement/v1/push/subscriptions', {
           method: 'DELETE',
           headers: {'Content-Type': 'application/json'},
@@ -383,9 +398,9 @@ export function WebPushControl({labels, locale, autoPrompt = false}: WebPushCont
         return;
       }
 
-      const permission = await Notification.requestPermission();
+      const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
       if (permission !== 'granted') {
-        setState('denied');
+        setState(permission === 'denied' ? 'denied' : 'off');
         return;
       }
 
