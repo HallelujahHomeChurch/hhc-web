@@ -238,6 +238,9 @@
     "number": "Registration ID",
     "submitted": "Submitted (Taiwan time)",
     "records": "View all registration records",
+    "manageShort": "Manage",
+    "viewRecord": "View record",
+    "actionNeeded": "Action needed",
     "manage": "Manage my registration",
     "period": "Registration period (Taiwan time, end exclusive)",
 

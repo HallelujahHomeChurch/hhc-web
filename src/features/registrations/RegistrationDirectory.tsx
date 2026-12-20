@@ -95,6 +95,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   const [mine, setMine] = useState(false);
   const [fromMine, setFromMine] = useState(false);
   const origin = useRef<string | undefined>(undefined);
+  const listScroll = useRef(0);
   const listHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const sync = () => {
@@ -224,6 +225,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   useEffect(() => {
     if (masked || showDetail || !origin.current) return;
     const trigger = document.getElementById('register-' + origin.current);
+    if (trigger && listScroll.current) window.scrollTo(0, listScroll.current);
     (trigger ?? listHeading.current)?.focus();
     origin.current = undefined;
   }, [masked, showDetail]);
@@ -307,6 +309,9 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
           {rows.map(({member: row, title, layout}, i) => {
             const receipt = row?.receipt;
             const delegated = !!row?.delegations?.length;
+            const tasks = [...(row?.participants ?? []), ...(row?.delegations ?? [])].filter(
+              p => p.state === 'active' && !p.splitAuthority && (p.contactPending || p.returned)
+            );
             const canRegister = row && canApply(row);
             const startsLater = row?.phase === 'scheduled' && !canRegister;
             const schedule = layout.find((b) => b.Kind === 'schedule')?.Text;
@@ -325,6 +330,11 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
                     <p className="flex flex-wrap gap-x-3 text-sm text-muted">
                       {schedule && <span>{schedule}</span>}
                       {location && <span>{location}</span>}
+                    </p>
+                  )}
+                  {tasks.length > 0 && (
+                    <p className="font-semibold text-amber-800 dark:text-amber-300">
+                      {t.actionNeeded} · {new Set(tasks.map(p => p.subjectId)).size} {t.party.count}
                     </p>
                   )}
                   {row && !receipt && (
@@ -367,12 +377,14 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
                     className={primary + ' col-span-full w-full py-2 text-center @lg:w-auto @lg:max-w-[40%]'}
                     onClick={() => {
                       origin.current = row.eventId;
+                      listScroll.current = window.scrollY;
                       setFromMine(mine);
                       window.location.hash = 'event-' + row.eventId;
                       select(row.eventId);
                     }}
                   >
-                    {receipt || delegated ? t.manage : t.register}
+                    {receipt?.state === 'canceled' && !delegated ? t.viewRecord :
+                      receipt || delegated ? t.manageShort : t.register}
                   </button>
                 )}
               </li>

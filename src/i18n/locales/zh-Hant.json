@@ -238,6 +238,9 @@
     "number": "報名編號",
     "submitted": "送件時間（台灣）",
     "records": "查看所有報名紀錄",
+    "manageShort": "管理",
+    "viewRecord": "查看紀錄",
+    "actionNeeded": "待處理",
     "manage": "管理我的報名",
     "period": "報名期間（台灣時間，不含截止時刻）",
 
