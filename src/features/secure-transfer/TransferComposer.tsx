@@ -57,7 +57,7 @@ function Draft({locale, busy, seal}: Props) {
         <label className="font-semibold" htmlFor={id}>{copy.message} <span className="text-sm font-normal text-muted">{copy.required}</span></label>
         <span id={id+'-count'} className="text-sm text-muted">{count.toLocaleString(locale)} / 4,000</span>
       </div>
-      <p id={id+'-warning'} className="mt-1 text-sm text-muted">{copy.warning} {receipts[locale].draftNotice}</p>
+      <p id={id+'-warning'} className="mt-1 text-sm text-muted">{receipts[locale].draftNotice}</p>
       <textarea required id={id} className={field+' mt-3 block min-h-32 md:min-h-40'} disabled={busy}
         aria-describedby={id+'-warning '+id+'-count'} aria-invalid={count > 4000}
         value={text} onChange={event => setText(event.target.value)}
