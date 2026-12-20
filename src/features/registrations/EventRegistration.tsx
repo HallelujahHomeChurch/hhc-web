@@ -1,4 +1,5 @@
 import {Supplement} from './Supplement';
+import {CancellationDialog,dangerButton} from './CancellationDialog';
 import {EditScope, useEditor, useEditScope} from './RegistrationField';
 import type {Locale} from '@/i18n/locales';
 import {memberClient} from './memberClient';
@@ -107,8 +108,9 @@ export function EventRegistration({
     saved?.entryVersion && completeList && !split && !stayPending
       ? JSON.stringify([
           saved.entryVersion,
+          row.stayLocked,stayStatus?.locked,
           scope,
-          affected.map((p) => [p.revision, p.bookingState, p.ticketChange]),
+          affected.map((p) => [p.revision, p.bookingState, p.ticketChange,bySubject?.get(p.subjectId)]),
         ])
       : undefined;
   const confirm = !!cancellation && cancellation === cancelVersion;
@@ -116,11 +118,9 @@ export function EventRegistration({
   const [failed, setFailed] = useState(false);
   const request = useRef<AbortController | null>(null);
   const requestButton = useRef<HTMLButtonElement>(null);
-  const returnButton = useRef<HTMLButtonElement>(null);
   const restoreCancelFocus = useRef(false);
   useEffect(() => {
-    if (confirm) returnButton.current?.focus();
-    else if (restoreCancelFocus.current) {
+    if (!confirm && restoreCancelFocus.current) {
       restoreCancelFocus.current = false;
       requestButton.current?.focus();
     }
@@ -319,7 +319,8 @@ export function EventRegistration({
                 <button
                   ref={requestButton}
                   type="button"
-                  className="min-h-11 w-full border-t border-line pt-3 text-left text-sm text-muted underline"
+                  className={dangerButton+' w-full'}
+                  aria-haspopup="dialog"
                   disabled={busy || !cancellation || confirm}
                   aria-expanded={confirm}
                   onClick={() => { if (editor.release()) confirmCancellation(cancellation); }}
@@ -327,12 +328,7 @@ export function EventRegistration({
                   {(participants?.length ?? 0) > 1 ? t.party.cancelAll : t.requestCancel}
                 </button>
                 {confirm && (
-                  <div role="group" aria-label={t.confirmCancel} className="space-y-3 rounded-xl border border-line p-4"
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') dismiss();
-                      if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
-                    }}
-                  >
+                  <CancellationDialog labels={t} title={t.confirmCancel} busy={busy} dismiss={dismiss} confirm={()=>void cancel()}>
                     <strong>{row.title}</strong>
                     {!legacy && (
                       <>
@@ -354,16 +350,10 @@ export function EventRegistration({
                         </ul>
                       </>
                     )}
-                    <div className="flex flex-wrap gap-3">
-                      <button ref={returnButton} type="button" disabled={busy} className="min-h-11 px-3 underline" onClick={dismiss}>
-                        {t.party.back}
-                      </button>
-                      <button type="button" className="min-h-11 px-3 font-semibold text-red-700 underline"
-                        disabled={busy} onClick={() => void cancel()}>
-                        {t.confirmCancel}
-                      </button>
-                    </div>
-                  </div>
+                    {legacy && <p>{t.party.follow}</p>}
+                    {row.stayEnabled && !row.stayLocked && !stayStatus?.locked && affected.some(p=>p.position===1) &&
+                      <p>{t.stayImpact}</p>}
+                  </CancellationDialog>
                 )}
               </>
             ))}
