@@ -7,6 +7,7 @@ import type {
   RegistrationStayResult,
   createRegistrationWindowsClient,
 } from '@hallelujahhomechurch/operations-client';
+import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {office, independentFlights, splitFlights, self, validId, type Auth} from './annual';
 import {PersonalStay, stayRequest, familyNotice, type Selection} from './Stay';
 import {annualRequest} from './annualTransport';
@@ -422,7 +423,10 @@ function RecordPerson({
   const confirmed = (delegated ? member.entryState : row.receipt?.state) === 'confirmed';
   const canCancel = active && confirmed && !hasPending;
   const familyLocked = member.familyLocked === true;
+  const cutoff = stayDeadlineOf(stayStatus) ?? stayDeadlineOf(member) ?? stayDeadlineOf(row);
+  const stayClosed = useStayDeadline(cutoff);
   const canEditStay =
+    !stayClosed &&
     canCancel &&
     !!revision &&
     !!row.stayEnabled &&
@@ -757,6 +761,7 @@ function RecordPerson({
           </button>
         </p>
       )}
+      {delegated && member.stay && cutoff && <span>{stayClosed ? t.stayClosed : t.stayCutoff.replace('{time}', new Date(cutoff).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}))}</span>}
     </fieldset>
   );
 }

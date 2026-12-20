@@ -7,6 +7,7 @@ import type {
   RegistrationWindowReceipt,
   FamilyStaySuggestion,
 } from '@hallelujahhomechurch/operations-client';
+import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import type {Labels} from './PassportFields';
 import {validId} from './annual';
 import {StayInvitation} from './StayInvitation';
@@ -318,7 +319,8 @@ export function StayRecord({
   multiple,
   ownerName,
   household,
-  blocked,
+  blocked: restricted,
+  stayChangeUntil,
   personalPending = false,
   onStatus,
   refresh,
@@ -329,6 +331,7 @@ export function StayRecord({
   ownerName?: string;
   household: Household;
   blocked: boolean;
+  stayChangeUntil?: string;
   personalPending?: boolean;
   onStatus: (s: StayStatus | undefined) => void;
   refresh: () => void;
@@ -338,6 +341,9 @@ export function StayRecord({
   const t = labels.party;
   const [edit, setEdit] = useState(() => !!initialStay(eventId).code);
   const [current, setCurrent] = useState<StayStatus>();
+  const until = stayDeadlineOf(current) ?? stayChangeUntil;
+  const closed = useStayDeadline(until);
+  const blocked = restricted || closed;
   const editing = edit && !!current && !current.locked && !current.familyLocked && !current.pending && !blocked && !personalPending;
   const {
     stay: selection,
@@ -474,6 +480,7 @@ export function StayRecord({
   return (
     <fieldset disabled={busy} onChangeCapture={editor.change} className="min-w-0 rounded-xl border border-line p-4 space-y-2">
       {!current && !status && <p role="status">{labels.loading}</p>}
+      {until && <p role="status" className="text-sm text-muted">{closed ? labels.stayClosed : labels.stayCutoff.replace('{time}', new Date(until).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}))}</p>}
       {current && (
         <>
           <RegistrationField label={multiple ? t.sharedStay : t.stay} name={ownerName}
