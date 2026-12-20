@@ -1,3 +1,4 @@
+import {emergencyValue, type EmergencyContact} from './EmergencyFields';
 import type {RegistrationWindowMember} from '@hallelujahhomechurch/operations-client';
 import type {useAccountAuthorization} from '@/components/layout/AccountControl';
 import {annualRequest} from './annualTransport';
@@ -56,6 +57,7 @@ export type Person = {
   guest?: Partial<Pick<Editable, 'familyName' | 'givenName' | 'birthDate' | 'gender' | 'mobile' | 'email'>>;
   needs?: string;
   firstTime?: string;
+  emergencyContact?: EmergencyContact;
   ticket: 'saved' | 'manual' | 'pending' | IndependentFlight;
   passport?: Passport;
 };
@@ -287,13 +289,16 @@ export function checkAnnualAuthorization(result:{operationId:string;expiresAt:nu
       result.expiresAt * 1000 <= Date.now()) throw Error();
 }
 
-export function approval({profile, ticket, passport, guest, needs, proxyConfirmed}: Person) {
+export function approval({profile, ticket, passport, guest, needs, proxyConfirmed, emergencyContact}: Person) {
+  const contact = emergencyValue(emergencyContact);
+  if (!contact) throw Error();
   if (profile.kind === 'eventGuest' && !proxyConfirmed) throw Error();
   const {kind, subjectId, basicVersion, additionalVersion, travelVersion} = profile;
   if ((ticket === 'manual' && !complete(passport)) || (ticket === 'saved' && !travelVersion)) throw Error();
   return {
     subjectId,
     kind,
+    emergencyContact: contact,
     ...(kind === 'eventGuest' ? {proxyConfirmed:true} : {}),
     basicVersion: validId(basicVersion) ? basicVersion : null,
     additionalVersion: validId(additionalVersion) ? additionalVersion : null,
