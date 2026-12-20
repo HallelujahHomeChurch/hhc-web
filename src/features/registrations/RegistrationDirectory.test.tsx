@@ -2546,7 +2546,7 @@ it('requires a valid emergency contact before each participant’s first attenda
   expect(screen.getByRole('button', {name: /請先填寫.*是否首次/})).toBeVisible();
 });
 
-it('counts each missing person once, fills a collapsed row and masks the saved contact until correction', async () => {
+it('counts each missing person once, fills a collapsed row and shows the authorized contact on expansion', async () => {
   const entryId = crypto.randomUUID();
   const guest = crypto.randomUUID();
   const participants = [id, guest].map((subjectId, i) => ({
@@ -2583,8 +2583,7 @@ it('counts each missing person once, fills a collapsed row and masks the saved c
     emergencyContact: {name: '合成聯絡人0', phone: '+886912345670'}}]);
   expect(updates[0].emergencyVersion).toBeUndefined();
   fireEvent.click(screen.getByRole('button', {name: '小安'}));
-  expect(await screen.findByText(/合＊＊ · ••••5670/)).toBeVisible();
-  expect(document.body.textContent).not.toMatch(/合成聯絡人0|912345670/);
+  expect(await screen.findByText('合成聯絡人0 · +886912345670')).toBeVisible();
   fireEvent.click(screen.getByRole('button', {name: '編輯 · 小安'}));
   fireEvent.click(screen.getByRole('button', {name: '更正 · 小安 · 緊急聯絡人'}));
   const phone = screen.getByLabelText('聯絡人電話');
