@@ -39,7 +39,7 @@ vi.mock('./PassportScan', () => ({
     ),
 }));
 vi.mock('./annualTransport', () => ({annualRequest: vi.fn()}));
-import {act, fireEvent, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {beforeEach, expect, it, vi} from 'vitest';
 import {getMessages} from '@/i18n/messages';
 import {RegistrationDirectory} from './RegistrationDirectory';
@@ -2091,4 +2091,16 @@ it('keeps the owner’s code available for sharing while another adult has a pen
   expect(screen.queryByText('產生新邀請碼')).toBeNull();
   expect(screen.queryByText('撤回我的邀請碼')).toBeNull();
   expect(stay.mock.calls.every(([q]) => q.stay.action === 'status')).toBe(true);
+});
+
+it('accepts immediate cancellation and reloads the annual receipt', async () => {
+  const {entryId} = participantFixture(['active']);
+  api.cancel.mockResolvedValue({entryId, state: 'canceled'});
+  fireEvent.click(await screen.findByText('管理我的報名'));
+  await screen.findByText(/合成0/, {selector: 'h3'});
+  fireEvent.click(screen.getByText('申請取消報名'));
+  const before = api.query.mock.calls.length;
+  fireEvent.click(screen.getByText('確認申請取消整筆報名'));
+  await waitFor(() => expect(api.query.mock.calls.length).toBeGreaterThan(before));
+  expect(api.cancel).toHaveBeenCalledTimes(1);
 });
