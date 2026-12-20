@@ -239,6 +239,9 @@
     "number": "申込番号",
     "submitted": "送信日時（台湾時間）",
     "records": "すべての申込履歴を見る",
+    "manageShort": "管理",
+    "viewRecord": "記録を見る",
+    "actionNeeded": "要対応",
     "manage": "申込を管理",
     "period": "受付期間（台湾時間、終了時刻を除く）",
 

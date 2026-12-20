@@ -152,7 +152,7 @@ it('keeps confirmed receipts accessible during a pause', async () => {
   fireEvent.click(screen.getByText('查看回執'));
   expect(screen.getByText(/ABCD1234/)).toBeVisible();
   expect(screen.getByText(/14:00/)).toBeVisible();
-  expect(screen.getByText('管理我的報名')).toBeVisible();
+  expect(screen.getByText('管理')).toBeVisible();
   expect(screen.queryByText('報名')).toBeNull();
 });
 
@@ -228,7 +228,8 @@ it('keeps every schedule and location in management details even without a parag
   api.query.mockResolvedValue({rows: [{...event, layout, receipt}]});
   api.group.mockResolvedValue({joined: false});
   render(directory());
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('管理'));
+  expect(screen.queryByText('我的報名')).toBeNull();
   const summary = screen.getByText('活動詳情');
   for (const block of layout) expect(screen.getByText(block.Text)).not.toBeVisible();
   fireEvent.click(summary);
@@ -258,7 +259,7 @@ it('waits for current names before showing stay and cancellation on entry, retur
     expect(screen.getByText('申請取消報名')).toBeEnabled();
     names = Promise.withResolvers<void>();
   };
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('管理'));
   await check(1);
   fireEvent.click(screen.getByText('＋ 新增家人'));
   fireEvent.click(await screen.findByText('返回 · 管理我的報名'));
@@ -524,7 +525,7 @@ it('amends the same receipt and never creates a second submission', async () => 
     .mockResolvedValueOnce({entryId, revision, travelVersion, state: 'missing'})
     .mockResolvedValueOnce({entryId, revision: crypto.randomUUID(), state: 'review'});
   render(directory());
-  fireEvent.click(await screen.findByRole('button', {name: getMessages('zh-Hant').registrations.manage}));
+  fireEvent.click(await screen.findByRole('button', {name: getMessages('zh-Hant').registrations.manageShort}));
   fireEvent.click(await screen.findByText('補填'));
   fireEvent.click(await screen.findByRole('button', {name: '使用會員護照 · 請辦公室協助訂票'}));
   expect(await screen.findByText('已更新原報名')).toBeVisible();
@@ -565,7 +566,7 @@ it('limits leaving the family group and requesting cancellation to the selected 
     .mockResolvedValueOnce({joined: false});
   api.cancel.mockResolvedValue({entryId, state: 'cancel_pending'});
   render(directory());
-  fireEvent.click(await screen.findByRole('button', {name: getMessages('zh-Hant').registrations.manage}));
+  fireEvent.click(await screen.findByRole('button', {name: getMessages('zh-Hant').registrations.manageShort}));
   fireEvent.click(await screen.findByText('退出本場同行'));
   fireEvent.click(screen.getByText('確定退出'));
   expect(await screen.findByText('已退出本場同行')).toBeVisible();
@@ -986,7 +987,7 @@ it.each([
   });
   render(directory());
   fireEvent.click(await screen.findByText('我的報名'));
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('管理'));
   expect(await screen.findByText(new RegExp(label + '$'))).toBeVisible();
   expect(screen.queryByText(/申請改為自行購票/)).toBeNull();
   expect(vi.mocked(annualRequest).mock.calls.some(([b]) => b.action === 'annual_ticket_status')).toBe(false);
@@ -1031,7 +1032,7 @@ it('accepts returned documents from the delegated original entry while contact i
   });
   render(directory());
   fireEvent.click(await screen.findByText('我的報名'));
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('管理'));
   expect(await screen.findByText('護照退回待補正')).toBeVisible();
   fireEvent.click(screen.getByText('補正'));
   expect(screen.getByText(/待確認聯絡方式/)).toBeVisible();
@@ -1129,7 +1130,7 @@ it.each([false, true])('appends a dependent on the original entry after a lost r
     throw Error();
   });
   render(directory());
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('管理'));
   fireEvent.click(await screen.findByText('＋ 新增家人'));
   fireEvent.click(await screen.findByText('孩子'));
   await enterDate('生日', '2015-01-12');
@@ -1258,7 +1259,7 @@ it.each(['assigned', 'issued'])(
         : {people: [{subjectId: id, name: '合成會員', kind: 'self'}]},
     );
     render(directory());
-    fireEvent.click(await screen.findByText('管理我的報名'));
+    fireEvent.click(await screen.findByText('管理'));
     expect(await screen.findByText(bookingState === 'issued' ? '已出票' : '已交辦訂票')).toBeVisible();
     fireEvent.click(screen.getByRole('button',{name:'更正 · 合成會員 · 機票安排'}));
     expect(screen.getByLabelText('請辦公室協助訂票')).toBeChecked();
@@ -1340,7 +1341,7 @@ function participantFixture(
 
 it('blocks cancellation when the fallback list lacks a pending person', async () => {
   participantFixture(['active', 'append_pending'], {partial: true});
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('管理'));
   await screen.findByText('合成0');
   expect(screen.getByText('申請取消整筆報名')).toBeDisabled();
   fireEvent.click(screen.getByText('申請取消整筆報名'));
@@ -1356,7 +1357,7 @@ it('names every affected person, including pending changes, before cancelling an
     'canceled',
     'rejected',
   ]);
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('管理'));
   await screen.findByText('合成0');
   fireEvent.click(screen.getByText('申請取消整筆報名'));
   const list = screen.getByRole('list');
@@ -1374,7 +1375,7 @@ it('allows reapplication on a canceled entry for the caregiver and elder, withho
   const {person, participants, entryId} = participantFixture(['canceled', 'canceled', 'canceled'], {
     canceled: true,
   });
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('查看紀錄'));
   for (const name of ['合成0','合成1','合成2']) fireEvent.click(await screen.findByRole('button',{name}));
   expect(await screen.findByText(/請先由照顧者重新申請/)).toBeVisible();
   expect(screen.getAllByText('重新申請')).toHaveLength(2);
@@ -1393,7 +1394,7 @@ it('allows reapplication on a canceled entry for the caregiver and elder, withho
 });
 it('shows pending host approval without invite or revoke actions', async () => {
   const {stay} = participantFixture(['active'], {waiting: true});
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('管理'));
   expect(await screen.findByText('待同房發起人報名核准')).toBeVisible();
   expect(screen.queryByText('產生新邀請碼')).toBeNull();
   expect(screen.queryByText('撤回我的邀請碼')).toBeNull();
@@ -1550,7 +1551,7 @@ it.each(['inherited', 'locked'] as const)(
   'never exposes individual or group changes for inherited family stays (%s)',
   async (mode) => {
     const {stay} = stayEntry(mode);
-    fireEvent.click(await screen.findByText('管理我的報名'));
+    fireEvent.click(await screen.findByText('管理'));
     expect(
       await screen.findByText(mode === 'locked' ? /由合成發起人.*已鎖定/ : /由合成發起人.*請聯絡合成發起人/),
     ).toBeVisible();
@@ -1563,7 +1564,7 @@ it.each(['inherited', 'locked'] as const)(
 );
 it('allows the family organizer to revise existing selections without excluding a dependent child', async () => {
   const {stay, entryId, revision, participants} = stayEntry('owner');
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('管理'));
   fireEvent.click(await screen.findByRole('button', {name: '更正 · 合成0 · 共同住宿安排'}));
   expect(await screen.findByLabelText(peerA.name)).toBeChecked();
   expect(screen.getByLabelText(peerB.name)).not.toBeChecked();
@@ -1590,7 +1591,7 @@ it('allows the family organizer to revise existing selections without excluding 
 });
 it('changes one caregiver and displays pending status only for that caregiver and the accompanying child', async () => {
   const {person, entryId, participants} = stayEntry('personal');
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('管理'));
   fireEvent.click(await screen.findByRole('button', {name:'合成0'}));
   fireEvent.click(await screen.findByRole('button', {name: '更正 · 合成0 · 個人住宿'}));
   expect(screen.queryByRole('button', {name: '更正 · 合成1 · 個人住宿'})).toBeNull();
@@ -1767,7 +1768,7 @@ it('does not offer general actions on a known annual window when an older histor
   });
   api.history.mockResolvedValueOnce({...historyPage, preferencesEnabled: true});
   mine();
-  expect(await screen.findByText('管理我的報名')).toBeVisible();
+  expect(await screen.findByText('管理')).toBeVisible();
   await vi.waitFor(() => expect(api.history).toHaveBeenCalledOnce());
   expect(screen.queryByText(/報到碼 ·|機票與提醒|申請取消/)).toBeNull();
 });
@@ -2194,7 +2195,7 @@ it('restores the originating tab and link and separates cancellation from confir
   api.query.mockResolvedValue({rows:[{...event,receipt}]});
   render(directory());
   fireEvent.click(screen.getByText('我的報名'));
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('管理'));
   expect(await screen.findByRole('heading',{level:1,name:'年會'})).toHaveFocus();
   const request = screen.getByText('申請取消報名');
   fireEvent.click(request);
@@ -2204,7 +2205,7 @@ it('restores the originating tab and link and separates cancellation from confir
   fireEvent.keyDown(document.activeElement!, {key:'Escape'});
   expect(screen.getByText('申請取消報名')).toHaveFocus();
   fireEvent.click(screen.getByRole('button', {name:'返回 · 我的報名'}));
-  expect(await screen.findByText('管理我的報名')).toHaveFocus();
+  expect(await screen.findByText('管理')).toHaveFocus();
   expect(screen.getByText('我的報名')).toHaveAttribute('aria-pressed', 'true');
 });
 
@@ -2307,7 +2308,7 @@ it.each(['later', 'create', 'join'])('registers only the chosen roommate intent 
 
 it('explains which roommates keep a separate arrangement without claiming to move them', async () => {
   stayEntry('personal');
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('管理'));
   fireEvent.click(await screen.findByRole('button', {name: '更正 · 合成0 · 共同住宿安排'}));
   expect(await screen.findByText(/已另行安排住宿的成員/)).toBeVisible();
   expect(screen.queryByText(/^一併調整/)).toBeNull();
@@ -2315,7 +2316,7 @@ it('explains which roommates keep a separate arrangement without claiming to mov
 
 it('keeps the owner’s code available for sharing while another adult has a pending personal stay change', async () => {
   const {stay} = stayEntry('personal', true);
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('管理'));
   expect(await screen.findByText('ABCDEFGHIJKLMN23')).toBeVisible();
   expect(screen.getByText('複製邀請碼')).toBeEnabled();
   expect(screen.getByText('複製邀請連結')).toBeEnabled();
@@ -2328,7 +2329,7 @@ it('keeps the owner’s code available for sharing while another adult has a pen
 it('accepts immediate cancellation and reloads the annual receipt', async () => {
   const {entryId} = participantFixture(['active']);
   api.cancel.mockResolvedValue({entryId, state: 'canceled'});
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('管理'));
   await screen.findByText('合成0');
   fireEvent.click(screen.getByText('申請取消報名'));
   const before = api.query.mock.calls.length;
@@ -2357,7 +2358,7 @@ it.each(['ready', 'review', 'missing', 'returned', 'closed', 'error'])(
         until: state === 'closed' ? '2000-01-01' : '2099-01-01'};
     });
     render(directory());
-    fireEvent.click(await screen.findByText('管理我的報名'));
+    fireEvent.click(await screen.findByText('管理'));
     const name = await screen.findByText('合成會員', {selector: 'h3'});
     expect(name).not.toBeVisible();
     expect(screen.getByText('申請取消報名')).not.toBeVisible();
@@ -2390,7 +2391,7 @@ it.each([overseasId, specialId])('requires a fresh delegation when switching %s 
   vi.mocked(annualRequest).mockImplementation(async (body) =>
     body.action === 'annual_self' ? {subjectId: id} : {people: [{subjectId: id, kind: 'self', name: '合成會員'}]});
   render(directory());
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('管理'));
   fireEvent.click(await screen.findByRole('button',{name:'更正 · 合成會員 · 機票安排'}));
   expect(screen.getByLabelText(flightOptionId === overseasId ? overseasLabel : specialLabel)).toBeChecked();
   expect(screen.getAllByRole('radio')).toHaveLength(3);
@@ -2405,14 +2406,14 @@ it.each([overseasId, specialId])('requires a fresh delegation when switching %s 
 
 it('opens a family summary and returns focus without a write', async () => {
   const {person} = participantFixture(['active','active','active']);
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('管理'));
   const toggle = await screen.findByRole('button', {name:'合成1'});
   expect(toggle).toHaveAttribute('aria-expanded','false');
   fireEvent.click(toggle);
   const edit = screen.getByRole('button',{name:'更正 · 合成1 · 首次參加'});
   fireEvent.click(edit);
   expect(screen.getByText('確認更正')).toBeVisible();
-  fireEvent.click(screen.getByText('返回'));
+  fireEvent.click(screen.getByRole('button', {name: '返回'}));
   expect(edit).toHaveFocus();
   fireEvent.click(toggle);
   expect(person).not.toHaveBeenCalled();
@@ -2440,7 +2441,7 @@ it('loads three passport statuses once and routes both deadlines to the right pe
       until:'2099-01-0'+(index+1)};
   });
   render(directory());
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('管理'));
   const fill = await screen.findByRole('button',{name:'補填 · 合成1 · 護照'});
   const fix = await screen.findByRole('button',{name:'補正 · 合成2 · 護照'});
   expect(screen.getByText(/2 人待補護照/)).toBeVisible();
@@ -2457,7 +2458,7 @@ it('loads three passport statuses once and routes both deadlines to the right pe
   discard.mockRestore();
   expect(screen.getByText('合成2 · 護照退回待補正')).toBeVisible();
   expect(screen.getByLabelText('護照號碼')).toHaveValue('');
-  fireEvent.click(screen.getByText('返回'));
+  fireEvent.click(screen.getByRole('button', {name: '返回'}));
   expect(fix).toHaveFocus();
   const queries=reads.mock.calls.map(([q])=>q).filter(q=>q.action==='annual_ticket_status');
   expect(queries).toHaveLength(3);
@@ -2469,7 +2470,7 @@ it('loads three passport statuses once and routes both deadlines to the right pe
 
 it.each(['active','cancel_pending'])('keeps caregiver with a child in %s and dismisses stale whole confirmation',async state=>{
   const {person}=participantFixture(['active',state],{care:true});
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('管理'));
   fireEvent.click(await screen.findByRole('button',{name:'合成0'}));
   expect(screen.queryByRole('button',{name:/取消此人報名.*合成0/})).toBeNull();
   expect(screen.getByText(/照顧者無法單獨取消.*頁尾/)).toBeVisible();
