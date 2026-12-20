@@ -608,10 +608,13 @@ Use the published Operations SDK pinned to 1.1.81 and the UI package pinned to 1
 My registrations keeps existing member history, participant QR passes, companion
 choices, reminders, ticket preferences and cancellation on the authenticated
 website. Only legacy entries support the old preferences. General windows keep
-their own form and trial version. Annual windows use the protected original
-application. Keep the legacy intake endpoint closed. Before retiring the Account
-entry, verify these same-origin paths through Gateway and the Account and
-Operations eligibility checks with synthetic records.
+their own form. Annual windows use the protected original application.
+Members granted early access receive the same live, open window and complete
+the same consent and submission as all other participants. The public opening
+time is unchanged. Accept only live receipts, including after intake closes.
+Keep the legacy intake endpoint closed. Before retiring the Account entry,
+verify these same-origin paths through Gateway and the Account and Operations
+eligibility checks with synthetic records.
 
 The encrypted general_review request requires active consent and the current
 applicant's subject. Account verifies the exact field set and mode with Operations.

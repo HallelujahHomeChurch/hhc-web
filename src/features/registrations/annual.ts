@@ -285,3 +285,13 @@ export async function allocateGuests(row: Scope, people: Person[], auth: Auth, s
   if (new Set(allocated.map((p) => p.profile.subjectId)).size !== people.length) throw Error();
   return allocated;
 }
+
+// Earlier admission is a live, open window for this member. The public
+// opensAt still applies to everyone else. Closed windows can have live receipts.
+export function currentWindow(row: RegistrationWindowMember) {
+  return (row.mode === 'live' || row.mode === 'none') && (!row.receipt || row.receipt.mode === 'live');
+}
+
+export function canApply(row: RegistrationWindowMember) {
+  return row.mode === 'live' && row.phase === 'open';
+}

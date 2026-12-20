@@ -4,7 +4,7 @@ import {AnnualPeople, nameScope, type ParticipantNames} from './AnnualPeople';
 import {StayRecord} from './Stay';
 import {FamilyGroup} from './FamilyGroup';
 import {AnnualRegistration} from './AnnualRegistration';
-import {annualForm} from './annual';
+import {annualForm, currentWindow, canApply} from './annual';
 import {GeneralRegistration} from './GeneralRegistration';
 import {PassportFollowUp} from './PassportFields';
 import {useAccountAuthorization} from '@/components/layout/AccountControl';
@@ -22,7 +22,6 @@ type Props = {
   locale: Locale;
   resume: number;
   row: RegistrationWindowMember;
-  owner: string;
   api: ReturnType<typeof createRegistrationWindowsClient>['me'];
   labels: ReturnType<typeof getMessages>['registrations'];
   back: () => void;
@@ -34,7 +33,6 @@ export function EventRegistration({
   resume,
   row,
   api,
-  owner,
   labels: t,
   back,
   records,
@@ -116,7 +114,7 @@ export function EventRegistration({
       request.current = null;
     }
   }
-  if (expired)
+  if (expired || !currentWindow(row) || (saved && saved.mode !== 'live'))
     return (
       <main className="shell py-8">
         <button className="underline" onClick={back}>
@@ -161,9 +159,6 @@ export function EventRegistration({
           </details>
         )}
       </header>
-      {(saved?.mode ?? row.mode) === 'trial' && (
-        <p className="rounded-xl bg-primary-soft px-4 py-3 text-sm">{t.trialHint}</p>
-      )}
       {row.delegations?.map((p) => (
         <AnnualPeople
           locale={locale}
@@ -182,7 +177,7 @@ export function EventRegistration({
       {saved && !append ? (
         <section className="space-y-3" role="status">
           <h2 className="text-xl font-bold">
-            {saved.mode === 'trial' ? t.trialSent : saved.state === 'pending' ? t.registered : t[saved.state]}
+            {saved.state === 'pending' ? t.registered : t[saved.state]}
           </h2>
           <p>
             {t.number} · {saved.entryId.slice(0, 8).toUpperCase()}
@@ -206,7 +201,7 @@ export function EventRegistration({
                 refresh={refresh}
                 onNames={setNames}
               />
-              {row.phase === 'open' &&
+              {canApply(row) &&
                 (saved.state === 'confirmed' || saved.state === 'pending') &&
                 !stayPending &&
                 row.form && (
@@ -306,14 +301,13 @@ export function EventRegistration({
               </>
             ))}
         </section>
-      ) : row.form?.ID === annualForm ? (
+      ) : canApply(row) && row.form?.ID === annualForm ? (
         <AnnualRegistration
           key={row.mode + (append ? saved?.entryId : '')}
           append={append ? saved?.entryId : undefined}
           locale={locale}
           row={row}
           resume={resume}
-          owner={owner}
           auth={auth}
           api={api}
           labels={t}
@@ -328,9 +322,8 @@ export function EventRegistration({
           busy={busy}
           setBusy={setBusy}
         />
-      ) : row.form && !append && !row.delegations?.length ? (
+      ) : canApply(row) && row.form && !append && !row.delegations?.length ? (
         <GeneralRegistration
-          owner={owner}
           key={row.mode + '/' + resume}
           locale={locale}
           row={row}
