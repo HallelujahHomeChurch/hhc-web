@@ -1,3 +1,4 @@
+import {EmergencyFields, emergencyValue} from './EmergencyFields';
 import {canRefresh,guestPolicy,possibleGuests,category,adult,guestLabel} from './GuestPolicy';
 import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
@@ -249,6 +250,7 @@ export function AnnualRegistration({
             {
               ...person(profile),
               firstTime: p.firstTime,
+              emergencyContact: p.emergencyContact,
               needs: data.needsEnabled ? p.needs : undefined,
               ...(isIndependent(p.ticket) ? {ticket: p.ticket} : {}),
             },
@@ -290,10 +292,11 @@ export function AnnualRegistration({
   const applicantIssue = !append && fields
     ? firstApplicantIssue(fields, t) ?? (!verifiedEmail ? t.profileFields.email : undefined)
     : undefined;
-  const isMissing = (p: Person, index: number) =>
+  const isMissing = (p: Person, index: number) => append && index === 0 ? false :
     (index === 0 ? !!applicantIssue : !guestReady(p) ||
       !optionsFor(index).some(t=>t.typeId===category(p)) ||
       (p.profile.kind==='eventGuest' && ruleFor(p)==='adultOnly' && !adult(p.guest?.birthDate))) ||
+    !emergencyValue(p.emergencyContact) ||
     !p.firstTime ||
     (p.ticket === 'manual' && !complete(p.passport));
   const missingPerson = party.findIndex(isMissing);
@@ -645,6 +648,7 @@ export function AnnualRegistration({
               </div>
             )}
             {index > 0 && <GuestFields types={optionsFor(index)} locale={locale} disabled={busy} value={p} change={update} labels={t} />}
+            <EmergencyFields labels={t} value={p.emergencyContact} change={emergencyContact => update({emergencyContact})} />
             <fieldset>
               <legend className="pb-2 font-semibold">{initial?.Label}</legend>
               <div className="grid grid-cols-2 gap-2 [&>label]:justify-center">
@@ -884,6 +888,7 @@ export function AnnualRegistration({
           {t.completeFirst} · {nameOf(party[missingPerson], missingPerson)} · {
             missingPerson === 0 && applicantIssue ? applicantIssue :
             missingPerson > 0 && !guestReady(party[missingPerson]) ? t.applicant :
+            !emergencyValue(party[missingPerson].emergencyContact) ? t.emergency.title :
             !party[missingPerson].firstTime ? initial?.Label : t.passportTitle
           }
         </button>

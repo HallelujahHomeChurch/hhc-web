@@ -1,3 +1,4 @@
+import {EmergencyFields, emergencyValue, type EmergencyContact} from './EmergencyFields';
 import {savedType,guestLabel,guestPolicy,possibleGuests} from './GuestPolicy';
 import {RegistrationField, useEditor, EditScope} from './RegistrationField';
 import {useContext} from 'react';
@@ -73,6 +74,9 @@ type Snapshot = {
   kind: 'self' | 'elder' | 'child' | 'eventGuest';
   needs?: string;
   canSave?: boolean;
+  canEditEmergency?: boolean;
+  emergencyContact?: EmergencyContact;
+  emergencyVersion?: string;
 };
 type PersonAction = 'cancel' | 'correct' | 'reapply' | 'flight';
 type Props = {
@@ -117,14 +121,11 @@ export function AnnualPeople(props: Props) {
     [],
   );
   const scope = useContext(EditScope);
-  const tasks = members.filter(
-    (p) =>
-      p.state === 'active' &&
-      officeBooking(p) &&
-      p.ticketChange !== 'pending' &&
-      ['missing', 'returned', 'closed', 'failed'].includes(ticketStates[p.subjectId]),
-  );
-  const waiting = tasks.filter((p) => ['missing', 'returned'].includes(ticketStates[p.subjectId])).length;
+  const pendingContacts = new Set(people?.filter(p => p.canEditEmergency && !p.emergencyContact).map(p => p.subjectId));
+  const waiting = members.filter(p => p.state === 'active' && (
+    pendingContacts.has(p.subjectId) ||
+    (officeBooking(p) && p.ticketChange !== 'pending' && ['missing', 'returned'].includes(ticketStates[p.subjectId]))
+  )).length;
   const [attempt, retry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -217,7 +218,7 @@ export function AnnualPeople(props: Props) {
           {waiting > 0 && (
             <span className="ml-2 text-sm font-normal text-muted">
               {waiting} {t.party.count}
-              {t.party.wait}
+              {pendingContacts.size ? t.emergency.waiting : t.party.wait}
             </span>
           )}
         </h2>
@@ -259,6 +260,7 @@ export function AnnualPeople(props: Props) {
               member.stay?.choice,
             ].join('/')}
             {...props}
+            refreshPeople={() => retry(n => n + 1)}
             onTicket={onTicket}
             childNames={members
               .filter((m) => m.requiresCare && m.state === 'active')
@@ -294,7 +296,9 @@ function RecordPerson({
   childNames,
   canCancelAll,
   onTicket,
+  refreshPeople,
 }: Props & {
+  refreshPeople: () => void;
   childNames: string[];
   person: Snapshot;
   member: Person;
@@ -497,6 +501,11 @@ function RecordPerson({
           {[identity, (!solo || state !== 'active') && status].filter(Boolean).join(' · ')}
         </span>
       </div>
+      {active && person.canEditEmergency && (
+        <EmergencyEditor key={person.emergencyVersion ?? 'missing'}
+          person={person} expanded={expanded} eventId={eventId} entryId={entryId}
+          auth={auth} labels={t} refresh={refreshPeople} />
+      )}
       <div hidden={!expanded} onChangeCapture={editor.change} className="space-y-2 border-t border-line pt-2">
         <RegistrationField
           label={t.party.first}
@@ -767,5 +776,85 @@ function RecordPerson({
       )}
       {delegated && member.stay && cutoff && <span>{stayClosed ? t.stayClosed : t.stayCutoff.replace('{time}', new Date(cutoff).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}))}</span>}
     </fieldset>
+  );
+}
+
+function EmergencyEditor({person, expanded, eventId, entryId, auth, labels: t, refresh}:
+  Pick<Props, 'entryId' | 'auth' | 'labels' | 'refresh'> & {
+    person: Snapshot;
+    expanded: boolean;
+    eventId: string;
+  }) {
+  const saved = person.emergencyContact;
+  const masked = saved && [
+    (Array.from(saved.name).length > 1 ? Array.from(saved.name)[0] : '') + '＊＊',
+    '••••' + (saved.phone.length > 6 ? saved.phone.slice(-4) : ''),
+  ].join(' · ');
+  const [draft, change] = useState<EmergencyContact>();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  const editor = useEditor(!!draft, busy, t.party.discard, () => {
+    change(undefined);
+    setFailed(false);
+  });
+  const contact = emergencyValue(draft);
+  async function save() {
+    if (!contact || pending.current || document.hidden) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    const {signal} = controller;
+    setBusy(true);
+    try {
+      const result = await annualRequest({
+        action: 'annual_emergency_update',
+        eventId,
+        entryId,
+        subjectId: await self(auth, signal),
+        participantId: person.subjectId,
+        emergencyVersion: person.emergencyVersion,
+        emergencyContact: contact,
+      }, auth, signal) as {saved: boolean};
+      if (!result.saved) throw Error();
+      if (!signal.aborted) {
+        change(undefined);
+        refresh();
+      }
+    } catch {
+      if (!signal.aborted) setFailed(true);
+    } finally {
+      pending.current = null;
+      if (!signal.aborted) setBusy(false);
+    }
+  }
+  if (!expanded && saved) return null;
+  return (
+    <div className="border-t border-line pt-2">
+      <RegistrationField
+        label={t.emergency.title}
+        name={person.name}
+        action={saved ? t.party.edit : t.party.fill}
+        primary={!saved}
+        expanded={!!draft}
+        trigger={editor.trigger}
+        disabled={busy}
+        open={() => {
+          if (editor.start() && !draft) change(saved ?? {name: '', phone: ''});
+        }}
+      >
+        {masked ?? t.party.missingDocument}
+      </RegistrationField>
+      {draft && (
+        <fieldset disabled={busy} onChangeCapture={editor.change} className="min-w-0 space-y-2">
+          <EmergencyFields inline labels={t} value={draft} change={change} />
+          <div className="flex flex-wrap gap-4">
+            <button type="button" className={button} disabled={!contact || failed} onClick={save}>{t.emergency.save}</button>
+            <button type="button" className={button} onClick={editor.back}>{t.party.back}</button>
+          </div>
+          {failed && <p role="alert">{t.party.reconnect} <button type="button" className={button} onClick={() => { change(undefined); setFailed(false); refresh(); }}>{t.retry}</button></p>}
+        </fieldset>
+      )}
+    </div>
   );
 }

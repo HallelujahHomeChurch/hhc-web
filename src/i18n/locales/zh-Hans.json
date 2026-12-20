@@ -6,6 +6,7 @@
     "missingAnswer": "尚未填写",
     "needsHint": "例如饮食或行动协助需求",
     "passportPrefilled": "已带入会员护照，修改后会在报名时同步更新。",
+    "emergency": {"title": "紧急联系人", "name": "联系人姓名", "phone": "联系人电话", "notice": "两栏皆必填，仅供本次年会紧急联系，不会同步至会员资料。", "hint": "台湾电话请含区号，海外电话请加国家代码（如 +60）。", "waiting": "待补资料", "save": "保存"},
     "personComplete": "已完成",
     "completeFirst": "请先填写",
     "party": {
