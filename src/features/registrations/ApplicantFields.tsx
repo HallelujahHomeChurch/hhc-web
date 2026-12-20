@@ -17,6 +17,13 @@ export function asProfile(fields: Editable): Editable {
 export const changed = (source: Editable, edited: Editable) =>
   profileKeys.some((key) => edited[key] !== source[key]);
 export const validMobile = (mobile: string) => /^\+[1-9]\d{1,14}$/.test(asProfileMobile(mobile));
+export function firstApplicantIssue(profile: Editable, t: Labels) {
+  if (!profile.familyName.trim()) return t.familyName;
+  if (!profile.givenName.trim()) return t.givenName;
+  if (!validMobile(profile.mobile)) return t.profileFields.phone;
+  if (!profile.birthDate) return t.profileFields.birthday;
+  if (!profile.gender) return t.profileFields.gender;
+}
 export function asProfileMobile(mobile: string) {
   return mobile
     .normalize('NFKC')
@@ -36,6 +43,7 @@ export function ApplicantFields({verifiedEmail, labels: t, value, change}: Props
             className={control}
             required
             maxLength={128}
+            aria-invalid={!value[key].trim()}
             autoComplete={key === 'familyName' ? 'family-name' : 'given-name'}
             value={value[key]}
             onChange={(e) => set(key, e.target.value)}
@@ -50,6 +58,7 @@ export function ApplicantFields({verifiedEmail, labels: t, value, change}: Props
           autoComplete="tel"
           required
           maxLength={24}
+          aria-invalid={!validMobile(value.mobile)}
           placeholder="09xx xxx xxx"
           value={value.mobile}
           onChange={(e) => {

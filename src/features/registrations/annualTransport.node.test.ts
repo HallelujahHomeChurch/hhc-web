@@ -291,3 +291,19 @@ it('uses a separate encrypted endpoint only for photo authorization', async () =
   expect(requests.map(r=>r.path)).toEqual(['/api/account/v1/csrf-token',url+'/transport-key',url+'/passport-photo']);
   expect(requests.at(-1)?.init.body).not.toContain(imageBase64);
 });
+
+it.each([null, crypto.randomUUID()])('sends a reviewed photo version %s only for the applicant’s text correction', async photoVersion => {
+  const personal = {kind: 'self', choice: 'office', updatePassport: true, passport: {passportGivenName: 'SAMPLE'}};
+  const body = {action: 'annual_authorize', dataUseConsent: true, participants: [personal], photoVersion};
+  const {requests, call} = setup('', undefined, payload => {
+    expect(payload).toMatchObject(body);
+    return {payload: {received: true}};
+  });
+  for (const invalid of [
+    {action: 'annual_review'}, {photoVersion: 'wrong'}, {imageBase64: 'AAAA'},
+    {participants: [{...personal, kind: 'child'}]}, {participants: [{...personal, updatePassport: false}]},
+  ]) await expect(call({...body, ...invalid})).rejects.toThrow();
+  expect(requests).toHaveLength(0);
+  await expect(call(body)).resolves.toEqual({received: true});
+  expect(requests.at(-1)?.path).toBe(url);
+});

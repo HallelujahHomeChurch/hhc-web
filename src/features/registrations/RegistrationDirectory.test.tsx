@@ -710,7 +710,7 @@ it('blocks partially filled passport but permits clearing and submitting for lat
   expect(vi.mocked(annualRequest).mock.calls.at(-1)![0].participants).toMatchObject([{choice: 'pending'}]);
 });
 
-it('keeps a corrected document when replacement is cancelled or validation fails', async () => {
+it('keeps manual edits without a prompt when rescanning or validation fails', async () => {
   const {submit} = start();
   vi.mocked(annualRequest)
     .mockResolvedValueOnce({subjectId: id})
@@ -722,7 +722,7 @@ it('keeps a corrected document when replacement is cancelled or validation fails
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   try {
     fireEvent.click(screen.getByText('scan'));
-    expect(confirm).toHaveBeenCalledOnce();
+    expect(confirm).not.toHaveBeenCalled();
     expect(number).toHaveValue('FIX12345');
     fireEvent.click(screen.getByLabelText('否'));
     vi.mocked(annualRequest).mockRejectedValueOnce({status: 400});
@@ -731,9 +731,9 @@ it('keeps a corrected document when replacement is cancelled or validation fails
     expect(await screen.findByRole('alert')).toHaveTextContent('請檢查會員資料');
     expect(number).toHaveValue('FIX12345');
     expect(submit).not.toHaveBeenCalled();
-    confirm.mockReturnValue(true);
-    fireEvent.click(screen.getByText('scan'));
-    expect(number).toHaveValue('DOC9999');
+    fireEvent.click(screen.getByText('remove'));
+    expect(number).toHaveValue('FIX12345');
+    expect(screen.getByLabelText('護照英文名')).toHaveValue('');
   } finally {
     confirm.mockRestore();
   }
@@ -1698,6 +1698,7 @@ it.each(['correct', 'revert', 'independent', 'photo-remove'])(
     acknowledge();
     prime();
     fireEvent.click(screen.getByRole('button',{name:mode === 'correct' ? '更新會員資料並報名':'確認報名'}));
+    expect(needs).toBeDisabled();
     expect(await screen.findByText('報名已送出')).toBeVisible();
     const request = vi.mocked(annualRequest).mock.calls.at(-1)![0];
     expect(request.action).toBe('annual_authorize');
@@ -1901,4 +1902,30 @@ it('restores the originating tab and link and separates cancellation from confir
   fireEvent.click(screen.getByRole('button', {name:'返回 · 我的報名'}));
   expect(await screen.findByText('管理我的報名')).toHaveFocus();
   expect(screen.getByText('我的報名')).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('reports the first incomplete applicant field and focuses it even with a guest', async () => {
+  start();
+  vi.mocked(annualRequest)
+    .mockResolvedValueOnce({subjectId: id})
+    .mockResolvedValueOnce({...source, guestEnabled: true});
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByLabelText('是'));
+  fireEvent.click(screen.getByRole('button', {name: /新增家屬/}));
+  const progress = () => screen.getByRole('navigation', {name: '報名人資料'}).querySelector('button');
+  expect(progress()).toHaveTextContent('已完成');
+  for (const [label, missing] of [
+    ['姓氏', ' '], ['名字', ''], ['手機', ''], ['手機', '1234'], ['生日', ''], ['性別', ''],
+  ]) {
+    const field = screen.getAllByLabelText(label)[0] as HTMLInputElement | HTMLSelectElement;
+    const before = field.value;
+    fireEvent.change(field, {target:{value:missing}});
+    expect(progress()).toHaveTextContent('尚未填寫');
+    const hint = screen.getByRole('button', {name:/請先填寫/});
+    expect(hint).toHaveTextContent(label);
+    fireEvent.click(hint);
+    expect(field).toHaveFocus();
+    fireEvent.change(field, {target:{value:before}});
+    expect(progress()).toHaveTextContent('已完成');
+  }
 });

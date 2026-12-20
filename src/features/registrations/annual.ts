@@ -1,6 +1,8 @@
 import type {RegistrationWindowMember} from '@hallelujahhomechurch/operations-client';
 import type {useAccountAuthorization} from '@/components/layout/AccountControl';
 import {annualRequest} from './annualTransport';
+import {validId} from './registrationId';
+export {validId} from './registrationId';
 
 export const annualForm = '3d487a41-0ad0-4264-84cc-634274037b16';
 export const first = 'bedd2c71-49df-45bd-9ecf-c471d0bd5e58';
@@ -79,8 +81,6 @@ export const guestReady = ({local, guest, profile}: Person) =>
   (!(local || profile.missingFields?.includes('gender')) || !!guest?.gender) &&
   (!(local || profile.missingFields?.includes('birthday')) || !!guest?.birthDate) &&
   (!guest || !('mobile' in guest) || (!!guest.email?.trim() && !!guest.mobile?.trim()));
-export const validId = (v: unknown): v is string =>
-  typeof v === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v) && !/^0(-?0)*$/.test(v);
 export async function self(auth: Auth, signal: AbortSignal) {
   const data = (await annualRequest({action: 'annual_self'}, auth, signal)) as {subjectId: string};
   if (!validId(data?.subjectId)) throw Error();

@@ -1,5 +1,5 @@
 import type {Locale} from '@/i18n/locales';
-import {ApplicantFields, asInput, asProfile, changed} from './ApplicantFields';
+import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
 import {Check} from 'lucide-react';
 import {TextArea} from '@/components/ui/TextArea';
@@ -130,21 +130,17 @@ export function AnnualRegistration({
     resetScan((n) => n + 1);
     onPicking(false);
   };
-  function selectPhoto() {
-    const fields = party[0]?.passport;
-    if (
-      fields &&
-      Object.entries(fields).some(([k, v]) =>
-        v.trim() && v !== recognized.current[k as keyof Passport] && v !== directory?.passport?.[k as keyof Passport],
-      ) &&
-      !window.confirm(t.replaceFields)
-    )
-      return false;
-    return true;
-  }
   function scanned(image: string | undefined, values?: Passport) {
     const previous = recognized.current;
-    recognized.current = values ?? {};
+    const suggested: Passport = {};
+    // Limit removal and replacement to values we actually filled. Manual
+    // corrections may have landed while the selected image was being encoded.
+    for (const key of Object.keys(values ?? {}) as (keyof Passport)[]) {
+      const current = party[0]?.passport?.[key];
+      if (!current || current === previous[key] || current === directory?.passport?.[key])
+        suggested[key] = values?.[key];
+    }
+    recognized.current = suggested;
     setPhoto(image);
     setParty((current) =>
       current.map((person, i) => {
@@ -161,7 +157,7 @@ export function AnnualRegistration({
             return {...person, passport: undefined, ticket: 'saved'};
           return {...person, ...passportEdit(passport, original, !!person.profile.travelVersion, false)};
         }
-        return {...person, ticket: 'manual', passport: {...passport, ...values}};
+        return {...person, ticket: 'manual', passport: {...passport, ...suggested}};
       }),
     );
   }
@@ -253,10 +249,13 @@ export function AnnualRegistration({
   }, [eventId, eventVersion, programRevision, surfaceRevision, valid, auth, attempt, resume]);
   useEffect(() => () => pending.current?.abort(), []);
   const verifiedEmail = !!edits?.email && !party[0]?.profile.missingFields?.includes('email');
+  const applicantIssue = !append && fields
+    ? firstApplicantIssue(fields, t) ?? (!verifiedEmail ? t.profileFields.email : undefined)
+    : undefined;
   const isMissing = (p: Person, index: number) =>
-      !(index === 0 ? append || verifiedEmail : guestReady(p)) ||
-      !p.firstTime ||
-      (p.ticket === 'manual' && !complete(p.passport));
+    (index === 0 ? !!applicantIssue : !guestReady(p)) ||
+    !p.firstTime ||
+    (p.ticket === 'manual' && !complete(p.passport));
   const missingPerson = party.findIndex(isMissing);
   const ready =
     dataUseConsent &&
@@ -634,7 +633,7 @@ export function AnnualRegistration({
                     onPicking={onPicking}
                     onBusy={setScanning}
                     onPhoto={scanned}
-                    onSelected={selectPhoto}
+                    onSelected={() => true}
                   />
                 )}
                 {index > 0 && (
@@ -760,6 +759,7 @@ export function AnnualRegistration({
               <label key={p.profile.subjectId} className="grid min-w-0 gap-1 text-sm font-semibold">
                 {party.length > 1 && <span>{name}</span>}
                 <TextArea
+                  disabled={busy}
                   rows={4}
                   aria-label={name + ' ' + t.party.needs}
                   autoComplete="off"
@@ -803,7 +803,7 @@ export function AnnualRegistration({
           onClick={() => focusPerson(missingPerson)}
         >
           {t.completeFirst} · {nameOf(party[missingPerson], missingPerson)} · {
-            missingPerson === 0 && !verifiedEmail ? t.profileFields.email :
+            missingPerson === 0 && applicantIssue ? applicantIssue :
             missingPerson > 0 && !guestReady(party[missingPerson]) ? t.applicant :
             !party[missingPerson].firstTime ? initial?.Label : t.passportTitle
           }
