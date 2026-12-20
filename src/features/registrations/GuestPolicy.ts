@@ -19,7 +19,7 @@ const legacy: GuestType[] = ['child','elder'].map((typeId,sortOrder)=>({
 }));
 function isGuestType(value: unknown): value is GuestType {
   const t=value as GuestType;
-  return !!t && (t.typeId==='child'||t.typeId==='elder'||validId(t.typeId)) &&
+  return !!t && (t.typeId==='child'||t.typeId==='elder'||validId(t.typeId)||(t.typeId==='spouse' && t.rule==='adultOnly' && t.maxPerEntry===1)) &&
     typeof t.labels?.['zh-Hant']==='string' && !!t.labels['zh-Hant'].trim() &&
     Object.values(t.labels).every(v=>typeof v==='string' && !!v.trim()) &&
     (t.rule==='ageBased'||t.rule==='adultOnly') &&
@@ -41,7 +41,7 @@ export function guestLabel(t:GuestType,locale:Locale, fallback:string) {
 }
 export function selectType(p:Person,t:GuestType):Partial<Person> {
   const kind=t.typeId==='child'||t.typeId==='elder'?t.typeId:'eventGuest';
-  return {profile:{...p.profile,kind},typeId:t.typeId,proxyConfirmed:false,
+  return {profile:{...p.profile,kind},typeId:t.typeId,proxyConfirmed:false,proceed:false,
     ticket:'pending',passport:undefined};
 }
 export const category=(p:Person)=>p.typeId??p.profile.kind;
@@ -54,4 +54,8 @@ export function adult(date?:string) {
   if(!date) return false;
   const today=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
   return date<=String(Number(today.slice(0,4))-18)+today.slice(4);
+}
+
+export function awaitingChoice(p:Person,choices:GuestType[]) {
+  return p.typeId==='spouse' && !p.proceed && !!choices.find(t=>t.typeId==='spouse')?.remindMembership;
 }

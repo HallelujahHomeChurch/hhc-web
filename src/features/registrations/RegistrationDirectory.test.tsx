@@ -2418,3 +2418,39 @@ it('does not restore disabled guests or saved children from the legacy picker',a
   await screen.findByDisplayValue('測試');
   expect(screen.queryByText(/新增家屬|合成孩子/)).toBeNull();
 });
+
+it.each([true,false])('requires a separate spouse mandate regardless of reminder %s', async (remindMembership)=>{
+  const guestPolicy={revision:crypto.randomUUID(),types:[
+    {typeId:'spouse',rule:'adultOnly',labels:{'zh-Hant':'配偶'},enabled:true,sortOrder:0,maxPerEntry:1,remindMembership},
+  ]};
+  const {review,submit}=start(undefined,undefined,undefined,event.form,guestPolicy);
+  vi.mocked(annualRequest).mockResolvedValueOnce({subjectId:id}).mockResolvedValueOnce({...source,guestEnabled:true});
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByRole('button',{name:/新增家屬/}));
+  const prompt='配偶已有會員帳號嗎？';
+  if(remindMembership){
+    expect(screen.getByText(prompt)).toBeVisible();
+    expect(screen.queryByRole('checkbox',{name:/我確認配偶/})).toBeNull();
+    expect(screen.getByRole('link',{name:/關聯家人/}).getAttribute('href')).toMatch(/\/profile\/member-details#family$/);
+    fireEvent.click(screen.getByText('查看辦會員方式'));
+    expect(screen.getByRole('link',{name:/註冊連結/}).getAttribute('href')).toMatch(/\/register$/);
+    fireEvent.click(screen.getByText('尚無帳號，繼續代報'));
+  } else expect(screen.queryByText(prompt)).toBeNull();
+  const mandate=screen.getByRole('checkbox',{name:/我確認配偶/});
+  expect(mandate).not.toBeChecked();
+  expect(mandate).toBeRequired();
+  fireEvent.click(mandate);
+  expect(mandate).toBeChecked();
+  if(remindMembership){
+    const discard=vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const link=screen.getByRole('link',{name:/關聯家人/});
+    fireEvent.click(link);
+    expect(mandate).toBeChecked();
+    fireEvent.click(link);
+    expect(screen.queryByText(prompt)).toBeNull();
+    discard.mockRestore();
+  }
+  expect(review).not.toHaveBeenCalled();
+  expect(submit).not.toHaveBeenCalled();
+  expect(vi.mocked(annualRequest).mock.calls.some(([q])=>q.action==='annual_guests')).toBe(false);
+});

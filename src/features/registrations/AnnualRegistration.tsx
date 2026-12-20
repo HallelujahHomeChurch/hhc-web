@@ -1,4 +1,4 @@
-import {guestPolicy,possibleGuests,category,adult,guestLabel} from './GuestPolicy';
+import {awaitingChoice,guestPolicy,possibleGuests,category,adult,guestLabel} from './GuestPolicy';
 import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
@@ -290,7 +290,7 @@ export function AnnualRegistration({
     ? firstApplicantIssue(fields, t) ?? (!verifiedEmail ? t.profileFields.email : undefined)
     : undefined;
   const isMissing = (p: Person, index: number) =>
-    (index === 0 ? !!applicantIssue : !guestReady(p) ||
+    (index === 0 ? !!applicantIssue : awaitingChoice(p,policy.types) || !guestReady(p) ||
       !optionsFor(index).some(t=>t.typeId===category(p)) ||
       (p.profile.kind==='eventGuest' && ruleFor(p)==='adultOnly' && !adult(p.guest?.birthDate))) ||
     !p.firstTime ||
@@ -629,7 +629,8 @@ export function AnnualRegistration({
                 </button>
               </div>
             )}
-            {index > 0 && <GuestFields types={optionsFor(index)} locale={locale} disabled={busy} value={p} change={update} labels={t} />}
+            {index > 0 && <GuestFields remove={()=>removePerson(index)} types={optionsFor(index)} locale={locale} disabled={busy} value={p} change={update} labels={t} />}
+            {!awaitingChoice(p,policy.types) && <>
             <fieldset>
               <legend className="pb-2 font-semibold">{initial?.Label}</legend>
               <div className="grid grid-cols-2 gap-2 [&>label]:justify-center">
@@ -765,6 +766,7 @@ export function AnnualRegistration({
                 </div>
               </fieldset>
             )}
+            </>}
           </fieldset>
         );
       })}
