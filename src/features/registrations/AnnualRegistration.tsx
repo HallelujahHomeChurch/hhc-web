@@ -79,10 +79,19 @@ export function AnnualRegistration({
   const focusAfterChange = useRef<number | null>(null);
   function focusPerson(id: number) {
     const section = form.current?.querySelector<HTMLElement>('[data-annual-person="' + id + '"]');
-    const target = section?.querySelector<HTMLElement>(
-      'input:invalid, select:invalid, [aria-invalid="true"], a[href]',
-    ) ?? section;
-    target?.focus();
+    if (!section) return;
+    // Checking :invalid can dispatch validation events on the date picker's hidden input.
+    // Use the visible field's validation state and focus its first interactive control.
+    const fields = section.querySelectorAll<HTMLElement>('input, [data-registration-invalid], a[href]');
+    const target = Array.from(fields).find((field) => {
+      if (field instanceof HTMLInputElement) {
+        return !field.closest('[data-registration-invalid]') &&
+          (field.getAttribute('aria-invalid') === 'true' || !field.validity.valid);
+      }
+      return field.tagName === 'A' || field.dataset.registrationInvalid === 'true';
+    }) ?? section;
+    const control = target === section ? null : target.querySelector<HTMLElement>('[role="spinbutton"], button');
+    (control ?? target).focus();
     target?.scrollIntoView?.({block: 'center'});
   }
   function addPerson(p: Person) {
@@ -144,6 +153,10 @@ export function AnnualRegistration({
       if (!current || current === previous[key] || current === directory?.passport?.[key])
         suggested[key] = values?.[key];
     }
+    if (!suggested.passportFamilyName || !suggested.passportGivenName) {
+      delete suggested.passportFamilyName;
+      delete suggested.passportGivenName;
+    }
     recognized.current = suggested;
     setPhoto(image);
     setParty((current) =>
@@ -152,7 +165,10 @@ export function AnnualRegistration({
         const original = directory?.passport;
         const passport = {...(person.passport ?? original)};
         if (!image) {
+          const nameEdited = passport.passportFamilyName !== previous.passportFamilyName ||
+            passport.passportGivenName !== previous.passportGivenName;
           for (const key of Object.keys(previous) as (keyof Passport)[]) {
+            if (nameEdited && (key === 'passportFamilyName' || key === 'passportGivenName')) continue;
             if (passport[key] !== previous[key]) continue;
             if (original) passport[key] = original[key];
             else delete passport[key];
@@ -548,7 +564,7 @@ export function AnnualRegistration({
           >
             {index === 0 && fields && (
               <>
-                <ApplicantFields labels={t} verifiedEmail={verifiedEmail} value={fields} change={setFields} />
+                <ApplicantFields disabled={busy} labels={t} verifiedEmail={verifiedEmail} value={fields} change={setFields} />
                 <hr className="border-line" />
               </>
             )}
@@ -560,7 +576,7 @@ export function AnnualRegistration({
                 </button>
               </div>
             )}
-            {index > 0 && <GuestFields value={p} change={update} labels={t} />}
+            {index > 0 && <GuestFields disabled={busy} value={p} change={update} labels={t} />}
             <fieldset>
               <legend className="pb-2 font-semibold">{initial?.Label}</legend>
               <div className="grid grid-cols-2 gap-2 [&>label]:justify-center">
@@ -628,6 +644,8 @@ export function AnnualRegistration({
                   <p className="text-sm text-muted">{t.passportPrefilled}</p>
                 )}
                 <PassportFields
+                  disabled={busy}
+                  locale={locale}
                   labels={t}
                   value={documentFields ?? {}}
                   saved={p.ticket === 'saved' && !original}

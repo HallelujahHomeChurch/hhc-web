@@ -17,6 +17,7 @@ import {EventArtwork} from './EventArtwork';
 import type {getMessages} from '@/i18n/messages';
 import type {Locale} from '@/i18n/locales';
 
+import {RegistrationMasked} from './RegistrationControls';
 import {EventRegistration} from './EventRegistration';
 import {annualForm, currentWindow, canApply} from './annual';
 import {publicClient} from './client';
@@ -242,7 +243,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   ) : masked ? <p role="status" className="shell py-6">{t.loading}</p> : null;
   if (active && owner && api && showDetail) {
     return (
-      <>
+      <RegistrationMasked value={masked}>
         {recovery}
         <div hidden={masked} inert={masked} onSubmitCapture={masked ? (e) => {
           e.preventDefault();
@@ -264,7 +265,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
             }}
           />
         </div>
-      </>
+      </RegistrationMasked>
     );
   }
   if (recovery && member) return recovery;

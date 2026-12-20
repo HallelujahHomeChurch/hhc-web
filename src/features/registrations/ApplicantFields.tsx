@@ -1,3 +1,4 @@
+import {RegistrationDate, RegistrationGender} from './RegistrationControls';
 import {accountSiteUrlForBrowser} from '@/lib/account-origin';
 import {BadgeCheck} from 'lucide-react';
 import type {Editable} from './annual';
@@ -30,8 +31,8 @@ export function asProfileMobile(mobile: string) {
     .replace(/[\s()-]/g, '')
     .replace(/^09(\d{8})$/, '+8869$1');
 }
-type Props = {verifiedEmail: boolean; labels: Labels; value: Editable; change: (value: Editable) => void};
-export function ApplicantFields({verifiedEmail, labels: t, value, change}: Props) {
+type Props = {disabled?: boolean; verifiedEmail: boolean; labels: Labels; value: Editable; change: (value: Editable) => void};
+export function ApplicantFields({disabled, verifiedEmail, labels: t, value, change}: Props) {
   const set = (key: (typeof profileKeys)[number], text: string) => change({...value, [key]: text});
   return (
     <fieldset className="grid min-w-0 grid-cols-1 min-[375px]:grid-cols-2 gap-x-3 gap-y-3 sm:grid-cols-6 sm:gap-4">
@@ -67,34 +68,13 @@ export function ApplicantFields({verifiedEmail, labels: t, value, change}: Props
           }}
         />
       </label>
-      <label className={label + ' col-span-full sm:col-span-3'}>
-        {t.profileFields.birthday}
-        <input
-          className={control + ' appearance-none'}
-          type="date"
-          required
-          autoComplete="bday"
-          value={value.birthDate}
-          onChange={(e) => set('birthDate', e.target.value)}
-        />
-      </label>
-      <label className={label + ' col-span-full sm:col-span-3'}>
-        {t.profileFields.gender}
-        <select
-          className={control}
-          required
-          value={value.gender}
-          onChange={(e) => set('gender', e.target.value)}
-        >
-          <option value="" disabled>
-            {t.chooseGender}
-          </option>
-          <option value="male">{t.male}</option>
-          <option value="female">{t.female}</option>
-          <option value="other">{t.other}</option>
-          <option value="prefer_not_to_say">{t.undisclosed}</option>
-        </select>
-      </label>
+      <div className="col-span-full min-w-0 sm:col-span-3">
+        <RegistrationDate labels={t} label={t.profileFields.birthday} value={value.birthDate}
+          disabled={disabled} onChange={(date) => set('birthDate', date)} />
+      </div>
+      <div className="col-span-full min-w-0 sm:col-span-3">
+        <RegistrationGender labels={t} value={value.gender} disabled={disabled} onChange={(id) => set('gender', id)} />
+      </div>
       <div className="col-span-full flex min-w-0 items-center gap-2 text-sm text-muted">
         {verifiedEmail ? (
           <>
