@@ -7,6 +7,12 @@
     "personComplete": "已完成",
     "completeFirst": "請先填寫",
     "party": {
+      "membership": "若家人已有會員帳號，請由本人報名。可在會員中心關聯家人，再選擇同住。",
+      "linkFamily": "前往會員中心關聯家人",
+      "proxyConsent": "我確認這位家屬沒有會員帳號、尚未報名，且已取得本人同意代為報名。",
+      "adultOnly": "這個類型限年滿 18 歲。",
+      "newDynamic": "填寫家屬資料",
+      "appendDynamic": "選擇已儲存的家人，或填寫家屬資料。每次可新增一位。",
       "members": "報名成員",
       "append": "新增家人",
       "newGuest": "新增孩子或長輩",

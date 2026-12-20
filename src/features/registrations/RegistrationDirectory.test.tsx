@@ -311,12 +311,12 @@ function acknowledge() {
   expect(consent).not.toBeChecked();
   fireEvent.click(consent);
 }
-function start(travelVersion?: string, stay?: ReturnType<typeof vi.fn>, opensAt = row.opensAt, form = event.form) {
+function start(travelVersion?: string, stay?: ReturnType<typeof vi.fn>, opensAt = row.opensAt, form = event.form, guestPolicy?:object) {
   const review = vi.fn(async (body) => ({state: 'pending', mode: body.mode, operationId: body.operationId}));
   const submit = vi.fn(async (body) => ({state: 'pending', mode: body.mode, entryId: crypto.randomUUID()}));
   api.client.mockReturnValue({me: {query: api.query, review, submit, stay}});
   api.query.mockResolvedValue({
-    rows: [{...event, form, opensAt, annualConsent: true, stayEnabled: !!stay}],
+    rows: [{...event, form, opensAt, annualConsent: true, stayEnabled: !!stay, ...(guestPolicy ? {guestPolicy} : {})}],
   });
   vi.mocked(annualRequest).mockImplementation(async (body) => {
     if (body.action === 'annual_self') return {subjectId: id};
@@ -2392,4 +2392,29 @@ it.each(['active','cancel_pending'])('keeps caregiver with a child in %s and dis
   expect(screen.queryByText('確認申請取消整筆報名')).toBeNull();
   expect(person).not.toHaveBeenCalled();
   expect(api.cancel).not.toHaveBeenCalled();
+});
+
+it('applies only the enabled event types and a per-person reminder without sending a registration', async () => {
+  const guestPolicy={revision:crypto.randomUUID(),types:[
+    {typeId:crypto.randomUUID(),rule:'adultOnly',labels:{'zh-Hant':'同行成人'},enabled:true,sortOrder:0,maxPerEntry:1,remindMembership:true},
+  ]};
+  const {submit}=start(undefined,undefined,undefined,event.form,guestPolicy);
+  vi.mocked(annualRequest).mockResolvedValueOnce({subjectId:id}).mockResolvedValueOnce({...source,guestEnabled:true});
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByRole('button',{name:/新增家屬/}));
+  expect(screen.getByText('同行成人')).toBeVisible();
+  expect(screen.getByRole('link',{name:'前往會員中心關聯家人'})).toHaveAttribute('rel','noopener noreferrer');
+  expect(screen.getByRole('checkbox',{name:/我確認這位家屬/})).not.toBeChecked();
+  expect(screen.queryByRole('button',{name:/^＋ 新增家屬$/})).toBeNull();
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('does not restore disabled guests or saved children from the legacy picker',async()=>{
+  start(undefined,undefined,undefined,event.form,{revision:crypto.randomUUID(),types:[]});
+  vi.mocked(annualRequest).mockResolvedValueOnce({subjectId:id}).mockResolvedValueOnce({...source,guestEnabled:true,dependents:[
+    {kind:'child',name:'合成孩子',subjectId:crypto.randomUUID(),basicVersion:crypto.randomUUID(),additionalVersion:crypto.randomUUID()},
+  ]});
+  fireEvent.click(await screen.findByText('報名'));
+  await screen.findByDisplayValue('測試');
+  expect(screen.queryByText(/新增家屬|合成孩子/)).toBeNull();
 });

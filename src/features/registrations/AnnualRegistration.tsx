@@ -1,3 +1,4 @@
+import {guestPolicy,possibleGuests,category,adult,guestLabel} from './GuestPolicy';
 import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
@@ -76,6 +77,12 @@ export function AnnualRegistration({
   const showStay = !append && canApply(row) && !!row.stayEnabled && !locked;
   const [directory, setDirectory] = useState<Awaited<ReturnType<typeof profiles>>>();
   const [party, setParty] = useState<Person[]>([]);
+  const policy = guestPolicy(row);
+  const dynamic = !!policy.revision && (policy.types.length !== 2 || policy.types.some(t=>t.typeId!=='child' && t.typeId!=='elder'));
+  const optionsFor = (except = -1) => possibleGuests(policy.types,party.filter((_,i)=>i!==except),row.participants??[]);
+  const choices = optionsFor();
+  const canAdd = directory?.guestEnabled && choices.length>0;
+  const ruleFor = (p:Person) => policy.types.find(t=>t.typeId===category(p))?.rule;
   const form = useRef<HTMLFormElement>(null);
   const focusAfterChange = useRef<number | null>(null);
   function focusPerson(id: number) {
@@ -115,7 +122,7 @@ export function AnnualRegistration({
     party.slice(1).map((p) => ({
       subjectId: p.profile.subjectId,
       name: guestName(p),
-      required: p.profile.kind === 'child',
+      required: p.profile.kind === 'child' || (ruleFor(p)==='ageBased' && !adult(p.guest?.birthDate)),
     })),
     resume,
   );
@@ -283,7 +290,9 @@ export function AnnualRegistration({
     ? firstApplicantIssue(fields, t) ?? (!verifiedEmail ? t.profileFields.email : undefined)
     : undefined;
   const isMissing = (p: Person, index: number) =>
-    (index === 0 ? !!applicantIssue : !guestReady(p)) ||
+    (index === 0 ? !!applicantIssue : !guestReady(p) ||
+      !optionsFor(index).some(t=>t.typeId===category(p)) ||
+      (p.profile.kind==='eventGuest' && ruleFor(p)==='adultOnly' && !adult(p.guest?.birthDate))) ||
     !p.firstTime ||
     (p.ticket === 'manual' && !complete(p.passport));
   const missingPerson = party.findIndex(isMissing);
@@ -527,6 +536,7 @@ export function AnnualRegistration({
   const available =
     directory?.family.filter(
       (f) =>
+        choices.some(t=>t.typeId===f.kind) &&
         !party.some((p) => p.profile.subjectId === f.subjectId) &&
         !row.participants?.some((p) => p.subjectId === f.subjectId),
     ) ?? [];
@@ -540,17 +550,17 @@ export function AnnualRegistration({
             className={pill}
             onClick={() => addPerson(person(f))}
           >
-            {f.name || t.party[f.kind === 'elder' ? 'elder' : 'child']}
+            {f.name || guestLabel(choices.find(t=>t.typeId===f.kind)!,locale,f.kind==='elder'?t.party.elder:t.party.child)}
           </button>
         ))}
-        {directory?.guestEnabled && (
+        {canAdd && (
           <button
             className={pill}
             type="button"
             disabled={busy}
-            onClick={() => addPerson(newGuest())}
+            onClick={() => addPerson(newGuest(choices))}
           >
-            ＋ {append ? t.party.newGuest : t.party.guest}
+            ＋ {append ? (dynamic ? t.party.newDynamic : t.party.newGuest) : t.party.guest}
           </button>
         )}
       </div>
@@ -569,7 +579,7 @@ export function AnnualRegistration({
         <div className="space-y-1">
           <h2 className="text-xl font-bold">{t.party.append}</h2>
           {party.length === 1 && <p className="text-sm text-muted">
-            {available.length || directory.guestEnabled ? t.party.appendHint : t.party.unavailable}
+            {available.length || canAdd ? (dynamic ? t.party.appendDynamic : t.party.appendHint) : t.party.unavailable}
           </p>}
         </div>
       )}
@@ -619,7 +629,7 @@ export function AnnualRegistration({
                 </button>
               </div>
             )}
-            {index > 0 && <GuestFields disabled={busy} value={p} change={update} labels={t} />}
+            {index > 0 && <GuestFields types={optionsFor(index)} locale={locale} disabled={busy} value={p} change={update} labels={t} />}
             <fieldset>
               <legend className="pb-2 font-semibold">{initial?.Label}</legend>
               <div className="grid grid-cols-2 gap-2 [&>label]:justify-center">
@@ -774,14 +784,14 @@ export function AnnualRegistration({
               {familyOptions}
             </details>
           ) : (
-            directory?.guestEnabled && (
+            canAdd && (
               <button
                 className={link}
                 type="button"
                 disabled={busy}
-                onClick={() => addPerson(newGuest())}
+                onClick={() => addPerson(newGuest(choices))}
               >
-                ＋ {append ? t.party.newGuest : t.party.guest}
+                ＋ {append ? (dynamic ? t.party.newDynamic : t.party.newGuest) : t.party.guest}
               </button>
             )
           )}
