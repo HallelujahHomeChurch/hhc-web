@@ -8,7 +8,7 @@ const state = vi.hoisted(() => ({
   api: {ready:vi.fn(), send:vi.fn(), status:vi.fn(), revoke:vi.fn()},
   getAccessToken: vi.fn(), signIn: vi.fn(), retry: vi.fn()
 }));
-vi.mock('@hallelujahhomechurch/operations-client/secure-transfer', () => ({memberTransfers: () => state.api}));
+vi.mock('@hallelujahhomechurch/operations-client/secure-transfer', () => ({passwordMemberTransfers: () => state.api}));
 vi.mock('@/components/layout/AccountControl', () => ({
   useAccountAuth: () => ({status:state.auth, session:{user:{id:state.owner}}}),
   useMemberAccessRetry: () => state.retry,
@@ -36,6 +36,8 @@ async function backgroundReceipt() {
   const view = render(<MemberTransfer locale="en"/>);
   expect(await screen.findByRole('textbox')).toHaveAccessibleDescription(expect.stringContaining(receipts.en.draftNotice));
   fireEvent.change(screen.getByRole('textbox'), {target:{value:'fixture'}});
+  fireEvent.click(screen.getAllByRole('radio')[1]);
+  fireEvent.change(screen.getByLabelText('Password'), {target:{value:'fixture passphrase'}});
   fireEvent.click(screen.getByText('Send securely'));
   await screen.findByText(receipts.en.unknown);
   fireEvent(window, new Event('pagehide'));
@@ -73,7 +75,7 @@ it.each(['checking','denied','unavailable','other'])('drops the receipt after pa
   expect(state.api.send).toHaveBeenCalledOnce();
 });
 
-it('distinguishes sign-in, qualification and device preparation failures', async () => {
+it('distinguishes sign-in and membership errors and resumes without receiver setup', async () => {
   state.auth = 'anonymous';
   const view = render(<MemberTransfer locale="en"/>);
   expect(screen.getByRole('heading', {level:1})).toHaveTextContent('Secure transfer');
@@ -89,7 +91,6 @@ it('distinguishes sign-in, qualification and device preparation failures', async
   state.access = 'allowed';
   state.api.ready.mockRejectedValueOnce(Error());
   view.rerender(<MemberTransfer locale="en"/>);
-  await screen.findByText(receipts.en.failed);
-  fireEvent.click(screen.getByText(receipts.en.retry));
+  expect(state.api.ready).not.toHaveBeenCalled();
   expect(await screen.findByRole('textbox')).toHaveValue('');
 });
