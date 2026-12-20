@@ -1,16 +1,27 @@
-import {createContext, useContext, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject} from 'react';
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 
 export function useEditScope() {
   const active = useRef<(() => boolean) | null>(null);
-  return useMemo(() => ({
-    release: () => active.current?.() ?? true,
-    register(release: () => boolean) {
-      active.current = release;
-      return () => {
-        if (active.current === release) active.current = null;
-      };
-    },
-  }), []);
+  return useMemo(
+    () => ({
+      release: () => active.current?.() ?? true,
+      register(release: () => boolean) {
+        active.current = release;
+        return () => {
+          if (active.current === release) active.current = null;
+        };
+      },
+    }),
+    [],
+  );
 }
 
 type Editor = ReturnType<typeof useEditScope>;
@@ -57,7 +68,6 @@ export function useEditor(
   };
 }
 
-export const CardEditing=createContext<string|undefined>(undefined);
 export function RegistrationField({
   label,
   children,
@@ -79,12 +89,13 @@ export function RegistrationField({
   primary?: boolean;
   disabled?: boolean;
 }) {
-  const hiddenAction=useContext(CardEditing);
+  if (!label && !open)
+    return <div className="flex flex-wrap items-center justify-between gap-2 py-1">{children}</div>;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_fit-content(45%)] items-center gap-x-3 py-1 wrap-anywhere sm:grid-cols-[28%_minmax(0,1fr)_fit-content(35%)]">
       <p className="text-sm text-muted">{label}</p>
       <div className="col-start-1 sm:col-start-2">{children}</div>
-      {open && (!hiddenAction || action!==hiddenAction) && (
+      {open && (
         <button
           type="button"
           ref={trigger}

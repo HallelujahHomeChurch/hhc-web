@@ -1,3 +1,4 @@
+import {Button} from '@hallelujahhomechurch/ui';
 import {CancellationDialog,dangerButton} from './CancellationDialog';
 import {EditScope, useEditor, useEditScope} from './RegistrationField';
 import type {Locale} from '@/i18n/locales';
@@ -116,12 +117,12 @@ export function EventRegistration({
   useEditor(confirm, busy, t.party.discard, () => confirmCancellation(undefined), false, editor);
   const [failed, setFailed] = useState(false);
   const request = useRef<AbortController | null>(null);
-  const requestButton = useRef<HTMLButtonElement>(null);
+  const requestButton = useRef<HTMLDivElement>(null);
   const restoreCancelFocus = useRef(false);
   useEffect(() => {
     if (!confirm && restoreCancelFocus.current) {
       restoreCancelFocus.current = false;
-      requestButton.current?.focus();
+      requestButton.current?.querySelector('button')?.focus();
     }
   }, [confirm]);
   function dismiss() {
@@ -180,11 +181,10 @@ export function EventRegistration({
       </button>
       <header className={compact ? 'text-sm sm:text-base' : 'space-y-1.5 text-sm sm:space-y-3 sm:text-base'}>
         <h1 ref={title} tabIndex={-1} className="text-2xl font-bold text-ink sm:text-3xl">{row.title}</h1>
-        {!compact && eventFacts}
-        {(notes.length > 0 || (compact && facts.length > 0)) && (
+        {eventFacts}
+        {notes.length > 0 && (
           <details>
             <summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">{t.eventDetails}</summary>
-            {compact && eventFacts}
             {notes.map((b, i) => (
               <p key={i} className="whitespace-pre-wrap py-1">
                 {b.Text}
@@ -224,6 +224,7 @@ export function EventRegistration({
                 resume={resume}
                 row={row}
                 members={participants}
+                household={household}
                 stayStatus={stayStatus}
                 entryId={saved.entryId}
                 auth={auth}
@@ -253,7 +254,7 @@ export function EventRegistration({
             row.stayEnabled &&
             !split &&
             !!participants?.length && (
-              <StayRecord
+              <StayRecord integrated={activeParticipants.some(p=>p.position===1 && !!p.stay)}
                 key={[resume, saved.entryId, saved.entryVersion, row.stayLocked].join('/')}
                 stayChangeUntil={stayDeadlineOf(row)}
                 onStatus={setStayStatus}
@@ -310,17 +311,16 @@ export function EventRegistration({
               <p role="alert">{t.checkRecords}</p>
             ) : (
               <>
-                <button
-                  ref={requestButton}
+                <div ref={requestButton}><Button variant="outline"
                   type="button"
                   className={dangerButton+' w-full'}
                   aria-haspopup="dialog"
-                  disabled={busy || !cancellation || confirm}
+                  isDisabled={busy || !cancellation || confirm}
                   aria-expanded={confirm}
-                  onClick={() => { if (editor.release()) confirmCancellation(cancellation); }}
+                  onPress={() => { if (editor.release()) confirmCancellation(cancellation); }}
                 >
                   {(participants?.length ?? 0) > 1 ? t.party.cancelAll : t.requestCancel}
-                </button>
+                </Button></div>
                 {confirm && (
                   <CancellationDialog labels={t} title={t.confirmCancel} busy={busy} dismiss={dismiss} confirm={()=>void cancel()}>
                     <strong>{row.title}</strong>

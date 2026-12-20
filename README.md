@@ -665,3 +665,18 @@ applicant alone. Existing registrations can add or correct a contact when
 Account returns `canEditEmergency`. Corrections send the original contact version
 to prevent overwriting a newer edit. Reload the participant after a failed write
 before retrying. Keep these values out of profiles, Operations and browser storage.
+
+### Annual participant cards
+
+Signup, receipt and correction share ParticipantForm. One Edit action enables
+all permitted sections for that person. Account supplies registrationEmail
+as a read-only receipt value. It is omitted if unavailable. Preserve identity
+locks, individual mandates, deadlines and explicit ticket confirmation.
+Keep group invitations and cancellation separate from saving a card.
+
+Save validates the draft before dispatching changed sections. Account and
+Operations have independent version checks. After a participant correction,
+re-read the same entry before using a rotated revision for a flight or stay.
+A pending booking can block a subsequent room change. After an uncertain
+write, display a warning and re-read the registration before retrying. Never
+replay the entire draft automatically. Test with synthetic multi-person data.

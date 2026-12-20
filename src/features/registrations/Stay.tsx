@@ -1,3 +1,4 @@
+import {Checkbox,Radio,Input} from '@hallelujahhomechurch/ui';
 import {RegistrationField,useEditor} from './RegistrationField';
 import {useEffect, useEffectEvent, useState, useRef, useId} from 'react';
 import type {
@@ -214,8 +215,7 @@ export function StayFields({
               key={choice}
               className="flex min-h-11 min-w-0 gap-2 items-center border border-line rounded-xl px-3 has-checked:border-primary has-checked:bg-primary-soft"
             >
-              <input
-                type="radio"
+              <Radio
                 name={radioName}
                 checked={!familyUI?.loading && value.choice === choice}
                 onChange={() => update({choice})}
@@ -235,9 +235,8 @@ export function StayFields({
             <legend className="font-semibold">{t.familyList}</legend>
             {familyUI.relatives.map((member, i) => (
               <label key={member.subjectId} className="flex min-h-11 items-center gap-3">
-                <input
+                <Checkbox
                   className="size-5 shrink-0 accent-primary-solid"
-                  type="checkbox"
                   checked={member.checked}
                   disabled={member.required || !member.available}
                   onChange={(e) => familyUI.toggle(member.subjectId, e.target.checked)}
@@ -258,8 +257,7 @@ export function StayFields({
               <div className="flex flex-wrap gap-x-4">
                 {(['create', 'haveCode', 'later'] as const).map((option) => (
                   <label key={option} className="flex min-h-11 min-w-0 items-center gap-2">
-                    <input
-                      type="radio"
+                    <Radio
                       className="shrink-0 accent-primary-solid"
                       name={radioName + '-friends'}
                       checked={option === selected}
@@ -280,7 +278,7 @@ export function StayFields({
               <div className="flex min-w-0 flex-wrap items-end gap-x-4 gap-y-1">
                 <label className="min-w-0">
                   {t.code}
-                  <input
+                  <Input
                     autoComplete="off"
                     autoCapitalize="characters"
                     spellCheck={false}
@@ -321,6 +319,7 @@ export function StayRecord({
   household,
   blocked: restricted,
   stayChangeUntil,
+  integrated=false,
   personalPending = false,
   onStatus,
   refresh,
@@ -332,6 +331,7 @@ export function StayRecord({
   household: Household;
   blocked: boolean;
   stayChangeUntil?: string;
+  integrated?:boolean;
   personalPending?: boolean;
   onStatus: (s: StayStatus | undefined) => void;
   refresh: () => void;
@@ -392,13 +392,7 @@ export function StayRecord({
       });
     return () => controller.abort();
   }, [api, eventId, entryId, receipt, attempt, labels.failed, t.revoked, onStatus]);
-  const unchanged =
-    selection.choice === current?.choice &&
-    (selection.choice === 'office' ||
-      (selection.choice === 'family' &&
-        (selection.familySubjects?.length ?? 0) === (current.familySubjects?.length ?? 0) &&
-        (selection.familySubjects ?? []).every((id) => current.familySubjects?.includes(id))) ||
-      (selection.choice === 'friends' && !selection.create && !selection.code && (!current.groupId || selection.keepGroup)));
+  const unchanged = sameStay(selection,current);
   const needsCode = selection.code !== undefined && !selection.checked;
   async function submit(action: 'invite' | 'revoke' | 'change') {
     if (
@@ -485,7 +479,7 @@ export function StayRecord({
         <>
           <RegistrationField label={multiple ? t.sharedStay : t.stay} name={ownerName}
             action={t.edit} trigger={editor.trigger} expanded={editing}
-            open={!current.familyLocked && !familyUI.locked && !current.locked && !blocked &&
+            open={!integrated && !current.familyLocked && !familyUI.locked && !current.locked && !blocked &&
               !current.pending && !personalPending ? () => editing ? leaveEditor() : open() : undefined}>
             {t[current.choice]}
           </RegistrationField>
@@ -502,7 +496,7 @@ export function StayRecord({
           )}
           {current.familyLocked || familyUI.locked ? (
             <label className="flex min-h-11 items-center gap-3">
-              <input type="radio" checked readOnly disabled aria-label={t.family} />
+              <Radio checked readOnly disabled aria-label={t.family} />
               <span>{familyNotice(t, current.familyHostName ?? familyUI.host, current.locked)}</span>
             </label>
           ) : current.locked ? (
@@ -596,38 +590,11 @@ export function StayRecord({
   );
 }
 
-export function PersonalStay({
-  name,
-  original,
-  value,
-  change,
-  submit,
-  close,
-  ...props
-}: Props & {
-  name: string;
-  original: RegistrationStay['choice'];
-  value: Selection;
-  change: (selection: Selection) => void;
-  submit: () => void;
-  close: () => void;
-}) {
-  const t = props.labels.party;
-  return (
-    <div className="space-y-2">
-      <p className="font-semibold">{name} · {t.individualStay}</p>
-      <StayFields {...props} value={value} change={change} names={[name]} personal />
-      <button
-        type="button"
-        className={action}
-        disabled={value.choice === 'office' ? original === 'office' : !value.checked}
-        onClick={submit}
-      >
-        {t.requestStay} · {name}
-      </button>
-      <button type="button" className={action + ' ml-3'} onClick={close}>
-        {t.back}
-      </button>
-    </div>
-  );
-}
+export function sameStay(selection: Selection,current?:StayStatus){
+  return selection.choice === current?.choice &&
+    (selection.choice === 'office' ||
+      (selection.choice === 'family' &&
+        (selection.familySubjects?.length ?? 0) === (current.familySubjects?.length ?? 0) &&
+        (selection.familySubjects ?? []).every((id) => current.familySubjects?.includes(id))) ||
+      (selection.choice === 'friends' && !selection.create && !selection.code && (!current.groupId || selection.keepGroup)));
+ }
