@@ -37,6 +37,10 @@ function pushSubscription(endpoint = 'https://push.example.test/existing', auth 
 
 describe('WebPushControl', () => {
   const requestPermission = vi.fn();
+  function setPermission(permission: NotificationPermission) {
+    Object.defineProperty(globalThis, 'Notification', {configurable: true, value: {permission, requestPermission}});
+  }
+
   const subscribe = vi.fn();
   const getSubscription = vi.fn();
   const registration = {pushManager: {getSubscription, subscribe}};
@@ -58,10 +62,7 @@ describe('WebPushControl', () => {
       unsubscribe: vi.fn().mockResolvedValue(true)
     });
 
-    Object.defineProperty(globalThis, 'Notification', {
-      configurable: true,
-      value: {permission: 'default', requestPermission}
-    });
+    setPermission('default');
     Object.defineProperty(navigator, 'serviceWorker', {
       configurable: true,
       value: {register: vi.fn().mockResolvedValue(registration)}
@@ -91,12 +92,14 @@ describe('WebPushControl', () => {
 
     const button = await screen.findByRole('button', {name: labels.enable});
     expect(requestPermission).not.toHaveBeenCalled();
+    expect(getSubscription).not.toHaveBeenCalled();
 
     await user.click(button);
 
     expect(await screen.findByRole('button', {name: labels.disable})).toBeInTheDocument();
     expect(subscribe).toHaveBeenCalledOnce();
     expect(requestPermission).toHaveBeenCalledOnce();
+    expect(getSubscription).not.toHaveBeenCalled();
     expect(subscribe).toHaveBeenCalledWith({
       userVisibleOnly: true,
       applicationServerKey: new Uint8Array([1, 2, 3])
@@ -161,7 +164,62 @@ describe('WebPushControl', () => {
     expect(subscribe).not.toHaveBeenCalled();
   });
 
+  it('does not read or create a subscription when the permission prompt is dismissed', async () => {
+    const user = userEvent.setup();
+    requestPermission.mockResolvedValueOnce('default');
+    render(<WebPushControl locale="en" labels={labels} />);
+    await user.click(await screen.findByRole('button', {name: labels.enable}));
+    expect(await screen.findByRole('button', {name: labels.enable})).toBeInTheDocument();
+    expect(requestPermission).toHaveBeenCalledOnce();
+    expect(getSubscription).not.toHaveBeenCalled();
+    expect(subscribe).not.toHaveBeenCalled();
+  });
+
+  it('does not check again when permission is revoked during a binding retry', async () => {
+    setPermission('granted');
+    account.current = authenticatedAccount();
+    getSubscription.mockResolvedValue(pushSubscription());
+    vi.useFakeTimers();
+    render(<WebPushControl locale="en" labels={labels} />);
+    await vi.waitFor(() => expect(screen.getByRole('button', {name: labels.disable}))
+      .toHaveAttribute('data-account-binding', 'retrying'));
+    setPermission('denied');
+    await act(async () => vi.advanceTimersByTimeAsync(30000));
+    expect(screen.getByRole('button', {name: labels.denied})).not.toHaveAttribute('data-account-binding');
+    expect(getSubscription).toHaveBeenCalledOnce();
+  });
+
+  it('does not ask for permission again if the active subscription disappeared before disabling', async () => {
+    setPermission('granted');
+    const user = userEvent.setup();
+    getSubscription.mockResolvedValueOnce(pushSubscription());
+    render(<WebPushControl locale="en" labels={labels} />);
+    await user.click(await screen.findByRole('button', {name: labels.disable}));
+    expect(await screen.findByRole('button', {name: labels.enable})).toBeInTheDocument();
+    expect(requestPermission).not.toHaveBeenCalled();
+    expect(subscribe).not.toHaveBeenCalled();
+  });
+
+  it('disables an existing subscription only on explicit request', async () => {
+    setPermission('granted');
+    const user = userEvent.setup();
+    const existing = pushSubscription();
+    getSubscription.mockResolvedValue(existing);
+    const priorFetch = fetch;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === 'DELETE' ? new Response(null, {status: 204}) : priorFetch(input, init)
+    ));
+    render(<WebPushControl locale="en" labels={labels} />);
+    const button = await screen.findByRole('button', {name: labels.disable});
+    expect(existing.unsubscribe).not.toHaveBeenCalled();
+    await user.click(button);
+    expect(await screen.findByRole('button', {name: labels.enable})).toBeInTheDocument();
+    expect(existing.unsubscribe).toHaveBeenCalledOnce();
+    expect(requestPermission).not.toHaveBeenCalled();
+  });
+
   it('rechecks a subscription after a setup retrieval abort without changing the subscription', async () => {
+    setPermission('granted');
     const user = userEvent.setup();
     const error = new DOMException('Error retrieving push subscription.', 'AbortError');
     getSubscription.mockRejectedValueOnce(error);
@@ -178,6 +236,7 @@ describe('WebPushControl', () => {
   });
 
   it('handles subscription retrieval failure during binding retry', async () => {
+    setPermission('granted');
     account.current = authenticatedAccount();
     getSubscription.mockResolvedValueOnce(pushSubscription());
     vi.useFakeTimers();
@@ -196,6 +255,7 @@ describe('WebPushControl', () => {
   });
 
   it('registers an existing subscription before binding it without exposing a user id', async () => {
+    setPermission('granted');
     account.current = authenticatedAccount();
     let finishRegistration!: (response: Response) => void;
     const registrationResponse = new Promise<Response>((resolve) => { finishRegistration = resolve; });
@@ -260,6 +320,7 @@ describe('WebPushControl', () => {
   });
 
   it('waits for successful registration on retry before binding', async () => {
+    setPermission('granted');
     vi.useFakeTimers();
     account.current = authenticatedAccount();
     getSubscription.mockResolvedValue(pushSubscription());
@@ -294,6 +355,7 @@ describe('WebPushControl', () => {
   });
 
   it('keeps account binding eligible for retry when the request rejects', async () => {
+    setPermission('granted');
     account.current = authenticatedAccount();
     getSubscription.mockResolvedValue(pushSubscription());
     const error = new TypeError('Network request failed');
@@ -315,6 +377,7 @@ describe('WebPushControl', () => {
   });
 
   it('does not repeat successful subscription writes when remounted', async () => {
+    setPermission('granted');
     account.current = authenticatedAccount();
     const existingSubscription = pushSubscription();
     getSubscription.mockResolvedValue(existingSubscription);
@@ -345,6 +408,7 @@ describe('WebPushControl', () => {
   });
 
   it('keeps an in-flight subscription write single across remounts', async () => {
+    setPermission('granted');
     getSubscription.mockResolvedValue(pushSubscription());
     let finishRegistration!: (response: Response) => void;
     const registrationResponse = new Promise<Response>((resolve) => { finishRegistration = resolve; });
@@ -370,6 +434,7 @@ describe('WebPushControl', () => {
   });
 
   it('persists only a digest so a reload-like remount does not rewrite the same subscription', async () => {
+    setPermission('granted');
     getSubscription.mockResolvedValue(pushSubscription());
     const first = render(<WebPushControl locale="en" labels={labels} />);
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([url, init]) =>
@@ -392,6 +457,7 @@ describe('WebPushControl', () => {
   });
 
   it('writes once for a real locale change', async () => {
+    setPermission('granted');
     getSubscription.mockResolvedValue(pushSubscription());
     const first = render(<WebPushControl locale="en" labels={labels} />);
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([url, init]) =>
@@ -406,6 +472,7 @@ describe('WebPushControl', () => {
   });
 
   it('writes once when the browser rotates the subscription', async () => {
+    setPermission('granted');
     getSubscription.mockResolvedValue(pushSubscription());
     const first = render(<WebPushControl locale="en" labels={labels} />);
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([url, init]) =>
@@ -421,6 +488,7 @@ describe('WebPushControl', () => {
   });
 
   it('honors Retry-After and suppresses navigation retries after a 429', async () => {
+    setPermission('granted');
     getSubscription.mockResolvedValue(pushSubscription());
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -453,15 +521,13 @@ describe('WebPushControl', () => {
       unsubscribe: vi.fn(),
       toJSON: () => ({endpoint: 'https://push.example.test/stale', keys: {p256dh: 'stale', auth: 'stale'}})
     });
-    Object.defineProperty(globalThis, 'Notification', {
-      configurable: true,
-      value: {permission: 'denied', requestPermission}
-    });
+    setPermission('denied');
 
     render(<WebPushControl locale="en" labels={labels} />);
 
     expect(await screen.findByRole('button', {name: labels.denied})).toBeInTheDocument();
     expect(screen.queryByRole('button', {name: labels.disable})).not.toBeInTheDocument();
+    expect(getSubscription).not.toHaveBeenCalled();
     expect(captureHandledError).not.toHaveBeenCalled();
   });
 
@@ -550,7 +616,7 @@ describe('WebPushControl', () => {
   });
 
   it('keeps manual blocked-permission help usable without storage', async () => {
-    Object.defineProperty(globalThis, 'Notification', {configurable: true, value: {permission: 'denied', requestPermission}});
+    setPermission('denied');
     vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => { throw new Error('blocked'); });
     const user = userEvent.setup();
     render(<WebPushControl locale="en" labels={labels} />);
