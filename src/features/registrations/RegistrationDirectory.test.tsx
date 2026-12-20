@@ -2335,7 +2335,8 @@ it.each(['ready', 'review', 'missing', 'returned', 'closed', 'error'])(
     });
     render(directory());
     fireEvent.click(await screen.findByText('管理我的報名'));
-    await screen.findByText('合成會員', {selector: 'h3'});
+    const name = await screen.findByText('合成會員', {selector: 'h3'});
+    expect(name).not.toBeVisible();
     expect(screen.getByText('申請取消報名')).not.toBeVisible();
     await act(async () => ticket.resolve());
     if (state === 'missing' || state === 'returned') {

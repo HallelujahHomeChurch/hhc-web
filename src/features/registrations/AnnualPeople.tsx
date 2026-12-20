@@ -161,16 +161,15 @@ export function AnnualPeople(props: Props) {
     });
     return () => controller.abort();
   }, [auth, keys, activeKeys, eventId, entryId, attempt, resume, permissions]);
-  const loading = !people || lastScope !== permissions;
-  const readingTickets = Object.values(ticketStates).includes('loading');
+  const loading = !people || lastScope !== permissions || Object.values(ticketStates).includes('loading');
   // Report a usable list only once the passport rows have their final layout.
   // A failed status has its own retry row and must not block the other actions.
   useLayoutEffect(() => {
-    onNames?.(loading || readingTickets ? undefined : {
+    onNames?.(loading ? undefined : {
       scope: permissions,
       bySubject: new Map(people.map((p) => [p.subjectId, p.name])),
     });
-  }, [onNames, people, permissions, loading, readingTickets]);
+  }, [onNames, people, permissions, loading]);
   if (failed)
     return (
       <p role="alert">
@@ -205,7 +204,7 @@ export function AnnualPeople(props: Props) {
   );
   if (!people) return placeholder;
   const cards = (
-    <div className="space-y-3" hidden={lastScope !== permissions}>
+    <div className="space-y-3" hidden={loading}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-bold text-lg">
           {t.party.members} · {members.filter((p) => p.state !== 'canceled' && p.state !== 'rejected').length}{' '}
