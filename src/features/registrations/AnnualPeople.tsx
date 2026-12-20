@@ -2,6 +2,7 @@ import {savedType,guestLabel,guestPolicy,possibleGuests} from './GuestPolicy';
 import {RegistrationField, useEditor, EditScope} from './RegistrationField';
 import {useContext} from 'react';
 import {useEffect, useState, useRef, useCallback} from 'react';
+import {useLayoutEffect} from 'react';
 import type {
   RegistrationWindowMember,
   RegistrationStayResult,
@@ -154,18 +155,25 @@ export function AnnualPeople(props: Props) {
         setLastScope(permissions);
         setFailed(false);
         setPeople(people);
-        onNames?.({scope: permissions, bySubject: new Map(people.map((p) => [p.subjectId, p.name]))});
       }
     }
     load().catch(() => {
       if (!signal.aborted) {
-        onNames?.(undefined);
         setPeople(undefined);
         setFailed(true);
       }
     });
     return () => controller.abort();
-  }, [auth, keys, activeKeys, eventId, entryId, attempt, onNames, resume, permissions]);
+  }, [auth, keys, activeKeys, eventId, entryId, attempt, resume, permissions]);
+  const loading = !people || lastScope !== permissions || Object.values(ticketStates).includes('loading');
+  // Report a usable list only once the passport rows have their final layout.
+  // A failed status has its own retry row and must not block the other actions.
+  useLayoutEffect(() => {
+    onNames?.(loading ? undefined : {
+      scope: permissions,
+      bySubject: new Map(people.map((p) => [p.subjectId, p.name])),
+    });
+  }, [onNames, people, permissions, loading]);
   if (failed)
     return (
       <p role="alert">
@@ -181,9 +189,26 @@ export function AnnualPeople(props: Props) {
         </button>
       </p>
     );
-  if (!people) return <p>{t.loading}</p>;
-  return (
-    <div className="space-y-3" hidden={lastScope !== permissions}>
+  const placeholder = loading && (
+    <div role="status" aria-label={t.party.members} className="space-y-3">
+      <p className="flex min-h-11 items-center gap-2">
+        <strong className="text-lg">{t.party.members}</strong>
+        <span className="text-sm text-muted">{t.loading}</span>
+      </p>
+      {members.map((member) => (
+        <div key={member.subjectId} aria-hidden="true"
+          className="space-y-4 rounded-xl border border-line bg-paper p-4">
+          <div className="h-6 w-1/4 rounded bg-line" />
+          <div className="h-11 w-1/3 rounded bg-line" />
+          <div className="h-11 w-1/2 rounded bg-line" />
+          {officeBooking(member) && <div className="h-11 w-1/3 rounded bg-line" />}
+        </div>
+      ))}
+    </div>
+  );
+  if (!people) return placeholder;
+  const cards = (
+    <div className="space-y-3" hidden={loading}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 aria-live="polite" className="font-bold text-lg">
           {props.delegated ? t.party.delegatedRecords : t.party.members} ·{' '}
@@ -245,6 +270,8 @@ export function AnnualPeople(props: Props) {
       })}
     </div>
   );
+  // Keep the editor and file inputs mounted, but masked, across a tab switch.
+  return <>{placeholder}{cards}</>;
 }
 
 const button =
