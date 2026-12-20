@@ -55,3 +55,14 @@ export function adult(date?:string) {
   const today=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
   return date<=String(Number(today.slice(0,4))-18)+today.slice(4);
 }
+
+// Re-read intake before allocating event-only IDs. A display-only edit may
+// advance the revision without invalidating this household's selections.
+export function canRefresh(previous:GuestType[],latest:GuestType[],party:Person[],saved:{state?:string;guestType?:unknown}[]) {
+  return party.every((p,index)=>{
+    if(p.profile.kind==='self') return true;
+    const before=previous.find(t=>t.typeId===category(p));
+    const eligible=possibleGuests(latest,party.filter((_,i)=>i!==index),saved);
+    return !!before && eligible.some(t=>t.typeId===category(p)&&t.rule===before.rule);
+  });
+}

@@ -887,7 +887,8 @@ it('masks a draft in the background and removes only a family member whose autho
     expect(screen.getByDisplayValue('保留')).not.toBeVisible();
     hidden.mockReturnValue(false);
     fireEvent(document, new Event('visibilitychange'));
-    expect(await screen.findByText('同行名單有變動，請重新確認。')).toBeVisible();
+    await waitFor(()=>expect(vi.mocked(annualRequest).mock.calls.filter(([body])=>body.action==='annual_review')).toHaveLength(2),{timeout:10000});
+    expect(await screen.findByText('同行名單有變動，請重新確認。',{}, {timeout:10000})).toBeVisible();
     expect(screen.getByDisplayValue('保留')).toBeVisible();
     expect(screen.getByLabelText('是')).toBeChecked();
     expect(screen.queryByText('原有孩子')).toBeNull();

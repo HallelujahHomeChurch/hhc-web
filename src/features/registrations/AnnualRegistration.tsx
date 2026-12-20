@@ -1,4 +1,4 @@
-import {guestPolicy,possibleGuests,category,adult,guestLabel} from './GuestPolicy';
+import {canRefresh,guestPolicy,possibleGuests,category,adult,guestLabel} from './GuestPolicy';
 import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
@@ -330,6 +330,19 @@ export function AnnualRegistration({
     try {
       const operationId = crypto.randomUUID();
       let people = party;
+      let allocationRow=row;
+      if (party.some(p=>p.local && p.profile.kind==='eventGuest')) {
+        const {rows}=await api.query({},signal);
+        signal.throwIfAborted();
+        const latest=rows.find(r=>currentWindow(r) && r.eventId===eventId &&
+          r.eventVersion===eventVersion && r.programRevision===programRevision && r.surfaceRevision===surfaceRevision);
+        if(!latest || !canApply(latest) || (latest.receipt?.entryId || undefined)!==(append || undefined) ||
+          !canRefresh(policy.types,guestPolicy(latest).types,party,latest.participants??[])) {
+          setNotice(t.groupChanged);
+          return;
+        }
+        allocationRow=latest;
+      }
       if (directory && edits) {
         if (directory.passport && !sync && party[0]?.ticket === 'manual')
           throw Object.assign(Error(), {status: 412});
@@ -374,7 +387,7 @@ export function AnnualRegistration({
         setDirectory(fresh);
         setFields(asInput(fresh.editable));
       }
-      people = await allocateGuests(row, people, auth, signal);
+      people = await allocateGuests(allocationRow, people, auth, signal);
       added = append ? people[1]?.profile.subjectId : undefined;
       const submission = {
         eventId,

@@ -22,3 +22,13 @@ it('counts existing, pending and unsent people, and clears proxy consent on cate
   expect(possibleGuests([adult],[],[{state:'append_pending',guestType:adult}])).toEqual([]);
   expect(possibleGuests([adult],[],[{state:'canceled',guestType:adult}])).toEqual([adult]);
 });
+
+it('uses a refreshed revision only for an equivalent, available selection', async ()=>{
+  const {canRefresh}=await import('./GuestPolicy');
+  const t={...adult,labels:{'zh-Hant':'更名'},remindMembership:false};
+  const guest={...newGuest(),...selectType(newGuest(),adult)};
+  expect(canRefresh([adult],[t],[guest],[])).toBe(true);
+  expect(canRefresh([adult],[],[guest],[])).toBe(false);
+  expect(canRefresh([adult],[{...t,rule:'ageBased'}],[guest],[])).toBe(false);
+  expect(canRefresh([adult],[t],[guest],[{guestType:t,state:'active'}])).toBe(false);
+});
