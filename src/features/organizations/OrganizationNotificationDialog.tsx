@@ -42,6 +42,7 @@ export function OrganizationNotificationDialog({ unitId, isOpen, onOpenChange, o
 
   const subjectCount = [...subject.trim()].length
   const bodyBytes = new TextEncoder().encode(body).length
+  const remaining = Math.max(0, bodyByteLimit - bodyBytes)
   const subjectOver = !composing && subjectCount > subjectLimit
   const bodyOver = !composing && bodyBytes > bodyByteLimit
   const valid = !composing && Boolean(subject.trim() && body.trim()) && !subjectOver && !bodyOver
@@ -102,7 +103,7 @@ export function OrganizationNotificationDialog({ unitId, isOpen, onOpenChange, o
           aria-describedby={id + '-body'} aria-invalid={bodyOver}
           onChange={event => { setBody(event.target.value); setPreview(null); setSent(false) }} /></label>
         <p id={id + '-body'} className={bodyOver ? 'form-error' : 'muted-copy'}>
-          {bodyBytes.toLocaleString(locale)} / {bodyByteLimit.toLocaleString(locale)} UTF-8 bytes {bodyOver && <strong role="alert">{t.overLimit} +{bodyBytes - bodyByteLimit}</strong>}
+          {'oneByteRemaining' in t && remaining === 1 ? t.oneByteRemaining : t.remainingBytes.replace('{count}', remaining.toLocaleString(locale))} {bodyOver && <strong role="alert">{t.overLimit} +{bodyBytes - bodyByteLimit}</strong>}
         </p>
       </fieldset>
       {preview ? <section className="organization-confirmation">

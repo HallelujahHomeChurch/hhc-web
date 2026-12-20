@@ -1,4 +1,60 @@
+import type {Locale} from '@/i18n/locales';
+
 export const guestLabels = {
+  'zh-Hans': {
+    title: '访客邮箱验证',
+    intro: '这是邮箱验证演练，不会创建账号、提交报名或保留名额。请只填写测试数据。离开此页后，输入内容会清除。',
+    unavailable: '此活动未开放访客邮箱验证。年会仅限会员，请从会员中心进入。',
+    failed: '暂时无法加载验证表单，稍后会自动重试。',
+    required: '（必填）', number: '请输入数字，整数最多 18 位，小数最多 8 位。', select: '未选择',
+    email: '测试邮箱', hint: '只能使用以 .test 结尾的测试邮箱，例如 visitor@example.test。',
+    request: '获取验证码', sending: '处理中…', edit: '返回修改并重新验证邮箱',
+    instructions: '已请求验证码。请从测试邮箱复制完整的 43 位验证码，粘贴到此处。如果未收到，请至少等待一分钟再重新获取。',
+    code: '验证码', verify: '验证邮箱', invalid: '验证失败，请检查验证码或重新获取。',
+    limited: '请求过于频繁，请稍后再试。',
+    retry: '无法确认结果。请核对输入内容及活动是否仍有效，再试一次。',
+    verified: '邮箱已验证，尚未报名。可以查询或撤销本次验证，二者只能选一项并操作一次。',
+    query: '查询验证结果', revoke: '撤销验证', until: '有效期至',
+    confirmed: '邮箱已验证，已使用唯一一次查询机会。尚未报名。',
+    revoked: '已撤销验证，尚未报名。', expired: '验证已过期，请重新获取验证码。',
+    unknown: '无法确认操作结果，凭证可能已使用或过期。尚未报名。'
+  },
+  ja: {
+    title: 'ゲストのメールアドレス確認',
+    intro: 'メール確認の練習です。アカウントの作成、参加申込、定員枠の確保は行いません。テスト用の情報のみ入力してください。このページを離れると入力内容は消去されます。',
+    unavailable: 'このイベントではゲストのメール確認を受け付けていません。年会は会員限定です。会員ページからお進みください。',
+    failed: '確認フォームを読み込めません。まもなく自動で再試行します。',
+    required: '（必須）', number: '整数部は18桁以内、小数部は8桁以内で入力してください。', select: '未選択',
+    email: 'テスト用メールアドレス', hint: 'visitor@example.test など、.test で終わるテスト用アドレスを使用してください。',
+    request: '確認コードを取得', sending: '処理中…', edit: '戻って修正し、確認コードを再取得',
+    instructions: '確認コードをリクエストしました。テスト用メールに届いた43文字のコードをすべてコピーして、ここに貼り付けてください。届かない場合は1分以上待ってから再取得してください。',
+    code: '確認コード', verify: 'メールアドレスを確認', invalid: '確認できませんでした。コードを確認するか再取得してください。',
+    limited: 'リクエストが多すぎます。しばらくしてから再試行してください。',
+    retry: '結果を確認できませんでした。入力内容とイベントの受付状況を確認してから再試行してください。',
+    verified: 'メールアドレスの確認が完了しました。参加申込はまだです。結果の照会または取り消しのどちらかを1回だけ行えます。',
+    query: '確認結果を照会', revoke: '確認を取り消す', until: '有効期限',
+    confirmed: 'メールアドレスは確認済みです。1回限りの照会を行いました。参加申込はまだです。',
+    revoked: '確認を取り消しました。参加申込はまだです。', expired: '有効期限が切れました。確認コードを再取得してください。',
+    unknown: '結果を確認できませんでした。すでに操作済みか有効期限が切れている可能性があります。参加申込はまだです。'
+  },
+  ko: {
+    title: '방문자 이메일 인증',
+    intro: '이메일 인증 연습입니다. 계정이 생성되거나 신청이 접수되거나 자리가 확보되지 않습니다. 테스트 정보만 입력하세요. 이 페이지를 떠나면 입력 내용이 삭제됩니다.',
+    unavailable: '이 행사에서는 방문자 이메일 인증을 지원하지 않습니다. 연차 대회는 회원 전용입니다. 회원 센터를 이용하세요.',
+    failed: '인증 양식을 불러올 수 없습니다. 잠시 후 자동으로 다시 시도합니다.',
+    required: ' (필수)', number: '정수 부분은 최대 18자리, 소수 부분은 최대 8자리까지 입력하세요.', select: '선택 안 함',
+    email: '테스트 이메일', hint: 'visitor@example.test처럼 .test로 끝나는 테스트 이메일 주소만 사용하세요.',
+    request: '인증 코드 요청', sending: '처리 중…', edit: '돌아가서 수정 후 다시 인증하기',
+    instructions: '인증 코드를 요청했습니다. 테스트 메일함에서 43자리 코드 전체를 복사해 여기에 붙여 넣으세요. 도착하지 않으면 1분 이상 기다린 후 다시 요청하세요.',
+    code: '인증 코드', verify: '이메일 인증', invalid: '인증에 실패했습니다. 코드를 확인하거나 다시 요청하세요.',
+    limited: '요청이 너무 많습니다. 잠시 후 다시 시도하세요.',
+    retry: '결과를 확인할 수 없습니다. 입력 내용과 행사 접수 가능 여부를 확인하고 다시 시도하세요.',
+    verified: '이메일이 인증되었습니다. 아직 행사 신청은 되지 않았습니다. 인증 결과 조회와 인증 취소 중 하나만 한 번 할 수 있습니다.',
+    query: '인증 결과 조회', revoke: '인증 취소', until: '유효 기간',
+    confirmed: '이메일이 인증되었습니다. 한 번만 가능한 조회를 사용했습니다. 아직 행사 신청은 되지 않았습니다.',
+    revoked: '인증을 취소했습니다. 아직 행사 신청은 되지 않았습니다.', expired: '인증이 만료되었습니다. 코드를 다시 요청하세요.',
+    unknown: '결과를 확인할 수 없습니다. 이미 사용했거나 만료되었을 수 있습니다. 아직 행사 신청은 되지 않았습니다.'
+  },
   'zh-Hant': {
     title: '訪客信箱驗證',
     intro: '這是驗信演練，不會建立帳號、送出報名或保留名額。請只填寫測試資料。離開此頁後，輸入內容會清除。',
@@ -13,7 +69,7 @@ export const guestLabels = {
     retry: '無法確認結果。請核對輸入資料及活動是否仍有效，再試一次。',
     verified: '信箱已驗證，尚未報名。可查詢或撤銷這次驗證，兩者只能使用一次。',
     query: '查詢驗證結果', revoke: '撤銷驗證', until: '有效期限',
-    confirmed: '已確認驗證結果，查詢憑證已使用。尚未報名。',
+    confirmed: '信箱已驗證，已使用唯一一次查詢機會。尚未報名。',
     revoked: '已撤銷驗證，尚未報名。', expired: '驗證已逾期，請重新索取驗證碼。',
     unknown: '無法確認操作結果，憑證可能已使用或過期。尚未報名。'
   },
@@ -31,8 +87,8 @@ export const guestLabels = {
     retry: 'We could not confirm the result. Check your answers and the event availability before trying again.',
     verified: 'Email verified. You have not registered. You can either check or revoke this verification once.',
     query: 'Check verification', revoke: 'Revoke verification', until: 'Valid until',
-    confirmed: 'Verification confirmed. The receipt has been used. You have not registered.',
+    confirmed: 'Email verified. This confirmation can only be used once and has already been used. You haven’t registered yet.',
     revoked: 'Verification revoked. You have not registered.', expired: 'Verification expired. Request a new code.',
     unknown: 'We could not confirm the result. The receipt may have been used or expired. You have not registered.'
   }
-};
+} satisfies Record<Locale, Record<string, string>>;
