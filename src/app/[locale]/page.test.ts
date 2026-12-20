@@ -33,7 +33,7 @@ describe('home page metadata', () => {
     mocks.getSiteLayout.mockResolvedValue({links: cmsHomeV2Page().content.links});
     const markup = renderToStaticMarkup(await HomePage({params: Promise.resolve({locale: 'en'})}));
     expect(markup).not.toContain('weekly-title');
-    expect(markup).not.toContain('Weekly Paper');
+    expect(markup).not.toContain('Weekly Bulletin');
     expect(markup).toContain('aria-label="Latest News"');
     expect(markup).toContain('grid-cols-1');
     for (const id of [1, 2, 3]) expect(markup).toContain(`News ${id}`);
@@ -88,7 +88,7 @@ describe('home page metadata', () => {
     expect(markup).toContain('Taipei Home Church');
     expect(markup).toContain('Taipei address');
     expect(markup).toContain('Latest News');
-    expect(markup).not.toContain('Weekly Paper');
+    expect(markup).not.toContain('Weekly Bulletin');
     expect(markup).toContain('Kingdom Joy');
     expect(markup).toContain('About Us');
     expect(markup).toContain('Locations');

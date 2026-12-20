@@ -25,7 +25,7 @@ const proof = 'a'.repeat(42) + 'A';
 const receipt = 'b'.repeat(42) + 'A';
 const email = 'fixture@guest.test';
 
-function open(locale: 'en' | 'zh-Hant' = 'en', direct = true, home = false) {
+function open(locale: Parameters<typeof getMessages>[0] = 'en', direct = true, home = false) {
   history.replaceState(null, '', '/registrations/' + locale + (direct ? '#' + link : ''));
   captureFragment();
   return render(<StrictMode><RegistrationPages locale={locale} home={home} labels={getMessages(locale).registrations}/></StrictMode>);
@@ -69,7 +69,7 @@ it.each(['query', 'revoke'])('verifies only visible answers and consumes the rec
   await user.paste(proof);
   await user.click(screen.getByRole('button', {name: 'Verify email'}));
   await user.click(await screen.findByRole('button', {name: action === 'query' ? 'Check verification' : 'Revoke verification'}));
-  expect(await screen.findByText(action === 'query' ? /Verification confirmed/ : /Verification revoked/)).toBeVisible();
+  expect(await screen.findByText(action === 'query' ? /This confirmation can only be used once/ : /Verification revoked/)).toBeVisible();
   const draft = {link, ...versions, common: [{question: id(8), values: [id(10)]}], people: [[]], email};
   expect(api.guest.mock.calls.map(([body]) => body)).toEqual([
     {action: 'form', link}, {action: 'challenge', ...draft},
@@ -219,4 +219,12 @@ it('does not replay a receipt when a one-use response is lost', async () => {
   expect(screen.queryByText('Revoke verification')).toBeNull();
   expect(document.body.innerHTML).not.toContain(receipt);
   expect(api.guest).toHaveBeenCalledTimes(4);
+});
+
+it.each([
+  ['zh-Hans', '获取验证码'], ['ja', '確認コードを取得'], ['ko', '인증 코드 요청']
+] as const)('localizes the direct guest rehearsal in %s', async (locale, label) => {
+  open(locale);
+  expect(await screen.findByRole('button', {name: label})).toBeVisible();
+  expect(api.guest).toHaveBeenCalledTimes(1);
 });

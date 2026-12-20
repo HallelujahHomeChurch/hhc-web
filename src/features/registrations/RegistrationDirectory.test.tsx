@@ -1754,7 +1754,7 @@ it('shows every participant before requesting cancellation and then reloads the 
 it('refuses mismatched labels without exposing raw participant ids', async () => {
   api.history.mockResolvedValue({...historyPage, rows: [{...historyEntry, labels: ['報名 12340001']}]});
   mine();
-  expect(await screen.findByText(/無法核對參加者標籤/)).toBeVisible();
+  expect(await screen.findByText(/無法核對參加者資料/)).toBeVisible();
   expect(screen.queryByText(historyEntry.subjects[0])).toBeNull();
   expect(screen.queryByText('申請取消')).toBeNull();
 });

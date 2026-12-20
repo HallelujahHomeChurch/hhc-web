@@ -65,6 +65,7 @@ it('counts trimmed subject code points and untrimmed UTF-8 bytes without truncat
     const value = '🌱'.repeat(4999) + ' '.repeat(bytes-19996)
     fireEvent.change(body, {target: {value}})
     expect(body).toHaveValue(value)
+    expect(body).toHaveAccessibleDescription(expect.stringContaining(bytes === 19999 ? '1 byte remaining' : '0 bytes remaining'))
     expect(body).toHaveAttribute('aria-invalid', String(bytes > 20000))
     expect(preview).toHaveProperty('disabled', bytes > 20000)
   }

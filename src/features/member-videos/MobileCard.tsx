@@ -5,7 +5,7 @@ import {Ellipsis, Play, ThumbsUp, MessageSquare} from 'lucide-react';
 import {VideoShareDialog} from './VideoShareDialog';
 import {videoWatchPath} from './share';
 import {formatVideoViews, relativeVideoTime} from './video-format';
-import {videoLabels} from './video-labels';
+import {videoCountLabel, videoLabels} from './video-labels';
 import styles from './MemberVideoZone.module.css';
 
 export function CardStats({item, locale}: {item: object; locale: string}) {
@@ -18,7 +18,7 @@ export function CardStats({item, locale}: {item: object; locale: string}) {
           <Play size={13} aria-hidden="true" />
           <span aria-hidden="true">{formatVideoViews(views, locale)}</span>
           <span className="sr-only">
-            {videoLabels(locale).viewsCount.replace('{count}', formatVideoViews(views, locale, true))}
+            {videoCountLabel(locale, 'viewsCount', views).replace('{count}', formatVideoViews(views, locale, true))}
           </span>
         </span>
       )}

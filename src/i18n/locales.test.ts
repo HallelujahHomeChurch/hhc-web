@@ -56,7 +56,9 @@ describe('locales', () => {
 
   it('defines account product labels in every locale', () => {
     for (const messages of [zhHant, zhHans, en, ja, ko]) {
-      expect(messages.site.account.projectionSystem).toBeTruthy();
+      for (const retired of ['projectionSystem', 'projectionWindowLabel', 'projectionPopupBlocked']) {
+        expect(messages.site.account).not.toHaveProperty(retired);
+      }
       expect(messages.site.account.website).toBeTruthy();
       expect(messages.site.account.adminManagement).toBeTruthy();
     }
@@ -123,9 +125,9 @@ describe('locales', () => {
     expect(en.news.heroSubtitle).toBe('Church updates, event information, and important announcements');
   });
 
-  it('describes the three independent weekly-paper editions in Japanese and Korean', () => {
-    expect(ja.literatureMinistry.archiveIntro).toBe('週報は繁体字中国語、簡体字中国語、英語の3言語版をご用意しています。ご家族での閲覧や分かち合いにご利用ください。');
-    expect(ko.literatureMinistry.archiveIntro).toBe('주보는 번체 중국어, 간체 중국어, 영어의 세 가지 언어판으로 제공됩니다. 가족과 함께 읽고 나누는 데 활용해 주세요.');
+  it('describes the three independent bulletin editions in Japanese and Korean', () => {
+    expect(ja.literatureMinistry.archiveIntro).toBe('週報は繁体字中国語、簡体字中国語、英語の3言語版をご用意しています。ぜひお読みいただき、周りの方と分かち合ってください。');
+    expect(ko.literatureMinistry.archiveIntro).toBe('주보는 번체 중국어, 간체 중국어, 영어의 세 가지 언어판으로 제공됩니다. 자유롭게 읽고 나누세요.');
   });
 
   it('uses natural Japanese copy for the About call to action', () => {

@@ -99,3 +99,15 @@ it('leaves ordinary tagged assets in HTTP cache and stores exact reader dependen
   await w.request(path, {referrer: 'https://www.alive.org.tw/zh-Hant/literature-ministry/1739/read/general/zh-Hant'});
   expect(w.cache.put).toHaveBeenCalledWith('https://www.alive.org.tw' + path, expect.any(Response));
 });
+
+it.each([
+  ['zh-Hant', '開啟閱讀器'], ['zh-Hans', '打开阅读器'], ['en', 'open the reader'],
+  ['ja', 'リーダー'], ['ko', '리더']
+])('uses the %s interface language when the reader shell is missing', async (locale, text) => {
+  const w = worker();
+  w.cache.match.mockRejectedValueOnce(new Error('unavailable'));
+  const response = await w.request(`/${locale}/literature-ministry/1739/read/general/en`, {}, true);
+  expect(response?.status).toBe(503);
+  expect(response?.headers.get('Content-Language')).toBe(locale);
+  expect(await response?.text()).toContain(text);
+});
