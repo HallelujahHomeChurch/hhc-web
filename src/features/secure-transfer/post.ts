@@ -4,7 +4,7 @@ export class SendNotStarted extends Error {}
 
 export function transferPost(token: () => string | null | Promise<string | null>): TransferPost {
   return async (path, body, signal) => {
-    if (!/^\/api\/operations\/me\/secure-transfer\/(?:ready|prepare|send|status|revoke)$/.test(path)) throw Error();
+    if (!/^\/api\/operations\/me\/secure-transfer\/(?:prepare|send|status|revoke)$/.test(path)) throw Error();
     let access;
     try {
       access = await token();

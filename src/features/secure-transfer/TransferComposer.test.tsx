@@ -4,7 +4,7 @@ import {TransferComposer} from './TransferComposer';
 
 function setup() {
   const seal = vi.fn();
-  const props = {locale: 'zh-Hant' as const, binding: 'session-a', ready: true, busy: false, passwordEnabled:true, seal};
+  const props = {locale: 'zh-Hant' as const, binding: 'session-a', busy: false, seal};
   const view = render(<TransferComposer {...props}/>);
   const text = screen.getByRole('textbox');
   const button = screen.getByRole('button', {name: '安全傳送'});
@@ -13,91 +13,78 @@ function setup() {
 }
 
 describe('member transfer composition', () => {
-  it('keeps the member-only form small and leaves the payload out of native form serialization', () => {
+  it('requires an explicit duration, text and password, without a password switch', () => {
     const {seal, text, type, button} = setup();
+    const password = screen.getByLabelText('解密密碼');
+    expect(text).toBeRequired();
+    expect(password).toBeRequired();
+    expect(password).toHaveAttribute('type','password');
+    expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.getAllByRole('radio')).toHaveLength(6);
-    expect(screen.getByLabelText('10 分鐘')).toBeChecked();
-    expect(screen.queryByLabelText('解密密碼')).not.toBeInTheDocument();
-    expect(button).toBeDisabled();
-    type('  ');
-    expect(button).toBeDisabled();
+    expect(screen.queryByRole('radio',{checked:true})).toBeNull();
     type(' 合成測試 ');
-    expect(Array.from(new FormData(text.closest('form')!).values())).not.toContain(' 合成測試 ');
-    fireEvent.click(button);
-    expect(seal).toHaveBeenCalledExactlyOnceWith({text:' 合成測試 ', seconds:600});
-    expect(text).toHaveValue('');
-  });
-  it('counts code points without truncating, and never sends an unchecked password', () => {
-    const {type, button, seal} = setup();
-    type('🌱'.repeat(4001));
+    fireEvent.change(password, {target:{value:' synthetic passphrase '}});
     expect(button).toBeDisabled();
-    type('🌱'.repeat(4000));
+    fireEvent.submit(text.closest('form')!);
+    expect(seal).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('10 分鐘'));
     expect(button).toBeEnabled();
-    fireEvent.click(screen.getByLabelText('24 小時'));
-    const toggle = screen.getByRole('switch');
-    fireEvent.click(toggle);
-    expect(button).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('解密密碼'), {target:{value:'synthetic passphrase'}});
-    fireEvent.click(toggle);
+    expect(Array.from(new FormData(text.closest('form')!).values())).toEqual(['600']);
     fireEvent.click(button);
-    expect(seal).toHaveBeenCalledExactlyOnceWith({text:'🌱'.repeat(4000),seconds:86400});
+    expect(seal).toHaveBeenCalledExactlyOnceWith({text:' 合成測試 ',seconds:600,password:' synthetic passphrase '});
+    expect(text).toHaveValue('');
+    expect(password).toHaveValue('');
   });
-  it('drops drafts on session change and when leaving the page, and gates unavailable devices', () => {
-    const {view, props, type, button} = setup();
+
+  it('rejects missing, whitespace-only or oversized values even on native submit', () => {
+    const {type, button, text, seal} = setup();
+    fireEvent.click(screen.getByLabelText('24 小時'));
+    const password = screen.getByLabelText('解密密碼');
+    for (const [message,pass] of [['test',''],['test','  '],['  ','test'],['🌱'.repeat(4001),'test'],['test','🌱'.repeat(129)]]) {
+      type(message);
+      fireEvent.change(password,{target:{value:pass}});
+      expect(button).toBeDisabled();
+      fireEvent.submit(text.closest('form')!);
+    }
+    expect(seal).not.toHaveBeenCalled();
+    type('🌱'.repeat(4000));
+    fireEvent.change(password,{target:{value:'🌱'.repeat(128)}});
+    fireEvent.click(button);
+    expect(seal).toHaveBeenCalledExactlyOnceWith({text:'🌱'.repeat(4000),seconds:86400,password:'🌱'.repeat(128)});
+  });
+
+  it('clears drafts on pagehide and session changes and keeps busy submissions disabled', () => {
+    const {view, props, type, text, button, seal} = setup();
+    const password = screen.getByLabelText('解密密碼');
     type('fixture');
-    fireEvent.click(screen.getByRole('switch'));
-    fireEvent.change(screen.getByLabelText('解密密碼'), {target:{value:'synthetic passphrase'}});
-    fireEvent(window, new Event('pagehide'));
+    fireEvent.click(screen.getByLabelText('10 分鐘'));
+    fireEvent.change(password, {target:{value:'test'}});
+    view.rerender(<TransferComposer {...props} busy/>);
     expect(button).toBeDisabled();
-    expect(screen.queryByLabelText('解密密碼')).not.toBeInTheDocument();
-    type('another fixture');
+    fireEvent.submit(text.closest('form')!);
+    expect(seal).not.toHaveBeenCalled();
+    fireEvent(window, new Event('pagehide'));
+    expect(password).toHaveValue('');
+    expect(text).toHaveValue('');
+    view.rerender(<TransferComposer {...props}/>);
+    type('other');
+    fireEvent.change(password,{target:{value:'test'}});
     view.rerender(<TransferComposer {...props} binding="session-b"/>);
     expect(screen.getByRole('textbox')).toHaveValue('');
-    view.rerender(<TransferComposer {...props} ready={false}/>);
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('暫時無法收件');
+    expect(screen.getByLabelText('解密密碼')).toHaveValue('');
+    expect(screen.queryByRole('radio',{checked:true})).toBeNull();
   });
-  it('blocks passphrases longer than the envelope limit', () => {
-    const {type, button} = setup();
-    type('fixture');
-    fireEvent.click(screen.getByRole('switch'));
-    const password = screen.getByLabelText('解密密碼');
-    fireEvent.change(password, {target:{value:'🌱'.repeat(129)}});
-    expect(button).toBeDisabled();
-    fireEvent.change(password, {target:{value:'🌱'.repeat(128)}});
-    expect(button).toBeEnabled();
-  });
-  it('seals the selected passphrase once and refuses submission while busy', () => {
-    const {view, props, type, button, seal} = setup();
-    type('fixture');
-    fireEvent.click(screen.getByRole('switch'));
-    fireEvent.change(screen.getByLabelText('解密密碼'), {target:{value:'synthetic passphrase'}});
-    fireEvent.click(button);
-    expect(seal).toHaveBeenCalledExactlyOnceWith({text:'fixture',seconds:600,password:'synthetic passphrase'});
-    view.rerender(<TransferComposer {...props} busy/>);
-    expect(screen.getByRole('button')).toBeDisabled();
-  });
-});
-
-it('keeps password mode off by default and clears drafts on capability change', () => {
-  const {view, props, type} = setup();
-  type('fixture');
-  fireEvent.click(screen.getByRole('switch'));
-  view.rerender(<TransferComposer {...props} passwordEnabled={undefined}/>);
-  expect(screen.queryByRole('switch')).not.toBeInTheDocument();
-  expect(screen.getByRole('textbox')).toHaveValue('');
 });
 
 it('clears both private fields when the tab is hidden', () => {
   const {type, text, button, seal} = setup();
   type('synthetic private fixture');
-  fireEvent.click(screen.getByRole('switch'));
   fireEvent.change(screen.getByLabelText('解密密碼'), {target:{value:'synthetic passphrase'}});
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
   try {
     fireEvent(document, new Event('visibilitychange'));
     expect(text).toHaveValue('');
-    expect(screen.queryByLabelText('解密密碼')).toBeNull();
+    expect(screen.getByLabelText('解密密碼')).toHaveValue('');
     expect(button).toBeDisabled();
     expect(seal).not.toHaveBeenCalled();
   } finally {
