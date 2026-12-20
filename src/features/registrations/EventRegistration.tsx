@@ -5,6 +5,7 @@ import {AnnualPeople, nameScope, type ParticipantNames} from './AnnualPeople';
 import {StayRecord} from './Stay';
 import {FamilyGroup} from './FamilyGroup';
 import {AnnualRegistration} from './AnnualRegistration';
+import {stayDeadlineOf} from './stayDeadline';
 import {annualForm, currentWindow, canApply} from './annual';
 import {GeneralRegistration} from './GeneralRegistration';
 import {PassportFollowUp} from './PassportFields';
@@ -256,6 +257,7 @@ export function EventRegistration({
             !!participants?.length && (
               <StayRecord
                 key={[resume, saved.entryId, saved.entryVersion, row.stayLocked].join('/')}
+                stayChangeUntil={stayDeadlineOf(row)}
                 onStatus={setStayStatus}
                 receipt={saved}
                 eventId={row.eventId}

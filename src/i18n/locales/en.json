@@ -1,5 +1,7 @@
 {
   "registrations": {
+    "stayCutoff": "Roommate changes close at {time} (Taiwan time).",
+    "stayClosed": "Roommate changes have closed. Contact the office for help.",
     "publicEmpty": "There are no public events. Sign in to see events available to members.",
     "missingAnswer": "Not answered",
     "needsHint": "For example, dietary needs or mobility assistance",

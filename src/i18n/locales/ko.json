@@ -1,5 +1,7 @@
 {
   "registrations": {
+    "stayCutoff": "동실 요청 변경 마감 (대만 시간) {time}",
+    "stayClosed": "변경이 마감되었습니다. 사무실에 문의해 주세요.",
     "publicEmpty": "현재 공개된 행사가 없습니다. 로그인하면 회원이 신청할 수 있는 행사를 볼 수 있습니다.",
     "missingAnswer": "미입력",
     "needsHint": "예를 들어 식사나 이동 지원 요청",
