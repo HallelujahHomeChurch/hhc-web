@@ -22,7 +22,7 @@ type Props = {
     }
   | {local: Labels['party']; onFields: (fields: Passport) => void}
 );
-type Job = {controller: AbortController; edited: Set<keyof Passport>};
+type Job = {controller: AbortController; edited: Set<keyof Passport>; restoring: boolean};
 
 async function recognize(file: File, controller: AbortController) {
   const {signal} = controller;
@@ -57,8 +57,11 @@ export function PassportScan(props: Props) {
     if (job) {
       // Remember typed values even if the applicant clears them before OCR ends.
       for (const key of Object.keys(after) as (keyof Passport)[]) {
+        // clear() restores the member copy in the first render after replacement.
+        if (job.restoring && after[key] === props.replaceable?.[key]) continue;
         if (after[key] !== before[key]) job.edited.add(key);
       }
+      job.restoring = false;
     }
     latest.current = props;
   });
@@ -89,8 +92,9 @@ export function PassportScan(props: Props) {
 
   async function select(source: File) {
     if (!latest.current.local && !latest.current.onSelected()) return;
+    const restoring = attached.current;
     clear();
-    const job: Job = {controller: new AbortController(), edited: new Set()};
+    const job: Job = {controller: new AbortController(), edited: new Set(), restoring};
     active.current = job;
     latest.current.onBusy(true);
     setStatus('busy');
@@ -123,6 +127,8 @@ export function PassportScan(props: Props) {
       const bytes = new Uint8Array(await file.arrayBuffer());
       try {
         if (active.current !== job) return;
+        // Encoding is asynchronous, so also honor edits made after recognition.
+        for (const key of job.edited) delete fields[key];
         latest.current.onPhoto(base64url.encode(bytes), result ? fields : undefined);
         attached.current = true;
         setStatus(result ? 'ready' : 'manual');
