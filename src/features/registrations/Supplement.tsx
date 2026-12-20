@@ -45,7 +45,7 @@ function Details({eventId, entryId, request, locale, labels: t, name}: Props & {
   const [draft, change] = useState<Record<number, Answers>>({});
   const scope = useRef('');
   const writing = useRef<AbortController | null>(null);
-  const editor = useEditor(open, busy, t.party.discard, () => {show(false); change({});}, Object.keys(draft).length > 0);
+  const {trigger, start, back, change: markChanged} = useEditor(open, busy, t.party.discard, () => {show(false); change({});}, Object.keys(draft).length > 0);
   useEffect(() => {
     const controller = new AbortController();
     const {signal} = controller;
@@ -81,8 +81,9 @@ function Details({eventId, entryId, request, locale, labels: t, name}: Props & {
   if (typeof state === 'string') return <p role="alert">{title} · {state === 'unknown' ? unknown : t.failed}
     <button type="button" className="min-h-11 px-3 underline" onClick={() => {update('none'); retry(n => n + 1);}}>{t.retry}</button>
   </p>;
-  if (!open) return <button type="button" className="min-h-11 font-semibold text-primary underline"
-    ref={editor.trigger} onClick={() => {if (editor.start()) show(true);}}>{edit} · {title}</button>;
+  const heading = <button type="button" aria-expanded={open} disabled={busy} className="min-h-11 font-semibold text-primary underline"
+    ref={trigger} onClick={() => {if (open) back(); else if (start()) show(true);}}>{edit} · {title}</button>;
+  if (!open) return heading;
 
   const {form, positions, version} = state;
   // Index zero is entry-wide. Keep each participant's answers isolated, while
@@ -115,8 +116,7 @@ function Details({eventId, entryId, request, locale, labels: t, name}: Props & {
     }
   }
 
-  return <form className="grid gap-4 border-y border-line py-4" onSubmit={e => {e.preventDefault(); void save();}}>
-    <h3 className="font-semibold">{title}</h3>
+  return <>{heading}<form className="grid gap-4 border-y border-line py-4" onSubmit={e => {e.preventDefault(); void save();}}>
     {sections.map(({position, pages, answers}) => pages.length > 0 &&
       <fieldset key={position} disabled={busy} className="grid min-w-0 gap-4">
         {position > 0 && <legend className="font-semibold">{participant} {position} {name(position)}</legend>}
@@ -124,17 +124,17 @@ function Details({eventId, entryId, request, locale, labels: t, name}: Props & {
           <legend className="mb-2">{page.Title}</legend>
           {page.Questions.map(q => <QuestionField key={q.ID} q={q} values={answers[q.ID] ?? []}
             labels={{required, select, number: ''}} set={values => {
-              editor.change();
+              markChanged();
               change(current => ({...current, [position]: {...current[position], [q.ID]: values}}));
             }} />)}
         </fieldset>)}
       </fieldset>)}
     <p>{hint}</p>
     <div className="flex flex-wrap gap-3">
-      <button type="button" className="min-h-11 px-3 underline" disabled={busy} onClick={editor.back}>{t.party.back}</button>
+      <button type="button" className="min-h-11 px-3 underline" disabled={busy} onClick={() => back()}>{t.party.back}</button>
       <button type="submit" className="min-h-11 rounded-full bg-primary-solid px-4 text-primary-foreground" disabled={busy}>
         {busy ? t.registrationSending : send}
       </button>
     </div>
-  </form>;
+  </form></>;
 }
