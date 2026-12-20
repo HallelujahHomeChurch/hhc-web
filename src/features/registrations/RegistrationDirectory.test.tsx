@@ -712,13 +712,13 @@ it.each([true, false])(
       .mockResolvedValueOnce({subjectId: id})
       .mockResolvedValueOnce({...source, ...(eligible ? {passportSync: {version: null}} : {})});
     acknowledge();
-    fireEvent.click(screen.getByText(eligible ? '更新會員資料並報名' : '確認報名'));
+    fireEvent.click(screen.getByText(eligible ? '本人護照資料正確，更新會員資料並報名' : '本人護照資料正確，確認報名'));
     expect(await screen.findByText('報名已送出')).toBeVisible();
     const write = vi.mocked(annualRequest).mock.calls.at(-1)![0];
     expect(write).toMatchObject({
       action: 'annual_authorize',
       dataUseConsent: true,
-      participants: [{kind: 'self', choice: 'office', passport: {passportFamilyName: 'DE LA CRUZ', passportGivenName: 'YI-EN', passportNumber: 'TEST12345', passportExpiry: '2032-01-01', nationality: 'JP', issuingCountry: 'US'}}],
+      participants: [{kind: 'self', choice: 'office', passportConfirmed: true, passport: {passportFamilyName: 'DE LA CRUZ', passportGivenName: 'YI-EN', passportNumber: 'TEST12345', passportExpiry: '2032-01-01', nationality: 'JP', issuingCountry: 'US'}}],
     });
     if (eligible)
       expect(write.participants).toMatchObject([{updatePassport: true, passportProfileVersion: null}]);
@@ -765,7 +765,7 @@ it.each(['unchanged', 'new', 'replace', 'remove', 'independent', 'later'])(
         passportSync: {version: travelVersion ?? null, photoUpload: true, photoVersion},
       });
     acknowledge();
-    fireEvent.click(screen.getByText(send ? '更新會員資料並報名' : '確認報名'));
+    fireEvent.click(screen.getByText(send ? '本人護照資料正確，更新會員資料並報名' : '確認報名'));
     expect(await screen.findByText('報名已送出')).toBeVisible();
     const write = vi.mocked(annualRequest).mock.calls.at(-1)![0];
     if (send)
@@ -788,6 +788,8 @@ it.each(['unchanged', 'new', 'replace', 'remove', 'independent', 'later'])(
         /imageBase64|photoVersion|SyntheticImage|DOC9999|updatePassport/,
       );
     }
+    if (send) expect(write.participants).toMatchObject([{passportConfirmed: true}]);
+    else expect(JSON.stringify(write)).not.toContain('passportConfirmed');
     expect(JSON.stringify([review.mock.calls, submit.mock.calls])).not.toMatch(/SyntheticImage|DOC9999/);
   },
 );
@@ -822,7 +824,7 @@ it('keeps manual edits without a prompt when rescanning or validation fails', as
     fireEvent.click(screen.getByLabelText('否'));
     vi.mocked(annualRequest).mockRejectedValueOnce({status: 400});
     acknowledge();
-    fireEvent.click(screen.getByText('更新會員資料並報名'));
+    fireEvent.click(screen.getByText('本人護照資料正確，更新會員資料並報名'));
     expect(await screen.findByRole('alert')).toHaveTextContent('請檢查會員資料');
     expect(number).toHaveValue('FIX12345');
     expect(submit).not.toHaveBeenCalled();
@@ -1821,7 +1823,7 @@ it('requires a comma between the passport surname and given names and restores t
     expect(screen.getByRole('button', {name: '更新會員資料並報名'})).toBeDisabled();
   }
   fireEvent.change(name, {target: {value: 'EXAMPLE，SAMPLE'}});
-  expect(screen.getByRole('button', {name: '確認報名'})).toBeEnabled();
+  expect(screen.getByRole('button', {name: '本人護照資料正確，確認報名'})).toBeEnabled();
 });
 
 it('writes only the selected country codes with the reviewed self passport and photo versions', async () => {
@@ -1839,7 +1841,7 @@ it('writes only the selected country codes with the reviewed self passport and p
   fireEvent.click(screen.getByLabelText('是'));
   acknowledge();
   prime();
-  fireEvent.click(screen.getByRole('button', {name: '更新會員資料並報名'}));
+  fireEvent.click(screen.getByRole('button', {name: '本人護照資料正確，更新會員資料並報名'}));
   expect(await screen.findByText('報名已送出')).toBeVisible();
   expect(vi.mocked(annualRequest).mock.calls.at(-1)![0]).toMatchObject({
     action: 'annual_authorize', photoVersion,
@@ -1898,12 +1900,17 @@ it.each(['correct', 'revert', 'independent', 'photo-remove'])(
     fireEvent.click(screen.getByLabelText('是'));
     acknowledge();
     prime();
-    fireEvent.click(screen.getByRole('button',{name:mode === 'correct' ? '更新會員資料並報名':'確認報名'}));
+    const label = mode === 'correct' ? '本人護照資料正確，更新會員資料並報名' :
+      mode === 'independent' ? '確認報名' : '本人護照資料正確，確認報名';
+    fireEvent.click(screen.getByRole('button', {name: label}));
     expect(needs).toBeDisabled();
     expect(await screen.findByText('報名已送出')).toBeVisible();
     const request = vi.mocked(annualRequest).mock.calls.at(-1)![0];
     expect(request.action).toBe('annual_authorize');
     expect(request.participants).toMatchObject([{needs:text}]);
+    if (mode === 'independent') expect(JSON.stringify(request)).not.toContain('passportConfirmed');
+    else expect(request.participants).toMatchObject([{passportConfirmed:true}]);
+    expect(JSON.stringify([review.mock.calls, submit.mock.calls])).not.toContain('passportConfirmed');
     if (mode === 'correct') {
       expect(request).toMatchObject({
         photoVersion,
@@ -1962,7 +1969,7 @@ it('does not downgrade a member passport edit to this event if the version chang
   fireEvent.change(await screen.findByDisplayValue('DEMO321'), {target:{value:'EDITED21'}});
   fireEvent.click(screen.getByLabelText('否'));
   acknowledge();
-  fireEvent.click(screen.getByText('更新會員資料並報名'));
+  fireEvent.click(screen.getByText('本人護照資料正確，更新會員資料並報名'));
   expect(await screen.findByRole('alert')).toHaveTextContent('會員資料已變更');
   expect(review).not.toHaveBeenCalled();
   expect(submit).not.toHaveBeenCalled();
