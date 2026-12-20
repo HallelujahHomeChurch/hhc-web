@@ -168,7 +168,11 @@ function PassportValues({value, labels: t, locale}: {value: Required<Passport>; 
 }
 
 export type TicketDraft = {passport?: Passport; useSaved?: boolean; confirmed?: boolean; version?: string};
-export type TicketSave = {submit: () => Promise<boolean | undefined>; ready: boolean};
+export type TicketSave = {
+  submit: () => Promise<boolean | undefined>;
+  ready: boolean;
+  focusConfirmation?: () => boolean;
+};
 type Props = {
   card?: {
     editing: boolean;
@@ -349,6 +353,7 @@ function Ticket({
   const version =
     current && [current.revision, current.agentVersion, current.returnId, current.travelVersion, current.state, current.canConfirmPassport].join('/');
   const stale = !!card?.draft.version && card.draft.version !== version;
+  const confirmation = useRef<HTMLInputElement>(null);
   const correction = card?.draft.passport;
   const needsConfirmation = current?.canConfirmPassport && (correction || (current.state === 'review' && passport));
   useImperativeHandle(card?.saveRef, () => ({
@@ -368,6 +373,16 @@ function Ticket({
         : card?.draft.useSaved
           ? !!current.travelVersion
           : !!passport && current.state === 'review' && !!current.canConfirmPassport),
+    focusConfirmation() {
+      const field = confirmation.current;
+      if (!field || field.checked || hidden || stale || expired) return false;
+      requestAnimationFrame(() => {
+        if (confirmation.current !== field || field.checked || document.hidden) return;
+        field.focus({preventScroll: true});
+        field.scrollIntoView?.({block: 'center'});
+      });
+      return true;
+    },
     submit: () => save(!correction && !card?.draft.useSaved, correction),
   }));
   async function save(confirmExisting = false, manualValue = manual) {
@@ -621,8 +636,9 @@ function Ticket({
                   {correction && <p className="text-sm text-muted">{t.verifyPassport}</p>}
                   {correction && !complete(correction) && <p role="alert">{t.party.incomplete}</p>}
                   {needsConfirmation && canChange && (
-                    <label className="flex min-h-11 items-center gap-2">
+                    <label className="flex min-h-11 items-center gap-2 rounded-lg focus-within:outline-2 focus-within:outline-primary">
                       <Checkbox
+                        ref={confirmation}
                         checked={!!card.draft.confirmed}
                         onChange={(e) => card.change({...card.draft, version, confirmed: e.target.checked})}
                       />
