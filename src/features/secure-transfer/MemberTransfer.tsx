@@ -6,12 +6,15 @@ import {useAccountAuth, useAccountAuthorization, useAccountSignIn, useMemberAcce
 import type {Locale} from '@/i18n/locales';
 import {MemberPanel} from './MemberPanel';
 import {labels, receipts} from './labels';
+import {readSent} from './sent';
 import {transferPost} from './post';
 
 export function MemberTransfer({locale}: {locale:Locale}) {
   const copy = labels[locale];
+  const auth = useAccountAuth();
+  const access = useTransferAccess();
   return <div className="mx-auto max-w-[748px] py-6 md:py-10">
-    <div className="mb-5 flex items-center justify-between gap-4">
+    {auth.status === 'authenticated' && access === 'allowed' && <div className="mb-5 flex items-center justify-between gap-4">
       <div>
         <h1 className="text-2xl font-bold tracking-wide md:text-[32px]">{copy.title}</h1>
         <p className="mt-1 text-sm text-muted md:text-base">{copy.intro}</p>
@@ -22,7 +25,7 @@ export function MemberTransfer({locale}: {locale:Locale}) {
         <path d="M121 29L202 4 144 38Z" fill="#f4b69a"/>
         <path d="M144 38L202 4 154 43 145 57Z" fill="#ac4338"/>
       </svg>
-    </div>
+    </div>}
     <TransferContent locale={locale}/>
   </div>;
 }
@@ -34,7 +37,8 @@ function TransferContent({locale}: {locale:Locale}) {
   const access = useTransferAccess();
   const {getAccessToken} = useAccountAuthorization();
   const signer = process.env.NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK?.trim();
-  const api = useMemo(() => signer ? passwordMemberTransfers(transferPost(getAccessToken), signer) : null, [getAccessToken, signer]);
+  const post = useMemo(() => transferPost(getAccessToken), [getAccessToken]);
+  const api = useMemo(() => signer ? {...passwordMemberTransfers(post, signer),sent:readSent(post)} : null, [post, signer]);
   const copy = receipts[locale];
   if (auth.status === 'anonymous') return <button className="rounded-xl bg-primary-solid p-4 text-primary-foreground" onClick={() => void signIn?.()}>{copy.login}</button>;
   if (auth.status === 'checking') return <p role="status">{copy.checking}</p>;

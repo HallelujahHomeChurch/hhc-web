@@ -78,10 +78,15 @@ it.each(['checking','denied','unavailable','other'])('drops the receipt after pa
 it('distinguishes sign-in and membership errors and resumes without receiver setup', async () => {
   state.auth = 'anonymous';
   const view = render(<MemberTransfer locale="en"/>);
-  expect(screen.getByRole('heading', {level:1})).toHaveTextContent('Secure transfer');
+  expect(screen.queryByRole('heading')).toBeNull();
+  expect(screen.queryByRole('textbox')).toBeNull();
   fireEvent.click(screen.getByText(receipts.en.login));
   expect(state.signIn).toHaveBeenCalledOnce();
   state.auth = 'authenticated';
+  state.access = 'denied';
+  view.rerender(<MemberTransfer locale="en"/>);
+  expect(screen.queryByRole('heading')).toBeNull();
+  expect(screen.queryByRole('textbox')).toBeNull();
   state.access = 'unavailable';
   view.rerender(<MemberTransfer locale="en"/>);
   expect(screen.getByRole('alert')).toHaveTextContent(receipts.en.accessFailed);
@@ -93,4 +98,5 @@ it('distinguishes sign-in and membership errors and resumes without receiver set
   view.rerender(<MemberTransfer locale="en"/>);
   expect(state.api.ready).not.toHaveBeenCalled();
   expect(await screen.findByRole('textbox')).toHaveValue('');
+  expect(screen.getByRole('heading',{level:1})).toHaveTextContent('Encrypted messages');
 });

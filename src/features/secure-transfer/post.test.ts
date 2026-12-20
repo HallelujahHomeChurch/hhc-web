@@ -17,3 +17,15 @@ it('restricts transfer requests to exact routes, without caching, redirects, coo
     headers: {'Content-Type':'application/json', Authorization:'Bearer synthetic'}
   }));
 });
+
+it('opts in only when preparing a new message', async () => {
+  const fetcher = vi.fn(async () => Response.json({}));
+  vi.stubGlobal('fetch', fetcher);
+  const post = transferPost(() => 'synthetic');
+  for (const action of ['prepare','send','status','revoke']) {
+    await post('/api/operations/me/secure-transfer/'+action,{version:2});
+    expect(fetcher).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({
+      body: JSON.stringify(action === 'prepare' ? {version:2,reusable:true} : {version:2})
+    }));
+  }
+});

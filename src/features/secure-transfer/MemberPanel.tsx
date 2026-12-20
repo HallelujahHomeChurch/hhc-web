@@ -3,16 +3,19 @@ import type {passwordMemberTransfers, TransferState} from '@hallelujahhomechurch
 import type {Locale} from '@/i18n/locales';
 import {SendNotStarted} from './post';
 import {TransferComposer} from './TransferComposer';
-import {formatDays, receipts} from './labels';
+import {receipts} from './labels';
+import {SentList,formatRemaining} from './SentList';
+import {sentLabels} from './sentLabels';
+import type {ReadSent} from './sent';
 
-type Api = ReturnType<typeof passwordMemberTransfers>;
+type Api = ReturnType<typeof passwordMemberTransfers> & {sent?:ReadSent};
 type Receipt = {id:string; expiresAt:number; state:TransferState|'unknown'};
 const button = 'rounded-xl border border-line px-5 py-3 font-semibold disabled:opacity-50';
 
 export function MemberPanel({api, binding, locale, checking = false}: {checking?:boolean; api:Api; binding:string; locale:Locale}) {
   const copy = receipts[locale];
   const [receipt, setReceipt] = useState<Receipt>();
-  const [failure, setFailure] = useState<'failed'|'notSent'|'rejected'>();
+  const [failure, setFailure] = useState<'failed'|'notSent'|'rejected'|'sender_limit'|'site_limit'>();
   const [busy, setBusy] = useState(false);
   const current = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => current.current?.abort(), [api]);
@@ -48,7 +51,8 @@ export function MemberPanel({api, binding, locale, checking = false}: {checking?
         && 'status' in error && typeof error.status === 'number'
         && [400,401,403,404,405,409,410,413,415,429].includes(error.status))) {
         setReceipt(undefined);
-        setFailure(error instanceof SendNotStarted ? 'notSent' : 'rejected');
+        const reason = 'reason' in error ? error.reason : undefined;
+        setFailure(reason === 'sender_limit' || reason === 'site_limit' ? reason : error instanceof SendNotStarted ? 'notSent' : 'rejected');
       }
     } finally {
       window.removeEventListener('pagehide', cancel);
@@ -75,31 +79,35 @@ export function MemberPanel({api, binding, locale, checking = false}: {checking?
   }
 
   if (checking) return <p role="status">{copy.checking}</p>;
-  if (receipt) {
-    const pending = receipt.state === 'pending';
-    const active = pending || receipt.state === 'unknown';
-    const elapsed = active && remaining === 0;
-    const message = elapsed ? copy.unknownExpired : copy[receipt.state];
-    return <section className="grid gap-5 rounded-2xl border border-line bg-paper p-6">
-      <p role="status">{busy ? copy.loading : message}</p>
-      {active && remaining > 0 && <time>{formatRemaining(locale, remaining)}</time>}
-      {active && <button disabled={busy} className={button} onClick={() => void check('status')}>{copy.status}</button>}
-      {pending && remaining > 0 && <button disabled={busy} className={button} onClick={() => void check('revoke')}>{copy.revoke}</button>}
-      {(!active || elapsed) && <button disabled={busy} className={button} onClick={retry}>{copy.another}</button>}
-    </section>;
-  }
-  if (failure) return <>
-    <p role="status">{copy[failure]}</p>
-    <button className={button} onClick={retry}>{copy.retry}</button>
+  return <>
+    {content()}
+    {api.sent && <SentList read={api.sent} locale={locale} revoke={api.revoke} onRemoved={retry} revision={receipt?.state === 'pending' ? receipt.id : undefined}/>}
   </>;
-  return <TransferComposer locale={locale} busy={busy} binding={binding} seal={submit}/>;
-}
 
-function formatRemaining(locale:Locale, seconds:number) {
-  const days = Math.floor(seconds/86400);
-  const clock = [Math.floor(seconds/3600)%24, Math.floor(seconds/60)%60, seconds%60]
-    .slice(seconds >= 3600 ? 0 : 1).map(n => String(n).padStart(2,'0')).join(':');
-  return days ? formatDays(locale, days) + ' ' + clock : clock;
+  function content() {
+    if (receipt) {
+      const pending = receipt.state === 'pending';
+      if (api.sent && pending) return <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-paper p-5">
+        <p role="status">{copy.pending}</p>
+        <button className={button} onClick={retry}>{copy.another}</button>
+      </div>;
+      const active = pending || receipt.state === 'unknown';
+      const elapsed = active && remaining === 0;
+      const message = elapsed ? copy.unknownExpired : copy[receipt.state];
+      return <section className="grid gap-5 rounded-2xl border border-line bg-paper p-6">
+        <p role="status">{busy ? copy.loading : message}</p>
+        {active && remaining > 0 && <time>{formatRemaining(locale, remaining)}</time>}
+        {active && <button disabled={busy} className={button} onClick={() => void check('status')}>{copy.status}</button>}
+        {pending && remaining > 0 && <button disabled={busy} className={button} onClick={() => void check('revoke')}>{copy.revoke}</button>}
+        {(!active || elapsed) && <button disabled={busy} className={button} onClick={retry}>{copy.another}</button>}
+      </section>;
+    }
+    if (failure) return <>
+      <p role="status">{failure === 'sender_limit' || failure === 'site_limit' ? sentLabels[locale][failure] : copy[failure]}</p>
+      <button className={button} onClick={retry}>{copy.retry}</button>
+    </>;
+    return <TransferComposer locale={locale} busy={busy} binding={binding} seal={submit}/>;
+  }
 }
 
 function useRemaining(expiry?:number) {

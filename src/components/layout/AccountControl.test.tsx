@@ -129,7 +129,7 @@ describe('AccountControl', () => {
     render(<AccountControlProvider client={client} labels={labels}><AccountControlView locale="en"/><AccessState/></AccountControlProvider>);
     await screen.findByText(/^u1:1:available:/);
     await userEvent.click(screen.getByRole('button', {name: labels.menu}));
-    expect(screen.getByRole('menuitem', {name: 'Secure transfer'})).toHaveAttribute('href', '/en/secure');
+    expect(screen.getByRole('menuitem', {name: 'Encrypted messages'})).toHaveAttribute('href', '/en/secure');
     vi.mocked(client.getSession).mockRejectedValueOnce(new AccountSessionError(503)).mockResolvedValue({...otherAccount, permissions: []});
     await act(async () => { fireEvent(window, new Event('focus')); });
     expect(screen.getByRole('button', {name: labels.retrySession})).toBeVisible();
@@ -138,10 +138,10 @@ describe('AccountControl', () => {
     await screen.findByText(/^u2:0:loading:/);
     await userEvent.click(screen.getByRole('button', {name: labels.menu}));
     expect(screen.getByRole('menu')).toBeVisible();
-    expect(screen.queryByRole('menuitem', {name: 'Secure transfer'})).toBeNull();
+    expect(screen.queryByRole('menuitem', {name: 'Encrypted messages'})).toBeNull();
     await act(async () => nextAccess.resolve(Response.json({...mediaSnapshot, churchMembership: undefined, responsibilities: []})));
     await screen.findByText(/^u2:1:available:/);
-    expect(screen.queryByRole('menuitem', {name: 'Secure transfer'})).toBeNull();
+    expect(screen.queryByRole('menuitem', {name: 'Encrypted messages'})).toBeNull();
     expect(client.issueAccessToken).toHaveBeenCalledTimes(2);
   });
 
