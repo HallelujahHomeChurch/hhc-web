@@ -527,7 +527,7 @@ it('amends the same receipt and never creates a second submission', async () => 
   fireEvent.click(await screen.findByRole('button', {name: getMessages('zh-Hant').registrations.manageShort}));
   fireEvent.click(await screen.findByText('補填'));
   fireEvent.click(await screen.findByRole('button', {name: '使用會員護照 · 請辦公室協助訂票'}));
-  expect(await screen.findByText('已更新原報名')).toBeVisible();
+  await waitFor(() => expect(screen.getByText('已更新原報名')).toBeVisible());
   expect(vi.mocked(annualRequest).mock.calls[2][0]).toEqual({
     action: 'annual_ticket_amend',
     eventId: event.eventId,
@@ -1045,7 +1045,7 @@ it('accepts returned documents from the delegated original entry while contact i
   await chooseCountry('國籍', 'Japan', '日本');
   await chooseCountry('核發國', '美國', '美國');
   fireEvent.click(screen.getByText('儲存變更'));
-  expect(await screen.findByText('已更新原報名')).toBeVisible();
+  await waitFor(() => expect(screen.getByText('已更新原報名')).toBeVisible());
   expect(vi.mocked(annualRequest).mock.calls.find(([b])=>b.action==='annual_ticket_manual')![0]).toMatchObject({
     subjectId,
     entryId,
@@ -1578,7 +1578,7 @@ it('allows the family organizer to revise existing selections without excluding 
   fireEvent.click(screen.getByLabelText(peerB.name));
   fireEvent.click(screen.getByLabelText(peerA.name));
   fireEvent.click(screen.getByText('儲存變更'));
-  expect(await screen.findByText('已更新原報名')).toBeVisible();
+  await waitFor(() => expect(screen.getByText('已更新原報名')).toBeVisible());
   expect(stay).toHaveBeenLastCalledWith(
     {
       eventId: event.eventId,
