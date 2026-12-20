@@ -41,7 +41,7 @@ export async function loadGuest(link: string, signal: AbortSignal): Promise<Gues
 
 // Conditions only reference earlier choices. Omit inactive descendants even
 // if they still have a value in the editable draft.
-export function visiblePages(application: Application, answers: Answers) {
+export function visiblePages(application: Pick<Application, 'form'>, answers: Answers) {
   const visible = new Set<string>();
   return application.form.Pages.map(page => ({
     ...page,
