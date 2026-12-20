@@ -4,12 +4,25 @@ import type {
   RegistrationStayResult,
   createRegistrationWindowsClient,
 } from '@hallelujahhomechurch/operations-client';
-import {self, validId, type Auth} from './annual';
+import {independentFlights, splitFlights, self, validId, type Auth} from './annual';
 import {PersonalStay, stayRequest, familyNotice, type Selection} from './Stay';
 import {annualRequest} from './annualTransport';
 import {PassportFollowUp, type Labels} from './PassportFields';
 
 type Person = NonNullable<RegistrationWindowMember['participants']>[number];
+function officeBooking(member: Person) {
+  return member.choice === 'office' || member.choice === 'pending';
+}
+function ticketLabel(member: Person, t: Labels) {
+  if (officeBooking(member)) return t.assisted;
+  // Older receipts can contain contact even though the client narrows choice for new submissions.
+  const choice: string = member.choice;
+  if (choice === 'contact') return t.legacyContact;
+  if (member.ticketChange === 'independent') return t.party.noTicket;
+  const id = 'flightOptionId' in member ? member.flightOptionId : undefined;
+  const key = splitFlights.find((key) => independentFlights[key] === id);
+  return key ? t[key] : t.independent;
+}
 export type ParticipantNames = {scope: string; bySubject: Map<string, string>};
 export function nameScope(entryId: string, members: Person[], resume: number) {
   return JSON.stringify([entryId, resume, members.map((p) => [p.subjectId, p.agentVersion, p.state])]);
@@ -64,7 +77,7 @@ export function AnnualPeople(props: Props) {
   const waiting = members.filter(
     (p) =>
       p.state === 'active' &&
-      p.choice !== 'independent' &&
+      officeBooking(p) &&
       p.ticketChange !== 'pending' &&
       ['missing', 'returned'].includes(ticketStates[p.subjectId]),
   ).length;
@@ -320,7 +333,7 @@ function RecordPerson({
       </h3>
       <p className="text-sm">
         {t.party.first} · {member.firstTime ? t.party.yes : t.party.no}　
-        {member.choice === 'independent' ? t.party.noTicket : t.assisted}
+        {ticketLabel(member, t)}
       </p>
       {member.stay && (
         <div className="text-sm">
@@ -413,7 +426,7 @@ function RecordPerson({
         ))}
       {active &&
         !hasPending &&
-        member.choice !== 'independent' &&
+        officeBooking(member) &&
         member.ticketChange !== 'pending' &&
         (delegated ||
           (row.ticketFollowUp && person.kind === 'self') ||
@@ -436,7 +449,7 @@ function RecordPerson({
               {t.party.correct}
             </button>
           )}
-          {canCancel && member.choice !== 'independent' && !member.ticketChange && (
+          {canCancel && officeBooking(member) && !member.ticketChange && (
             <button className={button} onClick={() => setConfirm('independent')}>
               {t.party.toIndependent} · {person.name}
             </button>
