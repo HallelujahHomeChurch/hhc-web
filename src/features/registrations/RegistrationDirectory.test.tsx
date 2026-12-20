@@ -366,7 +366,14 @@ const source = {
   basicVersion: crypto.randomUUID(),
   additionalVersion: crypto.randomUUID(),
 };
+function fillEmergency() {
+  screen.queryAllByLabelText('聯絡人姓名').forEach((input, i) =>
+    fireEvent.change(input, {target: {value: '合成聯絡人' + i}}));
+  screen.queryAllByLabelText('聯絡人電話').forEach((input, i) =>
+    fireEvent.change(input, {target: {value: '0912 345 67' + i}}));
+}
 function acknowledge() {
+  fillEmergency();
   const consent = screen.getByRole('checkbox', {name: /我已閱讀並同意/});
   expect(consent).toBeRequired();
   expect(consent).not.toBeChecked();
@@ -421,11 +428,13 @@ it.each([[overseasLabel, overseasId], [specialLabel, specialId]])(
     const request = vi.mocked(annualRequest).mock.calls.at(-1)![0];
     expect(request).toMatchObject({
       action: 'annual_authorize',
-      participants: [{choice: 'independent', delegateToOffice: false, needs}],
+      participants: [{choice: 'independent', delegateToOffice: false, needs,
+        emergencyContact: {name: '合成聯絡人0', phone: '+886912345670'}}],
     });
     expect(JSON.stringify(request)).not.toMatch(/passport|travelVersion|photoVersion|imageBase64/i);
     for (const call of [review, submit]) {
       expect(call).toHaveBeenCalledOnce();
+      expect(JSON.stringify(call.mock.calls[0][0])).not.toMatch(/emergency|合成聯絡人|912345670/);
       expect(call.mock.calls[0][0].application.people).toEqual([[
         {question: first, values: [yes]}, {question: flight, values: [option]},
       ]]);
@@ -1152,10 +1161,12 @@ it.each([false, true])('appends a dependent on the original entry after a lost r
     expect(screen.getByText(/自行購票或有特殊情況$/)).toBeVisible();
   }
   expect(auth.dataUseConsent).toBe(true);
+  expect((auth.participants as object[])[0]).not.toHaveProperty('emergencyContact');
   expect(auth.participants).toMatchObject([
     {useCurrentProfile: true, choice: 'independent'},
     {
       subjectId: guest,
+      emergencyContact: {name: '合成聯絡人0', phone: '+886912345670'},
       useApplicantContact: false,
       guest: {birthDate: '2015-01-12', mobile: '+886900000001', email: 'child@example.invalid'},
     },
@@ -2216,6 +2227,7 @@ it('focuses missing birthday and gender before the guest and clears both hints a
   fireEvent.click(await screen.findByText('報名'));
   fireEvent.click(await screen.findByLabelText('是'));
   fireEvent.click(screen.getByRole('button', {name: /新增家屬/}));
+  fillEmergency();
   const progress = () => screen.getByRole('navigation', {name: '報名人資料'}).querySelector('button');
   expect(progress()).toHaveTextContent('尚未填寫');
   fireEvent.click(screen.getByRole('button', {name: /請先填寫.*生日/}));
@@ -2250,6 +2262,7 @@ it('reports the first incomplete applicant field and focuses it even with a gues
   fireEvent.click(await screen.findByText('報名'));
   fireEvent.click(await screen.findByLabelText('是'));
   fireEvent.click(screen.getByRole('button', {name: /新增家屬/}));
+  fillEmergency();
   const progress = () => screen.getByRole('navigation', {name: '報名人資料'}).querySelector('button');
   expect(progress()).toHaveTextContent('已完成');
   for (const [label, missing] of [
@@ -2508,6 +2521,78 @@ it('does not restore disabled guests or saved children from the legacy picker',a
   expect(screen.queryByText(/新增家屬|合成孩子/)).toBeNull();
 });
 
+it('requires a valid emergency contact before each participant’s first attendance question', async () => {
+  start();
+  fireEvent.click(await screen.findByText('報名'));
+  const name = await screen.findByLabelText('聯絡人姓名');
+  expect(name).toBeRequired();
+  const phone = screen.getByLabelText('聯絡人電話');
+  expect(phone).toBeRequired();
+  expect(phone.compareDocumentPosition(screen.getByLabelText('是')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.change(name, {target: {value: '   '}});
+  fireEvent.change(phone, {target: {value: '123'}});
+  fireEvent.click(screen.getByRole('button', {name: /請先填寫.*緊急聯絡人/}));
+  expect(name).toHaveFocus();
+  fireEvent.change(name, {target: {value: '合成'}});
+  fireEvent.click(screen.getByRole('button', {name: /請先填寫.*緊急聯絡人/}));
+  expect(phone).toHaveFocus();
+  for (const value of ['+60', '+886', '+123456', '+1234567890123456']) {
+    fireEvent.change(phone, {target: {value}});
+    expect(phone).toBeInvalid();
+  }
+  fireEvent.change(phone, {target: {value: '+1234567'}});
+  expect(phone).toBeValid();
+  fireEvent.change(phone, {target: {value: '+60 1234 5678'}});
+  expect(screen.getByRole('button', {name: /請先填寫.*是否首次/})).toBeVisible();
+});
+
+it('counts each missing person once, fills a collapsed row and shows the authorized contact on expansion', async () => {
+  const entryId = crypto.randomUUID();
+  const guest = crypto.randomUUID();
+  const participants = [id, guest].map((subjectId, i) => ({
+    subjectId, position: i + 1, state: 'active', choice: i ? 'office' : 'independent', revision: crypto.randomUUID(),
+  }));
+  const receipt = {entryId, mode: 'live', state: 'confirmed', entryVersion: crypto.randomUUID()};
+  api.query.mockResolvedValue({rows: [{...event, mode: 'live', phase: 'open', receipt, participants,
+    dependentTicketSubjects: [guest]}]});
+  api.client.mockReturnValue({me: {query: api.query}});
+  api.group.mockResolvedValue({joined: false});
+  const version = crypto.randomUUID();
+  const updates: Record<string, unknown>[] = [];
+  vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId: id};
+    if (body.action === 'annual_people') return {people: [
+      {subjectId: id, name: '本人', kind: 'self', canEditEmergency: true},
+      {subjectId: guest, name: '小安', kind: 'child', canEditEmergency: true,
+        ...(updates.length && {emergencyContact: updates.at(-1)?.emergencyContact, emergencyVersion: version})},
+    ]};
+    if (body.action === 'annual_ticket_status') return {entryId, revision: participants[1].revision,
+      state: 'missing', agentVersion: crypto.randomUUID(), until: '2099-01-01'};
+    if (body.action !== 'annual_emergency_update') throw Error();
+    updates.push(body);
+    return {saved: true};
+  });
+  render(directory());
+  fireEvent.click(await screen.findByRole('button', {name: getMessages('zh-Hant').registrations.manageShort}));
+  fireEvent.click(await screen.findByRole('button', {name: '補填 · 小安 · 緊急聯絡人'}));
+  expect(screen.getByText(/2 人待補資料/)).toBeVisible();
+  fillEmergency();
+  fireEvent.click(screen.getByText('儲存'));
+  await waitFor(() => expect(screen.queryByLabelText('聯絡人姓名')).toBeNull());
+  expect(updates).toMatchObject([{subjectId: id, participantId: guest, entryId,
+    emergencyContact: {name: '合成聯絡人0', phone: '+886912345670'}}]);
+  expect(updates[0].emergencyVersion).toBeUndefined();
+  fireEvent.click(screen.getByRole('button', {name: '小安'}));
+  expect(await screen.findByText('合成聯絡人0 · +886912345670')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', {name: '編輯 · 小安'}));
+  fireEvent.click(screen.getByRole('button', {name: '更正 · 小安 · 緊急聯絡人'}));
+  const phone = screen.getByLabelText('聯絡人電話');
+  expect(phone).toHaveValue('+886912345670');
+  fireEvent.change(phone, {target: {value: '02-2345-6789'}});
+  fireEvent.click(screen.getByText('儲存'));
+  await waitFor(() => expect(updates[1]).toMatchObject({emergencyVersion: version,
+    emergencyContact: {phone: '+886223456789'}}));
+});
 it.each([true,false])('requires a separate spouse mandate regardless of reminder %s', async (remindMembership)=>{
   const guestPolicy={revision:crypto.randomUUID(),types:[
     {typeId:'spouse',rule:'adultOnly',labels:{'zh-Hant':'配偶'},enabled:true,sortOrder:0,maxPerEntry:1,remindMembership},

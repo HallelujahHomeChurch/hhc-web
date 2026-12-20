@@ -6,6 +6,7 @@
     "missingAnswer": "미입력",
     "needsHint": "예를 들어 식사나 이동 지원 요청",
     "passportPrefilled": "회원 정보에서 여권 정보를 불러왔습니다. 신청 시 변경 사항은 회원 정보에도 반영됩니다.",
+    "emergency": {"title": "비상 연락처", "name": "연락처 이름", "phone": "연락처 전화번호", "notice": "두 항목 모두 필수이며 이번 연차 대회 비상시에만 사용합니다. 회원 정보에는 반영되지 않습니다.", "hint": "대만은 지역 번호를 포함하세요. 해외는 +와 국가 번호를 포함한 전화번호(7~15자리)를 입력하세요.", "waiting": " 입력 필요", "save": "저장"},
     "personComplete": "완료",
     "completeFirst": "입력해 주세요",
     "party": {

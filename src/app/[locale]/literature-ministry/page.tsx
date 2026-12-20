@@ -70,7 +70,7 @@ export default async function LiteratureMinistryPage({params}: LiteratureMinistr
     <>
       <SiteHeaderServer locale={locale} pathname={`/${locale}/literature-ministry`} />
       <main data-weekly-landing>
-        <AboutHero compact imageUrl={layout.bannerImageUrl} locale={locale} title={messages.literatureMinistry.heroTitle} subtitle={messages.literatureMinistry.heroSubtitle} />
+        <AboutHero imageUrl={layout.bannerImageUrl} locale={locale} title={messages.literatureMinistry.heroTitle} subtitle={messages.literatureMinistry.heroSubtitle} />
         <div className="bg-[image:var(--hhc-page-gradient)] pt-2.5 pb-14 sm:pt-4 md:pt-6">
           <BulletinAccessGate embedded messages={messages.weeklyReader} loadingFallback={<WeeklyLandingSkeleton label={messages.literatureMinistry.loading}/>}><Suspense fallback={<WeeklyLandingSkeleton label={messages.literatureMinistry.loading}/>}>
             <WeeklyArchive locale={locale} messages={messages.literatureMinistry} />
