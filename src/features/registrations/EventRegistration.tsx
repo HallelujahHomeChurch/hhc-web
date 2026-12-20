@@ -63,6 +63,24 @@ export function EventRegistration({
   const split = 'splitAuthority' in row && row.splitAuthority === true;
   const participants = row.participants;
   const saved = row.receipt ?? receipt;
+  const compact = !append && (!!row.delegations?.length ||
+    (!!saved && (row.form?.ID === annualForm || !!participants?.length)));
+  const facts = row.layout.filter((b) => b.Kind === 'schedule' || b.Kind === 'location');
+  const notes = row.layout.filter((b) => b.Kind === 'paragraph');
+  const eventFacts = facts.map(({Kind, Text}, i) => {
+    const Icon = Kind === 'schedule' ? CalendarDays : MapPin;
+    return (
+      <p key={i} className="flex items-start gap-2 whitespace-pre-wrap text-muted">
+        <Icon className="mt-1 shrink-0" size={17} aria-hidden="true" />
+        {Text}
+      </p>
+    );
+  });
+  // A successful append can arrive before the refreshed member projection.
+  const [added, setAdded] = useState<string>();
+  if (added && (receipt?.entryId !== saved?.entryId || participants?.some((p) => p.subjectId === added))) {
+    setAdded(undefined);
+  }
   const [cancelVersion, confirmCancellation] = useState<string>();
   const scope = saved && nameScope(saved.entryId, participants ?? [], resume);
   const bySubject = people?.scope === scope ? people?.bySubject : undefined;
@@ -158,29 +176,18 @@ export function EventRegistration({
         <ArrowLeft size={18} aria-hidden="true" />
         {append ? t.party.back + ' · ' + t.manage : backLabel}
       </button>
-      <header className="space-y-1.5 text-sm sm:space-y-3 sm:text-base">
+      <header className={compact ? 'text-sm sm:text-base' : 'space-y-1.5 text-sm sm:space-y-3 sm:text-base'}>
         <h1 ref={title} tabIndex={-1} className="text-2xl font-bold text-ink sm:text-3xl">{row.title}</h1>
-        {row.layout
-          .filter((b) => b.Kind === 'schedule' || b.Kind === 'location')
-          .map(({Kind, Text}, i) => {
-            const Icon = Kind === 'schedule' ? CalendarDays : MapPin;
-            return (
-              <p key={i} className="flex items-start gap-2 text-muted">
-                <Icon className="mt-1 shrink-0" size={17} aria-hidden="true" />
-                {Text}
-              </p>
-            );
-          })}
-        {row.layout.some((b) => b.Kind === 'paragraph') && (
+        {!compact && eventFacts}
+        {(notes.length > 0 || (compact && facts.length > 0)) && (
           <details>
-            <summary className="cursor-pointer py-2 font-semibold text-primary">{t.eventDetails}</summary>
-            {row.layout
-              .filter((b) => b.Kind === 'paragraph')
-              .map((b, i) => (
-                <p key={i} className="whitespace-pre-wrap py-1">
-                  {b.Text}
-                </p>
-              ))}
+            <summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">{t.eventDetails}</summary>
+            {compact && eventFacts}
+            {notes.map((b, i) => (
+              <p key={i} className="whitespace-pre-wrap py-1">
+                {b.Text}
+              </p>
+            ))}
           </details>
         )}
       </header>
@@ -199,7 +206,7 @@ export function EventRegistration({
           delegated
         />
       ))}
-      {saved && !append ? (
+      {saved && !append && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-x-4 border-y border-line py-2">
             <div role="status" className="flex flex-wrap items-center gap-x-3">
@@ -210,7 +217,7 @@ export function EventRegistration({
               {t.mine}
             </button>}
           </div>
-          {saved.mode === 'live' && !!participants?.length && (
+          {!added && saved.mode === 'live' && !!participants?.length && (
             <>
               <AnnualPeople
                 locale={locale}
@@ -228,10 +235,20 @@ export function EventRegistration({
                 canCancelAll={!!cancellation && saved.state === "confirmed" && !failed}
                 onAppend={canApply(row) && row.form?.ID === annualForm && !stayPending &&
                   (saved.state === 'confirmed' || saved.state === 'pending')
-                  ? () => { confirmCancellation(undefined); setAppend(true); } : undefined}
+                  ? () => { confirmCancellation(undefined); setNames(undefined); setAppend(true); } : undefined}
               />
             </>
           )}
+        </section>
+      )}
+      {/* Query in parallel, revealing the actions once all member rows settle. */}
+      {added ? (
+        <p role="status">
+          {t.loading}{' '}
+          <button className="min-h-11 underline" onClick={refresh}>{t.retry}</button>
+        </p>
+      ) : saved && !append ? (
+        <div hidden={!!participants?.length && !bySubject} className="space-y-4">
           {saved.mode === 'live' &&
             (saved.state === 'confirmed' || saved.state === 'pending') &&
             row.stayEnabled &&
@@ -344,7 +361,7 @@ export function EventRegistration({
                 )}
               </>
             ))}
-        </section>
+        </div>
       ) : canApply(row) && row.form?.ID === annualForm ? (
         <AnnualRegistration
           key={row.mode + (append ? saved?.entryId : '')}
@@ -355,8 +372,9 @@ export function EventRegistration({
           auth={auth}
           api={api}
           labels={t}
-          done={(value) => {
+          done={(value, subjectId) => {
             setReceipt(value);
+            setAdded(subjectId);
             setAppend(false);
             refresh();
           }}
