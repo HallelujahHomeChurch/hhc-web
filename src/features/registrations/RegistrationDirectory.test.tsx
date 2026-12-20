@@ -218,6 +218,64 @@ it('shows the last accepted second in Taipei for an exclusive midnight cutoff', 
   expect(await screen.findByText(/23:59:59/)).toHaveTextContent(/2026.*12.*31.*23:59:59/);
 });
 
+it('keeps every schedule and location in management details even without a paragraph', async () => {
+  const layout = [
+    {Kind: 'schedule', Text: '4/3–4/8'},
+    {Kind: 'location', Text: '吉隆坡及機場集合說明'},
+    {Kind: 'location', Text: '第二集合點'},
+  ];
+  const receipt = {entryId: crypto.randomUUID(), mode: 'live', state: 'confirmed'};
+  api.query.mockResolvedValue({rows: [{...event, layout, receipt}]});
+  api.group.mockResolvedValue({joined: false});
+  render(directory());
+  fireEvent.click(await screen.findByText('管理我的報名'));
+  const summary = screen.getByText('活動詳情');
+  for (const block of layout) expect(screen.getByText(block.Text)).not.toBeVisible();
+  fireEvent.click(summary);
+  for (const block of layout) expect(screen.getByText(block.Text)).toBeVisible();
+  fireEvent.click(summary);
+  expect(screen.getByText('已核准')).toBeVisible();
+});
+
+it('waits for current names before showing stay and cancellation on entry, return and resume', async () => {
+  const {stay} = participantFixture(['active'], {waiting: true});
+  let names = Promise.withResolvers<void>();
+  vi.mocked(annualRequest).mockImplementation(async (body) => {
+    if (body.action === 'annual_self') return {subjectId: id};
+    if (body.action === 'annual_review') return {...source, guestEnabled: true, dependents: []};
+    if (body.action !== 'annual_people') throw Error();
+    await names.promise;
+    return {people: [{subjectId: id, kind: 'self', name: '合成會員'}]};
+  });
+  const check = async (round: number) => {
+    await waitFor(() => expect(stay).toHaveBeenCalledTimes(round));
+    expect(screen.getByText('申請取消報名')).not.toBeVisible();
+    expect(screen.getByText('申請取消報名')).toBeDisabled();
+    expect(await screen.findByText(/住宿安排/)).not.toBeVisible();
+    expect(screen.getByRole('status', {name: '報名成員'})).toBeVisible();
+    await act(async () => names.resolve());
+    expect(screen.getByText(/住宿安排/)).toBeVisible();
+    expect(screen.getByText('申請取消報名')).toBeEnabled();
+    names = Promise.withResolvers<void>();
+  };
+  fireEvent.click(await screen.findByText('管理我的報名'));
+  await check(1);
+  fireEvent.click(screen.getByText('＋ 新增家人'));
+  fireEvent.click(await screen.findByText('返回 · 管理我的報名'));
+  await check(2);
+  const hidden = vi.spyOn(document, 'hidden', 'get');
+  try {
+    hidden.mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    await check(3);
+  } finally {
+    hidden.mockRestore();
+  }
+  expect(api.cancel).not.toHaveBeenCalled();
+});
+
 it('renders compact rows, leaving paragraphs for the event page', async () => {
   const layout = [
     {Kind: 'schedule', Text: '4/3–4/8'},
@@ -1018,8 +1076,13 @@ it.each([false, true])('appends a dependent on the original entry after a lost r
   const guestVersion = crypto.randomUUID();
   const record = {...event, form: split ? splitForm : event.form, mode: 'live', phase: 'open', annualConsent: true, receipt};
   const review = vi.fn(async (body) => ({operationId: body.operationId, state: 'pending', mode: 'live'}));
+  const refreshed = Promise.withResolvers<void>();
   const submit = vi.fn(async () => {
-    api.query.mockResolvedValue({rows: [{...record, participants: [applicant, child]}]});
+    const next = {rows: [{...record, participants: [applicant, child]}]};
+    api.query.mockResolvedValueOnce(next).mockImplementation(async () => {
+      await refreshed.promise;
+      return next;
+    });
     throw Error('lost response');
   });
   api.client.mockReturnValue({me: {query: api.query, review, submit}});
@@ -1065,6 +1128,10 @@ it.each([false, true])('appends a dependent on the original entry after a lost r
   if (split) fireEvent.click(screen.getByLabelText(specialLabel));
   acknowledge();
   fireEvent.click(screen.getByRole('button', {name: '新增家人'}));
+  await screen.findByRole('button', {name: '重新整理'});
+  expect(screen.queryByText(/合成本人/)).toBeNull();
+  expect(screen.queryByText('＋ 新增家人')).toBeNull();
+  await act(async () => refreshed.resolve());
   expect(await screen.findByText(/合成追加/)).toBeVisible();
   expect(submit).toHaveBeenCalledOnce();
   expect(review.mock.calls[0][0]).toMatchObject({entryId, subjects: [id, guest]});
@@ -2256,9 +2323,11 @@ it.each(['ready', 'review', 'missing', 'returned', 'closed', 'error'])(
     api.query.mockResolvedValue({rows: [{...event, mode: 'live', phase: 'open', receipt, ticketFollowUp: true, participants: [participant]}]});
     api.client.mockReturnValue({me: {query: api.query}});
     api.group.mockResolvedValue({joined: false});
+    const ticket = Promise.withResolvers<void>();
     vi.mocked(annualRequest).mockImplementation(async (body) => {
       if (body.action === 'annual_self') return {subjectId: id};
       if (body.action === 'annual_people') return {people: [{subjectId: id, kind: 'self', name: '合成會員'}]};
+      await ticket.promise;
       if (state === 'error') throw Error();
       return {entryId, revision: crypto.randomUUID(), state: state === 'closed' ? 'missing' : state,
         ...(state === 'returned' ? {returnId: crypto.randomUUID()} : {}),
@@ -2266,6 +2335,10 @@ it.each(['ready', 'review', 'missing', 'returned', 'closed', 'error'])(
     });
     render(directory());
     fireEvent.click(await screen.findByText('管理我的報名'));
+    const name = await screen.findByText('合成會員', {selector: 'h3'});
+    expect(name).not.toBeVisible();
+    expect(screen.getByText('申請取消報名')).not.toBeVisible();
+    await act(async () => ticket.resolve());
     if (state === 'missing' || state === 'returned') {
       expect(await screen.findByText(/^補件期限/)).toBeVisible();
       expect(screen.getByText('確認護照姓名及效期並委託訂票')).toBeDisabled();
