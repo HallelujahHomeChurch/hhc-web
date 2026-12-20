@@ -319,3 +319,15 @@ it('keeps self confirmation bound to the current encrypted annual ticket exchang
   await expect(call(body)).resolves.toMatchObject({revision, state: 'ready'});
   expect(JSON.stringify(requests)).not.toContain(revision);
 });
+
+it('keeps emergency contact corrections inside the encrypted annual request', async () => {
+  const emergencyContact = {name: 'Synthetic', phone: '+886900000000'};
+  const body = {action: 'annual_emergency_update', subjectId: subject, eventId: crypto.randomUUID(),
+    entryId: crypto.randomUUID(), participantId: crypto.randomUUID(), emergencyContact};
+  const {call, requests} = setup('', undefined, payload => {
+    expect(payload).toMatchObject(body);
+    return {payload: {saved: true}};
+  });
+  await expect(call(body)).resolves.toEqual({saved: true});
+  expect(JSON.stringify(requests)).not.toMatch(/Synthetic|886900000000/);
+});
