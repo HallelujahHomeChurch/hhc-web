@@ -696,3 +696,11 @@ html:has(.site-top-chrome) {
 .site-footer .footer-control-row { flex-wrap: wrap; }
 .site-footer .footer-legal a { display: inline-flex; min-height: 44px; min-width: 44px; align-items: center; justify-content: center; }
 .site-footer .footer-legal { flex-wrap: wrap; }
+
+/* Management actions use the stronger brand shade for small text on light surfaces. */
+[data-registration-management] {
+  --color-primary: var(--hhc-primary-solid);
+}
+[data-theme="dark"] [data-registration-management] {
+  --color-primary: var(--hhc-primary-hover);
+}
