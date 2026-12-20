@@ -24,10 +24,11 @@ describe.each([
   ['ja','src/assets/fonts/klee-one/KleeOne-HHC-Banners.woff2','font-klee-one-banner'],
   ['ko','src/assets/fonts/hhc-pen-hangul/HHC-Pen-Hangul-Banners.woff2','font-hhc-pen-hangul-banner']
 ] as const)('%s page banners', (locale,fontPath,className)=>{
-  it('includes every member-video and management banner character in its locale subset',()=>{
+  it('includes every section and member-video banner character in its locale subset',()=>{
     const messages=getMessages(locale).memberVideos;
-    const management=getMessages(locale).organizations;
-    const characters=messages.heroTitle+messages.heroSubtitle+management.heroTitle+management.heroSubtitle;
+    const {organizations, about, literatureMinistry, news}=getMessages(locale);
+    const characters=[messages, organizations, about, literatureMinistry]
+      .map(section => section.heroTitle + section.heroSubtitle).join('') + news.title + news.heroSubtitle;
     const missing=JSON.parse(execFileSync('python3',['-c',
       'import json,sys; from fontTools.ttLib import TTFont; cmap=TTFont(sys.argv[1]).getBestCmap(); print(json.dumps(sorted({c for c in sys.argv[2] if not c.isspace() and ord(c) not in cmap})))',
       fontPath,characters],{encoding:'utf8'})) as string[];
@@ -57,19 +58,35 @@ describe.each([
     expect(screen.getByRole('heading', {name: 'Title'})).toHaveClass(expectedClass);
     expect(screen.getByText('Subtitle')).toHaveClass(expectedClass);
   });
+});
 
+describe('AboutHero responsive sizing', () => {
+  const css = readFileSync('src/components/about/AboutHero.module.css', 'utf8');
+  it.each([
+    [180, '3rem', '1.5rem'],
+    [260, '4rem', '1.75rem'],
+    [320, '5rem', '2rem']
+  ] as const)('allows the %ipx section banner to grow with text', (height, title, subtitle) => {
+    const rules = css.split('@media').find(block => block.includes(`min-height: ${height}px`));
+    expect(rules).toContain(`font-size: ${title};`);
+    expect(rules).toContain(`font-size: ${subtitle};`);
+    expect(rules).not.toMatch(/white-space:\s*nowrap|(?:^|\s)height:/);
+  });
+});
+
+describe('HomeHero sizing', () => {
   it.each([
     ['ja', 'text-[clamp(44px,5.8vw,76px)]', 'tracking-[0.03em]', 'max-[620px]:text-[clamp(34px,10vw,46px)]', 'text-[clamp(24px,3.5vw,36px)]', 'max-[620px]:text-[clamp(21px,7vw,29px)]'],
     ['ko', 'text-[clamp(46px,6vw,80px)]', 'tracking-[0.01em]', 'max-[620px]:text-[clamp(34px,10vw,46px)]', 'text-[clamp(24px,3.5vw,36px)]', 'max-[620px]:text-[clamp(21px,7vw,29px)]']
   ] as const)('uses locale-tuned banner sizing for %s', (locale, desktopSize, tracking, mobileSize, subtitleSize, subtitleMobileSize) => {
-    render(<Hero locale={locale} title="Title" subtitle="Subtitle" />);
+    render(<HomeHero locale={locale} title="Title" subtitle="Subtitle" />);
 
     expect(screen.getByRole('heading', {name: 'Title'})).toHaveClass(desktopSize, tracking, mobileSize);
     expect(screen.getByText('Subtitle')).toHaveClass(subtitleSize, subtitleMobileSize, tracking);
   });
 
   it('uses the larger Traditional Chinese and English banner scale', () => {
-    render(<Hero locale="en" title="Title" subtitle="Subtitle" />);
+    render(<HomeHero locale="en" title="Title" subtitle="Subtitle" />);
 
     expect(screen.getByRole('heading', {name: 'Title'})).toHaveClass('text-[clamp(58px,8.5vw,104px)]');
     expect(screen.getByText('Subtitle')).toHaveClass('text-[clamp(26px,3.5vw,40px)]', 'max-[620px]:text-[clamp(22px,7vw,30px)]');

@@ -1,27 +1,48 @@
-.compact,
-.compact > div:last-child {
-  min-height: 0;
-}
-
-.compact > div:last-child {
-  padding-block: clamp(16px, 5vw, 64px);
-}
-
-.compact > div:last-child > div {
-  padding-top: 0;
+.hero {
+  min-height: 180px;
+  padding-block: 24px;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
-.compact h1 {
-  white-space: normal;
-  font-size: clamp(2rem, 4.8vw, 4rem);
+.hero h1 {
+  font-size: 3rem;
   line-height: 1.18;
-  letter-spacing: .02em;
+  letter-spacing: .03em;
 }
 
-.compact p {
-  margin-top: 4px;
-  font-size: clamp(1rem, 2vw, 1.625rem);
-  line-height: 1.45;
-  text-wrap: pretty;
+.hero p {
+  margin-top: .75rem;
+  font-size: 1.5rem;
+  line-height: 1.4;
+  letter-spacing: .03em;
+}
+
+@media (width > 620px) {
+  .hero {
+    min-height: 260px;
+  }
+
+  .hero h1 {
+    font-size: 4rem;
+  }
+
+  .hero p {
+    margin-top: 1rem;
+    font-size: 1.75rem;
+  }
+}
+
+@media (width >= 1024px) {
+  .hero {
+    min-height: 320px;
+  }
+
+  .hero h1 {
+    font-size: 5rem;
+  }
+
+  .hero p {
+    font-size: 2rem;
+  }
 }
