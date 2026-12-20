@@ -1250,6 +1250,7 @@ it.each(['assigned', 'issued'])(
     render(directory());
     fireEvent.click(await screen.findByText('管理'));
     expect(await screen.findByText(bookingState === 'issued' ? '已出票' : '已交辦訂票')).toBeVisible();
+    fireEvent.click(await screen.findByRole('button',{name:'編輯 · 合成會員'}));
     fireEvent.click(screen.getByRole('button',{name:'更正 · 合成會員 · 機票安排'}));
     expect(screen.getByLabelText('請辦公室協助訂票')).toBeChecked();
     expect(screen.getByText('確認送出變更')).toBeDisabled();
@@ -1554,6 +1555,7 @@ it.each(['inherited', 'locked'] as const)(
 it('allows the family organizer to revise existing selections without excluding a dependent child', async () => {
   const {stay, entryId, revision, participants} = stayEntry('owner');
   fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByRole('button',{name:'編輯 · 合成0'}));
   fireEvent.click(await screen.findByRole('button', {name: '更正 · 合成0 · 共同住宿安排'}));
   expect(await screen.findByLabelText(peerA.name)).toBeChecked();
   expect(screen.getByLabelText(peerB.name)).not.toBeChecked();
@@ -1582,6 +1584,7 @@ it('changes one caregiver and displays pending status only for that caregiver an
   const {person, entryId, participants} = stayEntry('personal');
   fireEvent.click(await screen.findByText('管理'));
   fireEvent.click(await screen.findByRole('button', {name:'合成0'}));
+  fireEvent.click(await screen.findByRole('button',{name:'編輯 · 合成0'}));
   fireEvent.click(await screen.findByRole('button', {name: '更正 · 合成0 · 個人住宿'}));
   expect(screen.queryByRole('button', {name: '更正 · 合成1 · 個人住宿'})).toBeNull();
   expect(screen.getByText('送出住宿申請 · 合成0')).toBeDisabled();
@@ -1589,6 +1592,7 @@ it('changes one caregiver and displays pending status only for that caregiver an
   fireEvent.click(screen.getByText('送出住宿申請 · 合成0'));
   expect(await screen.findAllByText(/住宿變更待審/)).toHaveLength(2);
   fireEvent.click(await screen.findByRole('button', {name:'合成2'}));
+  fireEvent.click(await screen.findByRole('button',{name:'編輯 · 合成2'}));
   expect(screen.getByRole('button', {name: '更正 · 合成2 · 個人住宿'})).toBeVisible();
   expect(screen.queryByRole('button', {name: '更正 · 合成0 · 共同住宿安排'})).toBeNull();
   expect(person).toHaveBeenCalledWith(
@@ -2296,6 +2300,7 @@ it.each(['later', 'create', 'join'])('registers only the chosen roommate intent 
 it('explains which roommates keep a separate arrangement without claiming to move them', async () => {
   stayEntry('personal');
   fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByRole('button',{name:'編輯 · 合成0'}));
   fireEvent.click(await screen.findByRole('button', {name: '更正 · 合成0 · 共同住宿安排'}));
   expect(await screen.findByText(/已另行安排住宿的成員/)).toBeVisible();
   expect(screen.queryByText(/^一併調整/)).toBeNull();
@@ -2379,6 +2384,7 @@ it.each([overseasId, specialId])('requires a fresh delegation when switching %s 
     body.action === 'annual_self' ? {subjectId: id} : {people: [{subjectId: id, kind: 'self', name: '合成會員'}]});
   render(directory());
   fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByRole('button',{name:'編輯 · 合成會員'}));
   fireEvent.click(await screen.findByRole('button',{name:'更正 · 合成會員 · 機票安排'}));
   expect(screen.getByLabelText(flightOptionId === overseasId ? overseasLabel : specialLabel)).toBeChecked();
   expect(screen.getAllByRole('radio')).toHaveLength(3);
@@ -2397,6 +2403,7 @@ it('opens a family summary and returns focus without a write', async () => {
   const toggle = await screen.findByRole('button', {name:'合成1'});
   expect(toggle).toHaveAttribute('aria-expanded','false');
   fireEvent.click(toggle);
+  fireEvent.click(await screen.findByRole('button',{name:'編輯 · 合成1'}));
   const edit = screen.getByRole('button',{name:'更正 · 合成1 · 首次參加'});
   fireEvent.click(edit);
   expect(screen.getByText('確認更正')).toBeVisible();
@@ -2463,6 +2470,7 @@ it.each(['active','cancel_pending'])('keeps caregiver with a child in %s and dis
   expect(screen.getByText(/照顧者無法單獨取消.*頁尾/)).toBeVisible();
   fireEvent.click(screen.getByText('申請取消整筆報名'));
   expect(screen.getAllByText(/照顧者無法單獨取消/)).toHaveLength(2);
+  fireEvent.click(await screen.findByRole('button',{name:'編輯 · 合成0'}));
   fireEvent.click(screen.getByRole('button',{name:'更正 · 合成0 · 首次參加'}));
   expect(screen.queryByText('確認申請取消整筆報名')).toBeNull();
   expect(person).not.toHaveBeenCalled();
@@ -2575,3 +2583,63 @@ it.each([true, false])('rechecks annual consent (%s) before registering an adult
     expect(JSON.stringify(op.mock.calls[0][0])).not.toMatch(/proxyConfirmed|配偶甲|1988-05-01/);
   }
 },60000);
+
+it('keeps failed corrections local and saves only the selected registration with its version', async () => {
+  const {participants,entryId}=participantFixture(['active']);
+  const subjectId=participants[0].subjectId;
+  const basicVersion=crypto.randomUUID();
+  const basic={familyName:'合成',givenName:'會員',mobile:'+886912345678',gender:'male',birthDate:'1990-01-01',needs:''};
+  let attempts=0;
+  vi.mocked(annualRequest).mockImplementation(async body=>{
+    if(body.action==='annual_self')return {subjectId:id};
+    if(body.action==='annual_basic_update'){
+      if(++attempts===1)throw {status:400};
+      expect(body).toEqual({action:'annual_basic_update',entryId,eventId:event.eventId,subjectId:id,participantId:subjectId,basicVersion,basic:{...basic,mobile:'+886923456789'}});
+      basic.mobile='+886923456789';
+      return {saved:true};
+    }
+    return {people:[{subjectId,kind:'self',name:'合成會員',basic:{...basic},basicVersion,basicUntil:'2030-01-01T00:00:00Z'}]};
+  });
+  fireEvent.click(await screen.findByText('管理'));
+  expect(await screen.findByText('+886912345678')).toBeVisible();
+  expect(screen.queryByText('更正')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'編輯 · 合成會員'}));
+  fireEvent.click(screen.getByRole('button',{name:'更正 · 合成會員 · 基本資料'}));
+  fireEvent.change(screen.getByLabelText('手機'),{target:{value:'0923456789'}});
+  fireEvent.click(screen.getByText('儲存變更'));
+  expect(await screen.findByText(/請檢查基本資料/)).toBeVisible();
+  expect(screen.getByLabelText('手機')).toHaveValue('0923456789');
+  fireEvent.click(screen.getByText('儲存變更'));
+  expect(await screen.findByText('+886923456789')).toBeVisible();
+  expect(attempts).toBe(2);
+});
+
+it('counts missing passport and contact once per active person without requesting a document',async()=>{
+  const entryId=crypto.randomUUID(),subjectId=crypto.randomUUID();
+  const participants=[{subjectId,position:1,state:'active',contactPending:true},
+    {subjectId:id,position:2,state:'active'},{subjectId:crypto.randomUUID(),state:'canceled',returned:true}];
+  api.query.mockResolvedValue({rows:[{...event,mode:'live',phase:'open',participants,ticketFollowUp:true,
+    dependentTicketSubjects:[id],receipt:{entryId,state:'confirmed',mode:'live'}}]});
+  const reads=vi.mocked(annualRequest).mockResolvedValue({entryId,revision:crypto.randomUUID(),state:'missing'});
+  render(directory());
+  expect(await screen.findByText('待處理 · 2 人',{},{timeout:3000})).toBeVisible();
+  expect(reads).toHaveBeenCalledTimes(2);
+  for(const [payload] of reads.mock.calls)expect(payload).toEqual({action:'annual_ticket_status',entryId,eventId:event.eventId,subjectId:expect.any(String)});
+});
+
+it('does not rebase a dirty registration draft onto a newer version after refresh',async()=>{
+  const {RegistrationBasic}=await import('./RegistrationBasic');
+  const basic={familyName:'合成',givenName:'會員',mobile:'+886912345678',gender:'male',birthDate:'1990-01-01',needs:''};
+  const props={auth:{getAccessToken:vi.fn(),refreshAfterUnauthorized:vi.fn()},locale:'zh-Hant',labels:getMessages('zh-Hant').registrations,
+    eventId:event.eventId,entryId:crypto.randomUUID(),editing:true,reload:vi.fn()};
+  const person={subjectId:id,name:'合成會員',basicVersion:crypto.randomUUID(),basic};
+  const {rerender}=render(<RegistrationBasic {...props} person={person}/>);
+  fireEvent.click(screen.getByRole('button',{name:'更正 · 合成會員 · 基本資料'}));
+  fireEvent.change(screen.getByLabelText('手機'),{target:{value:'0923456789'}});
+  rerender(<RegistrationBasic {...props} person={{...person,basicVersion:crypto.randomUUID()}}/>);
+  expect(screen.getByLabelText('手機')).toHaveValue('0923456789');
+  expect(screen.getByRole('alert')).toHaveTextContent('資料已變更');
+  expect(screen.getByText('儲存變更')).toBeDisabled();
+  fireEvent.submit(screen.getByText('儲存變更').closest('form')!);
+  expect(annualRequest).not.toHaveBeenCalled();
+});

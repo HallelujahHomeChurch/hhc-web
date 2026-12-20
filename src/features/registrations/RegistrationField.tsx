@@ -57,6 +57,7 @@ export function useEditor(
   };
 }
 
+export const CardEditing=createContext<string|undefined>(undefined);
 export function RegistrationField({
   label,
   children,
@@ -78,11 +79,12 @@ export function RegistrationField({
   primary?: boolean;
   disabled?: boolean;
 }) {
+  const hiddenAction=useContext(CardEditing);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_fit-content(45%)] items-center gap-x-3 py-1 wrap-anywhere sm:grid-cols-[28%_minmax(0,1fr)_fit-content(35%)]">
       <p className="text-sm text-muted">{label}</p>
       <div className="col-start-1 sm:col-start-2">{children}</div>
-      {open && (
+      {open && (!hiddenAction || action!==hiddenAction) && (
         <button
           type="button"
           ref={trigger}
