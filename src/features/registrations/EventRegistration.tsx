@@ -51,7 +51,6 @@ export function EventRegistration({
   const auth = useMemo(() => ({...session, registration: {expire: () => expire(true)}}), [session]);
   const [receipt, setReceipt] = useState<RegistrationWindowReceipt>();
   const [busy, setBusy] = useState(false);
-  const [invite, setInvite] = useState(false);
   const [append, setAppend] = useState(false);
   const [people, setNames] = useState<ParticipantNames>();
   const split = 'splitAuthority' in row && row.splitAuthority === true;
@@ -60,10 +59,6 @@ export function EventRegistration({
   const [cancelVersion, confirmCancellation] = useState<string>();
   const scope = saved && nameScope(saved.entryId, participants ?? [], resume);
   const bySubject = people?.scope === scope ? people?.bySubject : undefined;
-  const names = (participants ?? []).flatMap((p) => {
-    const name = bySubject?.get(p.subjectId);
-    return p.state === 'active' && name ? [name] : [];
-  });
   const [stayStatus, setStayStatus] = useState<RegistrationStayResult>();
   const personalPending = participants?.some((p) => p.pendingStay);
   const stayPending = personalPending || !!stayStatus?.pending;
@@ -237,16 +232,15 @@ export function EventRegistration({
             !split &&
             !!participants?.length && (
               <StayRecord
-                key={[resume, saved.entryVersion, row.stayLocked].join('/')}
+                key={[resume, saved.entryId, saved.entryVersion, row.stayLocked].join('/')}
                 onStatus={setStayStatus}
-                invite={invite}
-                invited={setInvite}
+                receipt={saved}
                 eventId={row.eventId}
-                entryId={saved.entryId}
-                names={names}
+                multiple={activeParticipants.length > 1}
                 household={household}
                 refresh={refresh}
-                blocked={!!personalPending || names.length !== activeParticipants.length || !!row.stayLocked}
+                personalPending={!!personalPending}
+                blocked={!!row.stayLocked || activeParticipants.some((p) => !bySubject?.get(p.subjectId))}
                 api={api}
                 labels={t}
               />
@@ -352,9 +346,7 @@ export function EventRegistration({
           auth={auth}
           api={api}
           labels={t}
-          done={(value, create) => {
-            setInvite(!!create);
-
+          done={(value) => {
             setReceipt(value);
             setAppend(false);
             refresh();
