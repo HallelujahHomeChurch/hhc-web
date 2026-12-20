@@ -17,6 +17,7 @@ import {
   canApply,
   currentWindow,
   allocateGuests,
+  checkAnnualAuthorization,
   guestReady,
   approval,
   complete,
@@ -459,7 +460,7 @@ export function AnnualRegistration({
           signal,
         );
       })) as {operationId: string; expiresAt: number};
-      if (result.operationId !== operationId || !(result.expiresAt * 1000 > Date.now())) throw Error();
+      checkAnnualAuthorization(result,operationId);
       authorizedTravel = syncTravel;
       signal.throwIfAborted();
       sending = true;
