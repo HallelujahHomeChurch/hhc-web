@@ -2559,7 +2559,7 @@ it('counts each missing person once, fills a collapsed row and masks the saved c
     return {saved: true};
   });
   render(directory());
-  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByRole('button', {name: getMessages('zh-Hant').registrations.manageShort}));
   fireEvent.click(await screen.findByRole('button', {name: '補填 · 小安 · 緊急聯絡人'}));
   expect(screen.getByText(/2 人待補資料/)).toBeVisible();
   fillEmergency();
