@@ -825,10 +825,6 @@ function EmergencyEditor({person, expanded, eventId, entryId, auth, labels: t, r
     eventId: string;
   }) {
   const saved = person.emergencyContact;
-  const masked = saved && [
-    (Array.from(saved.name).length > 1 ? Array.from(saved.name)[0] : '') + '＊＊',
-    '••••' + (saved.phone.length > 6 ? saved.phone.slice(-4) : ''),
-  ].join(' · ');
   const [draft, change] = useState<EmergencyContact>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -882,7 +878,7 @@ function EmergencyEditor({person, expanded, eventId, entryId, auth, labels: t, r
           if (editor.start() && !draft) change(saved ?? {name: '', phone: ''});
         }}
       >
-        {masked ?? t.party.missingDocument}
+        {saved ? [saved.name, saved.phone].join(' · ') : t.party.missingDocument}
       </RegistrationField>
       {draft && (
         <fieldset disabled={busy} onChangeCapture={editor.change} className="min-w-0 space-y-2">
