@@ -1,9 +1,9 @@
 'use client';
 
 import {base64url} from 'jose';
-import {useId, useLayoutEffect, useRef, useState} from 'react';
+import {useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState} from 'react';
 import type {ProductLocale} from '@/i18n/locales';
-import type {Passport} from './annual';
+import {passportKeys, samePassport, type Passport} from './annual';
 import type {Labels} from './PassportFields';
 import {preparePassportPhoto} from './ocr/prepare-passport-photo';
 import {copy} from './ocr/copy';
@@ -12,6 +12,8 @@ type Props = {
   locale: ProductLocale;
   value?: Passport;
   replaceable?: Passport;
+  hidden?: boolean;
+  labels?: Labels;
   onBusy: (busy: boolean) => void;
   onPicking: (picking: boolean) => void;
 } & (
@@ -51,18 +53,23 @@ function keepNameTogether(fields: Passport) {
 
 export function PassportScan(props: Props) {
   const [choose, hint, working, ready, manual, invalid, remove] = copy[props.locale];
-  const [status, setStatus] = useState<'idle' | 'busy' | 'ready' | 'manual' | 'invalid'>('idle');
+  const [status, setStatus] = useState<'idle' | 'busy' | 'ready' | 'manual' | 'invalid' | 'unchanged'>('idle');
+  const [proposal, propose] = useState<{before: Passport; changes: Passport}>();
+  const t = props.labels;
+  const visible = proposal && !props.hidden && samePassport(proposal.before, props.value);
+  if (proposal && !visible) propose(undefined);
   const hintId = useId();
   const latest = useRef(props);
   const active = useRef<Job | undefined>(undefined);
   const input = useRef<HTMLInputElement>(null);
+  const deferredPhoto = useRef<File | undefined>(undefined);
   const attached = useRef(false);
   const picking = useRef(false);
   useLayoutEffect(() => {
     const before = latest.current.value ?? {};
     const after = props.value ?? {};
     const job = active.current;
-    if (job) {
+    if (job && !latest.current.hidden && !props.hidden) {
       // Remember typed values even if the applicant clears them before OCR ends.
       for (const key of Object.keys(after) as (keyof Passport)[]) {
         // clear() restores the member copy in the first render after replacement.
@@ -91,7 +98,18 @@ export function PassportScan(props: Props) {
     };
   }, []);
 
+  // A mobile camera may deliver its file before the resumed registration
+  // has been checked. Changing the revision remounts this component.
+  const resumePhoto = useEffectEvent((photo: File) => select(photo));
+  useEffect(() => {
+    if (props.hidden || !deferredPhoto.current) return;
+    const photo = deferredPhoto.current;
+    deferredPhoto.current = undefined;
+    void resumePhoto(photo);
+  }, [props.hidden]);
+
   function clear() {
+    propose(undefined);
     active.current?.controller.abort();
     active.current = undefined;
     if (attached.current && !latest.current.local) latest.current.onPhoto(undefined);
@@ -129,8 +147,23 @@ export function PassportScan(props: Props) {
       }
       keepNameTogether(fields);
       if (latest.current.local) {
-        if (Object.keys(fields).length) latest.current.onFields(fields);
-        setStatus(result ? 'ready' : 'manual');
+        const {value = {}, replaceable, hidden, labels, onFields} = latest.current;
+        if (!result || hidden) {
+          setStatus('manual');
+          return;
+        }
+        for (const key of passportKeys) {
+          if (fields[key] === value[key]) delete fields[key];
+        }
+        if (!Object.keys(fields).length) {
+          setStatus('unchanged');
+        } else if (replaceable && labels) {
+          propose({before: value, changes: fields});
+          setStatus('idle');
+        } else {
+          onFields(fields);
+          setStatus('ready');
+        }
         return;
       }
       const bytes = new Uint8Array(await file.arrayBuffer());
@@ -156,7 +189,7 @@ export function PassportScan(props: Props) {
   }
 
   return (
-    <div className="grid gap-1">
+    <div hidden={props.hidden} className="grid gap-1">
       <div className="flex flex-wrap gap-3">
         <label className="relative inline-flex min-h-11 items-center rounded-full border border-line px-4 font-semibold focus-within:outline-2 focus-within:outline-primary">
           {choose}
@@ -175,7 +208,8 @@ export function PassportScan(props: Props) {
               e.currentTarget.value = '';
               picking.current = false;
               props.onPicking(false);
-              if (file) void select(file);
+              if (file && props.hidden) deferredPhoto.current = file;
+              else if (file) void select(file);
             }}
           />
         </label>
@@ -194,14 +228,42 @@ export function PassportScan(props: Props) {
         )}
       </div>
       <p className="text-sm text-muted" id={hintId}>
-        {props.local?.localScan ?? hint}
+        {props.local && props.replaceable && t ? t.scanLocalHint : props.local?.localScan ?? hint}
       </p>
+      {proposal && visible && t && (
+        <div data-sentry-block data-sentry-mask className="space-y-2 rounded-lg border border-line p-3">
+          <strong role="status">{t.scanCompare}</strong>
+          <dl className="wrap-anywhere">
+            {passportKeys.map((key) => proposal.changes[key] && (
+              <div key={key} className="py-1">
+                <dt>{key === 'passportFamilyName' ? t.passportSurname : key === 'passportGivenName' ? t.passportGiven : t[key]}</dt>
+                <dd>{proposal.before[key]} → <strong>{proposal.changes[key]}</strong></dd>
+              </div>
+            ))}
+          </dl>
+          <div className="flex flex-wrap gap-x-4">
+            <button type="button" className="min-h-11 font-semibold text-primary underline"
+              onClick={() => {
+                if (!props.local || props.hidden || !samePassport(proposal.before, props.value)) return;
+                props.onFields(proposal.changes);
+                propose(undefined);
+                setStatus('ready');
+              }}>
+              {t.applyScan}
+            </button>
+            <button type="button" className="min-h-11 underline" onClick={() => propose(undefined)}>
+              {t.skipScan}
+            </button>
+          </div>
+        </div>
+      )}
       <p role="status" className="text-sm">
         {
           {
             idle: '',
             busy: working,
             ready: props.local?.checkScan ?? ready,
+            unchanged: t?.scanUnchanged ?? props.local?.failedScan,
             manual: props.local?.failedScan ?? manual,
             invalid,
           }[status]

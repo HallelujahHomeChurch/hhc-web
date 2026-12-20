@@ -77,6 +77,8 @@ export function passportIssue(key: (typeof passportKeys)[number], value?: string
   );
 }
 export const complete = (p?: Passport) => passportKeys.every((k) => !passportIssue(k, p?.[k]));
+export const samePassport = (a?: Passport, b?: Passport) =>
+  passportKeys.every((key) => (a?.[key] ?? '') === (b?.[key] ?? ''));
 // A correction of one field sends the full document. Returning to the original
 // values reuses the versioned copy, without rewriting the member profile.
 export function passportEdit(
@@ -85,7 +87,7 @@ export function passportEdit(
   saved: boolean,
   withPhoto: boolean,
 ): Pick<Person, 'passport' | 'ticket'> {
-  if (!withPhoto && original && passportKeys.every((key) => original[key] === value[key]))
+  if (!withPhoto && original && samePassport(original, value))
     return {passport: undefined, ticket: saved ? 'saved' : 'pending'};
   return {
     passport: value,
