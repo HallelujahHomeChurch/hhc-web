@@ -280,6 +280,13 @@ export function answers(p: Person) {
     );
   return pairs.map(([question, value]) => ({question, values: [value]}));
 }
+// Verify the response against the request at the instant it returns. This
+// also covers an authorization recovered after a lost network response.
+export function checkAnnualAuthorization(result:{operationId:string;expiresAt:number},operationId:string) {
+  if (result.operationId !== operationId || !Number.isFinite(result.expiresAt) ||
+      result.expiresAt * 1000 <= Date.now()) throw Error();
+}
+
 export function approval({profile, ticket, passport, guest, needs, proxyConfirmed}: Person) {
   if (profile.kind === 'eventGuest' && !proxyConfirmed) throw Error();
   const {kind, subjectId, basicVersion, additionalVersion, travelVersion} = profile;
