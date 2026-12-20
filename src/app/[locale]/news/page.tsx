@@ -66,7 +66,7 @@ export default async function NewsPage({params, searchParams}: NewsPageProps) {
     <>
       <SiteHeaderServer locale={locale} pathname={pathname} />
       <main className="min-h-[calc(100vh-76px)] bg-[image:var(--hhc-page-gradient)]">
-        <AboutHero compact imageUrl={layout.bannerImageUrl} locale={locale} title={messages.news.title} subtitle={messages.news.heroSubtitle} />
+        <AboutHero imageUrl={layout.bannerImageUrl} locale={locale} title={messages.news.title} subtitle={messages.news.heroSubtitle} />
         <section className="shell py-10 max-[620px]:py-6" aria-label={messages.news.allNews}>
           <NewsSection
             listPage={page}
