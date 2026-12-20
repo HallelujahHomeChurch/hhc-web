@@ -1,4 +1,4 @@
-import {awaitingChoice,guestPolicy,possibleGuests,category,adult,guestLabel} from './GuestPolicy';
+import {awaitingChoice,canRefresh,guestPolicy,possibleGuests,category,adult,guestLabel} from "./GuestPolicy";
 import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
@@ -330,6 +330,19 @@ export function AnnualRegistration({
     try {
       const operationId = crypto.randomUUID();
       let people = party;
+      let allocationRow=row;
+      if (party.some(p=>p.local && p.profile.kind==='eventGuest')) {
+        const {rows}=await api.query({},signal);
+        signal.throwIfAborted();
+        const latest=rows.find(r=>currentWindow(r) && r.eventId===eventId &&
+          r.eventVersion===eventVersion && r.programRevision===programRevision && r.surfaceRevision===surfaceRevision);
+        if(!latest || !canApply(latest) || (latest.receipt?.entryId || undefined)!==(append || undefined) ||
+          !canRefresh(policy.types,guestPolicy(latest).types,party,latest.participants??[])) {
+          setNotice(t.groupChanged);
+          return;
+        }
+        allocationRow=latest;
+      }
       if (directory && edits) {
         if (directory.passport && !sync && party[0]?.ticket === 'manual')
           throw Object.assign(Error(), {status: 412});
@@ -374,7 +387,7 @@ export function AnnualRegistration({
         setDirectory(fresh);
         setFields(asInput(fresh.editable));
       }
-      people = await allocateGuests(row, people, auth, signal);
+      people = await allocateGuests(allocationRow, people, auth, signal);
       added = append ? people[1]?.profile.subjectId : undefined;
       const submission = {
         eventId,
@@ -813,11 +826,11 @@ export function AnnualRegistration({
         </fieldset>
       )}
       {!append && row.stayEnabled && locked && <p>{t.party.locked}</p>}
-      {directory.needsEnabled && (!append || party.length > 1) && (
+      {directory.needsEnabled && (!append || party.some((p,i)=>i>0 && !awaitingChoice(p,policy.types))) && (
         <section className="min-w-0 space-y-3 rounded-2xl border border-line bg-paper p-4 sm:px-7 sm:py-6">
           <h2 className="text-lg font-bold">{t.party.needs}</h2>
           {party.map((p, i) => {
-            if (append && i === 0) return null;
+            if ((append && i === 0) || awaitingChoice(p,policy.types)) return null;
             const name = nameOf(p, i);
             const needs = p.needs ?? '';
             return (

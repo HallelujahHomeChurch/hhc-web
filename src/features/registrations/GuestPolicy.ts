@@ -59,3 +59,13 @@ export function adult(date?:string) {
 export function awaitingChoice(p:Person,choices:GuestType[]) {
   return p.typeId==='spouse' && !p.proceed && !!choices.find(t=>t.typeId==='spouse')?.remindMembership;
 }
+// Re-read intake before allocating event-only IDs. A display-only edit may
+// advance the revision without invalidating this household's selections.
+export function canRefresh(previous:GuestType[],latest:GuestType[],party:Person[],saved:{state?:string;guestType?:unknown}[]) {
+  return party.every((p,index)=>{
+    if(p.profile.kind==='self') return true;
+    const before=previous.find(t=>t.typeId===category(p));
+    const eligible=possibleGuests(latest,party.filter((_,i)=>i!==index),saved);
+    return !!before && eligible.some(t=>t.typeId===category(p)&&t.rule===before.rule);
+  });
+}
