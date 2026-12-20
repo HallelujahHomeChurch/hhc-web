@@ -1,7 +1,7 @@
 import type {Locale} from '@/i18n/locales';
 import {GuestMembershipHint} from './GuestMembershipHint';
 import {awaitingChoice,adult,category,guestLabel,guestPolicy,selectType,type GuestType} from './GuestPolicy';
-import {Select} from '@hallelujahhomechurch/ui';
+import {Checkbox, Input, Select} from '@hallelujahhomechurch/ui';
 import {useContext} from 'react';
 import {RegistrationDate, RegistrationGender, RegistrationMasked} from './RegistrationControls';
 import {asProfileMobile} from './ApplicantFields';
@@ -57,7 +57,7 @@ export function GuestFields({
         (['familyName', 'givenName'] as const).map((k) => (
           <label key={k}>
             {t[k]}
-            <input
+            <Input
               required
               autoComplete="off"
               maxLength={128}
@@ -75,8 +75,7 @@ export function GuestFields({
         <RegistrationGender labels={t} value={p.guest?.gender} disabled={disabled} onChange={(id) => set('gender', id)} />
       )}
       <label className="col-span-full flex min-h-11 gap-2 items-center">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={p.guest?.mobile !== undefined}
           onChange={(e) => {
             const guest = {...p.guest};
@@ -96,7 +95,7 @@ export function GuestFields({
         <>
           <label>
             {t.profileFields.phone}
-            <input
+            <Input
               type="tel"
               required
               autoComplete="off"
@@ -107,7 +106,7 @@ export function GuestFields({
           </label>
           <label>
             {t.party.contact}
-            <input
+            <Input
               type="email"
               required
               autoComplete="off"
@@ -121,7 +120,7 @@ export function GuestFields({
       {p.profile.kind === 'eventGuest' && <>
         {selected?.rule==='adultOnly' && p.guest?.birthDate && !adult(p.guest.birthDate) && <p role="alert">{t.party.adultOnly}</p>}
         <label className="col-span-full flex min-h-11 items-center gap-2 text-ink">
-          <input type="checkbox" required checked={!!p.proxyConfirmed} onChange={e=>change({proxyConfirmed:e.target.checked})}/>
+          <Checkbox required checked={!!p.proxyConfirmed} onChange={e=>change({proxyConfirmed:e.target.checked})}/>
           {p.typeId==='spouse' ? t.party.spouseConsent : t.party.proxyConsent}
         </label>
       </>}

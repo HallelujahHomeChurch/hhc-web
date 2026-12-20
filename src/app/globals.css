@@ -704,3 +704,44 @@ html:has(.site-top-chrome) {
 [data-theme="dark"] [data-registration-management] {
   --color-primary: var(--hhc-primary-hover);
 }
+
+/* Keep receipt values legible, including on WebKit and in dark mode. */
+[data-participant-form] :is(input:not([type=radio],[type=checkbox]), textarea):disabled,
+[data-participant-form] .hhc-select__trigger[data-disabled],
+[data-participant-form] .hhc-date-picker[data-disabled] .hhc-date-picker__group {
+  color: var(--hhc-text);
+  -webkit-text-fill-color: currentColor;
+  opacity: 1;
+  background-color: var(--hhc-surface-well);
+  border-color: var(--hhc-border);
+  box-shadow: none;
+}
+
+[data-participant-form] :is(.hhc-date-picker__input, .hhc-select__trigger) {
+  padding-inline: 0.5rem;
+  min-width: 0;
+}
+[data-participant-form] .hhc-date-picker__segment {
+  font-variant-numeric: tabular-nums;
+}
+[data-participant-form] .hhc-date-picker__trigger {
+  flex: none;
+}
+[data-participant-form] label:has(> input[type=radio]:disabled:not(:checked)) {
+  background-color: var(--hhc-surface-well);
+}
+
+[data-registration-management] .hhc-button.registration-cancel {
+  color: var(--hhc-danger);
+  border: 1px solid currentColor;
+  background: var(--hhc-surface);
+  white-space: normal;
+  min-height: 44px;
+}
+[data-registration-management] .hhc-button.registration-cancel[data-hovered] {
+  background: color-mix(in srgb, var(--hhc-danger) 8%, var(--hhc-surface));
+}
+[data-registration-page] .hhc-button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

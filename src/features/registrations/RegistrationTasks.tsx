@@ -75,7 +75,7 @@ export function RegistrationTasks({
   if (result?.scope === scope) for (const id of result.ids) pending.add(id);
   return pending.size ? (
     <p className="font-semibold text-amber-800 dark:text-amber-300">
-      {t.actionNeeded} · {pending.size} {t.party.count}
+      {t.travelActionNeeded} · {pending.size} {t.party.count}
     </p>
   ) : null;
 }
