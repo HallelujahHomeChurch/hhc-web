@@ -1,5 +1,11 @@
 {
   "registrations": {
+    "publicEmpty": "目前沒有公開活動，登入後可查看會員可報名的活動。",
+    "missingAnswer": "尚未填寫",
+    "needsHint": "例如飲食或行動協助需求",
+    "passportPrefilled": "已帶入會員護照，修改後會在報名時同步更新。",
+    "personComplete": "已完成",
+    "completeFirst": "請先填寫",
     "party": {
       "familyHost": "由{name}選擇全家同住，鎖房前請聯絡{name}從原單調整。",
       "familyHostLocked": "由{name}選擇全家同住。住宿安排已鎖定，如需協助請聯絡辦公室。",
@@ -586,6 +592,7 @@
     "heroTitle": "關於我們",
     "heroSubtitle": "合一與宣教",
     "historyIntro": "從家庭祭壇的異象開始，家教會一步一步走進宣教、建造與牧養的旅程。這條時間線保留重要節點，讓沿革成為可閱讀的生命傳承。",
+    "historyEmpty": "目前尚無沿革紀錄。",
     "historyLoadError": "教會沿革暫時無法載入",
     "vision": {
       "intro": "從1個人帶出3個人、3個人帶出12個人、12個人帶出70個人、70個人就準備進入神所預備的禾場，然後到馬可樓的120個人就能用福音引爆整個世界，並在生養中帶出一代代生命的傳承，這就是福音，也是個人和教會真正的價值。建立教會不是蓋教堂，乃是走到哪，都能為主作榮耀的見證。",

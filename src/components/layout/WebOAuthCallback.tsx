@@ -1,7 +1,7 @@
 'use client';
 
-import {createAccountSessionClient, createBrowserAccountAuthRuntime, readOAuthTransaction, validateOAuthState, type BrowserAccountAuthRuntime} from '@hallelujahhomechurch/account-client';
-import {useEffect, useMemo, useState} from 'react';
+import {createAccountSessionClient, createBrowserAccountAuthRuntime, readOAuthTransaction, safeReturnTo, validateOAuthState, type BrowserAccountAuthRuntime} from '@hallelujahhomechurch/account-client';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {isLocale, type Locale} from '@/i18n/locales';
 import {webOAuthConfigForBrowser, webPassiveSsoAttemptKey} from './AccountControl';
 import {captureAccountFailure, observeAccountFetch, recordAccountAuthEvent} from '@/lib/account-observability';
@@ -22,38 +22,48 @@ export function WebOAuthCallback({currentUrl, labels: labelsProp, navigate = def
     oauth: webOAuthConfigForBrowser(),
     onEvent: recordAccountAuthEvent
   }), [providedRuntime, sessionClient]);
-  const returnTo = typeof window === 'undefined'
-    ? '/'
-    : readOAuthTransaction({storage: sessionStorage, storageKey: 'hhc:oauth:www-web'})?.returnTo ?? '/';
-  const labels = labelsProp ?? callbackLabels(returnTo);
+  const [returnTo, setReturnTo] = useState('/');
   const [error, setError] = useState(false);
+  const attempt = useRef<Promise<string> | null>(null);
 
   useEffect(() => {
     let active = true;
-    const url = currentUrl ?? new URL(window.location.href);
-    const transaction = readOAuthTransaction({storage: sessionStorage, storageKey: 'hhc:oauth:www-web'});
-    if (url.searchParams.get('error') === 'login_required'
-      && validateOAuthState(transaction, url.searchParams.get('state') ?? '')
-      && sessionStorage.getItem(webPassiveSsoAttemptKey) === '1') {
-      sessionStorage.removeItem('hhc:oauth:www-web');
-      navigate(returnTo);
-      return () => { active = false; };
+    async function complete() {
+      const url = currentUrl ?? new URL(window.location.href);
+      const transaction = readOAuthTransaction({storage: sessionStorage, storageKey: 'hhc:oauth:www-web'});
+      const destination = safeReturnTo(transaction?.returnTo ?? '/');
+      setReturnTo(destination);
+      if (url.searchParams.get('error') === 'login_required'
+        && validateOAuthState(transaction, url.searchParams.get('state') ?? '')
+        && sessionStorage.getItem(webPassiveSsoAttemptKey) === '1') {
+        sessionStorage.removeItem('hhc:oauth:www-web');
+        return destination;
+      }
+      const result = await runtime.completeSignIn(url.toString());
+      if (result.status !== 'authenticated') throw new Error('Sign in incomplete');
+      return destination;
     }
-    void runtime.completeSignIn(url.toString())
-      .then((result) => {
-        if (active && result.status === 'authenticated') navigate(returnTo);
-        else if (active) setError(true);
-      })
-      .catch((cause) => {
-        captureAccountFailure(cause, 'oauth.callback');
-        if (active) setError(true);
-      });
+    // React may reattach this effect after the SDK consumes the transaction.
+    attempt.current ??= complete();
+    void attempt.current.then(destination => {
+      if (active) navigate(destination);
+    }).catch(cause => {
+      if (!active) return;
+      captureAccountFailure(cause, 'oauth.callback');
+      setError(true);
+    });
     return () => { active = false; };
-  }, [currentUrl, navigate, returnTo, runtime]);
+  }, [currentUrl, navigate, runtime]);
 
+  const locale = callbackLocale(returnTo);
+  const labels = labelsProp ?? callbackLabels(returnTo);
+  const home = {'zh-Hant': '回首頁', 'zh-Hans': '返回首页', en: 'Back to home', ja: 'ホームに戻る', ko: '홈으로 돌아가기'};
   return (
-    <main lang={callbackLocale(returnTo)} className="grid min-h-screen place-items-center bg-paper px-6 text-ink">
-      {error ? <p role="alert">{labels.error}</p> : <p>{labels.completing}</p>}
+    <main lang={locale} className="grid min-h-dvh place-items-center bg-paper px-6 text-center text-ink">
+      {error ? <section role="alert">
+        <h1 className="text-xl font-semibold">{labels.error}</h1>
+        <a className="mt-4 inline-flex min-h-11 items-center text-primary underline" href={`/${locale}`}>{home[locale]}</a>
+      </section> : <p role="status">{labels.completing}</p>}
     </main>
   );
 }

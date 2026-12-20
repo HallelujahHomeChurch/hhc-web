@@ -68,27 +68,42 @@ export function VideoComments({api,id,locale,count,enabled,onChanged,recommendat
  const viewer=useMemo(()=>({displayName:user?.display_name??'',avatarUrl:user?.avatar_url??undefined}),[user?.display_name,user?.avatar_url]);
  useEffect(()=>{const query=window.matchMedia('(max-width:767px)');const change=()=>setMobile(query.matches);change();query.addEventListener('change',change);return()=>query.removeEventListener('change',change);},[]);
  const showThread=useCallback((next:string|null)=>{positions.current.set(thread,scrollRef.current?.scrollTop??0);setThread(next);setComposer(next);},[thread]);
- const close=useCallback(()=>{positions.current.set(thread,scrollRef.current?.scrollTop??0);setOpen(false);trigger.current?.focus({preventScroll:true});},[thread]);
+ const returnFocus=useRef(false);
+ const close=useCallback(()=>{returnFocus.current=true;positions.current.set(thread,scrollRef.current?.scrollTop??0);setOpen(false);},[thread]);
  useLayoutEffect(()=>{if(scrollRef.current)scrollRef.current.scrollTop=positions.current.get(thread)??0;},[thread,open,mobile]);
  useDiscussionViewport(dialog, mobile && open,mini=>{
    if(!mini){close();return;}
    session?.panels.set('vod:'+id,{scroll:scrollRef.current?.scrollTop??0,thread,composer,...reading});
    setOpen(false);
  });
- useEffect(()=>{
+ useLayoutEffect(()=>{
   const node=dialog.current;if(!node)return;
   node.toggleAttribute('open',!mobile||open);
-  if(!mobile||!open)return;
+  if(!mobile||!open){
+   if(mobile && returnFocus.current) trigger.current?.focus({preventScroll:true});
+   returnFocus.current=false;
+   return;
+  }
+  // A modal dialog would also disable the player, which remains visible above the panel.
+  const interactions=node.closest('[data-video-interactions]');
+  const covered=[
+   ...Array.from(interactions?.children ?? []).filter(child=>!child.contains(node)),
+   ...document.querySelectorAll('.site-footer')
+  ].filter(element=>!element.hasAttribute('inert'));
+  covered.forEach(element=>element.setAttribute('inert',''));
   const overflow=document.body.style.overflow;document.body.style.overflow='hidden';
   node.querySelector<HTMLButtonElement>('[data-comments-close]')?.focus({preventScroll:true});
-  return()=>{document.body.style.overflow=overflow;};
+  return()=>{
+   covered.forEach(element=>element.removeAttribute('inert'));
+   document.body.style.overflow=overflow;
+  };
  },[mobile,open]);
  const heading=`${count===undefined?'—':new Intl.NumberFormat(locale).format(count)} ${t.comments}`;
  const presentation={reading,setReadingOrder:(order:'top'|'newest')=>setReading(previous=>({...previous,order})),deferBlur,readComments,mobile,thread,composer,viewer,setScrollNode,showThread,selectComposer:setComposer,close,measureComposer:setComposerHeight};
  return <PresentationContext.Provider value={presentation}>
   <MediaTeaserCard buttonRef={trigger} className={styles.mobileEntry} title={heading} ariaExpanded={open} avatar={preview && <CommentAvatar comment={preview} size="preview"/>} previewText={preview?.text||(enabled?(count===0?t.firstComment:t.add):t.closed)} onClick={()=>setOpen(true)}/>
   {recommendations}
-  <dialog data-comments-panel ref={dialog} onPointerDownCapture={()=>{pointerActive.current=true;}} className={styles.surface} data-mobile={mobile} data-thread={Boolean(thread)} style={{'--comments-composer-height':`${composerHeight}px`} as CSSProperties} aria-label={heading} role={mobile?'dialog':'region'} onCancel={e=>{e.preventDefault();close();}} onKeyDown={e=>{if(mobile&&e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();close();}}}>
+  <dialog data-comments-panel ref={dialog} onPointerDownCapture={()=>{pointerActive.current=true;}} className={styles.surface} data-mobile={mobile} data-thread={Boolean(thread)} style={{'--comments-composer-height':`${composerHeight}px`} as CSSProperties} aria-label={heading} role={mobile?'dialog':'region'} onCancel={e=>{e.preventDefault();close();}} onKeyDown={e=>{if(mobile&&e.key==='Escape'&&!e.defaultPrevented&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();close();}}}>
    <CommentList api={api} id={id} t={t} locale={locale} enabled={enabled} revision={rootRevision} heading={heading} onPreview={setPreview} onCountChanged={onChanged}>
     {enabled?<CommentComposer api={api} id={id} t={t} active={!mobile||composer===null&&thread===null} onDone={()=>{setRootRevision(v=>v+1);onChanged();}}/>:<p>{t.closed}</p>}
    </CommentList>

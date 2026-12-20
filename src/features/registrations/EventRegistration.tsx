@@ -25,6 +25,7 @@ type Props = {
   api: ReturnType<typeof createRegistrationWindowsClient>['me'];
   labels: ReturnType<typeof getMessages>['registrations'];
   back: () => void;
+  fromMine?: boolean;
   records: () => void;
   refresh: () => void;
 };
@@ -35,10 +36,17 @@ export function EventRegistration({
   api,
   labels: t,
   back,
+  fromMine,
   records,
   refresh,
 }: Props) {
   const session = useAccountAuthorization();
+  const title = useRef<HTMLHeadingElement>(null);
+  const backLabel = fromMine ? t.party.back + ' · ' + t.mine : t.list;
+  useEffect(() => {
+    title.current?.focus({preventScroll: true});
+    title.current?.closest('main')?.scrollIntoView?.({block: 'start'});
+  }, []);
   const [expired, expire] = useState(false);
   const auth = useMemo(() => ({...session, registration: {expire: () => expire(true)}}), [session]);
   const [receipt, setReceipt] = useState<RegistrationWindowReceipt>();
@@ -83,14 +91,26 @@ export function EventRegistration({
   const confirm = !!cancellation && cancellation === cancelVersion;
   const [failed, setFailed] = useState(false);
   const request = useRef<AbortController | null>(null);
+  const requestButton = useRef<HTMLButtonElement>(null);
+  const returnButton = useRef<HTMLButtonElement>(null);
+  const restoreCancelFocus = useRef(false);
+  useEffect(() => {
+    if (confirm) returnButton.current?.focus();
+    else if (restoreCancelFocus.current) {
+      restoreCancelFocus.current = false;
+      requestButton.current?.focus();
+    }
+  }, [confirm]);
+  function dismiss() {
+    if (busy) return;
+    restoreCancelFocus.current = true;
+    confirmCancellation(undefined);
+  }
   useEffect(() => () => request.current?.abort(), []);
   async function cancel() {
     if (!cancellation || !saved || saved.mode !== 'live' || saved.state !== 'confirmed' || request.current)
       return;
-    if (!confirm) {
-      confirmCancellation(cancellation);
-      return;
-    }
+    if (!confirm) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
@@ -118,23 +138,23 @@ export function EventRegistration({
     return (
       <main className="shell py-8">
         <button className="underline" onClick={back}>
-          {t.list}
+          {backLabel}
         </button>
         <p role="alert">{t.failed}</p>
       </main>
     );
   return (
-    <main className="shell max-w-3xl space-y-3 py-3 sm:space-y-5 sm:py-7 [overflow-wrap:anywhere]">
+    <main data-registration-page data-sentry-block data-sentry-mask className="shell max-w-3xl space-y-3 py-3 sm:space-y-5 sm:py-7 [overflow-wrap:anywhere]">
       <button
         className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary"
         disabled={busy}
         onClick={back}
       >
         <ArrowLeft size={18} aria-hidden="true" />
-        {t.list}
+        {backLabel}
       </button>
       <header className="space-y-1.5 text-sm sm:space-y-3 sm:text-base">
-        <h1 className="text-2xl font-bold text-ink sm:text-3xl">{row.title}</h1>
+        <h1 ref={title} tabIndex={-1} className="text-2xl font-bold text-ink sm:text-3xl">{row.title}</h1>
         {row.layout
           .filter((b) => b.Kind === 'schedule' || b.Kind === 'location')
           .map(({Kind, Text}, i) => {
@@ -272,32 +292,53 @@ export function EventRegistration({
               <p role="alert">{t.checkRecords}</p>
             ) : (
               <>
-                {confirm && !legacy && (
-                  <div>
-                    <p>
-                      {affected.length} {t.party.count} · {t.party.follow}
-                    </p>
-                    <ul>
-                      {affected.map((p) => (
-                        <li key={p.subjectId}>
-                          {bySubject?.get(p.subjectId)}
-                          {p.state === 'append_pending' && ' · ' + t.pending}
-                          {(p.state === 'cancel_pending' || p.state === 'reapply_pending') &&
-                            ' · ' + t.party[p.state]}
-                          {p.bookingState && ' · ' + t.party[p.bookingState]}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
                 <button
+                  ref={requestButton}
                   type="button"
                   className="min-h-11 underline"
-                  disabled={busy || !cancellation}
-                  onClick={() => void cancel()}
+                  disabled={busy || !cancellation || confirm}
+                  aria-expanded={confirm}
+                  onClick={() => confirmCancellation(cancellation)}
                 >
-                  {confirm ? t.confirmCancel : t.requestCancel}
+                  {t.requestCancel}
                 </button>
+                {confirm && (
+                  <div role="group" aria-label={t.confirmCancel} className="space-y-3 rounded-xl border border-line p-4"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') dismiss();
+                      if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
+                    }}
+                  >
+                    <strong>{row.title}</strong>
+                    {!legacy && (
+                      <>
+                        <p>
+                          {affected.length} {t.party.count} · {t.party.follow}
+                        </p>
+                        <ul>
+                          {affected.map((p) => (
+                            <li key={p.subjectId}>
+                              {bySubject?.get(p.subjectId)}
+                              {p.state === 'append_pending' && ' · ' + t.pending}
+                              {(p.state === 'cancel_pending' || p.state === 'reapply_pending') &&
+                                ' · ' + t.party[p.state]}
+                              {p.bookingState && ' · ' + t.party[p.bookingState]}
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    )}
+                    <div className="flex flex-wrap gap-3">
+                      <button ref={returnButton} type="button" disabled={busy} className="min-h-11 px-3 underline" onClick={dismiss}>
+                        {t.party.back}
+                      </button>
+                      <button type="button" className="min-h-11 px-3 font-semibold text-red-700 underline"
+                        disabled={busy} onClick={() => void cancel()}>
+                        {t.confirmCancel}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </>
             ))}
         </section>

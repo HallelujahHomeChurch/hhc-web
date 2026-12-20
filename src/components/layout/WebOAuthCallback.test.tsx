@@ -60,3 +60,26 @@ describe('WebOAuthCallback', () => {
     expect(sessionStorage.getItem('hhc:oauth:www-web')).toBeNull();
   });
 });
+
+it('does not exchange a consumed transaction again on rerender', async () => {
+  const completeSignIn = vi.fn(async () => {
+    sessionStorage.removeItem('hhc:oauth:www-web');
+    throw new Error('offline');
+  });
+  const view = render(<WebOAuthCallback runtime={{completeSignIn}}/>);
+  await screen.findByRole('alert');
+  view.rerender(<WebOAuthCallback runtime={{completeSignIn}}/>);
+  expect(completeSignIn).toHaveBeenCalledOnce();
+  expect(screen.getByRole('link')).toHaveAttribute('href','/zh-Hant');
+});
+
+it('offers a safe exit when browser storage is blocked', async () => {
+  const storage = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {throw new DOMException('Blocked','SecurityError');});
+  const completeSignIn = vi.fn();
+  try {
+    render(<WebOAuthCallback runtime={{completeSignIn}}/>);
+    await screen.findByRole('alert');
+    expect(screen.getByRole('link')).toHaveAttribute('href','/en');
+    expect(completeSignIn).not.toHaveBeenCalled();
+  } finally { storage.mockRestore(); }
+});

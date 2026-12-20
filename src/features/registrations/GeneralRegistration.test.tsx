@@ -152,3 +152,18 @@ it.each([
   expect(screen.queryByText(t.confirmRegistration)).not.toBeInTheDocument();
   expect(annualRequest).not.toHaveBeenCalled();
 });
+
+it('points to the first missing visible choice and then the existing consent', () => {
+  setup();
+  fireEvent.click(screen.getByRole('button', {name: /尚未填寫.*午餐/}));
+  expect(screen.getByLabelText('用餐')).toHaveFocus();
+  fireEvent.click(screen.getByLabelText('用餐'));
+  fireEvent.click(screen.getByRole('button', {name: /尚未填寫.*選餐/}));
+  expect(screen.getByLabelText('素食')).toHaveFocus();
+  fireEvent.click(screen.getByLabelText('不參加'));
+  fireEvent.click(screen.getByRole('button', {name: /尚未填寫/}));
+  expect(screen.getByRole('checkbox', {name: t.party.dataConfirm})).toHaveFocus();
+  fireEvent.click(screen.getByRole('checkbox', {name: t.party.dataConfirm}));
+  expect(screen.queryByRole('button', {name: /尚未填寫/})).toBeNull();
+  expect(screen.getByText(t.confirmRegistration)).toBeEnabled();
+});

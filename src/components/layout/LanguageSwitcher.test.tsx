@@ -68,3 +68,18 @@ it('restores the page language and re-enables switching on a back-forward cache 
   await user.click(screen.getByRole('option', {name:'日本語'}));
   expect(navigate).toHaveBeenCalledTimes(2);
 });
+
+it.each([
+  ['/zh-Hant/literature-ministry', '?series=children&contentLocale=en&issueNumber=1300&mode=online&token=fixture', '/ja/literature-ministry?series=children&issueNumber=1300&contentLocale=en&mode=online'],
+  ['/zh-Hant/literature-ministry', '?series=children&contentLocale=en&issueNumber=1300&issueNumber=1', '/ja/literature-ministry?issueNumber='],
+  ['/zh-Hant/news', '?page=2&extra=1', '/ja/news?page=2']
+])('retains only valid page state on %s%s', async (pathname, search, expected) => {
+  const navigate = vi.fn();
+  vi.stubGlobal('location', new URL(pathname+search,window.location.origin));
+  try {
+    render(<LanguageSwitcher label="語言" locale="zh-Hant" pathname={pathname} navigate={navigate}/>);
+    await userEvent.click(screen.getByRole('button',{name:/繁體中文/}));
+    await userEvent.click(screen.getByRole('option',{name:'日本語'}));
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(expected);
+  } finally {vi.unstubAllGlobals();}
+});

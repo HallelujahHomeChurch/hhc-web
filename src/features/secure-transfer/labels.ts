@@ -46,6 +46,8 @@ export const labels: Record<Locale, Copy> = {
 
 export const receipts = {
   'zh-Hant': {
+    checking:'正在確認傳送資格…', accessFailed:'暫時無法確認傳送資格，請稍後再試。',
+    draftNotice:'切到背景或送出時會清除輸入內容。離開或重新整理本頁後，將無法再查詢或撤回這則訊息。',
     login:'登入後傳送', denied:'僅限有效會員傳送。', loading:'確認中…', failed:'傳送前發生錯誤，請重新輸入。',
     pending:'等待同工領取', claimed:'一次領取機會已用完，無法確認同工是否收到或閱讀。再次傳送前，請先聯絡同工。', expired:'已到期', revoked:'已撤回', unavailable:'訊息無法交付，已無法領取。再次傳送前，請先聯絡同工。',
     notSent:'訊息未送出。請確認登入狀態後重新輸入。',
@@ -53,6 +55,8 @@ export const receipts = {
     unknown:'結果尚未確認，請查詢狀態，勿重送。', status:'查詢狀態', revoke:'撤回', retry:'重新確認', another:'傳送另一則'
   },
   'zh-Hans': {
+    checking:'正在确认传送资格…', accessFailed:'暂时无法确认传送资格，请稍后再试。',
+    draftNotice:'切到后台或发送时会清除输入内容。离开或刷新本页后，将无法再查询或撤回这条消息。',
     login:'登录后传送', denied:'仅限有效会员传送。', loading:'确认中…', failed:'发送前发生错误，请重新输入。',
     pending:'等待同工领取', claimed:'一次领取机会已用完，无法确认同工是否收到或阅读。再次传送前，请先联系同工。', expired:'已到期', revoked:'已撤回', unavailable:'消息无法交付，已无法领取。再次传送前，请先联系同工。',
     notSent:'消息未送出。请确认登录状态后重新输入。',
@@ -60,6 +64,8 @@ export const receipts = {
     unknown:'结果尚未确认，请查询状态，勿重送。', status:'查询状态', revoke:'撤回', retry:'重新确认', another:'传送另一则'
   },
   en: {
+    checking:'Checking permission to send…', accessFailed:'Unable to check permission to send. Try again later.',
+    draftNotice:'Sending or switching away clears your draft. Leaving or reloading this page ends your ability to check or revoke this message.',
     login:'Sign in to send', denied:'Only active members can send.', loading:'Checking…', failed:'Could not prepare the message. Enter it again.',
     pending:'Waiting for pickup', claimed:'The one-time claim has been used. We cannot confirm delivery or reading. Please contact staff before sending again.', expired:'Expired', revoked:'Revoked', unavailable:'The message cannot be delivered or retrieved. Please contact staff before sending again.',
     notSent:'Message not sent. Check your sign-in status and re-enter your message.',
@@ -67,6 +73,8 @@ export const receipts = {
     unknown:'Outcome unknown. Check status before sending anything else.', status:'Check status', revoke:'Revoke', retry:'Check again', another:'Send another'
   },
   ja: {
+    checking:'送信資格を確認中…', accessFailed:'送信資格を確認できません。後でもう一度お試しください。',
+    draftNotice:'送信時や画面を切り替えたときに入力内容が消去されます。このページを離れたり再読み込みしたりすると、送信状況の確認や取り消しができなくなります。',
     login:'ログインして送信', denied:'有効な会員のみ送信できます。', loading:'確認中…', failed:'送信の準備ができませんでした。再度入力してください。',
     pending:'受取待ち', claimed:'受け取りの機会は使われました。到達や既読は確認できません。再送前にスタッフにご確認ください。', expired:'期限切れ', revoked:'取り消しました', unavailable:'メッセージを届けられず、もう受け取れません。再送前にスタッフにご確認ください。',
     notSent:'送信されませんでした。ログイン状態を確認し、入力し直してください。',
@@ -74,6 +82,8 @@ export const receipts = {
     unknown:'結果が不明です。再送せずに状況を確認してください。', status:'状況を確認', revoke:'取り消す', retry:'再確認', another:'別のメッセージを送信'
   },
   ko: {
+    checking:'전송 자격 확인 중…', accessFailed:'전송 자격을 확인할 수 없습니다. 나중에 다시 시도해 주세요.',
+    draftNotice:'전송하거나 다른 화면으로 전환하면 입력한 내용이 지워집니다. 이 페이지를 떠나거나 새로 고치면 상태 확인 및 전송 취소가 불가능합니다.',
     login:'로그인하여 전송', denied:'유효한 회원만 전송할 수 있습니다.', loading:'확인 중…', failed:'전송을 준비하지 못했습니다. 다시 입력해 주세요.',
     pending:'수신 대기 중', claimed:'일회성 수신 기회가 사용되었습니다. 전달 또는 열람 여부를 확인할 수 없습니다. 다시 보내기 전에 담당자에게 확인하세요.', expired:'만료됨', revoked:'취소됨', unavailable:'메시지를 전달할 수 없으며 더 이상 받을 수 없습니다. 다시 보내기 전에 담당자에게 확인하세요.',
     notSent:'전송되지 않았습니다. 로그인 상태를 확인한 후 다시 입력하세요.',

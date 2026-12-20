@@ -45,6 +45,13 @@ type WeeklyArchiveMessages = ArchiveControlsMessages & {
 type WeeklyArchiveProps = {locale: Locale; messages: WeeklyArchiveMessages};
 type EntryMode = 'online' | 'pdf';
 
+function isAccessDenied(error: unknown) {
+  if (!error || typeof error !== 'object') return false;
+  // The protected fetch has already attempted session renewal before surfacing a 401.
+  return ('status' in error && (error.status === 401 || error.status === 403))
+    || ('code' in error && error.code === 'not_authenticated');
+}
+
 function getPageValue(value: string | null) {
   return value && /^[1-9]\d{0,5}$/.test(value) ? Number(value) : 1;
 }
@@ -84,9 +91,11 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
   const year = !targeted && yearParam && /^[1-9]\d{3}$/.test(yearParam) ? Number(yearParam) : undefined;
   const issue = !targeted && issueParam && validIssueNumber(issueParam) ? Number(issueParam) : undefined;
   const filters = {year, issue};
-  const [retryKey, setRetryKey] = useState(0);
-  const latestKey = `${accountId}:${series}:${mode}:${locales.join(',')}:${retryKey}`;
-  const archiveKey = `${latestKey}:${page}:${targeted}:${targetIssueNumber ?? issue ?? ''}:${year ?? ''}`;
+  const [latestRetry, setLatestRetry] = useState(0);
+  const [archiveRetry, setArchiveRetry] = useState(0);
+  const scopeKey = `${accountId}:${series}:${mode}:${locales.join(',')}`;
+  const latestKey = `${scopeKey}:${latestRetry}`;
+  const archiveKey = `${scopeKey}:${archiveRetry}:${page}:${targeted}:${targetIssueNumber ?? issue ?? ''}:${year ?? ''}`;
   const [latestResult, setLatestResult] = useState<{
     key: string;
     state: 'ready' | 'error';
@@ -101,6 +110,10 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
   const latestIssue = latestResult?.key === latestKey ? latestResult.issue : null;
   const archiveState = archiveResult?.key === archiveKey ? archiveResult.state : 'loading';
   const archive = archiveResult?.key === archiveKey ? archiveResult.archive : null;
+  const retryFailed = () => {
+    if (!targeted && latestState === 'error') setLatestRetry(value => value + 1);
+    if (archiveState === 'error') setArchiveRetry(value => value + 1);
+  };
 
   useEffect(() => {
     if (!canRead || !series || !targetAvailable || targeted) return;
@@ -114,7 +127,9 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
         if (controller.signal.aborted) return;
         if (!(error instanceof DOMException && error.name === 'AbortError')) {
           captureHandledError(error, {operation: 'weekly.latest', tags: {locale, series}});
-          setLatestResult(current=>current?.key===latestKey&&current.state==='ready'?current:{key:latestKey,state:'error',issue:null});
+          setLatestResult(current => current?.key === latestKey && current.state === 'ready' && !isAccessDenied(error)
+            ? current
+            : {key: latestKey, state: 'error', issue: null});
         }
       });
     return () => controller.abort();
@@ -135,7 +150,9 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
         if (controller.signal.aborted) return;
         if (!(error instanceof DOMException && error.name === 'AbortError')) {
           captureHandledError(error, {operation: 'weekly.archive', tags: {locale, page, series}});
-          setArchiveResult(current=>current?.key===archiveKey&&current.state==='ready'?current:{key:archiveKey,state:'error',archive:null});
+          setArchiveResult(current => current?.key === archiveKey && current.state === 'ready' && !isAccessDenied(error)
+            ? current
+            : {key: archiveKey, state: 'error', archive: null});
         }
       });
     return () => controller.abort();
@@ -192,19 +209,19 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
 
   const content = (entryMode: EntryMode) => (
     <div className="grid gap-6">
-        {!target ? <aside className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-5 rounded-[14px] border border-panel-border bg-panel p-6 max-[860px]:grid-cols-1" aria-labelledby="latest-weekly-title">
+        {!target ? <aside className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-[14px] border border-panel-border bg-panel p-3 max-[860px]:grid-cols-1 md:gap-4 md:p-5" aria-labelledby="latest-weekly-title">
           <div className="min-w-0">
           <h3 id="latest-weekly-title" className="text-sm font-semibold text-muted">{messages.latestLabel}</h3>
           {latestState === 'ready' && latestIssue?.versions.length ? (
             <>
-              {latestIssueLabel ? <p className="mt-3 text-[21px] font-semibold text-[var(--hhc-brand-strong)]">{latestIssueLabel}</p> : null}
-              {latestCopy ? <h3 lang={latestCopy.locale} className="mt-2 text-lg font-semibold leading-snug text-ink">{latestCopy.title}</h3> : null}
+              {latestIssueLabel ? <p className="mt-1 text-[21px] font-semibold text-[var(--hhc-brand-strong)]">{latestIssueLabel}</p> : null}
+              {latestCopy ? <h3 lang={latestCopy.locale} className="mt-1 text-lg font-semibold leading-snug text-ink">{latestCopy.title}</h3> : null}
               {latestCopy?.subtitle ? <p lang={latestCopy.locale} className="mt-1 text-sm leading-relaxed text-muted">{latestCopy.subtitle}</p> : null}
             </>
           ) : latestState === 'error' ? (
-            <div className="mt-4 grid justify-items-start gap-4">
+            <div className="mt-2 grid justify-items-start gap-2">
               <h3 className="text-[18px] font-semibold text-ink">{messages.loadError}</h3>
-              <button className="inline-flex min-h-11 items-center justify-center rounded-full border border-[var(--hhc-control-border)] bg-paper px-5 font-semibold text-[var(--hhc-control)] transition hover:border-primary hover:bg-primary hover:text-primary-foreground" type="button" onClick={() => setRetryKey((value) => value + 1)}>{messages.retry}</button>
+              <button className="inline-flex min-h-11 items-center justify-center rounded-full border border-[var(--hhc-control-border)] bg-paper px-5 font-semibold text-[var(--hhc-control)] transition hover:border-primary hover:bg-primary hover:text-primary-foreground" type="button" onClick={retryFailed}>{messages.retry}</button>
             </div>
           ) : latestState === 'loading' ? <WeeklyLatestSkeleton label={messages.loading}/> : (
               <h3 className="mt-4 text-[18px] font-semibold text-muted" aria-live="polite">{latestState === 'ready' ? messages.empty : messages.loading}</h3>
@@ -213,6 +230,7 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
           {latestState === 'ready' && latestIssue?.versions.length ? <VersionLinks labels={messages} mode={entryMode} locale={locale} readOnlineLabel={messages.readOnline} issue={latestIssue} workflow={api} preparingLabel={messages.downloading} readyLabel={messages.downloadReady} errorLabel={messages.downloadError} /> : null}
         </aside> : null}
 
+      <p className="max-w-[620px] text-base leading-relaxed text-muted">{messages.archiveIntro}</p>
       <div ref={list}>
         <div className="mb-5 flex items-end justify-between gap-4 max-[620px]:grid">
           <h3 ref={title} tabIndex={-1} className="text-2xl font-semibold text-ink">{target ? formatIssueNumber(locale, target.issueNumber) ?? messages.latestLabel : messages.allIssuesTitle}</h3>
@@ -233,7 +251,7 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
                 <VersionLinks labels={messages} mode={entryMode} locale={locale} readOnlineLabel={messages.readOnline} issue={issue} workflow={api} preparingLabel={messages.downloading} readyLabel={messages.downloadReady} errorLabel={messages.downloadError} />
               </article>
             ) : null;
-          }) : archiveState === 'ready' ? <p role="status" className="text-muted">{year || issue ? messages.noResults : messages.empty}</p> : archiveState === 'error' ? <div><p role="alert" className="text-muted">{messages.loadError}</p><button type="button" className="mt-3 min-h-11 rounded-full border border-panel-border px-5" onClick={() => setRetryKey(value => value + 1)}>{messages.retry}</button></div> : <WeeklyArchiveSkeleton label={messages.loading}/>}
+          }) : archiveState === 'ready' ? <p role="status" className="text-muted">{year || issue ? messages.noResults : messages.empty}</p> : archiveState === 'error' ? <div><p role="alert" className="text-muted">{messages.loadError}</p><button type="button" className="mt-3 min-h-11 rounded-full border border-panel-border px-5" onClick={retryFailed}>{messages.retry}</button></div> : <WeeklyArchiveSkeleton label={messages.loading}/>}
         </div>
         {!target && archive ? (
           <PageNavigation page={page} totalPages={archive.totalPages}
@@ -247,11 +265,10 @@ export function WeeklyArchive({locale, messages}: WeeklyArchiveProps) {
   );
 
   return (
-    <section className="shell grid gap-6" aria-labelledby="weekly-archive-title">
+    <section className="shell grid grid-cols-1 gap-3 max-sm:gap-1.5 max-sm:[&_[role=tabpanel]]:pt-1! md:gap-4" aria-labelledby="weekly-archive-title">
       <header>
         <h2 id="weekly-archive-title" className="text-[clamp(28px,4vw,40px)] font-semibold leading-tight text-ink">{messages.archiveTitle}</h2>
-        <p className="mt-3 max-w-[620px] text-base leading-relaxed text-muted">{messages.archiveIntro}</p>
-        {availableSeries.length > 1 ? <nav aria-label={messages.eyebrow} className="mt-5 inline-flex rounded-full border border-panel-border bg-panel p-1">{availableSeries.map((value) => <a key={value} aria-current={series === value ? 'page' : undefined} className={`inline-flex min-h-11 items-center rounded-full px-4 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${series === value ? 'bg-primary text-primary-foreground' : 'text-muted hover:text-ink'}`} href={getPageHref(locale, value, 1, mode)}>{value === 'general' ? messages.general : messages.children}</a>)}</nav> : null}
+        {availableSeries.length > 1 ? <nav aria-label={messages.eyebrow} className="mt-1 flex w-full max-w-[360px] flex-wrap rounded-2xl border border-panel-border bg-panel p-1">{availableSeries.map((value) => <a key={value} aria-current={series === value ? 'page' : undefined} className={`inline-flex min-h-11 min-w-0 flex-[1_1_8em] items-center justify-center rounded-xl px-3 text-center text-sm font-semibold [overflow-wrap:anywhere] transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${series === value ? 'bg-primary text-primary-foreground' : 'text-muted hover:text-ink'}`} href={getPageHref(locale, value, 1, mode)}>{value === 'general' ? messages.general : messages.children}</a>)}</nav> : <p className="mt-2 font-semibold text-ink">{series === 'general' ? messages.general : messages.children}</p>}
       </header>
       {!readerEnabled && searchParams.get('mode') === 'online' ? <p role="status" className="text-muted">{messages.onlineUnavailable}</p> : null}
       <Tabs label={messages.archiveTitle} selectedKey={mode} onSelectionChange={(key) => router.replace(getPageHref(locale, series, 1, key === 'pdf' ? 'pdf' : 'online', target, filters), {scroll: false})} items={[

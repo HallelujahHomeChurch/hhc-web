@@ -24,7 +24,7 @@ export function StatementDialog({statement, labels, onClose, saving = false}: {s
     <div className="flex max-h-[min(88dvh,900px)] flex-col [overflow-wrap:anywhere]">
       <header className="flex shrink-0 items-center justify-between gap-4 border-b border-line px-6 py-2 max-[620px]:px-4">
         <p className="text-xs font-semibold tracking-widest text-primary">{labels.notice}</p>
-        <button type="button" disabled={saving} aria-label={labels.close} onClick={() => onClose(doNotShowAgain)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line text-2xl hover:bg-primary/10">×</button>
+        <button type="button" aria-label={labels.close} onClick={() => onClose(doNotShowAgain)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line text-2xl hover:bg-primary/10">×</button>
       </header>
       <div className="min-h-0 overflow-y-auto overscroll-contain">
         <div className="px-6 py-6 max-[620px]:px-4">

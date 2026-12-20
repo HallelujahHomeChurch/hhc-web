@@ -3,7 +3,7 @@ import type {passwordMemberTransfers, TransferState} from '@hallelujahhomechurch
 import type {Locale} from '@/i18n/locales';
 import {SendNotStarted} from './post';
 import {TransferComposer} from './TransferComposer';
-import {labels, receipts} from './labels';
+import {receipts} from './labels';
 
 type Api = ReturnType<typeof passwordMemberTransfers>;
 type Receipt = {id:string; expiresAt:number; state:TransferState|'unknown'};
@@ -59,6 +59,8 @@ export function MemberPanel({api, binding, locale, checking = false}: {checking?
 
   async function check(action:'status'|'revoke') {
     if (busy || !receipt) return;
+    // Background tabs can suspend the countdown until after the local deadline.
+    if (action === 'revoke' && Date.now() >= receipt.expiresAt) return;
     const request = new AbortController();
     current.current = request;
     setBusy(true);
@@ -72,14 +74,13 @@ export function MemberPanel({api, binding, locale, checking = false}: {checking?
     }
   }
 
-  if (checking) return <p role="status">{copy.loading}</p>;
+  if (checking) return <p role="status">{copy.checking}</p>;
   if (receipt) {
     const pending = receipt.state === 'pending';
     const active = pending || receipt.state === 'unknown';
     const elapsed = active && remaining === 0;
     const message = elapsed ? copy.unknownExpired : copy[receipt.state];
-    return <section className="mx-auto grid max-w-lg gap-5 rounded-2xl border border-line bg-paper p-6">
-      <h1 className="text-2xl font-bold">{labels[locale].title}</h1>
+    return <section className="grid gap-5 rounded-2xl border border-line bg-paper p-6">
       <p role="status">{busy ? copy.loading : message}</p>
       {active && remaining > 0 && <time>{Math.floor(remaining/60)}:{String(remaining%60).padStart(2,'0')}</time>}
       {active && <button disabled={busy} className={button} onClick={() => void check('status')}>{copy.status}</button>}
@@ -98,9 +99,14 @@ function useRemaining(expiry?:number) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!expiry) return;
-    queueMicrotask(() => setNow(Date.now()));
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
+    const update = () => setNow(Date.now());
+    queueMicrotask(update);
+    document.addEventListener('visibilitychange', update);
+    const timer = window.setInterval(update, 1000);
+    return () => {
+      document.removeEventListener('visibilitychange', update);
+      window.clearInterval(timer);
+    };
   }, [expiry]);
   return Math.max(0, Math.ceil(((expiry ?? 0)-now)/1000));
 }

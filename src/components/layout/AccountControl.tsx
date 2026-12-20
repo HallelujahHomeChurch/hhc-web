@@ -156,7 +156,7 @@ export function useOrganizationsAccess() {
   return {status: context?.organizationsAccess ?? 'loading', retry: context?.retryOperationsAccess};
 }
 
-export function BulletinAccessGate({children, messages, loadingFallback}: {children: ReactNode; loadingFallback?: ReactNode; messages?: {title: string; loading: string; signInRequired: string; signIn: string; unavailable: string}}) {
+export function BulletinAccessGate({children, messages, loadingFallback, embedded = false}: {embedded?: boolean; children: ReactNode; loadingFallback?: ReactNode; messages?: {title: string; loading: string; signInRequired: string; signIn: string; unavailable: string}}) {
   const access = useBulletinAccess();
   const auth = useAccountAuth();
   const account = useContext(AccountControlContext);
@@ -169,8 +169,9 @@ export function BulletinAccessGate({children, messages, loadingFallback}: {child
     : access.status === 'unavailable' ? account?.labels.retryAccess : undefined;
   const explanation = auth.status === 'unavailable' ? account?.labels.sessionError
     : access.status === 'unavailable' ? account?.labels.accessError : messages.unavailable;
-  return <div className="shell py-16"><section className="rounded-2xl border border-panel-border bg-paper p-8 text-center" role="status">
-    <h1 className="text-2xl font-semibold">{messages.title}</h1>
+  const Heading = embedded ? 'h2' : 'h1';
+  return <div className={embedded ? 'shell max-sm:[&>section]:py-2.5 max-sm:[&>section>*+*]:mt-1.5' : 'shell py-16'}><section className="rounded-2xl border border-panel-border bg-paper p-5 text-center md:p-8" role="status">
+    <Heading className="text-2xl font-semibold">{messages.title}</Heading>
     <p className="mt-4 text-muted">{checking ? messages.loading : auth.status === 'anonymous' ? messages.signInRequired : explanation}</p>
     {retry ? <Button className="mt-5" onPress={account?.retryOperationsAccess}>{retry}</Button> : null}
     {!checking && auth.status === 'anonymous' ? <button type="button" className="mt-5 min-h-11 rounded-full bg-primary-solid px-5 font-semibold text-primary-foreground" onClick={() => void signIn?.()}>{messages.signIn}</button> : null}
@@ -414,7 +415,8 @@ export function AccountControlProvider({
     if (signInPending.current) return;
     signInPending.current = true;
     try {
-      await authRuntime.beginSignIn(`${window.location.pathname}${window.location.search}${window.location.hash}`, {prompt});
+      const returnTo = unsubscribeLocale() ?? `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      await authRuntime.beginSignIn(returnTo, {prompt});
     } catch (error) {
       signInPending.current = false;
       captureHandledError(error, {operation: 'oauth.start'});
@@ -591,7 +593,14 @@ export function notifyAccountStateChange(type: 'profile-changed' | 'sign-out') {
   channel.close();
 }
 
+// The opaque unsubscribe link is only valid on that page, never as an OAuth return URL.
+function unsubscribeLocale() {
+  const match = /^\/(zh-Hant|zh-Hans|en|ja|ko)\/newsletter\/unsubscribe\/?$/.exec(window.location.pathname);
+  return match ? '/' + match[1] : null;
+}
+
 function shouldAttemptPassiveSso() {
+  if (unsubscribeLocale()) return false;
   return document.cookie.split(';').some((cookie) => cookie.trim() === 'hhc_sso_hint=1')
     && sessionStorage.getItem(webPassiveSsoAttemptKey) !== '1';
 }

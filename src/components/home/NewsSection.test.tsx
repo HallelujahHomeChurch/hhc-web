@@ -33,7 +33,7 @@ describe('NewsSection', () => {
     expect(screen.getByText('消息 4')).toBeInTheDocument();
     expect(screen.queryByText('活動摘要')).not.toBeInTheDocument();
     const image = screen.getByRole('img', {name: '活動封面'});
-    expect(image).toHaveAttribute('sizes', '(max-width: 620px) 112px, 132px');
+    expect(image).toHaveAttribute('sizes', '(width < 360px) 72px, (width < 620px) 80px, 132px');
     expect(container.innerHTML).not.toContain('background-image');
   });
 
@@ -52,4 +52,14 @@ it('decorates internal list and more links without intercepting external news li
  expect(screen.getByRole('link',{name:'More'}).querySelector('[data-navigation-pending]')).not.toBeNull();
  expect(screen.getByRole('link',{name:/十年養成計畫/}).querySelector('[data-navigation-pending]')).not.toBeNull();
  expect(screen.getByRole('link',{name:/消息 2/}).querySelector('[data-navigation-pending]')).toBeNull();
+});
+
+it('links a paged story to its list and focuses the heading if the original row has gone', () => {
+  window.history.replaceState(null, '', '/zh-Hant/news?page=2#news-removed');
+  try {
+    render(<NewsSection title="News" listPage={2} items={[items[0], {...items[1], href:'#'}]}/>);
+    expect(screen.getByRole('heading', {name:'News'})).toHaveFocus();
+    expect(screen.getByRole('link')).toHaveAttribute('href','/zh-Hant/news/news-1?fromPage=2');
+    expect(screen.getByText('消息 2').closest('a')).toBeNull();
+  } finally {window.history.replaceState(null, '', '/');}
 });

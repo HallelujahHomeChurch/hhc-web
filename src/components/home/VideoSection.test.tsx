@@ -28,7 +28,7 @@ describe('VideoSection', () => {
     expect(container).not.toHaveTextContent('Hallelujah Home Church');
     expect(screen.getByRole('img', {name: '敬拜影片縮圖'})).toHaveAttribute(
       'sizes',
-      '(max-width: 900px) 100vw, 25vw'
+      '(width < 460px) 100vw, (width < 1000px) 50vw, 25vw'
     );
     expect(container.innerHTML).not.toContain('background-image');
     expect(screen.getByText('敬拜影片').closest('a')).toHaveAttribute('lang', 'zh-Hant');

@@ -16,7 +16,7 @@ import {PlaybackHost} from './PlaybackHost';
 import {RetainedLibrary, type LibrarySurface} from './RetainedLibrary';
 import {bindResumeDismissalAccount, clearResumeDismissals, dismissResume, type ResumeIdentity} from './resume-dismissal';
 
-export type SourceItem = {id: string; href: string; title: string};
+export type SourceItem = {id: string; href: string; title: string; fromRecordingList?: boolean};
 type SourceSnapshot = {sourceHref: string; items: SourceItem[]; generation: number};
 type Playback = {key: string; href: string; title: string; player: ReactNode; source?: SourceSnapshot; live?: MemberLiveRecording; hasStarted?: boolean};
 type Slot = {key: string; element: HTMLElement};
@@ -24,6 +24,10 @@ type PlaybackControl = {
   cardProgress: ReturnType<typeof createCardProgressStore>;
   activeKey: string | undefined;
   captureSource: (source: Omit<SourceSnapshot, 'generation'>, targetHref: string) => void;
+  recordingCatalog: {
+    subscribe: (clear: () => void) => () => void;
+    deny: () => void;
+  };
   activeLive: MemberLiveRecording | undefined;
   markStarted: (key: string) => void;
   activeHref: string | undefined;
@@ -134,6 +138,30 @@ function MemberPlaybackProvider({children, labels, member}: Props & {member: str
     setMinimizeOffset(0);
   }, []);
   const [playback, setPlayback] = useState<Playback | null>(null);
+  // A retained library and a watch page can hold the same member catalog at once.
+  const recordingCatalog = useMemo(() => {
+    const listeners = new Set<() => void>();
+    return {
+      subscribe(clear: () => void) {
+        listeners.add(clear);
+        return () => { listeners.delete(clear); };
+      },
+      deny() {
+        if (currentOwner.current !== owner) return;
+        for (const clear of listeners) clear();
+        const pending = pendingSource.current;
+        if (pending) {
+          const items = pending.items.filter(item => !item.fromRecordingList);
+          pendingSource.current = items.some(item => item.href === pending.targetHref) ? {...pending, items} : null;
+        }
+        setPlayback(current => {
+          if (!current?.source?.items.some(item => item.fromRecordingList)) return current;
+          const items = current.source.items.filter(item => !item.fromRecordingList);
+          return {...current, source: items.length ? {...current.source, items} : undefined};
+        });
+      },
+    };
+  }, [owner]);
   const [slot, setWatchSlot] = useState<Slot | null>(null);
   const [closed, setClosed] = useState<string>();
   const lastWatchSlot = useRef<(Slot & {member: string | null}) | null>(null);
@@ -246,10 +274,10 @@ function MemberPlaybackProvider({children, labels, member}: Props & {member: str
   }
   const watchSlot = !minimizing && playback && slot?.key === playback.key ? slot.element : null;
   const inWatch = Boolean(watchSlot);
-  if ((inWatch || miniCompact) && sourceExpanded) setSourceExpanded(false);
+  if ((inWatch || miniCompact || !playback?.source) && sourceExpanded) setSourceExpanded(false);
   const expand = useCallback(() => { if (activeHref) { cancelTransition(); const method = navigation.expand(activeHref);
       if (method === 'forward') router.forward(); else router[method](activeHref);  } }, [activeHref, router, cancelTransition, navigation]);
-  const controls = useMemo(() => ({cardProgress, activeKey, activeLive, activeHref, captureSource, markStarted, start, setSlot, close, labels, inWatch, miniCompact, expand, minimize, setMinimizeOffset: updateMinimizeOffset, registerPlayback, currentTime, rememberLibrary, returnToLibrary, takeLibraryScroll, retainLibrary, prepareLibrary}), [cardProgress, activeKey, activeLive, activeHref, captureSource, markStarted, start, setSlot, close, labels, inWatch, miniCompact, expand, minimize, updateMinimizeOffset, registerPlayback, currentTime, rememberLibrary, returnToLibrary, takeLibraryScroll, retainLibrary, prepareLibrary]);
+  const controls = useMemo(() => ({cardProgress, activeKey, activeLive, activeHref, captureSource, recordingCatalog, markStarted, start, setSlot, close, labels, inWatch, miniCompact, expand, minimize, setMinimizeOffset: updateMinimizeOffset, registerPlayback, currentTime, rememberLibrary, returnToLibrary, takeLibraryScroll, retainLibrary, prepareLibrary}), [cardProgress, activeKey, activeLive, activeHref, captureSource, recordingCatalog, markStarted, start, setSlot, close, labels, inWatch, miniCompact, expand, minimize, updateMinimizeOffset, registerPlayback, currentTime, rememberLibrary, returnToLibrary, takeLibraryScroll, retainLibrary, prepareLibrary]);
 
   return <DiscussionSession.Provider value={member?owner.discussion:null}><Context.Provider value={member ? controls : null}>
     <Suspense fallback={null}><PlaybackHistoryObserver navigation={navigation}/></Suspense>

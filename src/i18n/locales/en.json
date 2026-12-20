@@ -1,5 +1,11 @@
 {
   "registrations": {
+    "publicEmpty": "There are no public events. Sign in to see events available to members.",
+    "missingAnswer": "Not answered",
+    "needsHint": "For example, dietary needs or mobility assistance",
+    "passportPrefilled": "Passport details are from your profile. Changes will also update your profile when you register.",
+    "personComplete": "Complete",
+    "completeFirst": "Please complete",
     "party": {
       "familyHost": "{name} selected family lodging. Before rooms are locked, contact {name} to update the original entry.",
       "familyHostLocked": "{name} selected family lodging. Rooms are locked. Contact the office for help.",
@@ -586,6 +592,7 @@
     "heroTitle": "About Us",
     "heroSubtitle": "Unity and mission",
     "historyIntro": "From the vision of family altars, the home church has walked step by step into mission, formation, and pastoral care. This timeline preserves key moments as a readable story of life passed on.",
+    "historyEmpty": "No history entries are available yet.",
     "historyLoadError": "Church history is temporarily unavailable",
     "vision": {
       "intro": "The home church vision begins with life multiplying through relationships: one to three, three to twelve, twelve to seventy, and then to the harvest God prepares. Church is not first a building; it is a people who carry witness, formation, and blessing wherever they go.",

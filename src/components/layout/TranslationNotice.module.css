@@ -23,6 +23,17 @@
   overflow-wrap: anywhere;
 }
 
+/* At large text sizes, keep the start of the translation note and its
+   dismiss button reachable between the header and bottom navigation. */
+:global([data-locale]:has([data-task-hero])) .notice :global(.hhc-toast) {
+  padding-block: 8px;
+}
+
+:global([data-locale]:has([data-task-hero])) .notice :global(.hhc-toast__message) {
+  max-height: max(72px, calc((100dvh - var(--site-top-chrome-height, 0px) - var(--site-bottom-inset, 0px)) / 2 - 20px));
+  overflow-y: auto;
+}
+
 .notice :global(.hhc-toast__dismiss) {
   width: 44px;
   height: 44px;
@@ -30,12 +41,37 @@
   place-items: center;
 }
 
+/* Keep weekly sign-in and retry above the first-visit notice on small screens. */
+@media (width < 420px) {
+  :global(:where([data-locale]:has([data-weekly-landing]))) .notice :global(.hhc-toast-region):not(:empty) {
+    width: min(390px, 100vw - 16px);
+    margin-inline: 8px;
+  }
+
+  :global(:where([data-locale]:has([data-weekly-landing]))) .notice :global(.hhc-toast) {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+}
+
 /* Keep a first-visit notice away from a player docked in a lower corner. */
 :global(body:has([data-presentation="mini"][data-top="false"])) .notice :global(.hhc-toast-region) {
   position: fixed;
   right: 20px;
+  max-width: calc(100vw - 40px);
   margin: 0;
   top: calc(var(--site-top-chrome-height, var(--reader-tabs-height, env(safe-area-inset-top, 0px))) + 12px);
   bottom: auto;
   z-index: 25;
+}
+
+/* Give the first-visit notice a normal row on narrow registration pages.
+   A sticky toast can otherwise intercept the primary registration action. */
+@media (width < 768px) {
+  :global([data-locale]:has([data-registration-page])) > .notice :global(.hhc-toast-region):not(:empty) {
+    position: static;
+    order: 0;
+    align-self: center;
+    margin: 12px 20px;
+  }
 }

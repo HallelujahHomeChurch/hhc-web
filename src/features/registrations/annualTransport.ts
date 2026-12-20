@@ -1,5 +1,6 @@
 import {base64url, CompactEncrypt, compactDecrypt, importJWK} from 'jose';
 import type {useAccountAuthorization} from '@/components/layout/AccountControl';
+import {validId} from './registrationId';
 import {accountSessionBaseUrlForBrowser} from '@/lib/account-origin';
 
 const base = accountSessionBaseUrlForBrowser();
@@ -196,13 +197,19 @@ export async function annualRequest(
     if ((photo || body.action === 'annual_authorize' || body.action === 'general_review') && body.dataUseConsent !== true)
       throw new AnnualTransportError();
     const image = body.imageBase64;
+    // A version is a precondition for editing text without uploading a photo.
+    const applicant = Array.isArray(body.participants) ? body.participants[0] : undefined;
+    const textCorrection =
+      body.action === 'annual_authorize' &&
+      applicant?.kind === 'self' && applicant.choice === 'office' && applicant.updatePassport === true &&
+      (body.photoVersion === null || validId(body.photoVersion));
     if (
       photo
         ? typeof image !== 'string' ||
           !image.length ||
           image.length > photoLimit ||
           !/^[A-Za-z0-9_-]+$/.test(image)
-        : 'imageBase64' in body || 'photoVersion' in body
+        : 'imageBase64' in body || ('photoVersion' in body && !textCorrection)
     )
       throw new AnnualTransportError();
     if (size > 80 * 1024 + (photo ? (image as string).length : 0)) throw new AnnualTransportError(413);

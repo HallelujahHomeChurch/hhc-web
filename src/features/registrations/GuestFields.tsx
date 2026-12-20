@@ -27,7 +27,7 @@ export function GuestFields({
   const missing = p.profile.missingFields;
   const set = (field: string, value: string) => change({guest: {...p.guest, [field]: value}});
   return (
-    <div className="grid grid-cols-2 gap-3 text-sm text-muted">
+    <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 text-sm text-muted">
       {p.local && (
         <label className="col-span-full">
           {t.party.guest}

@@ -1,5 +1,6 @@
 import {Field} from '@hallelujahhomechurch/ui';
 import {useId} from 'react';
+import {TextArea} from '@/components/ui/TextArea';
 import {visiblePages, type Answers, type Application, type Question} from './guest';
 
 type Props = {
@@ -21,7 +22,7 @@ function QuestionField({q, values, set, labels}: {
   if (q.Kind === 'multi' || q.Kind === 'single') {
     const multi = q.Kind === 'multi';
     return (
-      <fieldset className="min-w-0">
+      <fieldset className="min-w-0 scroll-my-24" data-question={q.ID}>
         <legend>{label}</legend>
         {q.Options?.map(({ID, Label}, index) => (
           <label key={ID} className="flex min-h-11 items-center gap-3">
@@ -43,14 +44,14 @@ function QuestionField({q, values, set, labels}: {
   );
   const props = {className: input, required: q.Required, value};
   return (
-    <label className="grid min-w-0 gap-2">{label}
+    <label className="grid min-w-0 scroll-my-24 gap-2" data-question={q.ID}>{label}
       {q.Kind === 'dropdown' ? (
         <select {...props} onChange={e => change(e.target.value)}>
           <option value="">{labels.select}</option>
           {q.Options?.map(o => <option key={o.ID} value={o.ID}>{o.Label}</option>)}
         </select>
       ) : q.Kind === 'long' ? (
-        <textarea {...props} rows={4} maxLength={10000} onChange={e => change(e.target.value)}/>
+        <TextArea value={value} required={q.Required} maxLength={10000} onChange={e => change(e.target.value)}/>
       ) : q.Kind === 'date' ? (
         <input {...props} type="date" min="0001-01-01" max="9999-12-31" onChange={e => change(e.target.value)}/>
       ) : (

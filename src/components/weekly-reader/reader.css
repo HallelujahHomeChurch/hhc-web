@@ -569,3 +569,15 @@ body:has(.weekly-reader) {padding-bottom: 0;}
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
+
+.weekly-reader.reader-offline-page {
+  display: block;
+  overflow-y: auto;
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  overflow-wrap: anywhere;
+}
+.reader-offline-page > h1 {font-size: 1.5rem; font-weight: 600; margin-bottom: .75rem;}
+.reader-offline-page > * {max-width: 48rem; margin-inline: auto;}
+.reader-offline-page .reader-back {display: flex; width: fit-content;}
+.reader-offline-list a {display: flex; align-items: center; min-height: 44px; text-decoration: underline; font-weight: 600;}
+.reader-offline-list button {margin-top: .5rem;}

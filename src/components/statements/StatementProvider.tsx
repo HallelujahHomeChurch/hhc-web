@@ -121,7 +121,11 @@ export function StatementProvider({children, locale, labels}: {children: ReactNo
   }, [statement, key, preference, pathname, reevaluate, subject, ref]);
   /* eslint-enable react-hooks/set-state-in-effect */
   async function close(hide: boolean) {
-    if (saving || !ref || !key) return;
+    if (!ref || !key) return;
+    if (saving) {
+      setOpenKey(null);
+      return;
+    }
     const current = scope.current;
     setErrorKey(null);
     if (hide) {
@@ -143,5 +147,8 @@ export function StatementProvider({children, locale, labels}: {children: ReactNo
     }
     if (!current?.controller.signal.aborted && scope.current === current && current?.key === key) setOpenKey(null);
   }
-  return <Context.Provider value={{statement, labels}}>{children}{errorKey === key && key ? <p role="status">{labels.syncError}</p> : null}{openKey === key && key && statement ? <StatementDialog key={key} statement={statement} labels={labels} saving={saving} onClose={close} /> : null}</Context.Provider>;
+  return <Context.Provider value={{statement, labels}}>{children}{errorKey === key && key ? <div role="status" className="fixed inset-x-4 top-[calc(var(--site-top-chrome-height,0px)+12px)] z-40 mx-auto flex max-w-lg items-center justify-between gap-3 rounded-xl border border-line bg-panel px-4 py-2 text-ink shadow-warm">
+    {labels.syncError}
+    <button type="button" className="min-h-11 min-w-11 shrink-0" aria-label={labels.close} onClick={() => setErrorKey(null)}>×</button>
+  </div> : null}{openKey === key && key && statement ? <StatementDialog key={key} statement={statement} labels={labels} saving={saving} onClose={close} /> : null}</Context.Provider>;
 }

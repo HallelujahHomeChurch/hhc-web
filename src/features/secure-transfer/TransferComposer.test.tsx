@@ -75,3 +75,19 @@ describe('member transfer composition', () => {
     expect(screen.queryByRole('radio',{checked:true})).toBeNull();
   });
 });
+
+it('clears both private fields when the tab is hidden', () => {
+  const {type, text, button, seal} = setup();
+  type('synthetic private fixture');
+  fireEvent.change(screen.getByLabelText('解密密碼'), {target:{value:'synthetic passphrase'}});
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  try {
+    fireEvent(document, new Event('visibilitychange'));
+    expect(text).toHaveValue('');
+    expect(screen.getByLabelText('解密密碼')).toHaveValue('');
+    expect(button).toBeDisabled();
+    expect(seal).not.toHaveBeenCalled();
+  } finally {
+    hidden.mockRestore();
+  }
+});

@@ -49,7 +49,7 @@ export function UpcomingMeetings({
         {labels.failed}{' '}
         <button
           type="button"
-          className="underline"
+          className="min-h-11 underline"
           onClick={() => {
             setFailed(false);
             setAttempt((value) => value + 1);

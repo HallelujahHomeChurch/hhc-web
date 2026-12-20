@@ -620,3 +620,19 @@ The encrypted general_review request requires active consent and the current
 applicant's subject. Account verifies the exact field set and mode with Operations.
 The website receives availability only. Revalidate after a lost response or a
 change of event, version or mode.
+
+### Annual form corrections
+
+Deploy the Account changes supporting encrypted annual_review with includePassport
+before this website build. Only the applicant's own passport text is returned.
+Unedited or reverted values use the existing travel version. For an edit, send
+all six fields, the member section version and the photo version in the same
+encrypted authorization. This also works when the current photo is retained.
+The server verifies versions before applying the change. The self-service ticket
+option excludes unused document fields. No new registration permission is needed.
+
+The multiline special request belongs to one participant in this event. Recheck
+the current account and event before resuming a temporarily unavailable form.
+Never persist a registration draft in browser storage or send passport values
+in Operations requests. Verify the interruption path with synthetic data,
+including a failed windows query and a retry for the same event and user.

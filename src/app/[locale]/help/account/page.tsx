@@ -4,7 +4,7 @@ import {setRequestLocale} from 'next-intl/server';
 import {notFound} from 'next/navigation';
 import {SiteFooterServer} from '@/components/layout/SiteFooterServer';
 import {SiteHeaderServer} from '@/components/layout/SiteHeaderServer';
-import {Button} from '@/components/ui/Button';
+import {AccountHelpAction} from '@/components/layout/AccountHelpAction';
 import {getSiteLayout} from '@/features/site-layout/api';
 import {isLocale, type Locale} from '@/i18n/locales';
 import {getMessages} from '@/i18n/messages';
@@ -55,7 +55,6 @@ export default async function AccountHelpPage({params}: AccountHelpPageProps) {
   const messages = getMessages(locale);
   const content = messages.accountHelp;
   const pathname = `/${locale}/help/account`;
-  const accountSiteUrl = process.env.NEXT_PUBLIC_ACCOUNT_SITE_URL?.replace(/\/$/, '') ?? 'https://account.alive.org.tw';
 
   return (
     <>
@@ -66,6 +65,7 @@ export default async function AccountHelpPage({params}: AccountHelpPageProps) {
             <p className="mb-3 text-sm font-bold text-primary">{content.eyebrow}</p>
             <h1 className="m-0 text-[42px] font-bold leading-tight text-ink max-[620px]:text-[34px]">{content.title}</h1>
             <p className="mt-5 max-w-[720px] text-lg leading-8 text-muted max-[620px]:text-base">{content.intro}</p>
+            <AccountHelpAction signIn={content.signIn} labels={messages.site.account}/>
           </header>
 
           <div className="grid grid-cols-2 gap-x-12 gap-y-10 py-10 max-[720px]:grid-cols-1">
@@ -76,8 +76,7 @@ export default async function AccountHelpPage({params}: AccountHelpPageProps) {
           </div>
 
           <footer className="flex items-center justify-between gap-6 border-t border-line pt-8 max-[720px]:items-start max-[720px]:flex-col">
-            <Button href={`${accountSiteUrl}/login`}>{content.signIn}</Button>
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-3 text-sm font-medium text-muted">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm font-semibold text-primary [overflow-wrap:anywhere] [&>a]:inline-flex [&>a]:min-h-11 [&>a]:items-center">
               <Link className="hover:text-primary" href={`/${locale}/privacy-policy`}>{content.privacy}</Link>
               <Link className="hover:text-primary" href={`/${locale}/terms-of-use`}>{content.terms}</Link>
               <a className="hover:text-primary" href="mailto:support@alive.org.tw">{content.support}</a>

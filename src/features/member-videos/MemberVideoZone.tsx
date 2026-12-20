@@ -42,6 +42,7 @@ import {VideoListSkeleton, VideoRecommendationsSkeleton, VideoWatchSkeleton} fro
 import {LoadingStatus} from '@/components/ui/ContentLoading';
 import {RecordingCardProgress} from './RecordingCardProgress';
 import {ThumbnailPreview} from './ThumbnailPreview';
+import {catalogLabels} from './catalog-labels';
 import {videoLabels} from './video-labels';
 
 export type Messages = {
@@ -134,6 +135,8 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
   const [vodChosen,setVodChosen]=useState(false);
   const [legacySelectedLive,setSelectedLive]=useState<MemberLiveRecording|null>(null);
   const [retry, setRetry] = useState(0);
+  const [liveRetry, setLiveRetry] = useState(0);
+  const liveAttempt = view === 'list' ? liveRetry : retry;
   const resolver=useBroadcastWatch(api,publicId ?? internalRecordingId,retry);
   const watch=resolver.watch;
   const recordingId=publicId ? watch?.recordingId ?? publicId : internalRecordingId;
@@ -152,24 +155,57 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
   const moreAttempt=useRef<AbortController|null>(null), morePending=useRef(false);
   const playerTitle = useRef<HTMLHeadingElement>(null);
 
-  const resolveMissing = useCallback(async (signal: AbortSignal) => {
+  const pendingLibraryScroll = useRef<number | undefined>(undefined);
+  const resetRecordingList = useCallback((denied: boolean) => {
+    // Invalidate both the current head and any in-flight continuation before retry.
+    ++listGeneration.current;
+    moreAttempt.current?.abort();
+    moreAttempt.current = null;
+    morePending.current = false;
+    loadedList.current = null;
+    batchesRef.current = 0;
+    pendingLibraryScroll.current = undefined;
+    setRecordings(null);
+    setSelectedId(null);
+    setNextCursor(null);
+    setMoreLoading(false);
+    setMoreError(false);
+    setLoadError(denied);
+  }, []);
+
+  const recordingCatalog = persistent?.recordingCatalog;
+  useEffect(() => recordingCatalog?.subscribe(() => resetRecordingList(true)), [recordingCatalog, resetRecordingList]);
+
+  const handleRecordingDenial = useCallback((error: unknown) => {
+    if (!(error instanceof HhcWebApiError) || (error.status !== 401 && error.status !== 403)) return false;
+    if (recordingCatalog) recordingCatalog.deny();
+    else resetRecordingList(true);
+    if (error.status === 401) router.replace(`/${locale}`);
+    return true;
+  }, [recordingCatalog, resetRecordingList, router, locale]);
+
+  const refreshWatchRecordings = useCallback(async (signal: AbortSignal, reason: 'poll' | 'missing' = 'missing') => {
+    const generation = listGeneration.current;
     try {
       const items = newestFirst(await api.list(signal));
-      if (signal.aborted) return;
+      if (signal.aborted || generation !== listGeneration.current) return;
+      // A completed refresh supersedes a pending initial recommendation list.
+      ++listGeneration.current;
       setRecordings(items);
+      setLoadError(false);
       setSelectedId((current) => recordingId ? (items.some(item => item.id === recordingId) ? recordingId : null) : view === 'list' ? null : current && items.some((item) => item.id === current) ? current : items[0]?.id ?? null);
     } catch (error) {
-      if (signal.aborted) return;
-      if (error instanceof HhcWebApiError && error.status === 404) {
+      if (signal.aborted || generation !== listGeneration.current || handleRecordingDenial(error)) return;
+      if (reason === 'poll') {
+        setLoadError(true);
+      } else if (error instanceof HhcWebApiError && error.status === 404) {
         setRecordings(null);
-        router.replace(`/${locale}`);
-      } else if (error instanceof HhcWebApiError && error.status === 401) {
         router.replace(`/${locale}`);
       } else {
         throw error;
       }
     }
-  }, [api, locale, router, recordingId, view]);
+  }, [api, handleRecordingDenial, locale, router, recordingId, view]);
 
   useEffect(() => {
     if (waitingForCanonicalId) return;
@@ -181,23 +217,36 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
     request.then(({items,nextCursor}) => {
       if (controller.signal.aborted || generation!==listGeneration.current) return;
       const sorted = newestFirst(items);
-      batchesRef.current=1;
+      const keepTail = view === 'list' && batchesRef.current > 1 && loadedList.current?.api === api;
+      const tail = sorted.at(-1);
+      if (keepTail && nextCursor && tail) {
+        // A new recording can displace the last item on page one. Keep that item
+        // and the older pages together with their original continuation.
+        const ids = new Set(sorted.map(item => item.id));
+        setRecordings(current => [...sorted, ...(current ?? []).filter(item => !ids.has(item.id) &&
+          ((item.uploadedAt ?? '').localeCompare(tail.uploadedAt ?? '') < 0 ||
+          item.uploadedAt === tail.uploadedAt && item.id.localeCompare(tail.id) < 0))]);
+      } else {
+        batchesRef.current=1;
+        setRecordings(sorted);
+        setNextCursor(nextCursor);
+      }
       loadedList.current = {api, retry};
-      setRecordings(sorted);
-      setNextCursor(nextCursor);setMoreLoading(false);setMoreError(false);
+      setMoreLoading(false);setMoreError(false);
       setSelectedId((current) => recordingId ? (sorted.some(item => item.id === recordingId) ? recordingId : null) : view === 'list' ? null : current && sorted.some((item) => item.id === current) ? current : sorted[0]?.id ?? null);
       setLoadError(false);
     }).catch((error: unknown) => {
       if (controller.signal.aborted || generation!==listGeneration.current) return;
-      if (error instanceof HhcWebApiError && error.status === 401) {router.replace(`/${locale}`); return;}
+      if (handleRecordingDenial(error)) return;
       captureHandledError(error, {operation: 'member-videos.list'});
+      setMoreLoading(false);
       setLoadError(true);
     });
     return () => {controller.abort();moreAttempt.current?.abort();morePending.current=false;};
-  }, [api, locale, retry, router, recordingId, view, query, invalidQuery, waitingForCanonicalId]);
+  }, [api, handleRecordingDenial, retry, recordingId, view, query, invalidQuery, waitingForCanonicalId]);
 
   const loadMore=useCallback(async()=>{
-    if(nextCursor===null||morePending.current)return;
+    if(nextCursor===null||morePending.current||loadedList.current?.api!==api)return;
     morePending.current=true;setMoreLoading(true);setMoreError(false);
     const controller=new AbortController();moreAttempt.current=controller;const generation=listGeneration.current;
     try {
@@ -207,11 +256,11 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
       setRecordings(current=>{const items=new Map((current??[]).map(item=>[item.id,item]));for(const item of page.items)items.set(item.id,item);return [...items.values()];});
       setNextCursor(page.nextCursor);batchesRef.current+=1;
     } catch(error) {
-      if(controller.signal.aborted)return;
-      if(error instanceof HhcWebApiError&&error.status===401){router.replace(`/${locale}`);return;}
+      if(controller.signal.aborted||generation!==listGeneration.current)return;
+      if (handleRecordingDenial(error)) return;
       captureHandledError(error,{operation:'member-videos.load-more'});setMoreError(true);
     } finally {if(!controller.signal.aborted){morePending.current=false;setMoreLoading(false);}}
-  },[api,nextCursor,locale,router,query]);
+  },[api,nextCursor,handleRecordingDenial,query]);
 
   useEffect(() => {
     if (view !== 'list' || !active || invalidQuery) return;
@@ -239,7 +288,7 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
         setNextCursor(next); setLoadError(false);
       } catch (error) {
         if (signal.aborted || generation !== listGeneration.current) return;
-        if (error instanceof HhcWebApiError && error.status === 401) {router.replace(`/${locale}`); return;}
+        if (handleRecordingDenial(error)) return;
         captureHandledError(error, {operation: 'member-videos.refresh'});
       } finally {if (moreAttempt.current === controller) {moreAttempt.current = null; morePending.current = false; if (!signal.aborted) setMoreLoading(false);} controller = null;}
     };
@@ -247,18 +296,17 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
     return () => {controller?.abort(); if (controller && moreAttempt.current === controller) {moreAttempt.current = null; morePending.current = false;} window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh);};
-  }, [api, view, active, invalidQuery, query, locale, router, retry]);
+  }, [api, view, active, invalidQuery, query, handleRecordingDenial, retry]);
 
   useEffect(()=>{
     if(view!=='list'||!active)return;
     const refresh=()=>{
-      ++listGeneration.current;moreAttempt.current?.abort();morePending.current=false;
-      setRecordings(null);setNextCursor(null);
-      batchesRef.current=0;setMoreLoading(false);setMoreError(false);setLoadError(false);setRetry(value=>value+1);
+      resetRecordingList(false);
+      setRetry(value=>value+1);setLiveRetry(value=>value+1);
     };
     window.addEventListener(videoSearchRefreshEvent,refresh);
     return()=>window.removeEventListener(videoSearchRefreshEvent,refresh);
-  },[view,active]);
+  },[view,active,resetRecordingList]);
 
 
   useEffect(()=>{
@@ -272,38 +320,28 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
         const currentIDs=new Set(items.map(item=>item.id));
         const removedLive=view==='list'&&[...previousLiveIDs.current].some(id=>!currentIDs.has(id));
         previousLiveIDs.current=currentIDs;
-        if(removedLive){
-          const generation=++listGeneration.current;
-          const head=await api.listPage({limit:pageSize,q:query||undefined,signal:controller.signal});
-          if(controller.signal.aborted)return;
-          if(generation===listGeneration.current){
-            const tail=newestFirst(head.items).at(-1);
-            const headIDs=new Set(head.items.map(item=>item.id));
-            setRecordings(current=>newestFirst([...head.items,...(batchesRef.current>1&&head.nextCursor&&tail ? (current??[]).filter(item=>!headIDs.has(item.id)&&((item.uploadedAt??'').localeCompare(tail.uploadedAt??'')<0||item.uploadedAt===tail.uploadedAt&&item.id.localeCompare(tail.id)<0)) : [])]));
-            setNextCursor(current=>batchesRef.current>1?current:head.nextCursor);
-          }
+        if (removedLive) {
+          // Supersede any pending head and reuse the recording error/retry path.
+          ++listGeneration.current;
+          setRetry(value => value + 1);
         }
         const current=items.find(item=>item.id===recordingId);
         // Keep a stopped event mounted for its already registered viewer scope.
         if(current&&!vodChosen)setSelectedLive(previous=>previous&&previous.captureId!==current.captureId?previous:current);
-        if(recordingId && refreshWatchCatalog){
-          const recordings=await api.list(controller.signal);
-          if(controller.signal.aborted)return;
-          setRecordings(newestFirst(recordings));
-          setSelectedId(recordings.some(item=>item.id===recordingId)?recordingId:null);
-        }
+        if (recordingId && refreshWatchCatalog) await refreshWatchRecordings(controller.signal, 'poll');
       }catch{if(!controller.signal.aborted)setLiveError(true);}
       finally{if(!controller.signal.aborted){liveLoaded.current=true;setLivePending(false);if(active)timer=window.setTimeout(()=>void load(true),30000);}}
     };
     // The initial catalog read is owned by the list effect above.
     void load(false);return()=>{controller.abort();window.clearTimeout(timer);};
-  },[api,recordingId,retry,view,query,invalidQuery,vodChosen,active]);
+  },[api,recordingId,liveAttempt,view,query,invalidQuery,vodChosen,active,refreshWatchRecordings]);
 
   const selected = resolver.denied ? undefined : recordingId ? watch?.recording??undefined : recordings?.find((recording) => recording.id === selectedId);
   const [archiveBookmark, setArchiveBookmark] = useState<PlayerBookmark>();
   const {playback, video, media, playbackPause, vodResume, preparing, playError, terminal, playerSection,
     automaticAttempt, vodBookmark, backgroundAudio, audioUrl, rememberVod, mediaError, start, stop} =
-    useVodPlayback({api, identity, locale, messages, selected, recordings, resolveMissing, mediaOrigin, mediaDuration, startAt});
+    useVodPlayback({api, identity, locale, messages, selected, recordings: recordings ?? (selected ? [selected] : null),
+      resolveMissing: refreshWatchRecordings, mediaOrigin, mediaDuration, startAt});
   const poster=useRecordingCover(api,selected?.id,selected?.expiresAt,coverRevision(selected));
   const select = (id: string) => {
     if (id === selectedId) return;
@@ -352,7 +390,6 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
   }, [api, recordingId]);
   const returnToLibrary = persistent?.returnToLibrary;
   const takeLibraryScroll = persistent?.takeLibraryScroll;
-  const pendingLibraryScroll = useRef<number | undefined>(undefined);
   const commitMinimize = persistent?.minimize;
   const minimize = useCallback(() => {
     const fallback = `/${locale}/member-videos`;
@@ -431,6 +468,7 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
     live:fallbackVideoLabels.filterLive,
     vod:fallbackVideoLabels.filterVod,
   };
+  const catalog = catalogLabels[locale];
   const filter = mobileWatch ? 'all' : selectedFilter;
   const watchRecommendations = Boolean(recordingId && watch && !resolver.denied);
   const homeCard=phone && view==='list' && !searchMode;
@@ -456,7 +494,7 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
     if (watchHref) persistent?.captureSource({sourceHref, items: [
       ...filteredLiveItems.map(item=>({id:item.id,href:cardLink(item),title:item.title})),
       ...(filter==='vod'?[]:upcomingSources),
-      ...filteredVodItems.map(item=>({id:item.id,href:cardLink(item),title:item.title})),
+      ...filteredVodItems.map(item=>({id:item.id,href:cardLink(item),title:item.title,fromRecordingList:true})),
     ]}, watchHref);
   };
   const inlineRecommendations=Boolean(recordingId&&(selected||selectedLive||waitingWatch)&&!resolver.denied);
@@ -487,7 +525,7 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
                 summary={searchMode&&item.description?item.description:null}
               />)}
               {view==='list'&&!invalidQuery&&!loadError&&livePending?<VideoListSkeleton label={messages.loading} search={searchMode}/>:null}
-              {(view==='list'&&!invalidQuery||watchRecommendations)?<UpcomingBroadcasts mobileCard={mobileCard} variant={cardVariant} visible={filter!=='vod'} channelName={resolvedChannelName} onSourceItems={setUpcomingSources} onNavigate={rememberLibrary} active={active} api={api} locale={locale} onPresenceChange={setUpcomingPresent} query={query} excludeIds={recordingId?[recordingId,...liveItems.map(item=>item.id)]:liveItems.map(item=>item.id)} onPageState={setUpcomingState} loadMoreLabel={messages.loadMore??'Load more'} loading={messages.loading} retry={messages.retry}/>:null}
+              {(view==='list'&&!invalidQuery||watchRecommendations)?<UpcomingBroadcasts videosFilter={view==='list' && !livePending && visibleItems.length ? filterLabels.vod : undefined} mobileCard={mobileCard} variant={cardVariant} visible={filter!=='vod'} channelName={resolvedChannelName} onSourceItems={setUpcomingSources} onNavigate={rememberLibrary} active={active} api={api} locale={locale} onPresenceChange={setUpcomingPresent} query={query} excludeIds={recordingId?[recordingId,...liveItems.map(item=>item.id)]:liveItems.map(item=>item.id)} onPageState={setUpcomingState} loadMoreLabel={messages.loadMore??'Load more'} loading={messages.loading} retry={messages.retry}/>:null}
               {view==='list'&&!invalidQuery&&!loadError&&!livePending&&(!recordings||upcomingState.initialState==='loading')?<VideoListSkeleton label={messages.loading} search={searchMode}/>:null}
               {filteredVodItems.map(item=><MediaCard className={homeCard?zoneStyles.homeItem:mobileCard?zoneStyles.watchItem:undefined} id={`recording-${item.id}`} key={item.id} variant={cardVariant}
                 thumbnail={<Link href={cardLink(item)} onNavigate={()=>rememberLibrary(cardLink(item))} className={zoneStyles.thumbnailLink} tabIndex={-1} aria-label={`${messages.select}: ${item.title}`}>
@@ -508,6 +546,7 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
                 action={mobileCard?<CardActions remember={rememberLibrary} home={homeCard} item={item} locale={locale} save={api.setLike}/>:view!=='list'&&!recordingId ? <button type="button" className="min-h-11 justify-self-start text-primary underline focus-visible:outline-2 focus-visible:outline-primary" onClick={()=>select(item.id)}>{messages.select}</button>:null}
               />)}
             </div>
+            {active && view==='list' && filter!=='live' && vodBoundaryReady && moreError && <p role="status">{catalog.moreRecordings}</p>}
             {active&&view==='list'&&filter!=='live'&&vodBoundaryReady ? <LoadMoreTrigger hasMore={nextCursor!==null} loading={moreLoading} error={moreError} onLoadMore={loadMore} labels={{loadMore:messages.loadMore??'Load more',loading:messages.loading,retry:messages.retry}}/>:null}
           </div>:active&&view==='list'&&filter!=='live'&&nextCursor!==null ? <LoadMoreTrigger hasMore loading={moreLoading} error={moreError} onLoadMore={loadMore} labels={{loadMore:messages.loadMore??'Load more',loading:messages.loading,retry:messages.retry}}/>:null;
   return (
@@ -518,10 +557,12 @@ function AuthorizedVideoZone({locale, messages, hero, view, recordingId: interna
           {searchMode ? <h1 className={zoneStyles.searchHeading}>{searchLabels.results.replace('{query}',query)}</h1>:null}
           {invalidQuery&&view==='list' ? <div role="alert" className="text-ink">{searchLabels.tooLong} <Link href={videoSearchHref(locale,'')} className="underline">{searchLabels.clear}</Link></div>:null}
           {recordingId && resolver.denied ? <p role="alert" className="text-ink">{messages.unavailable ?? messages.expired}</p> : null}
-          {(loadError || recordingId && resolver.error && !resolver.denied) && !watch ? <div role="alert" className="rounded-[14px] border border-panel-border bg-panel p-7 text-center text-ink">{messages.loadError}<button type="button" className="ml-4 min-h-11 rounded-full border border-[var(--hhc-control-border)] px-5 font-semibold" onClick={() => setRetry((value) => value + 1)}>{messages.retry}</button></div> : null}
+          {(loadError || recordingId && resolver.error && !resolver.denied) && !watch ? <div role="alert" className="rounded-[14px] border border-panel-border bg-panel p-7 text-center text-ink">{view==='list' ? catalog.recordings : messages.loadError}<button type="button" className="ml-4 min-h-11 rounded-full border border-[var(--hhc-control-border)] px-5 font-semibold" onClick={() => setRetry((value) => value + 1)}>{messages.retry}</button></div> : null}
           {recordingId && !loadError && !resolver.error && !resolver.denied && !watch ? <VideoWatchSkeleton label={messages.loading} recommendations={recommendationsPending}/> : null}
           {!loadError && !livePending && !liveError && recordings?.length === 0 && nextCursor===null && !livestreams.length && !selectedLive && !watch && (view!=='list'||upcomingState.complete&&upcomingPresent===false) ? <p className="rounded-[14px] border border-panel-border bg-panel p-8 text-center text-muted">{searchMode ? <>{searchLabels.empty.replace('{query}',query)} <Link href={videoSearchHref(locale,'')} className="underline">{searchLabels.clear}</Link></> : messages.empty}</p> : null}
-          {liveError&&!watch?<p role="status" className="text-sm text-muted">{messages.loadError}</p>:null}
+          {liveError && !watch && <p role="status" className="text-sm text-muted">
+            {view === 'list' ? <>{catalog.live} <button type="button" className="min-h-11 cursor-pointer px-3 text-primary underline" onClick={() => setLiveRetry(value => value + 1)}>{messages.retry}</button></> : messages.loadError}
+          </p>}
           {waitingWatch&&!selectedLive?<BroadcastWaitingPanel expiredLabel={messages.expired} channelName={resolvedChannelName} recommendations={recommendations} watch={waitingWatch} locale={locale} api={api}/>:null}
           {recordingId&&selectedLive&&!resolver.denied&&persistent?<div data-video-watch data-vod-watch={watch?.view === 'vod' || undefined} className={zoneStyles.video}>
             <div ref={slotRef} className={`${zoneStyles.watchSlot} aspect-video bg-neutral-950`}>{!currentPlaybackKey && descriptor && <button type="button" onClick={() => startPersistent?.(descriptor, true)}>{messages.play}</button>}</div>
