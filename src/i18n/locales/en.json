@@ -259,6 +259,7 @@
     "invalidBasic": "Check the details. Birth date changes must preserve adult eligibility at registration.",
     "manageShort": "Manage",
     "viewRecord": "View record",
+    "travelActionNeeded": "Passport or contact action needed",
     "actionNeeded": "Action needed",
     "manage": "Manage my registration",
     "period": "Registration period (Taiwan time, end exclusive)",

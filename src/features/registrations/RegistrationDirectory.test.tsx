@@ -2705,7 +2705,7 @@ it('counts missing passport and contact once per active person without requestin
     dependentTicketSubjects:[id],receipt:{entryId,state:'confirmed',mode:'live'}}]});
   const reads=vi.mocked(annualRequest).mockResolvedValue({entryId,revision:crypto.randomUUID(),state:'missing'});
   render(directory());
-  expect(await screen.findByText('待處理 · 2 人',{},{timeout:3000})).toBeVisible();
+  expect(await screen.findByText('護照或聯絡方式待確認 · 2 人',{},{timeout:3000})).toBeVisible();
   expect(reads).toHaveBeenCalledTimes(2);
   for(const [payload] of reads.mock.calls)expect(payload).toEqual({action:'annual_ticket_status',entryId,eventId:event.eventId,subjectId:expect.any(String)});
 });

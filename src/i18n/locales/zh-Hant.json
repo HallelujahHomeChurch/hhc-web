@@ -259,6 +259,7 @@
     "invalidBasic": "請檢查基本資料。生日更正不可改變報名時的成年資格。",
     "manageShort": "管理",
     "viewRecord": "查看紀錄",
+    "travelActionNeeded": "護照或聯絡方式待確認",
     "actionNeeded": "待處理",
     "manage": "管理我的報名",
     "period": "報名期間（台灣時間，不含截止時刻）",
