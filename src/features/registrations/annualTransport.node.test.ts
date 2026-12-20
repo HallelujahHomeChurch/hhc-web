@@ -307,3 +307,15 @@ it.each([null, crypto.randomUUID()])('sends a reviewed photo version %s only for
   await expect(call(body)).resolves.toEqual({received: true});
   expect(requests.at(-1)?.path).toBe(url);
 });
+
+it('keeps self confirmation bound to the current encrypted annual ticket exchange', async () => {
+  const revision = crypto.randomUUID();
+  const body = {action: 'annual_ticket_confirm', subjectId: subject, eventId: crypto.randomUUID(),
+    entryId: crypto.randomUUID(), revision, delegateToOffice: true, passportConfirmed: true};
+  const {call, requests} = setup('', undefined, payload => {
+    expect(payload).toMatchObject(body);
+    return {payload: {revision, state: 'ready'}};
+  });
+  await expect(call(body)).resolves.toMatchObject({revision, state: 'ready'});
+  expect(JSON.stringify(requests)).not.toContain(revision);
+});

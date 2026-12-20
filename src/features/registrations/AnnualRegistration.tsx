@@ -29,6 +29,7 @@ import {
   type IndependentFlight,
   person,
   passportEdit,
+  passportKeys,
   profiles,
   saveProfile,
   type Editable,
@@ -135,6 +136,12 @@ export function AnnualRegistration({
   }
   const [scanKey, resetScan] = useState(0);
   const sync = directory?.passportSync;
+  const applicant = party[0];
+  // A saved version alone does not mean the person has seen the document.
+  const confirmPassport = !append && applicant?.profile.kind === 'self' && (
+    (applicant.ticket === 'saved' && complete(directory?.passport)) ||
+    (applicant.ticket === 'manual' && complete(applicant.passport))
+  );
   const syncTravel = !!sync && !append && party[0]?.ticket === 'manual';
   const clearPhoto = () => {
     recognized.current = {};
@@ -343,6 +350,8 @@ export function AnnualRegistration({
               (updated.basicVersion !== p.profile.basicVersion ||
                 updated.additionalVersion !== p.profile.additionalVersion)) ||
             (p.ticket === 'saved' && updated.travelVersion !== p.profile.travelVersion) ||
+            (index === 0 && confirmPassport && p.ticket === 'saved' &&
+              passportKeys.some((key) => fresh.passport?.[key] !== directory.passport?.[key])) ||
             (index === 0 &&
               p.ticket === 'manual' &&
               (fresh.passportSync?.version !== sync?.version ||
@@ -395,6 +404,7 @@ export function AnnualRegistration({
             }
           : {
               ...approval(p),
+              ...(index === 0 && confirmPassport ? {passportConfirmed: true} : {}),
               ...(index === 0 && syncTravel && directory?.passportSync
                 ? {updatePassport: true, passportProfileVersion: directory.passportSync.version}
                 : {}),
@@ -706,7 +716,9 @@ export function AnnualRegistration({
                   {p.ticket === 'manual' && !complete(p.passport) && (
                     <p role="alert">{t.party.incomplete}</p>
                   )}
-                  {p.ticket === 'manual' && complete(p.passport) && <span className="text-muted">{t.confirmTravel}</span>}
+                  {index === 0 && confirmPassport ? (
+                    <p className="text-muted">{t.confirmPassportHint}</p>
+                  ) : p.ticket === 'manual' && complete(p.passport) && <span className="text-muted">{t.confirmTravel}</span>}
                 </div>
               </fieldset>
             )}
@@ -849,8 +861,8 @@ export function AnnualRegistration({
           : append
             ? t.party.append
             : dirty || syncTravel
-              ? t.syncAndRegister
-              : t.confirmRegistration}
+              ? confirmPassport ? t.confirmPassportAndSync : t.syncAndRegister
+              : confirmPassport ? t.confirmPassportAndRegister : t.confirmRegistration}
       </button>
     </form>
   );
