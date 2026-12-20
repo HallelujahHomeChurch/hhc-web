@@ -41,6 +41,14 @@ async function recognize(file: File, controller: AbortController) {
   }
 }
 
+// The two API keys represent a single edit. Do not combine manual and scanned names.
+function keepNameTogether(fields: Passport) {
+  if (!fields.passportFamilyName || !fields.passportGivenName) {
+    delete fields.passportFamilyName;
+    delete fields.passportGivenName;
+  }
+}
+
 export function PassportScan(props: Props) {
   const [choose, hint, working, ready, manual, invalid, remove] = copy[props.locale];
   const [status, setStatus] = useState<'idle' | 'busy' | 'ready' | 'manual' | 'invalid'>('idle');
@@ -119,6 +127,7 @@ export function PassportScan(props: Props) {
             fields[key] = values[key];
         }
       }
+      keepNameTogether(fields);
       if (latest.current.local) {
         if (Object.keys(fields).length) latest.current.onFields(fields);
         setStatus(result ? 'ready' : 'manual');
@@ -129,6 +138,7 @@ export function PassportScan(props: Props) {
         if (active.current !== job) return;
         // Encoding is asynchronous, so also honor edits made after recognition.
         for (const key of job.edited) delete fields[key];
+        keepNameTogether(fields);
         latest.current.onPhoto(base64url.encode(bytes), result ? fields : undefined);
         attached.current = true;
         setStatus(result ? 'ready' : 'manual');
