@@ -2,6 +2,7 @@ import {fireEvent, render, screen} from '@testing-library/react';
 import {expect, it, vi} from 'vitest';
 import {createRegistrationWindowsClient} from '@hallelujahhomechurch/operations-client';
 import {getMessages} from '@/i18n/messages';
+import {annualForm} from './annual';
 import {EventRegistration} from './EventRegistration';
 
 vi.mock('@/components/layout/AccountControl', () => ({useAccountAuthorization: () => ({})}));
@@ -21,10 +22,10 @@ const pending = {
 const submitted = {entryId, version, status: 'submitted'};
 const t = getMessages('zh-Hant').registrations;
 
-function setup(studioEnabled?: boolean, request = vi.fn().mockResolvedValueOnce(pending).mockResolvedValue(submitted)) {
+function setup(studioEnabled?: boolean, request = vi.fn().mockResolvedValueOnce(pending).mockResolvedValue(submitted), annual = false) {
   const row = {eventId, eventVersion: id(), programRevision: id(), surfaceRevision: id(), mode: 'live' as const,
     phase: 'open' as const, opensAt: '2021-01-01', closesAt: '2099-01-02', endsAt: '2099-01-03', title: '活動',
-    layout: [], studioEnabled, receipt: {entryId, entryVersion: id(), mode: 'live' as const,
+    layout: [], form: annual ? {ID: annualForm, Pages: []} : undefined, studioEnabled, receipt: {entryId, entryVersion: id(), mode: 'live' as const,
       state: 'confirmed' as const, submittedAt: new Date().toISOString()}};
   const api = createRegistrationWindowsClient({baseUrl: location.origin, getAccessToken: async () => null,
     refreshAfterUnauthorized: async () => null}).me;
@@ -36,6 +37,13 @@ function setup(studioEnabled?: boolean, request = vi.fn().mockResolvedValueOnce(
 
 it('does not query or change existing registrations without a published supplement', () => {
   const {request, submit} = setup();
+  expect(request).not.toHaveBeenCalled();
+  expect(submit).not.toHaveBeenCalled();
+  expect(screen.queryByText(/活動補充資料/)).toBeNull();
+});
+
+it('keeps protected annual receipts isolated even with a stale enablement flag', () => {
+  const {request, submit} = setup(true, undefined, true);
   expect(request).not.toHaveBeenCalled();
   expect(submit).not.toHaveBeenCalled();
   expect(screen.queryByText(/活動補充資料/)).toBeNull();

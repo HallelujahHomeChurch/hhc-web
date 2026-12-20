@@ -218,7 +218,7 @@ export function EventRegistration({
             </div>
           </div>
           {!added && saved.mode === 'live' && (saved.state === 'confirmed' || saved.state === 'pending') &&
-            'studioEnabled' in row && row.studioEnabled === true &&
+            row.form?.ID !== annualForm && 'studioEnabled' in row && row.studioEnabled === true &&
             <Supplement key={[row.eventId, saved.entryId, saved.entryVersion, resume].join('/')}
               api={api} locale={locale} labels={t} eventId={row.eventId} entryId={saved.entryId}
               name={position => bySubject?.get(participants?.find(p => p.position === position)?.subjectId ?? '')} />}
