@@ -12,6 +12,8 @@ it('checks an ambiguous write by its original id and never resends', async () =>
   };
   render(<MemberPanel api={api} binding="one" locale="en"/>);
   fireEvent.change(await screen.findByRole('textbox'), {target: {value: 'test'}});
+  fireEvent.click(screen.getAllByRole('radio')[1]);
+  fireEvent.change(screen.getByLabelText('Password'), {target:{value:'fixture passphrase'}});
   fireEvent.click(screen.getByText('Send securely'));
   fireEvent.click(await screen.findByText('Check status'));
   fireEvent.click(await screen.findByText('Revoke'));
@@ -21,13 +23,15 @@ it('checks an ambiguous write by its original id and never resends', async () =>
   expect(api.revoke.mock.calls[0][0]).toBe('one');
 });
 
-it('does not offer a composer while checking access or when all devices are unavailable', async () => {
+it('requires membership confirmation but never waits for an enrolled device', async () => {
   const api = {ready:vi.fn().mockResolvedValue(false),send:vi.fn(),status:vi.fn(),revoke:vi.fn()};
   const view = render(<MemberPanel checking api={api} binding="one" locale="en"/>);
   expect(api.ready).not.toHaveBeenCalled();
-  view.rerender(<MemberPanel api={api} binding="one" locale="en"/>);
-  expect(await screen.findByText(/No receiver is available/)).toBeVisible();
   expect(screen.queryByRole('textbox')).toBeNull();
+  view.rerender(<MemberPanel api={api} binding="one" locale="en"/>);
+  expect(await screen.findByRole('textbox')).toBeVisible();
+  expect(screen.getByLabelText('Password')).toBeRequired();
+  expect(api.ready).not.toHaveBeenCalled();
   expect(api.send).not.toHaveBeenCalled();
 });
 
@@ -40,6 +44,8 @@ async function submitWith(error: Error, ttl = 600000) {
   };
   render(<MemberPanel api={api} binding="one" locale="en"/>);
   fireEvent.change(await screen.findByRole('textbox'), {target:{value:'example'}});
+  fireEvent.click(screen.getAllByRole('radio')[1]);
+  fireEvent.change(screen.getByLabelText('Password'), {target:{value:'fixture passphrase'}});
   fireEvent.click(screen.getByText('Send securely'));
   return api;
 }
@@ -50,7 +56,7 @@ it.each([400,401,403,404,405,409,410,413,415,429])('allows fresh input after sen
   expect(screen.queryByText('Check status')).toBeNull();
   fireEvent.click(screen.getByText('Check again'));
   expect(await screen.findByRole('textbox')).toHaveValue('');
-  expect(api.ready).toHaveBeenCalledTimes(2);
+  expect(api.ready).not.toHaveBeenCalled();
   expect(api.send).toHaveBeenCalledOnce();
 });
 

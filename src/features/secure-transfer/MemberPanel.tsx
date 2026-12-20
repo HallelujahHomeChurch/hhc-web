@@ -1,44 +1,33 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import type {memberTransfers, TransferState} from '@hallelujahhomechurch/operations-client/secure-transfer';
+import type {passwordMemberTransfers, TransferState} from '@hallelujahhomechurch/operations-client/secure-transfer';
 import type {Locale} from '@/i18n/locales';
 import {SendNotStarted} from './post';
 import {TransferComposer} from './TransferComposer';
 import {labels, receipts} from './labels';
 
-type Api = ReturnType<typeof memberTransfers>;
+type Api = ReturnType<typeof passwordMemberTransfers>;
 type Receipt = {id:string; expiresAt:number; state:TransferState|'unknown'};
 const button = 'rounded-xl border border-line px-5 py-3 font-semibold disabled:opacity-50';
 
 export function MemberPanel({api, binding, locale, checking = false}: {checking?:boolean; api:Api; binding:string; locale:Locale}) {
   const copy = receipts[locale];
   const [receipt, setReceipt] = useState<Receipt>();
-  const [ready, setReady] = useState<'loading'|'ready'|'failed'|'notSent'|'rejected'|'unavailable'>('loading');
+  const [failure, setFailure] = useState<'failed'|'notSent'|'rejected'>();
   const [busy, setBusy] = useState(false);
   const current = useRef<AbortController | null>(null);
-  const [revision, setRevision] = useState(0);
-  const rejected = ready === 'rejected' || ready === 'notSent';
-  useLayoutEffect(() => {
-    if (checking || receipt || rejected) return;
-    const request = new AbortController();
-    void api.ready(request.signal).then(value => {
-      if (!request.signal.aborted) setReady(value ? 'ready' : 'unavailable');
-    }).catch(() => { if (!request.signal.aborted) setReady('failed'); });
-    return () => request.abort();
-  }, [api, revision, checking, receipt, rejected]);
   useLayoutEffect(() => () => current.current?.abort(), [api]);
 
   const remaining = useRemaining(receipt?.expiresAt);
   function retry() {
     setReceipt(undefined);
-    setReady('loading');
-    setRevision(n => n+1);
+    setFailure(undefined);
   }
 
   async function submit(draft:Parameters<Api['send']>[0]) {
     if (busy || document.hidden) return;
     const request = new AbortController();
     current.current = request;
-    const cancel = () => { request.abort(); setBusy(false); setReady('failed'); };
+    const cancel = () => { request.abort(); setBusy(false); setFailure('failed'); };
     const hide = () => { if (document.hidden) cancel(); };
     window.addEventListener('pagehide', cancel);
     document.addEventListener('visibilitychange', hide);
@@ -53,13 +42,13 @@ export function MemberPanel({api, binding, locale, checking = false}: {checking?
       if (!request.signal.aborted && prepared) setReceipt({...prepared, state});
     } catch (error) {
       if (request.signal.aborted) return;
-      if (!prepared) setReady('failed');
+      if (!prepared) setFailure('failed');
       // These outcomes apply only to send. A failed lookup proves nothing.
       else if (error instanceof SendNotStarted || (error instanceof Error
         && 'status' in error && typeof error.status === 'number'
         && [400,401,403,404,405,409,410,413,415,429].includes(error.status))) {
         setReceipt(undefined);
-        setReady(error instanceof SendNotStarted ? 'notSent' : 'rejected');
+        setFailure(error instanceof SendNotStarted ? 'notSent' : 'rejected');
       }
     } finally {
       window.removeEventListener('pagehide', cancel);
@@ -98,12 +87,11 @@ export function MemberPanel({api, binding, locale, checking = false}: {checking?
       {(!active || elapsed) && <button disabled={busy} className={button} onClick={retry}>{copy.another}</button>}
     </section>;
   }
-  if (ready !== 'ready') return <>
-    <p role="status">{ready === 'unavailable' ? labels[locale].unavailable : copy[ready]}</p>
-    {ready !== 'loading' && <button className={button} onClick={retry}>{copy.retry}</button>}
+  if (failure) return <>
+    <p role="status">{copy[failure]}</p>
+    <button className={button} onClick={retry}>{copy.retry}</button>
   </>;
-  return <TransferComposer ready locale={locale} busy={busy} binding={binding} seal={submit}
-    passwordEnabled={process.env.NEXT_PUBLIC_SECURE_TRANSFER_PASSWORD === 'true'}/>;
+  return <TransferComposer locale={locale} busy={busy} binding={binding} seal={submit}/>;
 }
 
 function useRemaining(expiry?:number) {
