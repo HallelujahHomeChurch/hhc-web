@@ -1,9 +1,9 @@
-import {useContext, useLayoutEffect, useRef, type ReactNode} from 'react';
+import {Button, Dialog} from '@hallelujahhomechurch/ui';
+import {useContext, useRef, useLayoutEffect, type ReactNode} from 'react';
 import {RegistrationMasked} from './RegistrationControls';
 import type {Labels} from './PassportFields';
 
-export const dangerButton =
-  'min-h-11 rounded-full border border-red-600 px-4 text-sm font-semibold text-red-700 dark:text-red-300 disabled:opacity-50';
+export const dangerButton = 'registration-cancel min-h-11 px-4 text-sm font-semibold disabled:opacity-50';
 
 export function CancellationDialog({
   labels: t,
@@ -20,60 +20,43 @@ export function CancellationDialog({
   dismiss: () => void;
   confirm: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const keep = useRef<HTMLButtonElement>(null);
   const masked = useContext(RegistrationMasked);
+  const actions = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const modal = dialog.current;
-    if (!modal || masked) return;
-    modal.showModal();
-    keep.current?.focus();
-    return () => modal.close();
+    if (!masked) actions.current?.querySelector('button')?.focus();
   }, [masked]);
   if (masked) return null;
   return (
-    <dialog
-      ref={dialog}
-      aria-label={title}
-      aria-modal="true"
-      data-sentry-block
-      data-sentry-mask
-      className="m-auto max-h-[85dvh] w-[min(28rem,calc(100%-2rem))] overflow-auto rounded-2xl border border-line bg-paper p-5 text-ink shadow-xl backdrop:bg-black/50"
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy) dismiss();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          if (!busy) dismiss();
-        }
-        if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
+    <Dialog
+      title={t.requestCancel}
+      isOpen
+      isDismissable={false}
+      closeLabel={t.party.back}
+      onOpenChange={(open) => {
+        if (!open && !busy) dismiss();
       }}
     >
-      <div className="space-y-3 wrap-anywhere">
-        <h2 className="text-lg font-bold text-red-700 dark:text-red-300">{t.requestCancel}</h2>
+      <div
+        data-sentry-block
+        data-sentry-mask
+        className="space-y-4 wrap-anywhere"
+        onKeyDownCapture={(e) => {
+          if (e.repeat && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }}
+      >
         {children}
-        <div className="flex flex-wrap justify-end gap-3">
-          <button
-            type="button"
-            ref={keep}
-            className="min-h-11 rounded-full border border-line px-4 font-semibold"
-            disabled={busy}
-            onClick={dismiss}
-          >
+        <div ref={actions} className="flex flex-wrap justify-end gap-3">
+          <Button variant="outline" autoFocus isDisabled={busy} onPress={dismiss}>
             {t.keepRegistration}
-          </button>
-          <button
-            type="button"
-            className="min-h-11 rounded-full bg-red-700 px-4 font-semibold text-white disabled:opacity-50"
-            disabled={busy}
-            onClick={confirm}
-          >
+          </Button>
+          <Button variant="danger" isDisabled={busy} onPress={confirm}>
             {busy ? t.loading : title}
-          </button>
+          </Button>
         </div>
       </div>
-    </dialog>
+    </Dialog>
   );
 }

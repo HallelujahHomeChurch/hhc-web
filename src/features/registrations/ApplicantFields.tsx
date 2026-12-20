@@ -1,6 +1,6 @@
 import {RegistrationDate, RegistrationGender} from './RegistrationControls';
 import {accountSiteUrlForBrowser} from '@/lib/account-origin';
-import {BadgeCheck} from 'lucide-react';
+import {Input} from '@hallelujahhomechurch/ui';
 import type {Editable} from './annual';
 import type {Labels} from './PassportFields';
 
@@ -31,19 +31,35 @@ export function asProfileMobile(mobile: string) {
     .replace(/[\s()-]/g, '')
     .replace(/^09(\d{8})$/, '+8869$1');
 }
-type Props = {identityLocked?: boolean; eventOnly?: boolean; disabled?: boolean; verifiedEmail: boolean; labels: Labels; value: Editable; change: (value: Editable) => void};
-export function ApplicantFields({identityLocked, eventOnly, disabled, verifiedEmail, labels: t, value, change}: Props) {
+type Props = {
+  identityLocked?: boolean;
+  eventOnly?: boolean;
+  disabled?: boolean;
+  verifiedEmail: boolean;
+  labels: Labels;
+  value: Editable;
+  change: (value: Editable) => void;
+};
+export function ApplicantFields({
+  identityLocked,
+  eventOnly,
+  disabled,
+  verifiedEmail,
+  labels: t,
+  value,
+  change,
+}: Props) {
   const set = (key: (typeof profileKeys)[number], text: string) => change({...value, [key]: text});
   return (
-    <fieldset className="grid min-w-0 grid-cols-1 min-[375px]:grid-cols-2 gap-x-3 gap-y-3 sm:grid-cols-6 sm:gap-4">
+    <fieldset className="grid min-w-0 grid-cols-2 gap-3 sm:gap-4">
       <legend className="pb-3 text-lg font-bold">{eventOnly ? t.basicTitle : t.applicant}</legend>
       {(['familyName', 'givenName'] as const).map((key) => (
-        <label className={label + ' sm:col-span-2'} key={key}>
+        <label className={label} key={key}>
           {t[key]}
-          <input
+          <Input
             className={control}
             required
-            disabled={identityLocked}
+            disabled={disabled || identityLocked}
             maxLength={128}
             aria-invalid={!value[key].trim()}
             autoComplete={key === 'familyName' ? 'family-name' : 'given-name'}
@@ -52,11 +68,29 @@ export function ApplicantFields({identityLocked, eventOnly, disabled, verifiedEm
           />
         </label>
       ))}
-      <label className={label + ' col-span-full sm:col-span-2'}>
+      <div className="col-span-full min-w-0 min-[390px]:col-span-1">
+        <RegistrationDate
+          labels={t}
+          label={t.profileFields.birthday}
+          value={value.birthDate}
+          disabled={disabled || identityLocked}
+          onChange={(date) => set('birthDate', date)}
+        />
+      </div>
+      <div className="col-span-full min-w-0 min-[390px]:col-span-1">
+        <RegistrationGender
+          labels={t}
+          value={value.gender}
+          disabled={disabled || identityLocked}
+          onChange={(id) => set('gender', id)}
+        />
+      </div>
+      <label className={label + ' col-span-full'}>
         {t.profileFields.phone}
-        <input
+        <Input
           className={control}
           type="tel"
+          disabled={disabled}
           autoComplete="tel"
           required
           maxLength={24}
@@ -69,20 +103,13 @@ export function ApplicantFields({identityLocked, eventOnly, disabled, verifiedEm
           }}
         />
       </label>
-      <div className="col-span-full min-w-0 sm:col-span-3">
-        <RegistrationDate labels={t} label={t.profileFields.birthday} value={value.birthDate}
-          disabled={disabled || identityLocked} onChange={(date) => set('birthDate', date)} />
-      </div>
-      <div className="col-span-full min-w-0 sm:col-span-3">
-        <RegistrationGender labels={t} value={value.gender} disabled={disabled || identityLocked} onChange={(id) => set('gender', id)} />
-      </div>
-      {!eventOnly && <div className="col-span-full flex min-w-0 items-center gap-2 text-sm text-muted">
-        {verifiedEmail ? (
-          <>
-            <BadgeCheck className="size-4 shrink-0" aria-label={t.profileFields.email} />
-            <bdi className="break-all">{value.email}</bdi>
-          </>
-        ) : (
+      {verifiedEmail ? (
+        <label className={label + ' col-span-full'}>
+          {eventOnly ? t.party.contact : t.profileFields.email}
+          <Input className={control} type="email" disabled value={value.email} readOnly />
+        </label>
+      ) : (
+        !eventOnly && (
           <span role="alert">
             <a
               className="text-primary underline"
@@ -93,8 +120,8 @@ export function ApplicantFields({identityLocked, eventOnly, disabled, verifiedEm
               {t.missingEmail}
             </a>
           </span>
-        )}
-      </div>}
+        )
+      )}
     </fieldset>
   );
 }

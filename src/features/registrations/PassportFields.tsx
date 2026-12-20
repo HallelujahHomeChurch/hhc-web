@@ -1,6 +1,15 @@
 import {RegistrationField, useEditor} from './RegistrationField';
-import {Field} from '@hallelujahhomechurch/ui';
-import {useContext, useEffect, useLayoutEffect, useEffectEvent, useRef, useState} from 'react';
+import {Button, Checkbox, Field} from '@hallelujahhomechurch/ui';
+import {
+  useImperativeHandle,
+  type Ref,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react';
 import type {getMessages} from '@/i18n/messages';
 import {complete, passportIssue, passportKeys, self, validId, type Auth, type Passport} from './annual';
 import {PassportCountrySelect} from './PassportCountrySelect';
@@ -10,18 +19,10 @@ import type {Locale} from '@/i18n/locales';
 import {annualRequest} from './annualTransport';
 
 export type Labels = ReturnType<typeof getMessages>['registrations'];
-// Keep the typed punctuation and spacing while editing. Only the two API fields leave the form.
-function splitName(text: string) {
-  const parts = text.split(/[,，]/);
-  if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim())
-    return {passportFamilyName: text, passportGivenName: ''};
-  return {passportFamilyName: parts[0].trim(), passportGivenName: parts[1].trim()};
-}
-
 export function PassportFields({
   locale,
   labels: t,
-  saved = false,
+
   optional = false,
   disabled,
   value,
@@ -29,38 +30,26 @@ export function PassportFields({
 }: {
   locale: Locale;
   labels: Labels;
-  saved?: boolean;
   optional?: boolean;
   disabled?: boolean;
   value: Passport;
   change: (p: Passport) => void;
 }) {
   const masked = useContext(RegistrationMasked);
-  const [draft, setDraft] = useState('');
-  const parts = splitName(draft);
-  const {passportFamilyName: family, passportGivenName: given} = value;
-  const name =
-    parts.passportFamilyName === family && parts.passportGivenName === given
-      ? draft
-      : [family, given].filter(Boolean).join(', ');
-  const invalidName =
-    passportIssue('passportFamilyName', family) || passportIssue('passportGivenName', given);
   return (
     <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-      <Field
-        label={t.passportName}
-        autoComplete="off"
-        value={name}
-        isDisabled={disabled}
-        isRequired={!optional}
-        isInvalid={!optional && invalidName}
-        placeholder={saved ? '••••••' : 'LIN, YI-EN'}
-        description={name && invalidName ? t.passportNameHint : undefined}
-        onChange={(text) => {
-          setDraft(text);
-          change({...value, ...splitName(text)});
-        }}
-      />
+      {(['passportFamilyName', 'passportGivenName'] as const).map((key) => (
+        <Field
+          key={key}
+          label={key === 'passportFamilyName' ? t.passportSurname : t.passportGiven}
+          autoComplete="off"
+          value={value[key] ?? ''}
+          isDisabled={disabled}
+          isRequired={!optional}
+          isInvalid={!optional && passportIssue(key, value[key])}
+          onChange={(text) => change({...value, [key]: text})}
+        />
+      ))}
       <Field
         label={t.passportNumber}
         autoComplete="off"
@@ -68,7 +57,6 @@ export function PassportFields({
         isDisabled={disabled}
         isRequired={!optional}
         isInvalid={!optional && passportIssue('passportNumber', value.passportNumber)}
-        placeholder={saved ? '••••••' : undefined}
         onChange={(passportNumber) => change({...value, passportNumber})}
       />
       <RegistrationDate
@@ -77,7 +65,6 @@ export function PassportFields({
         value={value.passportExpiry}
         required={!optional}
         invalid={!optional && passportIssue('passportExpiry', value.passportExpiry)}
-        saved={saved}
         disabled={disabled}
         onChange={(passportExpiry) => change({...value, passportExpiry})}
       />
@@ -89,7 +76,7 @@ export function PassportFields({
             labels={t}
             label={t[key]}
             value={value[key]}
-            saved={saved}
+            disabled={disabled}
             invalid={!optional && passportIssue(key, value[key])}
             onChange={(id) => change({...value, [key]: id})}
           />
@@ -131,7 +118,19 @@ function reviewable(passport?: Passport): passport is Required<Passport> {
   );
 }
 
+export type TicketDraft = {passport?: Passport; useSaved?: boolean; confirmed?: boolean; version?: string};
+export type TicketSave = {submit: () => Promise<boolean | undefined>; ready: boolean};
 type Props = {
+  card?: {
+    editing: boolean;
+    open: () => void;
+    draft: TicketDraft;
+    change: (draft: TicketDraft) => void;
+    saveRef: Ref<TicketSave>;
+    busy: boolean;
+    onBusy: (busy: boolean) => void;
+  };
+
   locale: Locale;
   resume?: number;
   rebook?: boolean;
@@ -151,6 +150,7 @@ export function PassportFollowUp(props: Props) {
 }
 
 function Ticket({
+  card,
   locale,
   resume = 0,
   onTicket,
@@ -209,7 +209,19 @@ function Ticket({
     },
     !!manual && Object.values(manual).some(Boolean),
   );
-  const previewRequested = useEffectEvent(() => reviewing);
+  const previewCard = !!card?.editing && current?.state === 'review' && !!current.canConfirmPassport;
+  // Only entering a reviewable self record needs another read. A rejected
+  // preview must not generate a loop of automatic fallback requests.
+  const [previewSession, setPreviewSession] = useState(false);
+  if (!card?.editing && previewSession) setPreviewSession(false);
+  if (previewCard && !previewSession) setPreviewSession(true);
+
+  const previewRequested = useEffectEvent(() => reviewing || previewCard);
+  const cardBusy = card?.onBusy;
+  useLayoutEffect(() => {
+    cardBusy?.(picking || scanning);
+    return () => cardBusy?.(false);
+  }, [cardBusy, picking, scanning]);
   const [lastResume, resumed] = useState(resume);
   useLayoutEffect(() => {
     const id = personId ?? current?.subjectId;
@@ -220,7 +232,9 @@ function Ticket({
         ? 'loading'
         : expired && (current.state === 'missing' || current.state === 'returned')
           ? 'closed'
-          : current.state === 'review' && current.canConfirmPassport && !expired ? 'confirm' : current.state;
+          : current.state === 'review' && current.canConfirmPassport && !expired
+            ? 'confirm'
+            : current.state;
     onTicket(id, state);
     return () => onTicket(id, 'unmounted');
   }, [current, failed, expired, onTicket, personId, resume, lastResume]);
@@ -301,8 +315,32 @@ function Ticket({
       pending.current?.abort();
       pending.current = null;
     };
-  }, [dependent, eventId, entryId, auth, attempt, resume, rebook, masked]);
-  async function save(confirmExisting = false) {
+  }, [dependent, eventId, entryId, auth, attempt, resume, rebook, masked, previewSession]);
+  const version =
+    current && [current.revision, current.agentVersion, current.returnId, current.travelVersion].join('/');
+  const stale = !!card?.draft.version && card.draft.version !== version;
+  const correction = card?.draft.passport;
+  const needsConfirmation = current?.canConfirmPassport && (correction || current.passport);
+  useImperativeHandle(card?.saveRef, () => ({
+    ready:
+      !!current &&
+      !busy &&
+      !scanning &&
+      !picking &&
+      !expired &&
+      !stale &&
+      !masked &&
+      resume === lastResume &&
+      (!needsConfirmation || !!card?.draft.confirmed) &&
+      (correction
+        ? complete(correction)
+        : card?.draft.useSaved
+          ? !!current.travelVersion
+          : !!current.passport),
+    submit: () => save(!correction && !card?.draft.useSaved, correction),
+  }));
+  async function save(confirmExisting = false, manualValue = manual) {
+    const manual = manualValue;
     if (
       document.hidden ||
       masked ||
@@ -320,7 +358,7 @@ function Ticket({
       if (editing || !canConfirmPassport || current.state !== 'review' || !reviewable(current.passport))
         return;
     } else {
-      if (current.state !== 'missing' && current.state !== 'returned' && !editing) return;
+      if (current.state !== 'missing' && current.state !== 'returned' && !editing && !card?.editing) return;
       if (manual ? !complete(manual) : !validId(travelVersion)) return;
     }
     const confirmManual = !!manual && canConfirmPassport && !confirmExisting;
@@ -372,6 +410,7 @@ function Ticket({
         setReviewing(false);
         setUpdated(true);
         showRechecked(false);
+        return true;
       }
     } catch {
       if (!controller.signal.aborted) {
@@ -447,35 +486,106 @@ function Ticket({
     >
       {!onTicket && current.participant && <h3 className="font-semibold">{current.participant}</h3>}
       {rechecked && <p role="alert">{t.party.reconnect}</p>}
-      {updated && <p role="status">{t.originalEntry}</p>}
-      <RegistrationField
-        label={t.passportTitle}
-        action={action}
-        name={subject}
-        expanded={show}
-        open={expired ? undefined : open}
-        primary={missing}
-        disabled={busy}
-        trigger={editor.trigger}
-      >
-        <p role="status">
-          {missing
-            ? expired
-              ? t.closed
-              : returned
-                ? t.party.returned
-                : t.party.missingDocument
-            : current.state === 'review'
-              ? t.reviewPassport
-              : t.readyPassport}
-        </p>
-        {current.until && !expired && (
-          <p className="text-sm text-muted">
-            {missing ? t.due : t.party.editUntil} ·{' '}
-            {new Date(current.until).toLocaleString(locale, {timeZone: 'Asia/Taipei'})}
+      {updated && !card && <p role="status">{t.originalEntry}</p>}
+      {card && <h4 className="text-lg font-bold">{t.passportTitle}</h4>}
+      <div className={card && missing ? 'rounded-xl border border-amber-500 bg-amber-500/10 p-3' : ''}>
+        <RegistrationField
+          label={card ? '' : t.passportTitle}
+          action={action}
+          name={subject}
+          expanded={show}
+          open={expired || card ? undefined : open}
+          primary={missing}
+          disabled={busy}
+          trigger={editor.trigger}
+        >
+          <p role="status">
+            {missing
+              ? expired
+                ? t.closed
+                : returned
+                  ? t.party.returned
+                  : t.party.missingDocument
+              : current.state === 'review'
+                ? t.reviewPassport
+                : t.readyPassport}
           </p>
+          {current.until && !expired && (
+            <p className="text-sm text-muted">
+              {missing ? t.due : t.party.editUntil} ·{' '}
+              {new Date(current.until).toLocaleString(locale, {timeZone: 'Asia/Taipei'})}
+            </p>
+          )}
+        </RegistrationField>
+        {card && !expired && !card.editing && (missing || review) && (
+          <Button
+            className="w-full"
+            onPress={card.open}
+            aria-label={[action, subject, t.passportTitle].filter(Boolean).join(' · ')}
+          >
+            <span>{action}</span> {t.passportTitle}
+          </Button>
         )}
-      </RegistrationField>
+      </div>
+      {card?.editing && !expired && (
+        <div className="space-y-3">
+          {stale && <p role="alert">{t.party.reconnect}</p>}
+          <strong>
+            {subject} · {missing ? (returned ? t.party.returned : t.updatePassport) : t.amendPassport}
+          </strong>
+          {previewCard && !current.passport ? (
+            <p role="status">{t.loading}</p>
+          ) : (
+            <>
+              {missing && current.travelVersion && (
+                <label className="flex min-h-11 items-center gap-2">
+                  <Checkbox
+                    checked={!!card.draft.useSaved}
+                    onChange={(e) => card.change(e.target.checked ? {useSaved: true, version} : {})}
+                  />
+                  {t.usePassport}
+                </label>
+              )}
+              {!card.draft.useSaved && (
+                <>
+                  <PassportScan
+                    key={version}
+                    locale={locale}
+                    value={correction ?? current.passport}
+                    local={t.party}
+                    onPicking={setPicking}
+                    onBusy={setScanning}
+                    onFields={(fields) =>
+                      card.change({version, passport: {...(correction ?? current.passport), ...fields}})
+                    }
+                  />
+                  <PassportFields
+                    disabled={card.busy || busy || stale}
+                    locale={locale}
+                    labels={t}
+                    value={correction ?? current.passport ?? {}}
+                    optional={!correction}
+                    change={(passport) =>
+                      card.change(Object.values(passport).some((v) => v.trim()) ? {passport, version} : {})
+                    }
+                  />
+                  {correction && <p className="text-sm text-muted">{t.verifyPassport}</p>}
+                  {correction && !complete(correction) && <p role="alert">{t.party.incomplete}</p>}
+                  {needsConfirmation && (
+                    <label className="flex min-h-11 items-center gap-2">
+                      <Checkbox
+                        checked={!!card.draft.confirmed}
+                        onChange={(e) => card.change({...card.draft, version, confirmed: e.target.checked})}
+                      />
+                      {t.confirmPassport}
+                    </label>
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </div>
+      )}
       {!expired && show && (
         <button
           type="button"
@@ -561,7 +671,6 @@ function Ticket({
               locale={locale}
               labels={t}
               value={manual ?? {}}
-              saved={!manual && !!current.travelVersion}
               optional={!manual && !!current.travelVersion}
               change={(value) => setManual(Object.values(value).some((v) => v.trim()) ? value : undefined)}
             />

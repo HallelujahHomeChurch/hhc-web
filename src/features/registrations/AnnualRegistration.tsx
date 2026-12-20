@@ -1,10 +1,11 @@
-import {EmergencyFields, emergencyValue} from './EmergencyFields';
+import {Button, Checkbox} from '@hallelujahhomechurch/ui';
+import {emergencyValue} from './EmergencyFields';
 import {awaitingChoice,canRefresh,guestPolicy,possibleGuests,category,adult,guestLabel} from "./GuestPolicy";
 import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
 import {Check} from 'lucide-react';
-import {TextArea} from '@/components/ui/TextArea';
+import {ParticipantForm} from './ParticipantForm';
 import {GuestFields, guestName, newGuest} from './GuestFields';
 import {useStaySelection, StayFields, stayRequest} from './Stay';
 import {useEffect, useEffectEvent, useRef, useState} from 'react';
@@ -596,20 +597,21 @@ export function AnnualRegistration({
       {append && (
         <div className="space-y-1">
           <h2 className="text-xl font-bold">{t.party.append}</h2>
-          {party.length === 1 && <p className="text-sm text-muted">
-            {available.length || canAdd ? (dynamic ? t.party.appendDynamic : t.party.appendHint) : t.party.unavailable}
-          </p>}
+          {party.length === 1 && (
+            <p className="text-sm text-muted">
+              {available.length || canAdd
+                ? dynamic
+                  ? t.party.appendDynamic
+                  : t.party.appendHint
+                : t.party.unavailable}
+            </p>
+          )}
         </div>
       )}
       {!append && party.length > 1 && (
         <nav aria-label={t.applicant} className="flex flex-wrap gap-2">
           {party.map((p, i) => (
-            <button
-              type="button"
-              key={p.profile.subjectId}
-              className={pill}
-              onClick={() => focusPerson(i)}
-            >
+            <button type="button" key={p.profile.subjectId} className={pill} onClick={() => focusPerson(i)}>
               {nameOf(p, i)} · {isMissing(p, i) ? t.missingAnswer : t.personComplete}
             </button>
           ))}
@@ -621,8 +623,8 @@ export function AnnualRegistration({
           setParty((current) => current.map((v, i) => (i === index ? {...v, ...patch} : v)));
         const assisted = !isIndependent(p.ticket);
         // A same-version refresh can add the new options while a legacy answer is selected.
-        const visibleOptions = isIndependent(p.ticket) && !options.includes(p.ticket)
-          ? [...options, p.ticket] : options;
+        const visibleOptions =
+          isIndependent(p.ticket) && !options.includes(p.ticket) ? [...options, p.ticket] : options;
         const original = index === 0 ? directory.passport : undefined;
         const documentFields = p.passport ?? original;
         return (
@@ -633,160 +635,191 @@ export function AnnualRegistration({
             tabIndex={-1}
             className="min-w-0 space-y-3 rounded-2xl border border-line bg-paper px-4 py-4 sm:space-y-4 sm:px-7 sm:py-6"
           >
-            {index === 0 && fields && (
-              <>
-                <ApplicantFields disabled={busy} labels={t} verifiedEmail={verifiedEmail} value={fields} change={setFields} />
-                <hr className="border-line" />
-              </>
-            )}
-            {index > 0 && (
-              <div className="flex items-center justify-between gap-3">
-                <strong>{p.profile.name}</strong>
-                <button type="button" className={link} onClick={() => removePerson(index)}>
-                  {t.removePerson}
-                </button>
-              </div>
-            )}
-            {index > 0 && <GuestFields remove={()=>removePerson(index)} types={optionsFor(index)} locale={locale} disabled={busy} value={p} change={update} labels={t} />}
-            {!awaitingChoice(p,policy.types) && <>
-            <EmergencyFields labels={t} value={p.emergencyContact} change={emergencyContact => update({emergencyContact})} />
-            <fieldset>
-              <legend className="pb-2 font-semibold">{initial?.Label}</legend>
-              <div className="grid grid-cols-2 gap-2 [&>label]:justify-center">
-                {initial?.Options?.map((o) => (
-                  <label key={o.ID} className={pill}>
-                    <input
-                      type="radio"
-                      required
-                      name={'first-' + index}
-                      checked={p.firstTime === o.ID}
-                      onChange={() => update({firstTime: o.ID})}
+            <ParticipantForm
+              identityOnly={index > 0 && awaitingChoice(p, policy.types)}
+              labels={t}
+              identity={
+                <>
+                  {index === 0 && fields && (
+                    <ApplicantFields
+                      disabled={busy}
+                      labels={t}
+                      verifiedEmail={verifiedEmail}
+                      value={fields}
+                      change={setFields}
                     />
-                    {o.Label}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <fieldset>
-              <legend className="pb-2 font-semibold">{travel?.Label}</legend>
-              <div className={visibleOptions.length === 2 ? 'grid gap-2 md:grid-cols-3' : 'grid gap-2 sm:grid-cols-2'}>
-                <label className={pill}>
-                  <input
-                    type="radio"
-                    name={'ticket-' + index}
-                    checked={assisted}
-                    onChange={() => update({ticket: p.profile.travelVersion ? 'saved' : 'pending'})}
-                  />
-                  {t.assisted}
-                </label>
-                {visibleOptions.map((ticket) => (
-                  <label key={ticket} className={pill}>
-                    <input
-                      type="radio"
-                      name={'ticket-' + index}
-                      checked={p.ticket === ticket}
-                      onChange={() => {
-                        if (index === 0) clearPhoto();
-                        update({ticket, passport: undefined});
-                      }}
-                    />
-                    {t[ticket]}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            {assisted && <p className="text-sm text-muted">{t.party.delegate}</p>}
-            {assisted && (
-              <fieldset className="min-w-0 space-y-3 border-t border-line pt-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <strong>{t.passportTitle}</strong>
-                  {p.ticket === 'saved' ? (
-                    <span className="inline-flex items-center gap-1 text-sm text-muted">
-                      <Check size={16} aria-hidden="true" />
-                      {t.savedPassport}
-                    </span>
-                  ) : p.ticket === 'pending' ? (
-                    <span className="text-sm text-muted">{t.optionalPassport}</span>
-                  ) : (
-                    <span className="text-sm text-muted">
-                      {index === 0 && syncTravel ? t.savedSync : t.savedOnly}
-                    </span>
                   )}
-                </div>
-                {original && p.ticket === 'saved' && sync && (
-                  <p className="text-sm text-muted">{t.passportPrefilled}</p>
-                )}
-                <PassportFields
-                  disabled={busy}
-                  locale={locale}
-                  labels={t}
-                  value={documentFields ?? {}}
-                  saved={p.ticket === 'saved' && !original}
-                  optional={p.ticket !== 'manual'}
-                  change={(passport) =>
-                    update(passportEdit(passport, original, !!p.profile.travelVersion, index === 0 && !!photo))
+                  {index > 0 && (
+                    <div className="flex items-center justify-between gap-3">
+                      <strong>{p.profile.name}</strong>
+                      <button type="button" className={link} onClick={() => removePerson(index)}>
+                        {t.removePerson}
+                      </button>
+                    </div>
+                  )}
+                  {index > 0 && (
+                    <GuestFields
+                      remove={() => removePerson(index)}
+                      types={optionsFor(index)}
+                      locale={locale}
+                      disabled={busy}
+                      value={p}
+                      change={update}
+                      labels={t}
+                    />
+                  )}
+                </>
+              }
+              emergency={{
+                disabled: busy,
+                value: p.emergencyContact,
+                change: (emergencyContact) => update({emergencyContact}),
+              }}
+              first={{
+                title: initial?.Label ?? t.party.first,
+                items: (initial?.Options ?? []).map((o) => ({id: o.ID, label: o.Label})),
+                value: p.firstTime,
+                change: (firstTime) => update({firstTime}),
+              }}
+              flight={{
+                title: travel?.Label ?? t.party.flight,
+                items: [
+                  {id: 'assisted', label: t.assisted},
+                  ...visibleOptions.map((id) => ({id, label: t[id]})),
+                ],
+                value: assisted ? 'assisted' : p.ticket,
+                change: (id) => {
+                  if (id === 'assisted') update({ticket: p.profile.travelVersion ? 'saved' : 'pending'});
+                  else {
+                    if (index === 0) clearPhoto();
+                    update({ticket: id as IndependentFlight, passport: undefined});
                   }
-                />
-                {index === 0 && sync?.photoUpload && (
-                  <PassportScan
-                    key={scanKey}
-                    locale={locale}
-                    value={documentFields}
-                    replaceable={original}
-                    onPicking={onPicking}
-                    onBusy={setScanning}
-                    onPhoto={scanned}
-                    onSelected={() => true}
+                },
+              }}
+              travel={assisted && <p className="text-sm text-muted">{t.party.delegate}</p>}
+              needs={
+                directory.needsEnabled
+                  ? {
+                      name: nameOf(p, index),
+                      value: p.needs ?? '',
+                      disabled: busy,
+                      change: (needs) => update({needs}),
+                    }
+                  : undefined
+              }
+              stay={
+                index === 0 &&
+                showStay && (
+                  <StayFields
+                    eventId={eventId}
+                    api={api}
+                    labels={t}
+                    value={stay}
+                    change={changeStay}
+                    familyUI={familyUI}
+                    names={party.map(nameOf)}
                   />
-                )}
-                {index > 0 && (
-                  <PassportScan
-                    key={category(p)}
-                    local={t.party}
-                    locale={locale}
-                    value={p.passport}
-                    onPicking={(busy) => guestBusy('pick-' + p.profile.subjectId, busy)}
-                    onBusy={(busy) => guestBusy('scan-' + p.profile.subjectId, busy)}
-                    onFields={(fields) => update({ticket: 'manual', passport: {...p.passport, ...fields}})}
-                  />
-                )}
-                <div className="flex flex-wrap items-center gap-x-4 text-sm">
-                  {p.ticket !== 'pending' && (
-                    <button
-                      className={link}
-                      type="button"
-                      disabled={index > 0 && guestScans.includes('scan-' + p.profile.subjectId)}
-                      onClick={() => {
-                        if (index === 0) clearPhoto();
-                        update({ticket: 'pending', passport: {}});
-                      }}
-                    >
-                      {t.deferPassport}
-                    </button>
-                  )}
-                  {p.ticket !== 'saved' && p.profile.travelVersion && (
-                    <button
-                      className={link}
-                      type="button"
-                      disabled={index > 0 && guestScans.includes('scan-' + p.profile.subjectId)}
-                      onClick={() => {
-                        if (index === 0) clearPhoto();
-                        update({ticket: 'saved', passport: undefined});
-                      }}
-                    >
-                      {t.usePassport}
-                    </button>
-                  )}
-                  {p.ticket === 'manual' && !complete(p.passport) && (
-                    <p role="alert">{t.party.incomplete}</p>
-                  )}
-                  {index === 0 && confirmPassport ? (
-                    <p className="text-muted">{t.confirmPassportHint}</p>
-                  ) : p.ticket === 'manual' && complete(p.passport) && <span className="text-muted">{t.confirmTravel}</span>}
-                </div>
-              </fieldset>
-            )}
-            </>}
+                )
+              }
+              passport={
+                assisted && (
+                  <fieldset className="min-w-0 space-y-3 border-t border-line pt-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <strong>{t.passportTitle}</strong>
+                      {p.ticket === 'saved' ? (
+                        <span className="inline-flex items-center gap-1 text-sm text-muted">
+                          <Check size={16} aria-hidden="true" />
+                          {t.savedPassport}
+                        </span>
+                      ) : p.ticket === 'pending' ? (
+                        <span className="text-sm text-muted">{t.optionalPassport}</span>
+                      ) : (
+                        <span className="text-sm text-muted">
+                          {index === 0 && syncTravel ? t.savedSync : t.savedOnly}
+                        </span>
+                      )}
+                    </div>
+                    {original && p.ticket === 'saved' && sync && (
+                      <p className="text-sm text-muted">{t.passportPrefilled}</p>
+                    )}
+                    <PassportFields
+                      disabled={busy}
+                      locale={locale}
+                      labels={t}
+                      value={documentFields ?? {}}
+                      optional={p.ticket !== 'manual'}
+                      change={(passport) =>
+                        update(
+                          passportEdit(passport, original, !!p.profile.travelVersion, index === 0 && !!photo),
+                        )
+                      }
+                    />
+                    {index === 0 && sync?.photoUpload && (
+                      <PassportScan
+                        key={scanKey}
+                        locale={locale}
+                        value={documentFields}
+                        replaceable={original}
+                        onPicking={onPicking}
+                        onBusy={setScanning}
+                        onPhoto={scanned}
+                        onSelected={() => true}
+                      />
+                    )}
+                    {index > 0 && (
+                      <PassportScan
+                        key={category(p)}
+                        local={t.party}
+                        locale={locale}
+                        value={p.passport}
+                        onPicking={(busy) => guestBusy('pick-' + p.profile.subjectId, busy)}
+                        onBusy={(busy) => guestBusy('scan-' + p.profile.subjectId, busy)}
+                        onFields={(fields) =>
+                          update({ticket: 'manual', passport: {...p.passport, ...fields}})
+                        }
+                      />
+                    )}
+                    <div className="flex flex-wrap items-center gap-x-4 text-sm">
+                      {p.ticket !== 'pending' && (
+                        <button
+                          className={link}
+                          type="button"
+                          disabled={index > 0 && guestScans.includes('scan-' + p.profile.subjectId)}
+                          onClick={() => {
+                            if (index === 0) clearPhoto();
+                            update({ticket: 'pending', passport: {}});
+                          }}
+                        >
+                          {t.deferPassport}
+                        </button>
+                      )}
+                      {p.ticket !== 'saved' && p.profile.travelVersion && (
+                        <button
+                          className={link}
+                          type="button"
+                          disabled={index > 0 && guestScans.includes('scan-' + p.profile.subjectId)}
+                          onClick={() => {
+                            if (index === 0) clearPhoto();
+                            update({ticket: 'saved', passport: undefined});
+                          }}
+                        >
+                          {t.usePassport}
+                        </button>
+                      )}
+                      {p.ticket === 'manual' && !complete(p.passport) && (
+                        <p role="alert">{t.party.incomplete}</p>
+                      )}
+                      {index === 0 && confirmPassport ? (
+                        <p className="text-muted">{t.confirmPassportHint}</p>
+                      ) : (
+                        p.ticket === 'manual' &&
+                        complete(p.passport) && <span className="text-muted">{t.confirmTravel}</span>
+                      )}
+                    </div>
+                  </fieldset>
+                )
+              }
+            />
           </fieldset>
         );
       })}
@@ -801,10 +834,14 @@ export function AnnualRegistration({
             </p>
           )}
           {available.length ? (
-            append ? familyOptions : <details>
-              <summary className={link + ' cursor-pointer'}>＋ {t.party.guest}</summary>
-              {familyOptions}
-            </details>
+            append ? (
+              familyOptions
+            ) : (
+              <details>
+                <summary className={link + ' cursor-pointer'}>＋ {t.party.guest}</summary>
+                {familyOptions}
+              </details>
+            )
           ) : (
             canAdd && (
               <button
@@ -819,95 +856,60 @@ export function AnnualRegistration({
           )}
         </>
       )}
-      {showStay && (
-        <fieldset className="min-w-0 rounded-2xl border border-line bg-paper p-4 sm:px-7 sm:py-6" disabled={busy}>
-          <StayFields
-            eventId={eventId}
-            api={api}
-            labels={t}
-            value={stay}
-            change={changeStay}
-            familyUI={familyUI}
-            names={party.map(nameOf)}
-          />
-        </fieldset>
-      )}
       {!append && row.stayEnabled && locked && <p>{t.party.locked}</p>}
-      {directory.needsEnabled && (!append || party.some((p,i)=>i>0 && !awaitingChoice(p,policy.types))) && (
-        <section className="min-w-0 space-y-3 rounded-2xl border border-line bg-paper p-4 sm:px-7 sm:py-6">
-          <h2 className="text-lg font-bold">{t.party.needs}</h2>
-          {party.map((p, i) => {
-            if ((append && i === 0) || awaitingChoice(p,policy.types)) return null;
-            const name = nameOf(p, i);
-            const needs = p.needs ?? '';
-            return (
-              <label key={p.profile.subjectId} className="grid min-w-0 gap-1 text-sm font-semibold">
-                {party.length > 1 && <span>{name}</span>}
-                <TextArea
-                  disabled={busy}
-                  rows={4}
-                  aria-label={name + ' ' + t.party.needs}
-                  autoComplete="off"
-                  placeholder={t.needsHint}
-                  value={needs}
-                  onChange={(e) => {
-                    const text = Array.from(e.target.value).slice(0, 500).join('');
-                    setParty((current) => current.map((v) => v.profile.subjectId === p.profile.subjectId
-                      ? {...v, needs: text} : v));
-                  }}
-                />
-                <span className="justify-self-end text-xs font-normal text-muted">{Array.from(needs).length} / 500</span>
-              </label>
-            );
-          })}
-        </section>
+      {(!append || party.length > 1) && (
+        <div className="space-y-2 border-t border-line pt-4">
+          <p id="annual-data-use" className="text-sm leading-relaxed text-muted">
+            {t.party.dataUse}
+          </p>
+          <label className="flex min-h-11 cursor-pointer items-center gap-3 font-semibold">
+            <Checkbox
+              name="dataUseConsent"
+              required
+              checked={dataUseConsent}
+              disabled={busy}
+              className="size-5 shrink-0 accent-primary-solid"
+              aria-describedby="annual-data-use"
+              onChange={(e) => consent(e.target.checked)}
+            />
+            {t.party.dataConfirm}
+          </label>
+        </div>
       )}
-      {(!append || party.length > 1) && <div className="space-y-2 border-t border-line pt-4">
-        <p id="annual-data-use" className="text-sm leading-relaxed text-muted">
-          {t.party.dataUse}
-        </p>
-        <label className="flex min-h-11 cursor-pointer items-center gap-3 font-semibold">
-          <input
-            type="checkbox"
-            name="dataUseConsent"
-            required
-            checked={dataUseConsent}
-            disabled={busy}
-            className="size-5 shrink-0 accent-primary-solid"
-            aria-describedby="annual-data-use"
-            onChange={(e) => consent(e.target.checked)}
-          />
-          {t.party.dataConfirm}
-        </label>
-      </div>}
       {notice && <p role="alert">{notice}</p>}
       {missingPerson >= 0 && (
-        <button
-          className={link}
-          type="button"
-          onClick={() => focusPerson(missingPerson)}
-        >
-          {t.completeFirst} · {nameOf(party[missingPerson], missingPerson)} · {
-            missingPerson === 0 && applicantIssue ? applicantIssue :
-            missingPerson > 0 && !guestReady(party[missingPerson]) ? t.applicant :
-            !emergencyValue(party[missingPerson].emergencyContact) ? t.emergency.title :
-            !party[missingPerson].firstTime ? initial?.Label : t.passportTitle
-          }
+        <button className={link} type="button" onClick={() => focusPerson(missingPerson)}>
+          {t.completeFirst} · {nameOf(party[missingPerson], missingPerson)} ·{' '}
+          {missingPerson === 0 && applicantIssue
+            ? applicantIssue
+            : missingPerson > 0 && !guestReady(party[missingPerson])
+              ? t.applicant
+              : !emergencyValue(party[missingPerson].emergencyContact)
+                ? t.emergency.title
+                : !party[missingPerson].firstTime
+                  ? initial?.Label
+                  : t.passportTitle}
         </button>
       )}
-      {(!append || party.length > 1) && <button
-        type="submit"
-        disabled={busy || !ready}
-        className="min-h-12 w-full rounded-full bg-primary-solid px-5 font-semibold text-primary-foreground disabled:opacity-50"
-      >
-        {busy
-          ? t.registrationSending
-          : append
-            ? t.party.append
-            : dirty || syncTravel
-              ? confirmPassport ? t.confirmPassportAndSync : t.syncAndRegister
-              : confirmPassport ? t.confirmPassportAndRegister : t.confirmRegistration}
-      </button>}
+      {(!append || party.length > 1) && (
+        <Button
+          type="submit"
+          isDisabled={busy || !ready}
+          className="min-h-12 w-full rounded-full bg-primary-solid px-5 font-semibold text-primary-foreground disabled:opacity-50"
+        >
+          {busy
+            ? t.registrationSending
+            : append
+              ? t.party.append
+              : dirty || syncTravel
+                ? confirmPassport
+                  ? t.confirmPassportAndSync
+                  : t.syncAndRegister
+                : confirmPassport
+                  ? t.confirmPassportAndRegister
+                  : t.confirmRegistration}
+        </Button>
+      )}
     </form>
   );
   return (

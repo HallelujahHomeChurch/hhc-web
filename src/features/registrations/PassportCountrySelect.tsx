@@ -28,12 +28,12 @@ function countries(locale: Locale, taiwan: string) {
 // Share only the public country list across participants, never their choices or searches.
 const lists = new Map<Locale, ReturnType<typeof countries>>();
 
-export function PassportCountrySelect({locale, labels, label, value, saved, invalid, onChange}: {
+export function PassportCountrySelect({locale, labels, label, value, disabled, invalid, onChange}: {
   locale: Locale;
   labels: Labels;
   label: string;
   value?: string;
-  saved: boolean;
+  disabled?:boolean;
   invalid: boolean;
   onChange: (id: string) => void;
 }) {
@@ -55,7 +55,7 @@ export function PassportCountrySelect({locale, labels, label, value, saved, inva
       className="grid min-w-0 content-start gap-1 wrap-anywhere aria-invalid:[&_button]:border-red-600">
       <SearchableSelect
         label={label}
-        placeholder={saved ? '••••••' : t.choose}
+        isDisabled={disabled} placeholder={t.choose}
         items={items}
         selectedKey={selected?.id ?? null}
         selectedLabel={selected?.label || value || undefined}

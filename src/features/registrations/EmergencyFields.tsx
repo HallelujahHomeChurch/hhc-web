@@ -1,3 +1,4 @@
+import {Input} from '@hallelujahhomechurch/ui';
 import type {Labels} from './PassportFields';
 import {asProfileMobile} from './ApplicantFields';
 
@@ -18,33 +19,53 @@ export function emergencyValue(contact?: EmergencyContact) {
   if (phone) return {name: contact.name.trim(), phone};
 }
 
-export function EmergencyFields({labels: t, inline = false, value = {name: '', phone: ''}, change}: {
+export function EmergencyFields({
+  labels: t,
+  disabled,
+  inline = false,
+  value = {name: '', phone: ''},
+  change,
+}: {
   labels: Labels;
+  disabled?: boolean;
   inline?: boolean;
   value?: EmergencyContact;
   change: (contact: EmergencyContact) => void;
 }) {
-  const control = 'block h-11 w-full min-w-0 rounded-xl border border-line bg-paper px-3 text-base font-normal text-ink aria-invalid:border-red-600';
+  const control =
+    'block h-11 w-full min-w-0 rounded-xl border border-line bg-paper px-3 text-base font-normal text-ink aria-invalid:border-red-600';
   return (
-    <fieldset className="min-w-0 space-y-2">
-      <legend className={inline ? 'sr-only' : 'font-semibold'}>{t.emergency.title}</legend>
-      <p className="text-sm text-muted">{t.emergency.notice}</p>
+    <fieldset data-emergency disabled={disabled} className="scroll-mt-24 min-w-0 space-y-2">
+      <legend className={inline ? 'sr-only' : 'font-bold text-lg'}>{t.emergency.title}</legend>
+      {!disabled && <p className="text-sm text-muted">{t.emergency.notice}</p>}
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <label className="grid min-w-0 gap-1 text-sm font-semibold text-muted">
           {t.emergency.name}
-          <input className={control} required autoComplete="off" value={value.name}
+          <Input
+            className={control}
+            required
+            autoComplete="off"
+            placeholder={disabled?"—":undefined}
+            value={value.name}
             aria-invalid={!!value.name && !validName(value.name)}
-            onChange={e => change({...value, name: e.target.value})} />
+            onChange={(e) => change({...value, name: e.target.value})}
+          />
         </label>
         <label className="grid min-w-0 gap-1 text-sm font-semibold text-muted">
           {t.emergency.phone}
-          <input className={control} required autoComplete="off" type="tel" value={value.phone}
-            placeholder="0912 345 678"
+          <Input
+            className={control}
+            required
+            autoComplete="off"
+            type="tel"
+            value={value.phone}
+            placeholder={disabled ? "—" : "0912 345 678"}
             aria-invalid={!!value.phone && !emergencyPhone(value.phone)}
-            onChange={e => change({...value, phone: e.target.value})} />
+            onChange={(e) => change({...value, phone: e.target.value})}
+          />
         </label>
       </div>
-      <p className="text-sm text-muted">{t.emergency.hint}</p>
+      {!disabled && <p className="text-sm text-muted">{t.emergency.hint}</p>}
     </fieldset>
   );
 }
