@@ -12,7 +12,7 @@ type Props = {
 
 const input = 'min-h-11 min-w-0 w-full rounded-lg border border-[var(--hhc-control-border)] bg-[var(--hhc-surface-raised)] px-3';
 
-function QuestionField({q, values, set, labels}: {
+export function QuestionField({q, values, set, labels}: {
   q: Question; values: string[]; set: (values: string[]) => void; labels: Props['labels'];
 }) {
   const group = useId();
