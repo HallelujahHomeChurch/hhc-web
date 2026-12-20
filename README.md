@@ -601,7 +601,7 @@ The avatar entry requires a current Operations church membership. The server
 checks eligibility separately. Only the issued transfer ID may be used for
 status checks after an uncertain submission. Closing this page loses that ID.
 
-Use the published Operations SDK pinned to 1.1.84 and the UI package pinned to 1.1.86. Never use a local package link for a release.
+Use the published Operations and Account SDKs pinned to 1.1.85 and the UI package pinned to 1.1.86. Never use a local package link for a release.
 
 ### Registration history and general events
 

@@ -1,4 +1,5 @@
 import {Button} from '@hallelujahhomechurch/ui';
+import {Supplement} from './Supplement';
 import {CancellationDialog,dangerButton} from './CancellationDialog';
 import {EditScope, useEditor, useEditScope} from './RegistrationField';
 import type {Locale} from '@/i18n/locales';
@@ -216,6 +217,11 @@ export function EventRegistration({
               <p className="text-sm text-muted">{t.number} · {saved.entryId.slice(0, 8).toUpperCase()}</p>
             </div>
           </div>
+          {!added && saved.mode === 'live' && (saved.state === 'confirmed' || saved.state === 'pending') &&
+            row.form?.ID !== annualForm && 'studioEnabled' in row && row.studioEnabled === true &&
+            <Supplement key={[row.eventId, saved.entryId, saved.entryVersion, resume].join('/')}
+              api={api} locale={locale} labels={t} eventId={row.eventId} entryId={saved.entryId}
+              name={position => bySubject?.get(participants?.find(p => p.position === position)?.subjectId ?? '')} />}
           {!added && saved.mode === 'live' && !!participants?.length && (
             <>
               <AnnualPeople
