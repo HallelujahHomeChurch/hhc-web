@@ -3,7 +3,7 @@ import type {passwordMemberTransfers, TransferState} from '@hallelujahhomechurch
 import type {Locale} from '@/i18n/locales';
 import {SendNotStarted} from './post';
 import {TransferComposer} from './TransferComposer';
-import {receipts} from './labels';
+import {formatDays, receipts} from './labels';
 
 type Api = ReturnType<typeof passwordMemberTransfers>;
 type Receipt = {id:string; expiresAt:number; state:TransferState|'unknown'};
@@ -82,7 +82,7 @@ export function MemberPanel({api, binding, locale, checking = false}: {checking?
     const message = elapsed ? copy.unknownExpired : copy[receipt.state];
     return <section className="grid gap-5 rounded-2xl border border-line bg-paper p-6">
       <p role="status">{busy ? copy.loading : message}</p>
-      {active && remaining > 0 && <time>{Math.floor(remaining/60)}:{String(remaining%60).padStart(2,'0')}</time>}
+      {active && remaining > 0 && <time>{formatRemaining(locale, remaining)}</time>}
       {active && <button disabled={busy} className={button} onClick={() => void check('status')}>{copy.status}</button>}
       {pending && remaining > 0 && <button disabled={busy} className={button} onClick={() => void check('revoke')}>{copy.revoke}</button>}
       {(!active || elapsed) && <button disabled={busy} className={button} onClick={retry}>{copy.another}</button>}
@@ -93,6 +93,13 @@ export function MemberPanel({api, binding, locale, checking = false}: {checking?
     <button className={button} onClick={retry}>{copy.retry}</button>
   </>;
   return <TransferComposer locale={locale} busy={busy} binding={binding} seal={submit}/>;
+}
+
+function formatRemaining(locale:Locale, seconds:number) {
+  const days = Math.floor(seconds/86400);
+  const clock = [Math.floor(seconds/3600)%24, Math.floor(seconds/60)%60, seconds%60]
+    .slice(seconds >= 3600 ? 0 : 1).map(n => String(n).padStart(2,'0')).join(':');
+  return days ? formatDays(locale, days) + ' ' + clock : clock;
 }
 
 function useRemaining(expiry?:number) {
