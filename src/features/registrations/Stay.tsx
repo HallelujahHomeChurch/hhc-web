@@ -180,8 +180,8 @@ export function StayFields({
     }
   }
   return (
-    <fieldset disabled={familyUI?.locked} className="space-y-3 min-w-0">
-      <legend className="font-bold pb-2">{t.stay}</legend>
+    <fieldset disabled={familyUI?.locked} className="min-w-0 space-y-3">
+      <legend className="pb-2 text-lg font-bold">{t.stay}</legend>
       {familyUI?.loading && <p role="status">{labels.loading}</p>}
       {familyUI?.unavailable && (
         <p role="alert">
@@ -216,11 +216,12 @@ export function StayFields({
         familyUI &&
         !familyUI.loading &&
         !familyUI.unavailable && (
-          <fieldset>
+          <fieldset className="min-w-0 wrap-anywhere">
             <legend className="font-semibold">{t.familyList}</legend>
             {familyUI.relatives.map((member, i) => (
               <label key={member.subjectId} className="flex min-h-11 items-center gap-3">
                 <input
+                  className="size-5 shrink-0 accent-primary-solid"
                   type="checkbox"
                   checked={member.checked}
                   disabled={member.required || !member.available}
@@ -236,7 +237,7 @@ export function StayFields({
       )}
       {value.choice === 'friends' && (
         <>
-          <div className="flex items-end gap-3">
+          <div className="grid min-w-0 gap-2 sm:flex sm:items-end sm:gap-3">
             <label className="min-w-0">
               {t.code}
               <input

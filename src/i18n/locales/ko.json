@@ -1,5 +1,11 @@
 {
   "registrations": {
+    "publicEmpty": "현재 공개된 행사가 없습니다. 로그인하면 회원이 신청할 수 있는 행사를 볼 수 있습니다.",
+    "missingAnswer": "미입력",
+    "needsHint": "예를 들어 식사나 이동 지원 요청",
+    "passportPrefilled": "회원 정보에서 여권 정보를 불러왔습니다. 신청 시 변경 사항은 회원 정보에도 반영됩니다.",
+    "personComplete": "완료",
+    "completeFirst": "입력해 주세요",
     "party": {
       "familyHost": "{name} 님이 가족과 함께 숙박을 선택했습니다. 방 확정 전에 {name} 님에게 원래 신청에서 변경을 요청하세요.",
       "familyHostLocked": "{name} 님이 가족과 함께 숙박을 선택했습니다. 방이 확정되었으므로 사무실에 문의하세요.",

@@ -18,7 +18,7 @@ import type {getMessages} from '@/i18n/messages';
 import type {Locale} from '@/i18n/locales';
 
 import {EventRegistration} from './EventRegistration';
-import {currentWindow, canApply} from './annual';
+import {annualForm, currentWindow, canApply} from './annual';
 import {publicClient} from './client';
 
 const RegistrationHistory = dynamic(() => import('./RegistrationHistory'));
@@ -52,9 +52,13 @@ export function RegistrationDirectory(props: Props) {
 
 function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   const member = !!owner;
-  const [masked, setMasked] = useState(false);
+  const [availability, setAvailability] = useState<'ready' | 'checking' | 'failed'>('ready');
+  const generation = useRef(0);
+  const [expiredGeneration, discardDraft] = useState(0);
   const [resume, setResume] = useState(0);
   const hiddenSince = useRef(0);
+  const [pageResume, setPageResume] = useState(0);
+  const backgrounded = useRef(false);
   const [selected, select] = useState<string>();
   const signIn = useAccountSignIn();
   const authorization = useAccountAuthorization();
@@ -66,7 +70,31 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
             .me,
     [authorization],
   );
+  // A preview started before an interruption cannot turn into a later write.
+  // A submission already sent still uses its original receipt lookup.
+  const actions = useMemo(() => {
+    if (!api) return;
+    const check = () => {
+      if (document.hidden || generation.current !== resume) throw Error();
+    };
+    return {
+      ...api,
+      async review(...args: Parameters<typeof api.review>) {
+        check();
+        const reviewed = await api.review(...args);
+        check();
+        return reviewed;
+      },
+      async submit(...args: Parameters<typeof api.submit>) {
+        check();
+        return api.submit(...args);
+      },
+    };
+  }, [api, resume]);
   const [mine, setMine] = useState(false);
+  const [fromMine, setFromMine] = useState(false);
+  const origin = useRef<string | undefined>(undefined);
+  const listHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const sync = () => {
       const hash = window.location.hash;
@@ -79,6 +107,8 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   }, [member]);
   function choose(value: boolean) {
     if (value && !member) {
+      // AccountControl reads the current URL when sign-in starts. Preserve invitations.
+      if (!location.hash) window.history.replaceState(window.history.state, '', '#mine');
       void signIn?.();
       return;
     }
@@ -89,26 +119,34 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
     url.hash = value ? 'mine' : '';
     window.history.replaceState(window.history.state, '', url);
   }
-  const [events, setEvents] = useState<Event[] | 'failed'>();
+  const [events, setEvents] = useState<Event[]>();
   const [revision, reload] = useState(0);
   const refreshDirectory = useCallback(() => reload((n) => n + 1), []);
+  const masked = availability !== 'ready';
+  useEffect(() => {
+    if (!masked) return;
+    // Keep the same five-minute deadline through repeated failures/retries.
+    const timeout = window.setTimeout(
+      () => setEvents(undefined),
+      Math.max(0, hiddenSince.current + 300000 - Date.now()),
+    );
+    return () => window.clearTimeout(timeout);
+  }, [masked]);
   useEffect(() => {
     const controller = new AbortController();
     const {signal} = controller;
     let timer: number | undefined;
     const refresh = () => reload((n) => n + 1);
+    const suspend = (state: 'failed' | 'checking') => {
+      generation.current++;
+      hiddenSince.current ||= Date.now();
+      setAvailability(state);
+    };
     const hide = () => {
       controller.abort();
       window.clearTimeout(timer);
-      hiddenSince.current ||= Date.now();
-      setMasked(true);
-      // Do not keep a draft alive indefinitely in a background tab.
-      timer = window.setTimeout(
-        () => {
-          setEvents(undefined);
-        },
-        5 * 60 * 1000,
-      );
+      backgrounded.current = true;
+      suspend('checking');
     };
     const visibility = () => {
       if (document.hidden) hide();
@@ -141,10 +179,15 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
         .then((rows) => {
           if (signal.aborted) return;
           if (hiddenSince.current) {
-            setResume((n) => n + 1);
+            if (Date.now() - hiddenSince.current >= 300000) discardDraft((n) => n + 1);
+            if (backgrounded.current) {
+              setPageResume((n) => n + 1);
+              backgrounded.current = false;
+            }
+            setResume(generation.current);
             hiddenSince.current = 0;
           }
-          setMasked(false);
+          setAvailability('ready');
           setEvents(rows);
           const deadlines = rows.flatMap((e) => (e.member ? [e.member.opensAt, e.member.closesAt] : []));
           const wait = Math.min(
@@ -153,8 +196,12 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
           );
           timer = window.setTimeout(refresh, wait + 100);
         })
-        .catch(() => {
-          if (!signal.aborted) setEvents('failed');
+        .catch((error) => {
+          if (signal.aborted) return;
+          // Keep a mounted, inaccessible form only for transient failures.
+          const status = error?.status;
+          if (status && status < 500 && status !== 408 && status !== 429) setEvents(undefined);
+          suspend('failed');
         });
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('pagehide', hide);
@@ -172,27 +219,55 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
     : [];
   const windows = mine && Array.isArray(events) ? events.flatMap(({member}) => member ? [member] : []) : [];
   const active = selected && rows.find((e) => e.member?.eventId === selected)?.member;
-  if (active && owner && api && (active.receipt || active.delegations?.length || canApply(active))) {
+  const showDetail = active && (active.receipt || active.delegations?.length || canApply(active));
+  useEffect(() => {
+    if (masked || showDetail || !origin.current) return;
+    const trigger = document.getElementById('register-' + origin.current);
+    (trigger ?? listHeading.current)?.focus();
+    origin.current = undefined;
+  }, [masked, showDetail]);
+  const recovery = availability === 'failed' ? (
+    <p role="alert" className="shell py-6">
+      {t.failed}{' '}
+      <button
+        className="min-h-11 font-semibold underline"
+        onClick={() => {
+          setAvailability('checking');
+          refreshDirectory();
+        }}
+      >
+        {t.retry}
+      </button>
+    </p>
+  ) : masked ? <p role="status" className="shell py-6">{t.loading}</p> : null;
+  if (active && owner && api && showDetail) {
     return (
-      <div hidden={masked}>
-        <EventRegistration
-          key={active.eventId + active.eventVersion + active.programRevision + active.surfaceRevision}
-          locale={locale}
-          resume={resume}
-          row={active}
-          labels={t}
-          api={api}
-          refresh={refreshDirectory}
-          back={() => choose(false)}
-          records={() => {
-            choose(true);
-            reload((n) => n + 1);
-          }}
-        />
-      </div>
+      <>
+        {recovery}
+        <div hidden={masked} inert={masked} onSubmitCapture={masked ? (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        } : undefined}>
+          <EventRegistration
+            key={[active.eventId, active.eventVersion, active.programRevision, active.surfaceRevision, expiredGeneration].join('/')}
+            locale={locale}
+            resume={active.form && active.form.ID !== annualForm ? pageResume : resume}
+            row={active}
+            labels={t}
+            api={actions!}
+            refresh={refreshDirectory}
+            back={() => choose(fromMine)}
+            fromMine={fromMine}
+            records={() => {
+              choose(true);
+              refreshDirectory();
+            }}
+          />
+        </div>
+      </>
     );
   }
-  if (masked && events !== 'failed') return <p role="status">{t.loading}</p>;
+  if (recovery && member) return recovery;
   // The API stops accepting at closesAt. Show the final accepted second.
   const format = (value: string, closing = false) =>
     new Date(Date.parse(value) - (closing ? 1 : 0)).toLocaleString(locale, {
@@ -202,8 +277,8 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
       hourCycle: 'h23',
     });
   return (
-    <main className="shell space-y-6 py-10">
-      <h1 className="text-3xl font-bold text-ink">{t.heading}</h1>
+    <main data-registration-page className="shell space-y-6 py-10 [overflow-wrap:anywhere]">
+      <h1 ref={listHeading} tabIndex={-1} className="text-3xl font-bold text-ink">{t.heading}</h1>
       <div className="flex flex-wrap gap-2">
         {[false, true].map((value) => (
           <button
@@ -222,19 +297,12 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
           {t.login}
         </button>
       )}
-      {!events ? (
+      {recovery ? recovery : !events ? (
         <p role="status">{t.loading}</p>
-      ) : events === 'failed' ? (
-        <p role="alert">
-          {t.failed}{' '}
-          <button className="underline" onClick={() => reload((n) => n + 1)}>
-            {t.retry}
-          </button>
-        </p>
       ) : !rows.length ? (
-        member && !mine && <p role="status">{t.empty}</p>
+        !mine && <p role="status">{member ? t.empty : t.publicEmpty}</p>
       ) : (
-        <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-paper">
+        <ul className="@container divide-y divide-line overflow-hidden rounded-2xl border border-line bg-paper">
           {rows.map(({member: row, title, layout}, i) => {
             const receipt = row?.receipt;
             const delegated = !!row?.delegations?.length;
@@ -243,14 +311,14 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
             const schedule = layout.find((b) => b.Kind === 'schedule')?.Text;
             const location = layout.find((b) => b.Kind === 'location')?.Text;
             return (
-              <li key={row?.eventId ?? i} className="flex items-center gap-3 px-3 py-5 sm:gap-5 sm:px-6">
+              <li key={row?.eventId ?? i} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-3 py-5 @lg:flex @lg:gap-5 @lg:px-6">
                 <div
                   aria-hidden="true"
-                  className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-xl bg-primary-soft text-primary sm:h-18 sm:w-24"
+                  className="hidden size-12 shrink-0 @[16rem]:grid place-items-center overflow-hidden rounded-xl bg-primary-soft text-primary @lg:h-18 @lg:w-24"
                 >
                   <EventArtwork location={location} />
                 </div>
-                <div className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere]">
+                <div className="col-span-full min-w-0 flex-1 space-y-1 @[16rem]:col-span-1">
                   <h2 className="text-base font-bold leading-snug text-ink sm:text-xl">{title}</h2>
                   {(schedule || location) && (
                     <p className="flex flex-wrap gap-x-3 text-sm text-muted">
@@ -294,11 +362,13 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
                 {row && (receipt || delegated || canRegister) && (
                   <button
                     type="button"
-                    className={primary + ' max-w-[35%] shrink-0 text-center [overflow-wrap:anywhere]'}
+                    id={'register-' + row.eventId}
+                    className={primary + ' col-span-full w-full py-2 text-center @lg:w-auto @lg:max-w-[40%]'}
                     onClick={() => {
+                      origin.current = row.eventId;
+                      setFromMine(mine);
                       window.location.hash = 'event-' + row.eventId;
                       select(row.eventId);
-                      document.querySelector('main')?.scrollIntoView?.({block: 'start'});
                     }}
                   >
                     {receipt || delegated ? t.manage : t.register}

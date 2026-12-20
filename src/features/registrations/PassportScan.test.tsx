@@ -1,3 +1,5 @@
+import {useState} from 'react';
+import type {Passport} from './annual';
 import {fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {beforeEach, expect, it, vi} from 'vitest';
 import {getMessages} from '@/i18n/messages';
@@ -144,3 +146,62 @@ it('fills only missing fields without attaching or encoding an image on local-on
   });
   expect(screen.queryByText(/Saved to your profile|Remove photo/)).toBeNull();
 });
+
+it('replaces prefilled values only and respects a cleared or manually edited value during a scan', async () => {
+  const original = {passportNumber:'INITIAL', nationality:'GB', passportGivenName:'MEMBER'};
+  const {rerender} = render(<PassportScan {...props} value={original} replaceable={original}/>);
+  choose();
+  rerender(<PassportScan {...props} value={{...original, passportNumber:'MANUAL', nationality:''}} replaceable={original}/>);
+  await screen.findByText(/Check your passport/);
+  expect(props.onPhoto).toHaveBeenCalledWith('_9j_2Q', {
+    passportFamilyName:'SAMPLE', passportGivenName:'DEMO', passportExpiry:'2033-03-04', issuingCountry:'US',
+  });
+});
+
+const saved = {
+  passportFamilyName: 'MEMBER', passportGivenName: 'ORIGINAL', passportNumber: 'SAVED1',
+  passportExpiry: '2030-02-12', nationality: 'DE', issuingCountry: 'DE',
+};
+function SavedPassportForm() {
+  const [doc, setDoc] = useState<Passport>(saved);
+  return (
+    <>
+      <PassportScan {...props} value={doc} replaceable={saved}
+        onPhoto={(image, fields) => {
+          props.onPhoto(image, fields);
+          // The form restores untouched member values when a photo is removed.
+          if (!image) setDoc({...saved, passportGivenName: doc.passportGivenName === 'EDITED' ? 'EDITED' : saved.passportGivenName});
+          else setDoc({...doc, ...fields});
+        }}
+      />
+      <input aria-label="Given name" value={doc.passportGivenName}
+        onChange={(event) => setDoc({...doc, passportGivenName: event.target.value})}/>
+      <input aria-label="Number" value={doc.passportNumber} readOnly/>
+    </>
+  );
+}
+
+it.each(['success', 'invalid', 'unreadable'])(
+  'applies only the latest photo over a saved document and preserves corrections on replacement (%s)',
+  async (result) => {
+    render(<SavedPassportForm/>);
+    choose();
+    await screen.findByText(/Check your passport/);
+    expect(screen.getByLabelText('Number')).toHaveValue('TEST1');
+    fireEvent.change(screen.getByLabelText('Given name'), {target:{value:'EDITED'}});
+    if (result === 'invalid') vi.mocked(preparePassportPhoto).mockRejectedValueOnce(new Error());
+    else if (result === 'unreadable') vi.mocked(scanPassport).mockRejectedValueOnce(new Error());
+    else vi.mocked(scanPassport).mockResolvedValueOnce({...sample, number:'TEST2', given:'NEXT', family:'NEXTFAMILY'});
+    choose();
+    await screen.findByText(result === 'invalid' ? /Choose a JPG/ : result === 'unreadable' ? /Enter the details manually/ : /Check your passport/);
+    expect(screen.getByLabelText('Number')).toHaveValue(result === 'success' ? 'TEST2' : 'SAVED1');
+    expect(screen.getByLabelText('Given name')).toHaveValue('EDITED');
+    if (result === 'success') {
+      expect(props.onPhoto).toHaveBeenLastCalledWith('_9j_2Q', {
+        passportFamilyName:'NEXTFAMILY', passportNumber:'TEST2', passportExpiry:'2033-03-04',
+        nationality:'TW', issuingCountry:'US',
+      });
+    } else if (result === 'invalid') expect(props.onPhoto).toHaveBeenLastCalledWith(undefined, undefined);
+    else expect(props.onPhoto).toHaveBeenLastCalledWith('_9j_2Q', undefined);
+  },
+);

@@ -1,7 +1,8 @@
 import type {Locale} from '@/i18n/locales';
-import {ApplicantFields, asInput, asProfile, changed} from './ApplicantFields';
+import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
 import {Check} from 'lucide-react';
+import {TextArea} from '@/components/ui/TextArea';
 import {GuestFields, guestName, newGuest} from './GuestFields';
 import {useStaySelection, StayFields, stayRequest} from './Stay';
 import {useEffect, useEffectEvent, useRef, useState} from 'react';
@@ -23,6 +24,7 @@ import {
   office,
   independent,
   person,
+  passportEdit,
   profiles,
   saveProfile,
   type Editable,
@@ -69,6 +71,29 @@ export function AnnualRegistration({
   const showStay = !append && canApply(row) && !!row.stayEnabled && !locked;
   const [directory, setDirectory] = useState<Awaited<ReturnType<typeof profiles>>>();
   const [party, setParty] = useState<Person[]>([]);
+  const form = useRef<HTMLFormElement>(null);
+  const focusAfterChange = useRef<number | null>(null);
+  function focusPerson(id: number) {
+    const section = form.current?.querySelector<HTMLElement>('[data-annual-person="' + id + '"]');
+    const target = section?.querySelector<HTMLElement>(
+      'input:invalid, select:invalid, [aria-invalid="true"], a[href]',
+    ) ?? section;
+    target?.focus();
+    target?.scrollIntoView?.({block: 'center'});
+  }
+  function addPerson(p: Person) {
+    focusAfterChange.current = party.length;
+    setParty([...party, p]);
+  }
+  function removePerson(index: number) {
+    focusAfterChange.current = index + 1 < party.length ? index : index - 1;
+    setParty(party.filter((_, i) => i !== index));
+  }
+  useEffect(() => {
+    if (focusAfterChange.current === null) return;
+    focusPerson(focusAfterChange.current);
+    focusAfterChange.current = null;
+  }, [party.length]);
   const {stay, changeStay, needsSelection, familyUI} = useStaySelection(
     api,
     eventId,
@@ -97,7 +122,7 @@ export function AnnualRegistration({
   }
   const [scanKey, resetScan] = useState(0);
   const sync = directory?.passportSync;
-  const syncTravel = !!sync && (!sync.photoVersion || !!photo) && party[0]?.ticket === 'manual';
+  const syncTravel = !!sync && !append && party[0]?.ticket === 'manual';
   const clearPhoto = () => {
     recognized.current = {};
     setPhoto(undefined);
@@ -105,38 +130,34 @@ export function AnnualRegistration({
     resetScan((n) => n + 1);
     onPicking(false);
   };
-  function selectPhoto() {
-    const fields = party[0]?.passport;
-    if (
-      fields &&
-      Object.entries(fields).some(([k, v]) => v.trim() && v !== recognized.current[k as keyof Passport]) &&
-      !window.confirm(t.replaceFields)
-    )
-      return false;
-    setParty((current) =>
-      current.map((person, i) => (i === 0 ? {...person, passport: undefined, ticket: 'manual'} : person)),
-    );
-    return true;
-  }
   function scanned(image: string | undefined, values?: Passport) {
     const previous = recognized.current;
-    recognized.current = values ?? {};
+    const suggested: Passport = {};
+    // Limit removal and replacement to values we actually filled. Manual
+    // corrections may have landed while the selected image was being encoded.
+    for (const key of Object.keys(values ?? {}) as (keyof Passport)[]) {
+      const current = party[0]?.passport?.[key];
+      if (!current || current === previous[key] || current === directory?.passport?.[key])
+        suggested[key] = values?.[key];
+    }
+    recognized.current = suggested;
     setPhoto(image);
     setParty((current) =>
       current.map((person, i) => {
         if (i !== 0 || person.ticket === 'independent') return person;
+        const original = directory?.passport;
+        const passport = {...(person.passport ?? original)};
         if (!image) {
-          const passport = {...person.passport};
           for (const key of Object.keys(previous) as (keyof Passport)[]) {
-            if (passport[key] === previous[key]) delete passport[key];
+            if (passport[key] !== previous[key]) continue;
+            if (original) passport[key] = original[key];
+            else delete passport[key];
           }
-          return {
-            ...person,
-            passport,
-            ticket: Object.values(passport).some((v) => v.trim()) ? 'manual' : 'pending',
-          };
+          if (!Object.keys(passport).length && person.profile.travelVersion)
+            return {...person, passport: undefined, ticket: 'saved'};
+          return {...person, ...passportEdit(passport, original, !!person.profile.travelVersion, false)};
         }
-        return {...person, ticket: 'manual', passport: {...person.passport, ...values}};
+        return {...person, ticket: 'manual', passport: {...passport, ...suggested}};
       }),
     );
   }
@@ -163,7 +184,7 @@ export function AnnualRegistration({
     } else {
       let changed = false;
       const next = party.flatMap((p, index): Person[] => {
-        if (p.local && data.guestEnabled) return [p];
+        if (p.local && data.guestEnabled) return [data.needsEnabled ? p : {...p, needs: undefined}];
         const profile = data.family.find(
           (f) => f.subjectId === p.profile.subjectId && f.kind === p.profile.kind,
         );
@@ -190,11 +211,12 @@ export function AnnualRegistration({
             {
               ...person(profile),
               firstTime: p.firstTime,
+              needs: data.needsEnabled ? p.needs : undefined,
               ...(p.ticket === 'independent' ? {ticket: 'independent' as const} : {}),
             },
           ];
         }
-        return [{...p, profile}];
+        return [{...p, profile, needs: data.needsEnabled ? p.needs : undefined}];
       });
       if (next[0]?.profile.kind !== 'self') {
         clearPhoto();
@@ -227,6 +249,14 @@ export function AnnualRegistration({
   }, [eventId, eventVersion, programRevision, surfaceRevision, valid, auth, attempt, resume]);
   useEffect(() => () => pending.current?.abort(), []);
   const verifiedEmail = !!edits?.email && !party[0]?.profile.missingFields?.includes('email');
+  const applicantIssue = !append && fields
+    ? firstApplicantIssue(fields, t) ?? (!verifiedEmail ? t.profileFields.email : undefined)
+    : undefined;
+  const isMissing = (p: Person, index: number) =>
+    (index === 0 ? !!applicantIssue : !guestReady(p)) ||
+    !p.firstTime ||
+    (p.ticket === 'manual' && !complete(p.passport));
+  const missingPerson = party.findIndex(isMissing);
   const ready =
     dataUseConsent &&
     !picking &&
@@ -236,12 +266,7 @@ export function AnnualRegistration({
     (!showStay || (!needsSelection && (!stay.code || stay.checked))) &&
     (!photo || (syncTravel && sync?.photoUpload)) &&
     party.length > 0 &&
-    party.every(
-      (p, index) =>
-        (index === 0 ? append || verifiedEmail : guestReady(p)) &&
-        p.firstTime &&
-        (p.ticket !== 'manual' || complete(p.passport)),
-    );
+    missingPerson === -1;
   async function submit() {
     if (
       document.hidden ||
@@ -267,6 +292,8 @@ export function AnnualRegistration({
       const operationId = crypto.randomUUID();
       let people = party;
       if (directory && edits) {
+        if (directory.passport && !sync && party[0]?.ticket === 'manual')
+          throw Object.assign(Error(), {status: 412});
         writing = dirty;
         const fresh = dirty
           ? await saveProfile(row, directory, edits, auth, signal)
@@ -274,6 +301,8 @@ export function AnnualRegistration({
         signal.throwIfAborted();
         saved = dirty;
         writing = false;
+        if (!fresh.needsEnabled && party.some((p) => p.needs?.trim()))
+          throw Object.assign(Error(), {status: 412});
         people = party.map((p, index) => {
           if (p.local) {
             if (!fresh.guestEnabled) throw Object.assign(Error(), {status: 412});
@@ -353,12 +382,9 @@ export function AnnualRegistration({
           submission,
           dataUseConsent,
           participants,
+          ...(syncTravel ? {photoVersion: sync?.photoVersion ?? null} : {}),
           ...(photo
-            ? {
-                action: 'annual_authorize_photo',
-                imageBase64: photo,
-                photoVersion: sync?.photoVersion ?? null,
-              }
+            ? {action: 'annual_authorize_photo', imageBase64: photo}
             : {action: 'annual_authorize'}),
         },
         auth,
@@ -461,30 +487,53 @@ export function AnnualRegistration({
       </div>
     );
   if (!party.length || !directory) return <p role="status">{t.loading}</p>;
+  const rechecking = resume !== verifiedResume || attempt !== checkedAttempt;
+  const nameOf = (p: Person, index: number) =>
+    index === 0 ? [fields?.familyName, fields?.givenName].filter(Boolean).join(' ') || t.applicant
+      : guestName(p) || t.party.familyMember + ' ' + index;
   const available =
     directory?.family.filter(
       (f) =>
         !party.some((p) => p.profile.subjectId === f.subjectId) &&
         !row.participants?.some((p) => p.subjectId === f.subjectId),
     ) ?? [];
-  return (
+  const content = (
     <form
-      hidden={resume !== verifiedResume || attempt !== checkedAttempt}
-      className="space-y-5"
+      ref={form}
+      hidden={rechecking}
+      className="min-w-0 space-y-5 wrap-anywhere [&_input]:scroll-mt-24 [&_textarea]:scroll-mt-24"
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
       }}
     >
+      {!append && party.length > 1 && (
+        <nav aria-label={t.applicant} className="flex flex-wrap gap-2">
+          {party.map((p, i) => (
+            <button
+              type="button"
+              key={p.profile.subjectId}
+              className={pill}
+              onClick={() => focusPerson(i)}
+            >
+              {nameOf(p, i)} · {isMissing(p, i) ? t.missingAnswer : t.personComplete}
+            </button>
+          ))}
+        </nav>
+      )}
       {party.map((p, index) => {
         if (append && index === 0) return null;
         const update = (patch: Partial<Person>) =>
           setParty((current) => current.map((v, i) => (i === index ? {...v, ...patch} : v)));
         const assisted = p.ticket !== 'independent';
+        const original = index === 0 ? directory.passport : undefined;
+        const documentFields = p.passport ?? original;
         return (
           <fieldset
             disabled={busy}
             key={p.profile.subjectId}
+            data-annual-person={index}
+            tabIndex={-1}
             className="min-w-0 space-y-3 rounded-2xl border border-line bg-paper px-4 py-4 sm:space-y-4 sm:px-7 sm:py-6"
           >
             {index === 0 && fields && (
@@ -496,7 +545,7 @@ export function AnnualRegistration({
             {index > 0 && (
               <div className="flex items-center justify-between gap-3">
                 <strong>{p.profile.name}</strong>
-                <button type="button" className={link} onClick={() => setParty(party.filter((v) => v !== p))}>
+                <button type="button" className={link} onClick={() => removePerson(index)}>
                   {t.removePerson}
                 </button>
               </div>
@@ -563,15 +612,28 @@ export function AnnualRegistration({
                     </span>
                   )}
                 </div>
+                {original && p.ticket === 'saved' && sync && (
+                  <p className="text-sm text-muted">{t.passportPrefilled}</p>
+                )}
+                <PassportFields
+                  labels={t}
+                  value={documentFields ?? {}}
+                  saved={p.ticket === 'saved' && !original}
+                  optional={p.ticket !== 'manual'}
+                  change={(passport) =>
+                    update(passportEdit(passport, original, !!p.profile.travelVersion, index === 0 && !!photo))
+                  }
+                />
                 {index === 0 && sync?.photoUpload && (
                   <PassportScan
                     key={scanKey}
                     locale={locale}
-                    value={p.passport}
+                    value={documentFields}
+                    replaceable={original}
                     onPicking={onPicking}
                     onBusy={setScanning}
                     onPhoto={scanned}
-                    onSelected={selectPhoto}
+                    onSelected={() => true}
                   />
                 )}
                 {index > 0 && (
@@ -584,21 +646,6 @@ export function AnnualRegistration({
                     onFields={(fields) => update({ticket: 'manual', passport: {...p.passport, ...fields}})}
                   />
                 )}
-                <PassportFields
-                  labels={t}
-                  value={p.passport ?? {}}
-                  saved={p.ticket === 'saved'}
-                  optional={p.ticket !== 'manual'}
-                  change={(passport) =>
-                    update({
-                      passport,
-                      ticket:
-                        (index === 0 && photo) || Object.values(passport).some((v) => v.trim())
-                          ? 'manual'
-                          : 'pending',
-                    })
-                  }
-                />
                 <div className="flex flex-wrap items-center gap-x-4 text-sm">
                   {p.ticket !== 'pending' && (
                     <button
@@ -607,7 +654,7 @@ export function AnnualRegistration({
                       disabled={index > 0 && guestScans.includes('scan-' + p.profile.subjectId)}
                       onClick={() => {
                         if (index === 0) clearPhoto();
-                        update({ticket: 'pending', passport: undefined});
+                        update({ticket: 'pending', passport: {}});
                       }}
                     >
                       {t.deferPassport}
@@ -629,7 +676,7 @@ export function AnnualRegistration({
                   {p.ticket === 'manual' && !complete(p.passport) && (
                     <p role="alert">{t.party.incomplete}</p>
                   )}
-                  {complete(p.passport) && <span className="text-muted">{t.confirmTravel}</span>}
+                  {p.ticket === 'manual' && complete(p.passport) && <span className="text-muted">{t.confirmTravel}</span>}
                 </div>
               </fieldset>
             )}
@@ -656,7 +703,7 @@ export function AnnualRegistration({
                     key={f.subjectId}
                     disabled={busy}
                     className={pill}
-                    onClick={() => setParty([...party, person(f)])}
+                    onClick={() => addPerson(person(f))}
                   >
                     {f.name || t.party[f.kind === 'elder' ? 'elder' : 'child']}
                   </button>
@@ -666,7 +713,7 @@ export function AnnualRegistration({
                     className={pill}
                     type="button"
                     disabled={busy}
-                    onClick={() => setParty([...party, newGuest()])}
+                    onClick={() => addPerson(newGuest())}
                   >
                     ＋ {t.party.guest}
                   </button>
@@ -679,7 +726,7 @@ export function AnnualRegistration({
                 className={link}
                 type="button"
                 disabled={busy}
-                onClick={() => setParty([...party, newGuest()])}
+                onClick={() => addPerson(newGuest())}
               >
                 ＋ {t.party.guest}
               </button>
@@ -688,7 +735,7 @@ export function AnnualRegistration({
         </>
       )}
       {showStay && (
-        <fieldset className="min-w-0" disabled={busy}>
+        <fieldset className="min-w-0 rounded-2xl border border-line bg-paper p-4 sm:px-7 sm:py-6" disabled={busy}>
           <StayFields
             eventId={eventId}
             api={api}
@@ -696,41 +743,40 @@ export function AnnualRegistration({
             value={stay}
             change={changeStay}
             familyUI={familyUI}
-            names={party.map((p, i) =>
-              i === 0 ? [fields?.familyName, fields?.givenName].filter(Boolean).join(' ') : guestName(p),
-            )}
+            names={party.map(nameOf)}
           />
         </fieldset>
       )}
-      <fieldset className="min-w-0 space-y-3" disabled={busy}>
-        {party.map((p, i) => {
-          if (append && i === 0) return null;
-          const name = i === 0 ? [fields?.familyName, fields?.givenName].join(' ') : guestName(p);
-          return (
-            <div key={p.profile.subjectId}>
-              <p className="text-sm font-semibold">
-                {name} · {p.ticket === 'independent' ? t.party.noTicket : t.assisted}
-              </p>
-              {directory?.needsEnabled && (
-                <label className="grid gap-1 text-sm text-muted">
-                  {t.party.needs}
-                  <input
-                    aria-label={name + ' ' + t.party.needs}
-                    className="min-h-11 w-full min-w-0 rounded-xl border border-line bg-paper px-3 text-base text-ink"
-                    autoComplete="off"
-                    maxLength={500}
-                    value={p.needs ?? ''}
-                    onChange={(e) =>
-                      setParty(party.map((v) => (v === p ? {...v, needs: e.target.value} : v)))
-                    }
-                  />
-                </label>
-              )}
-            </div>
-          );
-        })}
-      </fieldset>
       {!append && row.stayEnabled && locked && <p>{t.party.locked}</p>}
+      {directory.needsEnabled && (!append || party.length > 1) && (
+        <section className="min-w-0 space-y-3 rounded-2xl border border-line bg-paper p-4 sm:px-7 sm:py-6">
+          <h2 className="text-lg font-bold">{t.party.needs}</h2>
+          {party.map((p, i) => {
+            if (append && i === 0) return null;
+            const name = nameOf(p, i);
+            const needs = p.needs ?? '';
+            return (
+              <label key={p.profile.subjectId} className="grid min-w-0 gap-1 text-sm font-semibold">
+                {party.length > 1 && <span>{name}</span>}
+                <TextArea
+                  disabled={busy}
+                  rows={4}
+                  aria-label={name + ' ' + t.party.needs}
+                  autoComplete="off"
+                  placeholder={t.needsHint}
+                  value={needs}
+                  onChange={(e) => {
+                    const text = Array.from(e.target.value).slice(0, 500).join('');
+                    setParty((current) => current.map((v) => v.profile.subjectId === p.profile.subjectId
+                      ? {...v, needs: text} : v));
+                  }}
+                />
+                <span className="justify-self-end text-xs font-normal text-muted">{Array.from(needs).length} / 500</span>
+              </label>
+            );
+          })}
+        </section>
+      )}
       <div className="space-y-2 border-t border-line pt-4">
         <p id="annual-data-use" className="text-sm leading-relaxed text-muted">
           {t.party.dataUse}
@@ -750,6 +796,19 @@ export function AnnualRegistration({
         </label>
       </div>
       {notice && <p role="alert">{notice}</p>}
+      {missingPerson >= 0 && (
+        <button
+          className={link}
+          type="button"
+          onClick={() => focusPerson(missingPerson)}
+        >
+          {t.completeFirst} · {nameOf(party[missingPerson], missingPerson)} · {
+            missingPerson === 0 && applicantIssue ? applicantIssue :
+            missingPerson > 0 && !guestReady(party[missingPerson]) ? t.applicant :
+            !party[missingPerson].firstTime ? initial?.Label : t.passportTitle
+          }
+        </button>
+      )}
       <button
         type="submit"
         disabled={busy || !ready}
@@ -764,5 +823,11 @@ export function AnnualRegistration({
               : t.confirmRegistration}
       </button>
     </form>
+  );
+  return (
+    <>
+      {rechecking && <p role="status">{t.loading}</p>}
+      {content}
+    </>
   );
 }

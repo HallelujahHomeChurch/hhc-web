@@ -379,7 +379,7 @@ function RecordPerson({
       {member.bookingState && <p>{t.party[member.bookingState]}</p>}
       {member.ticketChange === 'pending' && <p role="status">{t.party.changePending}</p>}
       {person.needs && (
-        <p className="text-sm">
+        <p className="whitespace-pre-wrap wrap-anywhere text-sm">
           {t.party.needs} · {person.needs}
         </p>
       )}

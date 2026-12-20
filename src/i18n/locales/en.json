@@ -1,5 +1,11 @@
 {
   "registrations": {
+    "publicEmpty": "There are no public events. Sign in to see events available to members.",
+    "missingAnswer": "Not answered",
+    "needsHint": "For example, dietary needs or mobility assistance",
+    "passportPrefilled": "Passport details are from your profile. Changes will also update your profile when you register.",
+    "personComplete": "Complete",
+    "completeFirst": "Please complete",
     "party": {
       "familyHost": "{name} selected family lodging. Before rooms are locked, contact {name} to update the original entry.",
       "familyHostLocked": "{name} selected family lodging. Rooms are locked. Contact the office for help.",
