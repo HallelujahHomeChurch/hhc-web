@@ -125,7 +125,7 @@ export function EventRegistration({
         },
         controller.signal,
       );
-      if (result.entryId !== saved.entryId || result.state !== 'cancel_pending') throw Error();
+      if (result.entryId !== saved.entryId || !['cancel_pending', 'canceled'].includes(result.state)) throw Error();
       if (!controller.signal.aborted) records();
     } catch {
       if (!controller.signal.aborted) setFailed(true);
