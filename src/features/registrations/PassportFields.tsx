@@ -1,3 +1,4 @@
+import {RegistrationField, useEditor} from './RegistrationField';
 import {Field} from '@hallelujahhomechurch/ui';
 import {useContext, useEffect, useLayoutEffect, useEffectEvent, useRef, useState} from 'react';
 import type {getMessages} from '@/i18n/messages';
@@ -38,39 +39,61 @@ export function PassportFields({
   const [draft, setDraft] = useState('');
   const parts = splitName(draft);
   const {passportFamilyName: family, passportGivenName: given} = value;
-  const name = parts.passportFamilyName === family && parts.passportGivenName === given
-    ? draft : [family, given].filter(Boolean).join(', ');
-  const invalidName = passportIssue('passportFamilyName', family) || passportIssue('passportGivenName', given);
+  const name =
+    parts.passportFamilyName === family && parts.passportGivenName === given
+      ? draft
+      : [family, given].filter(Boolean).join(', ');
+  const invalidName =
+    passportIssue('passportFamilyName', family) || passportIssue('passportGivenName', given);
   return (
     <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-      <Field label={t.passportName} autoComplete="off" value={name} isDisabled={disabled}
-        isRequired={!optional} isInvalid={!optional && invalidName}
+      <Field
+        label={t.passportName}
+        autoComplete="off"
+        value={name}
+        isDisabled={disabled}
+        isRequired={!optional}
+        isInvalid={!optional && invalidName}
         placeholder={saved ? '••••••' : 'LIN, YI-EN'}
         description={name && invalidName ? t.passportNameHint : undefined}
         onChange={(text) => {
           setDraft(text);
           change({...value, ...splitName(text)});
-        }} />
-      <Field label={t.passportNumber} autoComplete="off" value={value.passportNumber ?? ''}
-        isDisabled={disabled} isRequired={!optional}
+        }}
+      />
+      <Field
+        label={t.passportNumber}
+        autoComplete="off"
+        value={value.passportNumber ?? ''}
+        isDisabled={disabled}
+        isRequired={!optional}
         isInvalid={!optional && passportIssue('passportNumber', value.passportNumber)}
         placeholder={saved ? '••••••' : undefined}
-        onChange={(passportNumber) => change({...value, passportNumber})} />
-      <RegistrationDate labels={t} label={t.passportExpiry} value={value.passportExpiry} required={!optional}
-        invalid={!optional && passportIssue('passportExpiry', value.passportExpiry)} saved={saved} disabled={disabled}
-        onChange={(passportExpiry) => change({...value, passportExpiry})} />
-      {!masked && (['nationality', 'issuingCountry'] as const).map((key) => (
-        <PassportCountrySelect
-          key={key}
-          locale={locale}
-          labels={t}
-          label={t[key]}
-          value={value[key]}
-          saved={saved}
-          invalid={!optional && passportIssue(key, value[key])}
-          onChange={(id) => change({...value, [key]: id})}
-        />
-      ))}
+        onChange={(passportNumber) => change({...value, passportNumber})}
+      />
+      <RegistrationDate
+        labels={t}
+        label={t.passportExpiry}
+        value={value.passportExpiry}
+        required={!optional}
+        invalid={!optional && passportIssue('passportExpiry', value.passportExpiry)}
+        saved={saved}
+        disabled={disabled}
+        onChange={(passportExpiry) => change({...value, passportExpiry})}
+      />
+      {!masked &&
+        (['nationality', 'issuingCountry'] as const).map((key) => (
+          <PassportCountrySelect
+            key={key}
+            locale={locale}
+            labels={t}
+            label={t[key]}
+            value={value[key]}
+            saved={saved}
+            invalid={!optional && passportIssue(key, value[key])}
+            onChange={(id) => change({...value, [key]: id})}
+          />
+        ))}
     </div>
   );
 }
@@ -89,13 +112,23 @@ type Status = {
 };
 
 function allowsConfirmation(info: Status) {
-  return info.canConfirmPassport === true && !info.agentVersion && !info.returnId && !info.participant &&
-    info.state !== 'returned' && (!info.until || Date.parse(info.until) > Date.now());
+  return (
+    info.canConfirmPassport === true &&
+    !info.agentVersion &&
+    !info.returnId &&
+    !info.participant &&
+    info.state !== 'returned' &&
+    (!info.until || Date.parse(info.until) > Date.now())
+  );
 }
 
 function reviewable(passport?: Passport): passport is Required<Passport> {
-  return !!passport && Object.keys(passport).length === passportKeys.length &&
-    passportKeys.every((key) => typeof passport[key] === 'string') && complete(passport);
+  return (
+    !!passport &&
+    Object.keys(passport).length === passportKeys.length &&
+    passportKeys.every((key) => typeof passport[key] === 'string') &&
+    complete(passport)
+  );
 }
 
 type Props = {
@@ -104,6 +137,7 @@ type Props = {
   rebook?: boolean;
   awaitingPassport?: boolean;
   name?: string;
+  summary?: boolean;
   personId?: string;
   onTicket?: (subjectId: string, state: string) => void;
   eventId: string;
@@ -123,6 +157,7 @@ function Ticket({
   rebook,
   awaitingPassport,
   name,
+  summary,
   personId,
   eventId,
   entryId,
@@ -153,18 +188,39 @@ function Ticket({
     check();
     return () => window.clearTimeout(timer);
   }, [current?.until]);
+  const [filling, setFilling] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const [editing, setEditing] = useState(false);
   const [attempt, retry] = useState(0);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [updated, setUpdated] = useState(false);
   const pending = useRef<AbortController | null>(null);
+  const editor = useEditor(
+    editing || filling || reviewing,
+    busy || picking || scanning,
+    t.party.discard,
+    () => {
+      setManual(undefined);
+      setEditing(false);
+      setFilling(false);
+      setReviewing(false);
+      setCurrent((value) => value && {...value, passport: undefined});
+    },
+    !!manual && Object.values(manual).some(Boolean),
+  );
+  const previewRequested = useEffectEvent(() => reviewing);
   const [lastResume, resumed] = useState(resume);
   useLayoutEffect(() => {
     const id = personId ?? current?.subjectId;
     if (!id || !onTicket) return;
-    const state = failed ? 'failed' : !current || resume !== lastResume ? 'loading'
-      : expired && (current.state === 'missing' || current.state === 'returned') ? 'closed' : current.state;
+    const state = failed
+      ? 'failed'
+      : !current || resume !== lastResume
+        ? 'loading'
+        : expired && (current.state === 'missing' || current.state === 'returned')
+          ? 'closed'
+          : current.state;
     onTicket(id, state);
     return () => onTicket(id, 'unmounted');
   }, [current, failed, expired, onTicket, personId, resume, lastResume]);
@@ -179,11 +235,14 @@ function Ticket({
     ) {
       setManual(undefined);
       setEditing(false);
+      setFilling(false);
       showRechecked(true);
       setUpdated(false);
     }
+    if (!info.passport) setReviewing(false);
     setBusy(false);
     setFailed(false);
+    setExpired(!!info.until && !(Date.parse(info.until) > Date.now()));
     setCurrent({...info, subjectId});
     resumed(resume);
   });
@@ -194,9 +253,12 @@ function Ticket({
     async function load() {
       const subjectId = dependent ?? (await self(auth, signal));
       const query = {action: 'annual_ticket_status', subjectId, eventId, entryId};
-      let preview = !dependent;
+      const requested = !dependent && previewRequested();
+      let preview = requested;
       const info = (await annualRequest(
-        preview ? {...query, includePassport: true} : query, auth, signal,
+        preview ? {...query, includePassport: true} : query,
+        auth,
+        signal,
       ).catch((error) => {
         // Older services reject the additional read field. Never replay a write.
         signal.throwIfAborted();
@@ -212,16 +274,25 @@ function Ticket({
         (dependent && !rebook && !info.participant && !validId(info.agentVersion) && !validId(info.returnId))
       )
         throw Error();
-      const canConfirmPassport = preview && allowsConfirmation(info);
-      const passport = canConfirmPassport && info.state === 'review' && reviewable(info.passport)
-        ? info.passport : undefined;
-      if (!signal.aborted) accept({...info, canConfirmPassport, passport}, subjectId);
+      const canConfirmPassport = !dependent && allowsConfirmation(info);
+      const passport =
+        preview && canConfirmPassport && info.state === 'review' && reviewable(info.passport)
+          ? info.passport
+          : undefined;
+      // A legacy or incomplete preview must leave manual correction available.
+      const reviewUnavailable = requested && info.state === 'review' && !passport;
+      if (!signal.aborted && reviewUnavailable) showRechecked(true);
+      if (!signal.aborted)
+        accept({...info, canConfirmPassport: canConfirmPassport && !reviewUnavailable, passport}, subjectId);
     }
     load().catch(() => {
       if (!signal.aborted) {
+        setBusy(false);
         setFailed(true);
+        setReviewing(false);
         setManual(undefined);
         setEditing(false);
+        setFilling(false);
         setCurrent(undefined);
       }
     });
@@ -246,7 +317,8 @@ function Ticket({
       return;
     const {subjectId, revision, travelVersion, canConfirmPassport} = current;
     if (confirmExisting) {
-      if (editing || !canConfirmPassport || current.state !== 'review' || !reviewable(current.passport)) return;
+      if (editing || !canConfirmPassport || current.state !== 'review' || !reviewable(current.passport))
+        return;
     } else {
       if (current.state !== 'missing' && current.state !== 'returned' && !editing) return;
       if (manual ? !complete(manual) : !validId(travelVersion)) return;
@@ -280,26 +352,34 @@ function Ticket({
         !validId(result.revision) ||
         (confirmExisting
           ? result.state !== 'ready' || result.revision !== revision
-          : result.revision === revision || (result.state !== 'review' && !(confirmManual && result.state === 'ready')))
+          : result.revision === revision ||
+            (result.state !== 'review' && !(confirmManual && result.state === 'ready')))
       )
         throw Error();
       if (!controller.signal.aborted) {
         setManual(undefined);
         setCurrent({
-          ...result, subjectId, participant: current.participant, passport: undefined,
+          ...result,
+          subjectId,
+          participant: current.participant,
+          passport: undefined,
           canConfirmPassport: canConfirmPassport && allowsConfirmation(result),
         });
         // A saved-version amendment has not shown its actual document yet.
         if (canConfirmPassport && !manual && !confirmExisting) retry((n) => n + 1);
         setEditing(false);
+        setFilling(false);
+        setReviewing(false);
         setUpdated(true);
         showRechecked(false);
       }
     } catch {
       if (!controller.signal.aborted) {
+        setReviewing(false);
         setCurrent(undefined);
         setManual(undefined);
         setEditing(false);
+        setFilling(false);
         showRechecked(true);
         retry((n) => n + 1);
       }
@@ -318,6 +398,7 @@ function Ticket({
           onClick={() => {
             setManual(undefined);
             setEditing(false);
+            setFilling(false);
             setCurrent(undefined);
             setFailed(false);
             retry((n) => n + 1);
@@ -327,75 +408,131 @@ function Ticket({
         </button>
       </div>
     );
-  if (!current) return <p>{t.loading}</p>;
+  if (!current) return <p role="status">{t.loading}</p>;
   // Keep the file input mounted while the camera takes over. Remove the
   // document preview until the resumed session revalidates this revision.
   const hidden = masked || resume !== lastResume;
-  const passport = hidden ? undefined : current.passport;
+  const passport = hidden || !reviewing ? undefined : current.passport;
+  const missing = current.state === 'missing' || current.state === 'returned';
+  const returned = current.state === 'returned' && !awaitingPassport;
+  const review = current.state === 'review' && current.canConfirmPassport;
+  const action = missing ? (returned ? t.party.fix : t.party.fill) : review ? t.party.check : t.party.edit;
+  const show = filling || editing || reviewing;
+  const subject = name || current.participant;
+  function open() {
+    if (!editor.start() || show) return;
+    setUpdated(false);
+    showRechecked(false);
+    if (missing) setFilling(true);
+    else if (review) {
+      setReviewing(true);
+      setBusy(true);
+      retry((n) => n + 1);
+    } else {
+      setEditing(true);
+      setManual({});
+    }
+  }
+  if (summary && !missing && !review && !show && !updated && !rechecked) return null;
   const confirmManual = manual && current.canConfirmPassport;
 
   return (
-    <section hidden={hidden} data-sentry-block data-sentry-mask className={onTicket ? "space-y-2 border-t border-line py-2" : "space-y-3 rounded-xl border border-line p-4"}>
+    <section
+      hidden={hidden}
+      data-sentry-block
+      data-sentry-mask
+      className={
+        onTicket ? 'space-y-2 border-t border-line py-2' : 'space-y-3 rounded-xl border border-line p-4'
+      }
+    >
       {!onTicket && current.participant && <h3 className="font-semibold">{current.participant}</h3>}
       {rechecked && <p role="alert">{t.party.reconnect}</p>}
       {updated && <p role="status">{t.originalEntry}</p>}
-      {current.state === 'returned' && !awaitingPassport && <p role="status">{t.party.returned}</p>}
-      {current.until && !expired && (editing || current.state === 'missing' || current.state === 'returned') && (
-        <p>
-          {editing ? t.party.editUntil : t.due} · {new Date(current.until).toLocaleString(locale, {timeZone: 'Asia/Taipei'})}
+      <RegistrationField
+        label={t.passportTitle}
+        action={action}
+        name={subject}
+        expanded={show}
+        open={expired ? undefined : open}
+        primary={missing}
+        disabled={busy}
+        trigger={editor.trigger}
+      >
+        <p role="status">
+          {missing
+            ? expired
+              ? t.closed
+              : returned
+                ? t.party.returned
+                : t.party.missingDocument
+            : current.state === 'review'
+              ? t.reviewPassport
+              : t.readyPassport}
         </p>
-      )}
-      {expired || (current.state !== 'missing' && current.state !== 'returned' && !editing) ? (
-        <div className="flex flex-wrap items-center justify-between gap-x-3">
-          <p>
-            {current.state === 'missing' || current.state === 'returned'
-              ? t.passportTitle + ' · ' + t.closed
-              : current.state === 'review'
-                ? t.reviewPassport
-                : t.readyPassport}
+        {current.until && !expired && (show || missing || review) && (
+          <p className="text-sm text-muted">
+            {missing ? t.due : t.party.editUntil} ·{' '}
+            {new Date(current.until).toLocaleString(locale, {timeZone: 'Asia/Taipei'})}
           </p>
-          {!expired && passport && (
-            <>
-              <dl className="grid w-full gap-3 wrap-anywhere sm:grid-cols-2">
-                <div>
-                  <dt className="text-sm text-muted">{t.passportName}</dt>
-                  <dd>{passport.passportFamilyName}, {passport.passportGivenName}</dd>
-                </div>
-                {(['passportNumber', 'passportExpiry', 'nationality', 'issuingCountry'] as const).map((key) => (
-                  <div key={key}>
-                    <dt className="text-sm text-muted">{t[key]}</dt>
-                    <dd>{passport[key]}</dd>
-                  </div>
-                ))}
-              </dl>
-              <p className="w-full">{t.confirmPassportHint}</p>
-              <button
-                type="button"
-                className="me-4 min-h-12 rounded-full bg-primary-solid px-4 text-primary-foreground"
-                disabled={busy}
-                onClick={() => void save(true)}
-              >
-                {t.confirmPassport}
-              </button>
-            </>
-          )}
-          {!expired && (
-            <button
-              type="button"
-              disabled={busy}
-              className="min-h-11 text-sm font-semibold text-primary underline underline-offset-4"
-              onClick={() => {
-                setEditing(true);
-                setUpdated(false);
-                showRechecked(false);
-                setManual({});
-              }}
-            >
-              {t.amendPassport}
-            </button>
-          )}
-        </div>
-      ) : (
+        )}
+      </RegistrationField>
+      {!expired && show && (
+        <button
+          type="button"
+          className="min-h-11 text-primary underline"
+          disabled={busy}
+          onClick={editor.back}
+        >
+          {t.party.back}
+        </button>
+      )}
+      {!expired && reviewing && !passport && <p role="status">{t.loading}</p>}
+      {!expired && passport && (
+        <>
+          <p className="font-semibold">
+            {subject && subject + ' · '}
+            {t.reviewPassport}
+          </p>
+          <dl className="grid w-full gap-3 wrap-anywhere sm:grid-cols-2">
+            <div>
+              <dt className="text-sm text-muted">{t.passportName}</dt>
+              <dd>
+                {passport.passportFamilyName}, {passport.passportGivenName}
+              </dd>
+            </div>
+            {(['passportNumber', 'passportExpiry', 'nationality', 'issuingCountry'] as const).map((key) => (
+              <div key={key}>
+                <dt className="text-sm text-muted">{t[key]}</dt>
+                <dd>{passport[key]}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="w-full">{t.confirmPassportHint}</p>
+          <button
+            type="button"
+            className="me-4 min-h-12 rounded-full bg-primary-solid px-4 text-primary-foreground"
+            disabled={busy}
+            onClick={() => void save(true)}
+          >
+            {t.confirmPassport}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            className="min-h-11 text-primary underline"
+            aria-label={[t.party.edit, subject, t.passportTitle].filter(Boolean).join(' · ')}
+            onClick={() => {
+              setReviewing(false);
+              setCurrent({...current, passport: undefined});
+              setEditing(true);
+              setManual({});
+            }}
+          >
+            {t.party.edit}
+          </button>
+        </>
+      )}
+      {!expired && (editing || filling) && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -403,9 +540,10 @@ function Ticket({
           }}
         >
           <fieldset disabled={busy} className="grid gap-4">
-            <legend className="pb-2 font-semibold">{name && name + ' · '}{editing ? t.amendPassport : t.updatePassport}</legend>
-            {editing && <button type="button" className="min-h-11 justify-self-start text-primary underline"
-              onClick={() => {setManual(undefined); setEditing(false);}}>{t.party.back}</button>}
+            <legend className="pb-2 font-semibold">
+              {subject && subject + ' · '}
+              {editing ? t.amendPassport : returned ? t.party.returned : t.updatePassport}
+            </legend>
             {!manual && current.travelVersion && <p>{t.savedPassport}</p>}
             <PassportScan
               key={[current.revision, current.agentVersion, current.returnId, current.travelVersion].join(
@@ -430,11 +568,16 @@ function Ticket({
             {manual && !complete(manual) && <p role="alert">{t.party.incomplete.split(/[。.!]/)[0]}</p>}
             {confirmManual && <p className="w-full">{t.confirmPassportHint}</p>}
             <button
-                className="min-h-12 rounded-full bg-primary-solid px-4 text-primary-foreground disabled:opacity-50"
-                disabled={picking || scanning || (manual ? !complete(manual) : !current.travelVersion)}
-              >
-                {name && name + ' · '}{confirmManual ? t.confirmPassport : manual || !current.travelVersion ? t.verifyPassport : t.usePassport + ' · ' + t.assisted}
-              </button>
+              className="min-h-12 rounded-full bg-primary-solid px-4 text-primary-foreground disabled:opacity-50"
+              disabled={picking || scanning || (manual ? !complete(manual) : !current.travelVersion)}
+            >
+              {name && !onTicket && name + ' · '}
+              {confirmManual
+                ? t.confirmPassport
+                : manual || !current.travelVersion
+                  ? t.verifyPassport
+                  : t.usePassport + ' · ' + t.assisted}
+            </button>
           </fieldset>
         </form>
       )}
