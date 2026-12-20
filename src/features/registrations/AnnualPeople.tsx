@@ -1,4 +1,7 @@
 import {EmergencyFields, emergencyValue, type EmergencyContact} from './EmergencyFields';
+import {CancellationDialog,dangerButton} from './CancellationDialog';
+import {RegistrationBasic,type BasicRecord} from './RegistrationBasic';
+import {CardEditing} from './RegistrationField';
 import {savedType,guestLabel,guestPolicy,possibleGuests} from './GuestPolicy';
 import {RegistrationField, useEditor, EditScope} from './RegistrationField';
 import {useContext} from 'react';
@@ -68,7 +71,7 @@ export type ParticipantNames = {scope: string; bySubject: Map<string, string>};
 export function nameScope(entryId: string, members: Person[], resume: number) {
   return JSON.stringify([entryId, resume, members.map((p) => [p.subjectId, p.agentVersion, p.state])]);
 }
-type Snapshot = {
+type Snapshot = BasicRecord & {
   subjectId: string;
   name: string;
   kind: 'self' | 'elder' | 'child' | 'eventGuest';
@@ -122,10 +125,17 @@ export function AnnualPeople(props: Props) {
   );
   const scope = useContext(EditScope);
   const pendingContacts = new Set(people?.filter(p => p.canEditEmergency && !p.emergencyContact).map(p => p.subjectId));
-  const waiting = members.filter(p => p.state === 'active' && (
-    pendingContacts.has(p.subjectId) ||
-    (officeBooking(p) && p.ticketChange !== 'pending' && ['missing', 'returned'].includes(ticketStates[p.subjectId]))
-  )).length;
+  const tasks = members.filter(
+    (p) =>
+      p.state === 'active' &&
+      officeBooking(p) &&
+      p.ticketChange !== 'pending' &&
+      ['missing', 'returned', 'confirm', 'closed', 'failed'].includes(ticketStates[p.subjectId]),
+  );
+  const pendingTasks = members.filter(p => p.state === 'active' &&
+    (pendingContacts.has(p.subjectId) || p.contactPending || (tasks.includes(p) && ['missing','returned','confirm'].includes(ticketStates[p.subjectId]))));
+  const waiting = pendingTasks.length;
+  const [savedPerson,showSaved]=useState<string>();
   const [attempt, retry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -218,7 +228,7 @@ export function AnnualPeople(props: Props) {
           {waiting > 0 && (
             <span className="ml-2 text-sm font-normal text-muted">
               {waiting} {t.party.count}
-              {pendingContacts.size ? t.emergency.waiting : t.party.wait}
+              {pendingContacts.size ? t.emergency.waiting : pendingTasks.some(p=>p.contactPending || ticketStates[p.subjectId]==='confirm') ? t.actionNeeded : t.party.wait}
             </span>
           )}
         </h2>
@@ -234,6 +244,17 @@ export function AnnualPeople(props: Props) {
           </button>
         )}
       </div>
+      {savedPerson && <p role="status">{t.originalEntry} · {people.find(p=>p.subjectId===savedPerson)?.name}</p>}
+      {waiting > 0 && <div className="rounded-xl bg-primary-soft p-3">
+        {pendingTasks.map(p=><button key={p.subjectId} type="button" className="min-h-11 block font-semibold text-primary"
+          onClick={()=>{
+            if(scope?.release()===false)return;
+            const card=document.getElementById('person-'+entryId+'-'+p.subjectId);
+            card?.querySelector<HTMLButtonElement>('[data-person-toggle][aria-expanded=false]')?.click();
+            card?.focus();
+            card?.scrollIntoView?.({block:'center'});
+          }}>{people.find(x=>x.subjectId===p.subjectId)?.name} · {t.pendingJump} →</button>)}
+      </div>}
       {members.map((member) => {
         const person = people.find((p) => p.subjectId === member.subjectId);
         if (!person)
@@ -260,7 +281,7 @@ export function AnnualPeople(props: Props) {
               member.stay?.choice,
             ].join('/')}
             {...props}
-            refreshPeople={() => retry(n => n + 1)}
+            reloadBasic={(saved)=>{showSaved(saved ? member.subjectId : undefined);retry(n=>n+1)}}
             onTicket={onTicket}
             childNames={members
               .filter((m) => m.requiresCare && m.state === 'active')
@@ -295,10 +316,10 @@ function RecordPerson({
   members,
   childNames,
   canCancelAll,
+  reloadBasic,
   onTicket,
-  refreshPeople,
 }: Props & {
-  refreshPeople: () => void;
+  reloadBasic:(saved:boolean)=>void;
   childNames: string[];
   person: Snapshot;
   member: Person;
@@ -327,6 +348,7 @@ function RecordPerson({
     pending.current = controller;
     setBusy(true);
     setError(false);
+    let succeeded=false;
     try {
       if (action === 'save') {
         const result = (await annualRequest(
@@ -385,6 +407,7 @@ function RecordPerson({
             },
             signal,
           );
+          succeeded=true;
           if (!signal.aborted) refresh();
           return;
         }
@@ -399,6 +422,7 @@ function RecordPerson({
           signal,
         );
       }
+      succeeded=true;
       if (!signal.aborted) refresh();
     } catch {
       if (!signal.aborted) setError(true);
@@ -406,8 +430,7 @@ function RecordPerson({
       pending.current = null;
       if (!signal.aborted) {
         setBusy(false);
-        setConfirm(undefined);
-        setStayEdit(undefined);
+        if(succeeded || action==='cancel'){setConfirm(undefined);setStayEdit(undefined);setEditing(false)}
       }
     }
   }
@@ -462,6 +485,7 @@ function RecordPerson({
           : row.receipt && !delegated
             ? t[row.receipt.state]
             : '';
+  const [editing,setEditing]=useState(false);
   const [expanded, expand] = useState(members.length === 1);
   const editor = useEditor(!!confirm || !!stayEdit, busy, t.party.discard, () => {
     setConfirm(undefined);
@@ -480,15 +504,17 @@ function RecordPerson({
     snapshot ? guestLabel(snapshot,locale,t.party.familyMember) :
     person.kind === 'child' || person.kind === 'elder' ? t.party[person.kind] : t.party.familyMember;
   return (
-    <fieldset disabled={busy} className="min-w-0 space-y-2 rounded-xl border border-line bg-paper p-3 sm:p-4">
+    <CardEditing.Provider value={editing ? undefined : t.party.edit}>
+    <fieldset id={'person-'+entryId+'-'+subjectId} tabIndex={-1} disabled={busy} className="scroll-mt-24 min-w-0 space-y-2 rounded-xl border border-line bg-paper p-3 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-x-3">
         {members.length > 1 ? (
           <button
             type="button"
             className="min-h-11 flex items-center gap-2 text-left text-primary"
+            data-person-toggle
             aria-expanded={expanded}
             onClick={() => {
-              if (scope?.release() !== false) expand(!expanded);
+              if (scope?.release() !== false) {expand(!expanded);setEditing(false)}
             }}
           >
             <span aria-hidden>{expanded ? '−' : '+'}</span>
@@ -500,11 +526,24 @@ function RecordPerson({
         <span className="text-sm text-muted">
           {[identity, (!solo || state !== 'active') && status].filter(Boolean).join(' · ')}
         </span>
+        {(person.basicVersion || (active && person.canEditEmergency && person.emergencyContact) || (revision && !hasPending && (active || state==='append_pending'))) && (
+          <button type="button" aria-label={(editing?t.cancelEdit:t.editPerson)+' · '+person.name}
+            className="ml-auto min-h-11 rounded-full border border-line px-4 font-semibold text-primary"
+            aria-pressed={editing} onClick={()=>{
+              if(scope?.release()===false)return;
+              expand(true);setEditing(!editing)
+            }}>{editing?t.cancelEdit:t.editPerson}</button>
+        )}
+      </div>
+      {editing&&<p className="text-sm text-muted">{t.changeSection}</p>}
+      <div hidden={!expanded} className="border-t border-line pt-2">
+        <RegistrationBasic person={person} labels={t} auth={auth} eventId={eventId} entryId={entryId}
+          locale={locale} editing={editing} reload={(saved)=>{setEditing(false);reloadBasic(saved)}}/>
       </div>
       {active && person.canEditEmergency && (
         <EmergencyEditor key={person.emergencyVersion ?? 'missing'}
           person={person} expanded={expanded} eventId={eventId} entryId={entryId}
-          auth={auth} labels={t} refresh={refreshPeople} />
+          auth={auth} labels={t} refresh={() => reloadBasic(false)} />
       )}
       <div hidden={!expanded} onChangeCapture={editor.change} className="space-y-2 border-t border-line pt-2">
         <RegistrationField
@@ -661,7 +700,7 @@ function RecordPerson({
             )}
           </div>
         )}
-        {person.needs && (
+        {!person.basic && person.needs && (
           <p className="whitespace-pre-wrap wrap-anywhere text-sm">
             {t.party.needs} · {person.needs}
           </p>
@@ -730,7 +769,8 @@ function RecordPerson({
             )}
             {canCancel && !caregiverBlocked && (!solo || !row.receipt?.entryVersion) && (
               <button
-                className="min-h-11 border-t border-line w-full text-left text-sm text-muted underline underline-offset-4"
+                className={dangerButton+' ml-auto'}
+                aria-haspopup="dialog"
                 aria-label={t.party.cancelOne + ' · ' + person.name}
                 onClick={() => start('cancel')}
               >
@@ -748,25 +788,23 @@ function RecordPerson({
               ))}
           </div>
         )}
-        {!hasPending &&
-          ((confirm === 'cancel' && !caregiverBlocked) || (confirm === 'reapply' && !needsCaregiver)) && (
-            <div className="space-y-2">
-              {confirm === 'cancel' && (
-                <p>
-                  {member.bookingState && t.party[member.bookingState] + ' · '}
-                  {t.party.follow}
-                </p>
-              )}
-              <button className={button} onClick={() => void run(confirm)}>
-                {person.name} · {confirm === 'cancel' ? t.party.cancelOne : t.party.reapply}
-              </button>
-              <button className={button + ' ml-4'} onClick={editor.back}>
-                {t.party.back}
-              </button>
-            </div>
-          )}
+        {confirm==='cancel' && canCancel && !caregiverBlocked && (
+          <CancellationDialog labels={t} title={person.name+' · '+t.party.cancelOne} busy={busy}
+            dismiss={editor.back} confirm={()=>void run('cancel')}>
+            <strong>{row.title} · {person.name}</strong>
+            <p>{member.bookingState && t.party[member.bookingState]+' · '}{t.party.follow}</p>
+            {isFirst && row.stayEnabled && !row.stayLocked && !stayStatus?.locked && <p>{t.stayImpact}</p>}
+            {error && <p role="alert">{t.checkRecords}</p>}
+          </CancellationDialog>
+        )}
+        {!hasPending && confirm==='reapply' && !needsCaregiver && (
+          <div className="space-y-2">
+            <button className={button} onClick={()=>void run('reapply')}>{person.name} · {t.party.reapply}</button>
+            <button className={button+' ml-4'} onClick={editor.back}>{t.party.back}</button>
+          </div>
+        )}
       </div>
-      {error && (
+      {error && confirm!=='cancel' && (
         <p role="alert">
           {t.party.reconnect}{' '}
           <button className={button} onClick={refresh}>
@@ -776,6 +814,7 @@ function RecordPerson({
       )}
       {delegated && member.stay && cutoff && <span>{stayClosed ? t.stayClosed : t.stayCutoff.replace('{time}', new Date(cutoff).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}))}</span>}
     </fieldset>
+    </CardEditing.Provider>
   );
 }
 

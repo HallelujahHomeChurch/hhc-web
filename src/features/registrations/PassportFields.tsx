@@ -220,7 +220,7 @@ function Ticket({
         ? 'loading'
         : expired && (current.state === 'missing' || current.state === 'returned')
           ? 'closed'
-          : current.state;
+          : current.state === 'review' && current.canConfirmPassport && !expired ? 'confirm' : current.state;
     onTicket(id, state);
     return () => onTicket(id, 'unmounted');
   }, [current, failed, expired, onTicket, personId, resume, lastResume]);
@@ -469,7 +469,7 @@ function Ticket({
               ? t.reviewPassport
               : t.readyPassport}
         </p>
-        {current.until && !expired && (show || missing || review) && (
+        {current.until && !expired && (
           <p className="text-sm text-muted">
             {missing ? t.due : t.party.editUntil} ·{' '}
             {new Date(current.until).toLocaleString(locale, {timeZone: 'Asia/Taipei'})}

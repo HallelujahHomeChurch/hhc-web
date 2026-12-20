@@ -1,0 +1,81 @@
+import {useEffect, useState} from 'react';
+import type {RegistrationWindowMember} from '@hallelujahhomechurch/operations-client';
+import {annualRequest} from './annualTransport';
+import {type Auth, validId} from './annual';
+import type {Labels} from './PassportFields';
+
+export function RegistrationTasks({
+  row,
+  auth,
+  labels: t,
+}: {
+  row: RegistrationWindowMember;
+  auth: Auth;
+  labels: Labels;
+}) {
+  const pending = new Set<string>();
+  const tickets = new Map<string, string>();
+  const {receipt, delegations, participants, eventId} = row;
+  for (const p of [...(participants ?? []), ...(delegations ?? [])]) {
+    if (p.state !== 'active' || p.splitAuthority) continue;
+    if (p.contactPending || p.returned) pending.add(p.subjectId);
+    if (p.ticketChange === 'pending' || p.returned) continue;
+    if ('entryId' in p) {
+      if ((p.choice === 'office' || p.choice === 'pending') && validId(p.entryId))
+        tickets.set(p.subjectId, p.entryId);
+    } else if (
+      receipt &&
+      ((p.position === 1 && row.ticketFollowUp) || row.dependentTicketSubjects?.includes(p.subjectId))
+    ) {
+      tickets.set(p.subjectId, receipt.entryId);
+    }
+  }
+  const scope = JSON.stringify([...tickets]);
+  const [result, setResult] = useState<{scope: string; ids: string[]}>();
+  // Only read status. Never request a document or cache a person's fields here.
+  useEffect(() => {
+    const pairs = JSON.parse(scope) as [string, string][];
+    if (!pairs.length) return;
+    const controller = new AbortController();
+    const {signal} = controller;
+    async function load() {
+      const ids: string[] = [];
+      for (const [subjectId, entryId] of pairs) {
+        if (signal.aborted || document.hidden) return;
+        const r = (await annualRequest(
+          {action: 'annual_ticket_status', eventId, entryId, subjectId},
+          auth,
+          signal,
+        )) as {
+          entryId: string;
+          state: string;
+          revision: string;
+          canConfirmPassport?: boolean;
+          until?: string;
+        };
+        if (r.entryId !== entryId || !validId(r.revision)) return;
+        if (
+          (!r.until || Date.parse(r.until) > Date.now()) &&
+          (r.state === 'missing' || r.state === 'returned' || (r.state === 'review' && r.canConfirmPassport))
+        )
+          ids.push(subjectId);
+      }
+      if (!signal.aborted) setResult({scope, ids});
+    }
+    const timer = setTimeout(() => {
+      void load().catch(() => {
+        if (!signal.aborted) setResult(undefined);
+      });
+    }, 500);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [auth, eventId, scope]);
+  if (result?.scope === scope) for (const id of result.ids) pending.add(id);
+  return pending.size ? (
+    <p className="font-semibold text-amber-800 dark:text-amber-300">
+      {t.actionNeeded} · {pending.size} {t.party.count}
+    </p>
+  ) : null;
+}

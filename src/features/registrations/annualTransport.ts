@@ -12,6 +12,7 @@ const actions = new Set([
   'annual_guests',
   'annual_people',
   'annual_emergency_update',
+  'annual_basic_update',
   'annual_save_guest',
   'annual_self',
   'annual_review',
