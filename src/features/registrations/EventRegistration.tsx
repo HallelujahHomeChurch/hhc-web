@@ -52,6 +52,11 @@ export function EventRegistration({
   const [receipt, setReceipt] = useState<RegistrationWindowReceipt>();
   const [busy, setBusy] = useState(false);
   const [append, setAppend] = useState(false);
+  useEffect(() => {
+    if (!append && !receipt) return;
+    title.current?.focus({preventScroll: true});
+    title.current?.closest('main')?.scrollIntoView?.({block: 'start'});
+  }, [append, receipt]);
   const [people, setNames] = useState<ParticipantNames>();
   const split = 'splitAuthority' in row && row.splitAuthority === true;
   const participants = row.participants;
@@ -139,14 +144,14 @@ export function EventRegistration({
       </main>
     );
   return (
-    <main data-registration-page data-sentry-block data-sentry-mask className="shell max-w-3xl space-y-3 py-3 sm:space-y-5 sm:py-7 [overflow-wrap:anywhere]">
+    <main data-registration-page data-registration-management={saved || row.delegations?.length ? true : undefined} data-sentry-block data-sentry-mask className="shell max-w-3xl space-y-3 py-3 sm:space-y-5 sm:py-7 [overflow-wrap:anywhere]">
       <button
         className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary"
         disabled={busy}
-        onClick={back}
+        onClick={append ? () => setAppend(false) : back}
       >
         <ArrowLeft size={18} aria-hidden="true" />
-        {backLabel}
+        {append ? t.party.back + ' · ' + t.manage : backLabel}
       </button>
       <header className="space-y-1.5 text-sm sm:space-y-3 sm:text-base">
         <h1 ref={title} tabIndex={-1} className="text-2xl font-bold text-ink sm:text-3xl">{row.title}</h1>
@@ -190,16 +195,16 @@ export function EventRegistration({
         />
       ))}
       {saved && !append ? (
-        <section className="space-y-3" role="status">
-          <h2 className="text-xl font-bold">
-            {saved.state === 'pending' ? t.registered : t[saved.state]}
-          </h2>
-          <p>
-            {t.number} · {saved.entryId.slice(0, 8).toUpperCase()}
-          </p>
-          <button className="min-h-11 font-semibold underline" onClick={records}>
-            {t.mine}
-          </button>
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 border-y border-line py-2">
+            <div role="status" className="flex flex-wrap items-center gap-x-3">
+              <h2 className="font-bold text-ink">{saved.state === "pending" ? <><span>{t.registered}</span> · {t.pending}</> : t[saved.state]}</h2>
+              <p className="text-sm text-muted">{t.number} · {saved.entryId.slice(0, 8).toUpperCase()}</p>
+            </div>
+            {!fromMine && <button className="min-h-11 text-sm font-semibold text-primary" onClick={records}>
+              {t.mine}
+            </button>}
+          </div>
           {saved.mode === 'live' && !!participants?.length && (
             <>
               <AnnualPeople
@@ -215,15 +220,10 @@ export function EventRegistration({
                 labels={t}
                 refresh={refresh}
                 onNames={setNames}
+                onAppend={canApply(row) && row.form?.ID === annualForm && !stayPending &&
+                  (saved.state === 'confirmed' || saved.state === 'pending')
+                  ? () => { confirmCancellation(undefined); setAppend(true); } : undefined}
               />
-              {canApply(row) &&
-                (saved.state === 'confirmed' || saved.state === 'pending') &&
-                !stayPending &&
-                row.form && (
-                  <button className="min-h-11 underline" onClick={() => setAppend(true)}>
-                    ＋ {t.party.append}
-                  </button>
-                )}
             </>
           )}
           {saved.mode === 'live' &&
@@ -289,12 +289,12 @@ export function EventRegistration({
                 <button
                   ref={requestButton}
                   type="button"
-                  className="min-h-11 underline"
+                  className="min-h-11 w-full border-t border-line pt-3 text-left text-sm text-muted underline"
                   disabled={busy || !cancellation || confirm}
                   aria-expanded={confirm}
                   onClick={() => confirmCancellation(cancellation)}
                 >
-                  {t.requestCancel}
+                  {(participants?.length ?? 0) > 1 ? t.party.cancelAll : t.requestCancel}
                 </button>
                 {confirm && (
                   <div role="group" aria-label={t.confirmCancel} className="space-y-3 rounded-xl border border-line p-4"

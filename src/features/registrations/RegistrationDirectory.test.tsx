@@ -1055,9 +1055,8 @@ it.each([false, true])('appends a dependent on the original entry after a lost r
   });
   render(directory());
   fireEvent.click(await screen.findByText('管理我的報名'));
-  fireEvent.click(await screen.findByText('＋ 追加家屬'));
-  fireEvent.click(await screen.findByText('＋ 新增家屬', {selector: 'summary'}));
-  fireEvent.click(screen.getByText('孩子'));
+  fireEvent.click(await screen.findByText('＋ 新增家人'));
+  fireEvent.click(await screen.findByText('孩子'));
   await enterDate('生日', '2015-01-12');
   fireEvent.click(screen.getByLabelText('使用家屬本人的聯絡資料'));
   fireEvent.change(screen.getByLabelText('手機'), {target: {value: '0900000001'}});
@@ -1065,7 +1064,7 @@ it.each([false, true])('appends a dependent on the original entry after a lost r
   fireEvent.click(screen.getByLabelText('否'));
   if (split) fireEvent.click(screen.getByLabelText(specialLabel));
   acknowledge();
-  fireEvent.click(screen.getByText('追加家屬'));
+  fireEvent.click(screen.getByRole('button', {name: '新增家人'}));
   expect(await screen.findByText(/合成追加/)).toBeVisible();
   expect(submit).toHaveBeenCalledOnce();
   expect(review.mock.calls[0][0]).toMatchObject({entryId, subjects: [id, guest]});
@@ -1141,7 +1140,7 @@ it('returns to the invited event after sign-in and requires an explicit preview 
 });
 
 it.each(['assigned', 'issued'])(
-  'requests self-booking once, showing the %s state while still allowing cancellation',
+  'requests a change to overseas once, showing the %s state while still allowing cancellation',
   async (bookingState) => {
     const entryId = crypto.randomUUID(),
       revision = crypto.randomUUID(),
@@ -1159,6 +1158,7 @@ it.each(['assigned', 'issued'])(
       choice: 'office',
       revision,
       bookingState,
+      canChangeFlight: true,
       agentVersion,
     };
     api.query.mockResolvedValue({rows: [{...record, participants: [participant]}]});
@@ -1178,23 +1178,26 @@ it.each(['assigned', 'issued'])(
     render(directory());
     fireEvent.click(await screen.findByText('管理我的報名'));
     expect(await screen.findByText(bookingState === 'issued' ? '已出票' : '已交辦訂票')).toBeVisible();
-    fireEvent.click(screen.getByText('申請改為自行購票 · 合成會員'));
+    fireEvent.click(screen.getByText('更改機票安排'));
+    expect(screen.getByLabelText('請辦公室協助訂票')).toBeChecked();
+    expect(screen.getByText('確認送出變更')).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(overseasLabel));
     expect(screen.getByText(/不會自動退票/)).toBeVisible();
-    fireEvent.click(screen.getByText('合成會員 · 申請改為自行購票'));
-    expect(await screen.findByText(/改為自行購票待審/)).toBeVisible();
+    fireEvent.click(screen.getByText('確認送出變更'));
+    expect(await screen.findByText(/機票變更待審/)).toBeVisible();
     expect(person).toHaveBeenCalledWith(
       {
         eventId: event.eventId,
         entryId,
-        person: {action: 'independent', subjectId: id, revision, agentVersion},
+        person: {action: 'flight', flightOptionId: overseasId, subjectId: id, revision, agentVersion},
       },
       expect.any(AbortSignal),
     );
-    expect(screen.queryByText('申請改為自行購票 · 合成會員')).toBeNull();
+    expect(screen.queryByText('更改機票安排')).toBeNull();
     expect(vi.mocked(annualRequest).mock.calls.some(([b]) => b.action === 'annual_ticket_status')).toBe(
       false,
     );
-    fireEvent.click(screen.getByText('申請取消報名 · 合成會員'));
+    fireEvent.click(screen.getByText('取消此人報名'));
     expect(screen.getByText(/不會自動退票/)).toBeVisible();
   },
 );
@@ -1256,8 +1259,8 @@ it('blocks cancellation when the fallback list lacks a pending person', async ()
   participantFixture(['active', 'append_pending'], {partial: true});
   fireEvent.click(await screen.findByText('管理我的報名'));
   await screen.findByText(/合成0/, {selector: 'h3'});
-  expect(screen.getByText('申請取消報名')).toBeDisabled();
-  fireEvent.click(screen.getByText('申請取消報名'));
+  expect(screen.getByText('申請取消整筆報名')).toBeDisabled();
+  fireEvent.click(screen.getByText('申請取消整筆報名'));
   expect(screen.queryByText('確認申請取消整筆報名')).toBeNull();
   expect(api.cancel).not.toHaveBeenCalled();
 });
@@ -1272,7 +1275,7 @@ it('names every affected person, including pending changes, before cancelling an
   ]);
   fireEvent.click(await screen.findByText('管理我的報名'));
   await screen.findByText(/合成0/, {selector: 'h3'});
-  fireEvent.click(screen.getByText('申請取消報名'));
+  fireEvent.click(screen.getByText('申請取消整筆報名'));
   const list = screen.getByRole('list');
   expect(list).toHaveTextContent(/合成0.*合成1.*合成2.*已出票.*合成3/);
   expect(list).not.toHaveTextContent(/合成4|合成5/);
@@ -1291,7 +1294,7 @@ it('allows reapplication on a canceled entry for the caregiver and elder, withho
   fireEvent.click(await screen.findByText('管理我的報名'));
   expect(await screen.findByText(/請先由照顧者重新申請/)).toBeVisible();
   expect(screen.getAllByText('重新申請')).toHaveLength(2);
-  expect(screen.queryByText('＋ 追加家屬')).toBeNull();
+  expect(screen.queryByText('＋ 新增家人')).toBeNull();
   fireEvent.click(screen.getAllByText('重新申請')[0]);
   fireEvent.click(screen.getByText('合成0 · 重新申請'));
   expect(person).toHaveBeenCalledWith(
@@ -1475,7 +1478,7 @@ it.each(['inherited', 'locked'] as const)(
 it('allows the family organizer to revise existing selections without excluding a dependent child', async () => {
   const {stay, entryId, revision, participants} = stayEntry('owner');
   fireEvent.click(await screen.findByText('管理我的報名'));
-  fireEvent.click(await screen.findByText('變更共同住宿'));
+  fireEvent.click(await screen.findByRole('button', {name: '變更共同住宿'}));
   expect(await screen.findByLabelText(peerA.name)).toBeChecked();
   expect(screen.getByLabelText(peerB.name)).not.toBeChecked();
   expect(screen.getByLabelText('合成1')).toBeDisabled();
@@ -1502,14 +1505,14 @@ it('allows the family organizer to revise existing selections without excluding 
 it('changes one caregiver and displays pending status only for that caregiver and the accompanying child', async () => {
   const {person, entryId, participants} = stayEntry('personal');
   fireEvent.click(await screen.findByText('管理我的報名'));
-  fireEvent.click(await screen.findByText('變更個人住宿 · 合成0'));
-  expect(screen.queryByText('變更個人住宿 · 合成1')).toBeNull();
+  fireEvent.click(await screen.findByRole('button', {name: '變更個人住宿 · 合成0'}));
+  expect(screen.queryByRole('button', {name: '變更個人住宿 · 合成1'})).toBeNull();
   expect(screen.getByText('送出住宿申請 · 合成0')).toBeDisabled();
   fireEvent.click(screen.getByLabelText('由辦公室安排'));
   fireEvent.click(screen.getByText('送出住宿申請 · 合成0'));
   expect(await screen.findAllByText(/住宿變更待審/)).toHaveLength(2);
-  expect(screen.getByText('變更個人住宿 · 合成2')).toBeVisible();
-  expect(screen.queryByText('變更共同住宿')).toBeNull();
+  expect(screen.getByRole('button', {name: '變更個人住宿 · 合成2'})).toBeVisible();
+  expect(screen.queryByRole('button', {name: '變更共同住宿'})).toBeNull();
   expect(person).toHaveBeenCalledWith(
     {
       eventId: event.eventId,
@@ -2215,7 +2218,7 @@ it.each(['later', 'create', 'join'])('registers only the chosen roommate intent 
 it('explains which roommates keep a separate arrangement without claiming to move them', async () => {
   stayEntry('personal');
   fireEvent.click(await screen.findByText('管理我的報名'));
-  fireEvent.click(await screen.findByText('變更共同住宿'));
+  fireEvent.click(await screen.findByRole('button', {name: '變更共同住宿'}));
   expect(await screen.findByText(/已另行安排住宿的成員/)).toBeVisible();
   expect(screen.queryByText(/^一併調整/)).toBeNull();
 });
@@ -2226,7 +2229,7 @@ it('keeps the owner’s code available for sharing while another adult has a pen
   expect(await screen.findByText('ABCDEFGHIJKLMN23')).toBeVisible();
   expect(screen.getByText('複製邀請碼')).toBeEnabled();
   expect(screen.getByText('複製邀請連結')).toBeEnabled();
-  expect(screen.queryByText('變更共同住宿')).toBeNull();
+  expect(screen.queryByRole('button', {name: '變更共同住宿'})).toBeNull();
   expect(screen.queryByText('產生新邀請碼')).toBeNull();
   expect(screen.queryByText('撤回我的邀請碼')).toBeNull();
   expect(stay.mock.calls.every(([q]) => q.stay.action === 'status')).toBe(true);
@@ -2242,4 +2245,62 @@ it('accepts immediate cancellation and reloads the annual receipt', async () => 
   fireEvent.click(screen.getByText('確認申請取消整筆報名'));
   await waitFor(() => expect(api.query.mock.calls.length).toBeGreaterThan(before));
   expect(api.cancel).toHaveBeenCalledTimes(1);
+});
+
+it.each(['ready', 'review', 'missing', 'returned', 'closed', 'error'])(
+  'shows only actionable deadlines for %s and keeps a single cancellation path',
+  async (state) => {
+    const entryId = crypto.randomUUID();
+    const receipt = {entryId, mode: 'live', entryVersion: crypto.randomUUID(), state: 'confirmed'};
+    const participant = {subjectId: id, revision: crypto.randomUUID(), position: 1, state: 'active', choice: 'office'};
+    api.query.mockResolvedValue({rows: [{...event, mode: 'live', phase: 'open', receipt, ticketFollowUp: true, participants: [participant]}]});
+    api.client.mockReturnValue({me: {query: api.query}});
+    api.group.mockResolvedValue({joined: false});
+    vi.mocked(annualRequest).mockImplementation(async (body) => {
+      if (body.action === 'annual_self') return {subjectId: id};
+      if (body.action === 'annual_people') return {people: [{subjectId: id, kind: 'self', name: '合成會員'}]};
+      if (state === 'error') throw Error();
+      return {entryId, revision: crypto.randomUUID(), state: state === 'closed' ? 'missing' : state,
+        ...(state === 'returned' ? {returnId: crypto.randomUUID()} : {}),
+        until: state === 'closed' ? '2000-01-01' : '2099-01-01'};
+    });
+    render(directory());
+    fireEvent.click(await screen.findByText('管理我的報名'));
+    if (state === 'missing' || state === 'returned') {
+      expect(await screen.findByText(/^補件期限/)).toBeVisible();
+      expect(screen.getByText('確認護照姓名及效期並委託訂票')).toBeDisabled();
+    } else {
+      const status = state === 'ready' ? '護照已核對' : state === 'review' ? '護照待核對'
+        : state === 'error' ? '護照狀態暫時無法載入' : '護照 · 已截止';
+      expect(await screen.findByText(new RegExp(status))).toBeVisible();
+      expect(screen.queryByText(/^補件期限/)).toBeNull();
+      expect(screen.queryByText(/待補護照/)).toBeNull();
+    }
+    expect(screen.queryByText('取消此人報名')).toBeNull();
+    expect(screen.getByText('申請取消報名')).toBeEnabled();
+  },
+);
+
+it.each([overseasId, specialId])('requires a fresh delegation when switching %s to office', async (flightOptionId) => {
+  const entryId = crypto.randomUUID(), revision = crypto.randomUUID();
+  const receipt = {entryId, mode: 'live', state: 'confirmed', entryVersion: crypto.randomUUID()};
+  const participant = {subjectId: id, revision, position: 1, state: 'active', choice: 'independent',
+    ticketChange: 'independent', flightOptionId, canChangeFlight: true, canDelegateFlight: true};
+  const person = vi.fn().mockResolvedValue(receipt);
+  api.query.mockResolvedValue({rows: [{...event, mode: 'live', phase: 'open', receipt, participants: [participant]}]});
+  api.client.mockReturnValue({me: {query: api.query, person}});
+  api.group.mockResolvedValue({joined: false});
+  vi.mocked(annualRequest).mockImplementation(async (body) =>
+    body.action === 'annual_self' ? {subjectId: id} : {people: [{subjectId: id, kind: 'self', name: '合成會員'}]});
+  render(directory());
+  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('更改機票安排'));
+  expect(screen.getByLabelText(flightOptionId === overseasId ? overseasLabel : specialLabel)).toBeChecked();
+  expect(screen.getAllByRole('radio')).toHaveLength(3);
+  fireEvent.click(screen.getByLabelText('請辦公室協助訂票'));
+  expect(screen.getByText('確認送出變更')).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(/我同意委託辦公室/));
+  fireEvent.click(screen.getByText('確認送出變更'));
+  expect(person).toHaveBeenCalledWith({eventId: event.eventId, entryId,
+    person: {action: 'flight', subjectId: id, revision, flightOptionId: office, delegate: true}}, expect.any(AbortSignal));
 });

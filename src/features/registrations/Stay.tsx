@@ -462,7 +462,15 @@ export function StayRecord({
       {!current && !status && <p role="status">{labels.loading}</p>}
       {current && (
         <>
-          <h3 className="font-semibold">{t.group} · {t[current.choice]}</h3>
+          <div className="flex flex-wrap items-center justify-between gap-x-3">
+            <h3 className="font-semibold">{multiple ? t.sharedStay : t.stay} · {t[current.choice]}</h3>
+            {!current.familyLocked && !familyUI.locked && !current.locked && !blocked &&
+              !editing && !current.pending && !personalPending && (
+                <button className={action} type="button" aria-label={multiple ? t.wholeStay : t.update} onClick={() => open()}>
+                  {t.editStay}
+                </button>
+              )}
+          </div>
           {current.groupId && <p className="text-sm text-muted">{groupSummary(t, current.groupId, current.people)}</p>}
           {current.awaitingHost && <p role="status">{invalid ? t.invitationInvalid : t.awaitingHost}</p>}
           {current.pending && (
@@ -532,9 +540,7 @@ export function StayRecord({
                       </button>
                     </>
                   )}
-                  <button className={action} type="button" onClick={() => open()}>
-                    {multiple ? t.wholeStay : t.update}
-                  </button>
+
                 </div>
               )}
             </>

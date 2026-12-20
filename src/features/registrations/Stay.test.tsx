@@ -92,7 +92,7 @@ it('keeps an older, unreadable invite valid until its owner confirms replacement
 
 it.each([{locked: true}, {familyLocked: true}, {awaitingHost: true}])('hides invitation when unavailable %j', async (flags) => {
   setup({...current, ...flags});
-  await screen.findByText(/同房意願/);
+  await screen.findByText(/住宿安排 · /);
   expect(screen.queryByText(code)).toBeNull();
   expect(screen.queryByText('複製邀請連結')).toBeNull();
   expect(screen.queryByText('產生新邀請碼')).toBeNull();

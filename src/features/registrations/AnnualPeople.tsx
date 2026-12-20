@@ -4,24 +4,59 @@ import type {
   RegistrationStayResult,
   createRegistrationWindowsClient,
 } from '@hallelujahhomechurch/operations-client';
-import {independentFlights, splitFlights, self, validId, type Auth} from './annual';
+import {office, independentFlights, splitFlights, self, validId, type Auth} from './annual';
 import {PersonalStay, stayRequest, familyNotice, type Selection} from './Stay';
 import {annualRequest} from './annualTransport';
 import {PassportFollowUp, type Labels} from './PassportFields';
 
-type Person = NonNullable<RegistrationWindowMember['participants']>[number];
+type Person = NonNullable<RegistrationWindowMember['participants']>[number] & {
+  pendingFlightOptionId?: string;
+  rebook?: boolean;
+  awaitingPassport?: boolean;
+  canChangeFlight?: boolean;
+  canDelegateFlight?: boolean;
+};
+const flightOptions = {
+  assisted: office,
+  overseas: independentFlights.overseas,
+  specialCircumstances: independentFlights.specialCircumstances,
+};
+type Flight = keyof typeof flightOptions;
+const options = Object.keys(flightOptions) as Flight[];
+function currentFlight(member: Person) {
+  if (officeBooking(member)) return 'assisted';
+  const id = 'flightOptionId' in member ? member.flightOptionId : undefined;
+  return splitFlights.find((key) => independentFlights[key] === id);
+}
+// The published client's person method forwards its body unchanged. Limit the
+// additive command to windows explicitly advertising this server capability.
+type ChangeFlight = (
+  body: {
+    eventId: string;
+    entryId: string;
+    person: {
+      action: 'flight';
+      subjectId: string;
+      revision: string;
+      agentVersion?: string;
+      flightOptionId: string;
+      delegate?: true;
+    };
+  },
+  signal: AbortSignal,
+) => ReturnType<Props['api']['person']>;
+
 function officeBooking(member: Person) {
   return member.choice === 'office' || member.choice === 'pending';
 }
 function ticketLabel(member: Person, t: Labels) {
-  if (officeBooking(member)) return t.assisted;
+  const key = currentFlight(member);
+  if (key) return t[key];
   // Older receipts can contain contact even though the client narrows choice for new submissions.
   const choice: string = member.choice;
   if (choice === 'contact') return t.legacyContact;
   if (member.ticketChange === 'independent') return t.party.noTicket;
-  const id = 'flightOptionId' in member ? member.flightOptionId : undefined;
-  const key = splitFlights.find((key) => independentFlights[key] === id);
-  return key ? t[key] : t.independent;
+  return t.independent;
 }
 export type ParticipantNames = {scope: string; bySubject: Map<string, string>};
 export function nameScope(entryId: string, members: Person[], resume: number) {
@@ -34,7 +69,7 @@ type Snapshot = {
   needs?: string;
   canSave?: boolean;
 };
-type PersonAction = 'cancel' | 'correct' | 'reapply' | 'independent';
+type PersonAction = 'cancel' | 'correct' | 'reapply' | 'flight';
 type Props = {
   locale: import('@/i18n/locales').Locale;
   resume: number;
@@ -47,6 +82,7 @@ type Props = {
   refresh: () => void;
   delegated?: boolean;
   stayStatus?: RegistrationStayResult;
+  onAppend?: () => void;
   onNames?: (names: ParticipantNames | undefined) => void;
 };
 
@@ -74,13 +110,15 @@ export function AnnualPeople(props: Props) {
     (subjectId: string, state: string) => setTicketStates((old) => ({...old, [subjectId]: state})),
     [],
   );
-  const waiting = members.filter(
+  const passportSections = useRef(new Map<string, HTMLDivElement>());
+  const tasks = members.filter(
     (p) =>
       p.state === 'active' &&
       officeBooking(p) &&
       p.ticketChange !== 'pending' &&
-      ['missing', 'returned'].includes(ticketStates[p.subjectId]),
-  ).length;
+      ['missing', 'returned', 'closed', 'failed'].includes(ticketStates[p.subjectId]),
+  );
+  const waiting = tasks.filter((p) => ['missing', 'returned'].includes(ticketStates[p.subjectId])).length;
   const [attempt, retry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -142,10 +180,56 @@ export function AnnualPeople(props: Props) {
   if (!people) return <p>{t.loading}</p>;
   return (
     <div className="space-y-3" hidden={lastScope !== permissions}>
-      <p>
-        {members.filter((p) => p.state === 'active' || p.state === 'cancel_pending').length} {t.party.count}
-        {waiting > 0 && ' · ' + waiting + ' ' + t.party.count + t.party.wait}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-bold text-lg">
+          {t.party.members} · {members.filter((p) => p.state !== 'canceled' && p.state !== 'rejected').length}{' '}
+          {t.party.count}
+          {waiting > 0 && (
+            <span className="ml-2 text-sm font-normal text-muted">
+              {waiting} {t.party.count}
+              {t.party.wait}
+            </span>
+          )}
+        </h2>
+        {props.onAppend && (
+          <button
+            type="button"
+            className="min-h-11 rounded-full border border-line bg-paper px-4 text-sm font-semibold text-primary"
+            onClick={props.onAppend}
+          >
+            ＋ {t.party.append}
+          </button>
+        )}
+      </div>
+      {members.length > 1 && tasks.length > 0 && (
+        <nav aria-label={t.passportTitle} className="flex flex-wrap gap-x-5">
+          {tasks.map(({subjectId}) => {
+            const state = ticketStates[subjectId];
+            const name = people.find((p) => p.subjectId === subjectId)?.name;
+            return (
+              name && (
+                <button
+                  type="button"
+                  key={subjectId}
+                  className={button + ' text-sm'}
+                  onClick={() => {
+                    const section = passportSections.current.get(subjectId);
+                    section?.focus({preventScroll: true});
+                    section?.scrollIntoView?.({block: 'start'});
+                  }}
+                >
+                  {name} ·{' '}
+                  {state === 'closed'
+                    ? t.closed
+                    : state === 'failed'
+                      ? t.party.passportError
+                      : t.updatePassport}
+                </button>
+              )
+            );
+          })}
+        </nav>
+      )}
       {members.map((member) => {
         const person = people.find((p) => p.subjectId === member.subjectId);
         if (!person)
@@ -167,10 +251,15 @@ export function AnnualPeople(props: Props) {
               member.state,
               member.bookingState,
               member.ticketChange,
+              member.canDelegateFlight,
               member.pendingStay?.choice,
               member.stay?.choice,
             ].join('/')}
             {...props}
+            sectionRef={(node) => {
+              if (node) passportSections.current.set(member.subjectId, node);
+              else passportSections.current.delete(member.subjectId);
+            }}
             onTicket={onTicket}
             childNames={members
               .filter((m) => m.requiresCare && m.state === 'active')
@@ -185,7 +274,8 @@ export function AnnualPeople(props: Props) {
   );
 }
 
-const button = 'min-h-11 text-left font-semibold text-primary underline disabled:opacity-50';
+const button =
+  'min-h-11 text-left text-sm font-semibold text-primary underline underline-offset-4 disabled:opacity-50';
 function RecordPerson({
   locale,
   resume,
@@ -201,8 +291,10 @@ function RecordPerson({
   stayStatus,
   members,
   childNames,
+  sectionRef,
   onTicket,
 }: Props & {
+  sectionRef: (node: HTMLDivElement | null) => void;
   childNames: string[];
   person: Snapshot;
   member: Person;
@@ -216,6 +308,12 @@ function RecordPerson({
   const [busy, setBusy] = useState(false);
   const [stayEdit, setStayEdit] = useState<Selection>();
   const [confirm, setConfirm] = useState<PersonAction>();
+  const [target, choose] = useState<Flight>();
+  const [delegate, consent] = useState(false);
+  const original = currentFlight(member);
+  const requested = options.find((key) => flightOptions[key] === member.pendingFlightOptionId);
+  const solo =
+    !delegated && members.length === 1 && !('splitAuthority' in row && row.splitAuthority === true);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
   async function run(action: 'save' | 'contact' | 'stay' | PersonAction) {
@@ -257,6 +355,35 @@ function RecordPerson({
           (!stayEdit || stayEdit.choice === 'family' || (stayEdit.choice === 'friends' && !stayEdit.code))
         )
           throw Error();
+        if (action === 'flight') {
+          if (
+            (target === 'assisted' && member.canDelegateFlight === false) ||
+            !member.canChangeFlight ||
+            !target ||
+            target === original ||
+            (target === 'assisted' && !delegate)
+          )
+            return;
+          const submit: Props['api']['person'] & ChangeFlight = api.person as Props['api']['person'] &
+            ChangeFlight;
+          await submit(
+            {
+              eventId,
+              entryId,
+              person: {
+                subjectId,
+                revision,
+                action,
+                ...(agentVersion ? {agentVersion} : {}),
+                flightOptionId: flightOptions[target],
+                ...(target === 'assisted' ? {delegate: true} : {}),
+              },
+            },
+            signal,
+          );
+          if (!signal.aborted) refresh();
+          return;
+        }
         const person =
           action === 'stay'
             ? ({action, subjectId, revision, ...stayRequest(stayEdit!)} as const)
@@ -327,20 +454,136 @@ function RecordPerson({
             : '';
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-2 rounded-xl border border-line bg-paper p-4">
-      <h3 className="font-semibold">
+      <h3 className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-3 text-lg font-bold">
         {person.name}
-        {status && ' · ' + status}
+        {status && (!solo || state !== 'active') && (
+          <span className="text-sm font-normal text-muted">{status}</span>
+        )}
       </h3>
-      <p className="text-sm">
-        {t.party.first} · {member.firstTime ? t.party.yes : t.party.no}　
-        {ticketLabel(member, t)}
-      </p>
-      {member.stay && (
-        <div className="text-sm">
-          <p>
-            {t.party.stay} · {t.party[member.stay.choice]}
-            {member.stay.groupId && ' · ' + member.stay.groupId.slice(0, 8)}
-          </p>
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <div>
+          <p className="text-sm text-muted">{t.party.first}</p>
+          <p>{member.firstTime ? t.party.yes : t.party.no}</p>
+        </div>
+        {revision && !hasPending && row.phase === 'open' && (active || state === 'append_pending') && (
+          <button
+            type="button"
+            className={button}
+            aria-label={t.party.correct + ' · ' + person.name}
+            aria-expanded={confirm === 'correct'}
+            onClick={() => setConfirm(confirm === 'correct' ? undefined : 'correct')}
+          >
+            {t.party.correct}
+          </button>
+        )}
+      </div>
+      {confirm === 'correct' && !hasPending && (
+        <div className="flex flex-wrap gap-x-4">
+          <button className={button} onClick={() => void run('correct')}>
+            {person.name} · {t.party.correct} → {member.firstTime ? t.party.no : t.party.yes}
+          </button>
+          <button className={button} onClick={() => setConfirm(undefined)}>
+            {t.party.back}
+          </button>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 border-t border-line pt-2">
+        <div>
+          <p className="text-sm text-muted">{t.party.flight}</p>
+          <p>{ticketLabel(member, t)}</p>
+          {member.bookingState && <p className="text-sm font-semibold">{t.party[member.bookingState]}</p>}
+        </div>
+        {revision && canCancel && member.canChangeFlight && member.ticketChange !== 'pending' && (
+          <button
+            className={button}
+            type="button"
+            aria-label={t.party.editFlight + ' · ' + person.name}
+            aria-expanded={confirm === 'flight'}
+            onClick={() => {
+              choose(original);
+              consent(false);
+              setConfirm(confirm === 'flight' ? undefined : 'flight');
+            }}
+          >
+            {t.party.editFlight}
+          </button>
+        )}
+      </div>
+      {member.ticketChange === 'pending' && (
+        <p role="status">
+          {t.party.changePending}
+          {requested && ' → ' + t[requested]}
+        </p>
+      )}
+      {confirm === 'flight' && !hasPending && (
+        <fieldset className="min-w-0 space-y-2 rounded-lg border border-line p-3">
+          <legend className="font-semibold">
+            {person.name} · {t.party.editFlight}
+          </legend>
+          {options.map((key) => (
+            <label key={key} className="flex min-h-11 items-center gap-3">
+              <input
+                type="radio"
+                name={'flight-' + subjectId}
+                disabled={key === 'assisted' && original !== key && member.canDelegateFlight === false}
+                checked={target === key}
+                onChange={() => {
+                  choose(key);
+                  consent(false);
+                }}
+              />
+              {t[key]}
+              {key === 'assisted' &&
+                original !== key &&
+                member.canDelegateFlight === false &&
+                ' · ' + t.closed}
+            </label>
+          ))}
+          {target === 'assisted' && original !== target && (
+            <label className="flex min-h-11 items-center gap-3">
+              <input type="checkbox" checked={delegate} onChange={(e) => consent(e.target.checked)} />
+              {t.party.delegatedFlight}
+            </label>
+          )}
+          <p className="text-sm text-muted">{t.party.follow}</p>
+          <div className="flex flex-wrap justify-end gap-x-5">
+            <button type="button" className={button} onClick={() => setConfirm(undefined)}>
+              {t.party.back}
+            </button>
+            <button
+              type="button"
+              className="min-h-11 rounded-full bg-primary-solid px-4 text-primary-foreground disabled:opacity-50"
+              disabled={!target || target === original || (target === 'assisted' && !delegate)}
+              onClick={() => void run('flight')}
+            >
+              {t.party.sendFlight}
+            </button>
+          </div>
+        </fieldset>
+      )}
+      {member.stay && !(solo && row.stayEnabled && (confirmed || row.receipt?.state === 'pending')) && (
+        <div className="space-y-1 border-t border-line pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-3">
+            <div>
+              <p className="text-sm text-muted">{t.party.stay}</p>
+              <p>
+                {t.party[member.stay.choice]}
+                {member.stay.groupId && ' · ' + member.stay.groupId.slice(0, 8)}
+              </p>
+            </div>
+            {canEditStay && !stayEdit && !solo && (
+              <button
+                className={button}
+                aria-label={t.party.personStay + ' · ' + person.name}
+                type="button"
+                onClick={() =>
+                  setStayEdit({choice: member.stay?.choice === 'friends' ? 'friends' : 'office'})
+                }
+              >
+                {t.party.personStay}
+              </button>
+            )}
+          </div>
           {pendingStay && (
             <p role="status">
               {t.party.stayPending} · {t.party[pendingStay.choice]}
@@ -356,41 +599,28 @@ function RecordPerson({
             </p>
           )}
           {member.requiresCare && <p>{t.party.childStay}</p>}
-          {canEditStay && (delegated || members.length > 1 || ('splitAuthority' in row && row.splitAuthority === true)) &&
-            (stayEdit ? (
-              <>
-                {isFirst && childNames.length > 0 && (
-                  <p>
-                    {t.party.childStay} {childNames.join('、')}
-                  </p>
-                )}
-                <PersonalStay
-                  original={member.stay.choice}
-                  eventId={eventId}
-                  labels={t}
-                  api={api}
-                  value={stayEdit}
-                  change={setStayEdit}
-                  submit={() => void run('stay')}
-                  close={() => setStayEdit(undefined)}
-                  name={person.name}
-                />
-              </>
-            ) : (
-              <button
-                className={button}
-                type="button"
-                onClick={() =>
-                  setStayEdit({choice: member.stay?.choice === 'friends' ? 'friends' : 'office'})
-                }
-              >
-                {t.party.personStay} · {person.name}
-              </button>
-            ))}
+          {canEditStay && stayEdit && (
+            <>
+              {isFirst && childNames.length > 0 && (
+                <p>
+                  {t.party.childStay} {childNames.join('、')}
+                </p>
+              )}
+              <PersonalStay
+                original={member.stay.choice}
+                eventId={eventId}
+                labels={t}
+                api={api}
+                value={stayEdit}
+                change={setStayEdit}
+                submit={() => void run('stay')}
+                close={() => setStayEdit(undefined)}
+                name={person.name}
+              />
+            </>
+          )}
         </div>
       )}
-      {member.bookingState && <p>{t.party[member.bookingState]}</p>}
-      {member.ticketChange === 'pending' && <p role="status">{t.party.changePending}</p>}
       {person.needs && (
         <p className="whitespace-pre-wrap wrap-anywhere text-sm">
           {t.party.needs} · {person.needs}
@@ -431,32 +661,32 @@ function RecordPerson({
         (delegated ||
           (row.ticketFollowUp && person.kind === 'self') ||
           row.dependentTicketSubjects?.includes(subjectId)) && (
-          <PassportFollowUp
-            locale={locale}
-            resume={resume}
-            onTicket={onTicket}
-            dependent={person.kind === 'self' ? undefined : subjectId}
-            eventId={eventId}
-            entryId={entryId}
-            auth={auth}
-            labels={t}
-          />
+          <div ref={sectionRef} tabIndex={-1} className="scroll-mt-24">
+            <PassportFollowUp
+              personId={subjectId}
+              name={members.length > 1 ? person.name : undefined}
+              awaitingPassport={member.awaitingPassport}
+              locale={locale}
+              resume={resume}
+              onTicket={onTicket}
+              rebook={member.rebook}
+              dependent={person.kind === 'self' ? undefined : subjectId}
+              eventId={eventId}
+              entryId={entryId}
+              auth={auth}
+              labels={t}
+            />
+          </div>
         )}
       {revision && !hasPending && (
         <div className="flex flex-wrap gap-x-4">
-          {row.phase === 'open' && (active || state === 'append_pending') && (
-            <button className={button} onClick={() => setConfirm('correct')}>
-              {t.party.correct}
-            </button>
-          )}
-          {canCancel && officeBooking(member) && !member.ticketChange && (
-            <button className={button} onClick={() => setConfirm('independent')}>
-              {t.party.toIndependent} · {person.name}
-            </button>
-          )}
-          {canCancel && (
-            <button className={button} onClick={() => setConfirm('cancel')}>
-              {t.requestCancel} · {person.name}
+          {canCancel && (!solo || !row.receipt?.entryVersion) && (
+            <button
+              className="min-h-11 border-t border-line w-full text-left text-sm text-muted underline underline-offset-4"
+              aria-label={t.party.cancelOne + ' · ' + person.name}
+              onClick={() => setConfirm('cancel')}
+            >
+              {t.party.cancelOne}
             </button>
           )}
           {state === 'canceled' &&
@@ -470,23 +700,16 @@ function RecordPerson({
             ))}
         </div>
       )}
-      {!hasPending && confirm && (confirm !== 'reapply' || !needsCaregiver) && (
-        <div>
-          {(confirm === 'cancel' || confirm === 'independent') && (
+      {!hasPending && (confirm === 'cancel' || (confirm === 'reapply' && !needsCaregiver)) && (
+        <div className="space-y-2">
+          {confirm === 'cancel' && (
             <p>
               {member.bookingState && t.party[member.bookingState] + ' · '}
               {t.party.follow}
             </p>
           )}
           <button className={button} onClick={() => void run(confirm)}>
-            {person.name} ·{' '}
-            {confirm === 'correct'
-              ? t.party.correct + ' → ' + (member.firstTime ? t.party.no : t.party.yes)
-              : confirm === 'cancel'
-                ? t.requestCancel
-                : confirm === 'independent'
-                  ? t.party.toIndependent
-                  : t.party.reapply}
+            {person.name} · {confirm === 'cancel' ? t.party.cancelOne : t.party.reapply}
           </button>
           <button className={button + ' ml-4'} onClick={() => setConfirm(undefined)}>
             {t.party.back}

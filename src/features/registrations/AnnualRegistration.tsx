@@ -530,6 +530,31 @@ export function AnnualRegistration({
         !party.some((p) => p.profile.subjectId === f.subjectId) &&
         !row.participants?.some((p) => p.subjectId === f.subjectId),
     ) ?? [];
+  const familyOptions = (
+      <div className="flex flex-wrap gap-2">
+        {available.map((f) => (
+          <button
+            type="button"
+            key={f.subjectId}
+            disabled={busy}
+            className={pill}
+            onClick={() => addPerson(person(f))}
+          >
+            {f.name || t.party[f.kind === 'elder' ? 'elder' : 'child']}
+          </button>
+        ))}
+        {directory?.guestEnabled && (
+          <button
+            className={pill}
+            type="button"
+            disabled={busy}
+            onClick={() => addPerson(newGuest())}
+          >
+            ＋ {append ? t.party.newGuest : t.party.guest}
+          </button>
+        )}
+      </div>
+  );
   const content = (
     <form
       ref={form}
@@ -540,6 +565,14 @@ export function AnnualRegistration({
         void submit();
       }}
     >
+      {append && (
+        <div className="space-y-1">
+          <h2 className="text-xl font-bold">{t.party.append}</h2>
+          {party.length === 1 && <p className="text-sm text-muted">
+            {available.length || directory.guestEnabled ? t.party.appendHint : t.party.unavailable}
+          </p>}
+        </div>
+      )}
       {!append && party.length > 1 && (
         <nav aria-label={t.applicant} className="flex flex-wrap gap-2">
           {party.map((p, i) => (
@@ -736,31 +769,9 @@ export function AnnualRegistration({
             </p>
           )}
           {available.length ? (
-            <details>
+            append ? familyOptions : <details>
               <summary className={link + ' cursor-pointer'}>＋ {t.party.guest}</summary>
-              <div className="flex flex-wrap gap-2">
-                {available.map((f) => (
-                  <button
-                    type="button"
-                    key={f.subjectId}
-                    disabled={busy}
-                    className={pill}
-                    onClick={() => addPerson(person(f))}
-                  >
-                    {f.name || t.party[f.kind === 'elder' ? 'elder' : 'child']}
-                  </button>
-                ))}
-                {directory?.guestEnabled && (
-                  <button
-                    className={pill}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => addPerson(newGuest())}
-                  >
-                    ＋ {t.party.guest}
-                  </button>
-                )}
-              </div>
+              {familyOptions}
             </details>
           ) : (
             directory?.guestEnabled && (
@@ -770,7 +781,7 @@ export function AnnualRegistration({
                 disabled={busy}
                 onClick={() => addPerson(newGuest())}
               >
-                ＋ {t.party.guest}
+                ＋ {append ? t.party.newGuest : t.party.guest}
               </button>
             )
           )}
@@ -819,7 +830,7 @@ export function AnnualRegistration({
           })}
         </section>
       )}
-      <div className="space-y-2 border-t border-line pt-4">
+      {(!append || party.length > 1) && <div className="space-y-2 border-t border-line pt-4">
         <p id="annual-data-use" className="text-sm leading-relaxed text-muted">
           {t.party.dataUse}
         </p>
@@ -836,7 +847,7 @@ export function AnnualRegistration({
           />
           {t.party.dataConfirm}
         </label>
-      </div>
+      </div>}
       {notice && <p role="alert">{notice}</p>}
       {missingPerson >= 0 && (
         <button
@@ -851,7 +862,7 @@ export function AnnualRegistration({
           }
         </button>
       )}
-      <button
+      {(!append || party.length > 1) && <button
         type="submit"
         disabled={busy || !ready}
         className="min-h-12 w-full rounded-full bg-primary-solid px-5 font-semibold text-primary-foreground disabled:opacity-50"
@@ -863,7 +874,7 @@ export function AnnualRegistration({
             : dirty || syncTravel
               ? confirmPassport ? t.confirmPassportAndSync : t.syncAndRegister
               : confirmPassport ? t.confirmPassportAndRegister : t.confirmRegistration}
-      </button>
+      </button>}
     </form>
   );
   return (
