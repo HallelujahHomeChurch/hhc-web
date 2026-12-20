@@ -20,7 +20,7 @@ export function PassportFields({
   change: (p: Passport) => void;
 }) {
   return (
-    <div className="grid grid-cols-2 gap-3">
+    <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
       {passportKeys.map((key) => (
         <label key={key} className="grid min-w-0 content-start gap-1 text-sm font-semibold text-muted">
           {t[key]}

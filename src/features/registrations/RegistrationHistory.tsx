@@ -76,7 +76,10 @@ export default function RegistrationHistory({locale, windows, loading, empty, re
   const qr = useRef<SVGSVGElement>(null);
   useEffect(() => {
     // Keep the full code clear of the fixed mobile navigation.
-    if (pass) qr.current?.scrollIntoView?.({block: 'center'});
+    if (pass) {
+      qr.current?.focus({preventScroll: true});
+      qr.current?.scrollIntoView?.({block: 'center'});
+    }
   }, [pass]);
 
   useEffect(() => {
@@ -279,6 +282,7 @@ export default function RegistrationHistory({locale, windows, loading, empty, re
       <h2 className="text-xl font-bold">{t.title}</h2>
       {error && <p role="alert">{error === 'invitation' ? c.invalid : t[error]}</p>}
       {!data && !error && <p role="status">{loading}</p>}
+      {pageable && !ordinary?.length && <p role="status">{t.emptyPage}</p>}
       {ordinary?.map((entry) => {
         const current = windows.find((w) => w.eventId === entry.eventId);
         const scheduled = windowKind(entry) === 'general' || !!current;
@@ -529,6 +533,7 @@ export default function RegistrationHistory({locale, windows, loading, empty, re
                     className="mx-auto h-auto max-w-full bg-white"
                     level="M"
                     ref={qr}
+                    tabIndex={-1}
                     marginSize={4}
                     size={224}
                     value={activePass.code}

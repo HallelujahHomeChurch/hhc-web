@@ -27,7 +27,7 @@ type Props = {verifiedEmail: boolean; labels: Labels; value: Editable; change: (
 export function ApplicantFields({verifiedEmail, labels: t, value, change}: Props) {
   const set = (key: (typeof profileKeys)[number], text: string) => change({...value, [key]: text});
   return (
-    <fieldset className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-3 sm:grid-cols-6 sm:gap-4">
+    <fieldset className="grid min-w-0 grid-cols-1 min-[375px]:grid-cols-2 gap-x-3 gap-y-3 sm:grid-cols-6 sm:gap-4">
       <legend className="pb-3 text-lg font-bold">{t.applicant}</legend>
       {(['familyName', 'givenName'] as const).map((key) => (
         <label className={label + ' sm:col-span-2'} key={key}>
@@ -42,7 +42,7 @@ export function ApplicantFields({verifiedEmail, labels: t, value, change}: Props
           />
         </label>
       ))}
-      <label className={label + ' col-span-2 sm:col-span-2'}>
+      <label className={label + ' col-span-full sm:col-span-2'}>
         {t.profileFields.phone}
         <input
           className={control}
@@ -58,7 +58,7 @@ export function ApplicantFields({verifiedEmail, labels: t, value, change}: Props
           }}
         />
       </label>
-      <label className={label + ' sm:col-span-3'}>
+      <label className={label + ' col-span-full sm:col-span-3'}>
         {t.profileFields.birthday}
         <input
           className={control + ' appearance-none'}
@@ -69,7 +69,7 @@ export function ApplicantFields({verifiedEmail, labels: t, value, change}: Props
           onChange={(e) => set('birthDate', e.target.value)}
         />
       </label>
-      <label className={label + ' sm:col-span-3'}>
+      <label className={label + ' col-span-full sm:col-span-3'}>
         {t.profileFields.gender}
         <select
           className={control}

@@ -144,3 +144,14 @@ it('fills only missing fields without attaching or encoding an image on local-on
   });
   expect(screen.queryByText(/Saved to your profile|Remove photo/)).toBeNull();
 });
+
+it('replaces prefilled values only and respects a cleared or manually edited value during a scan', async () => {
+  const original = {passportNumber:'INITIAL', nationality:'GB', passportGivenName:'MEMBER'};
+  const {rerender} = render(<PassportScan {...props} value={original} replaceable={original}/>);
+  choose();
+  rerender(<PassportScan {...props} value={{...original, passportNumber:'MANUAL', nationality:''}} replaceable={original}/>);
+  await screen.findByText(/Check your passport/);
+  expect(props.onPhoto).toHaveBeenCalledWith('_9j_2Q', {
+    passportFamilyName:'SAMPLE', passportGivenName:'DEMO', passportExpiry:'2033-03-04', issuingCountry:'US',
+  });
+});

@@ -58,6 +58,21 @@ export function passportIssue(key: (typeof passportKeys)[number], value?: string
   );
 }
 export const complete = (p?: Passport) => passportKeys.every((k) => !passportIssue(k, p?.[k]));
+// A correction of one field sends the full document. Returning to the original
+// values reuses the versioned copy, without rewriting the member profile.
+export function passportEdit(
+  value: Passport,
+  original: Passport | undefined,
+  saved: boolean,
+  withPhoto: boolean,
+): Pick<Person, 'passport' | 'ticket'> {
+  if (!withPhoto && original && passportKeys.every((key) => original[key] === value[key]))
+    return {passport: undefined, ticket: saved ? 'saved' : 'pending'};
+  return {
+    passport: value,
+    ticket: withPhoto || Object.values(value).some((v) => v.trim()) ? 'manual' : 'pending',
+  };
+}
 export const guestReady = ({local, guest, profile}: Person) =>
   (!(local || profile.missingFields?.includes('name')) ||
     (!!guest?.familyName?.trim() && !!guest?.givenName?.trim())) &&
@@ -84,6 +99,7 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal) {
         programRevision,
         surfaceRevision,
         display: true,
+        includePassport: true,
         ...(household ? {includeDependents: true} : {}),
         fields: ['name', 'phone'],
       },
@@ -98,6 +114,7 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal) {
     return load(false);
   })) as {
     editable: Editable;
+    passport?: Required<Passport>;
     passportSync?: {version: string | null; photoUpload?: true; photoVersion?: string};
     values: {name: string; phone: string};
     expiresAt: number;
@@ -118,12 +135,15 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal) {
   };
   const family = [applicant, ...(data.dependents ?? [])];
   if (
+    (data.passport !== undefined &&
+      (!data.passport ||
+        Object.keys(data.passport).length !== passportKeys.length ||
+        !passportKeys.every((key) => typeof data.passport?.[key] === 'string'))) ||
     (passportSync !== undefined &&
       (!passportSync ||
         Object.keys(passportSync).some((k) => !['version', 'photoVersion', 'photoUpload'].includes(k)) ||
         (passportSync.photoUpload !== undefined && passportSync.photoUpload !== true) ||
-        (passportSync.photoVersion !== undefined &&
-          (!passportSync.photoUpload || !validId(passportSync.photoVersion))) ||
+        (passportSync.photoVersion !== undefined && !validId(passportSync.photoVersion)) ||
         (passportSync.version !== null && !validId(passportSync.version)))) ||
     !editable ||
     typeof editable.email !== 'string' ||
@@ -148,6 +168,7 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal) {
     family,
     expiresAt,
     editable,
+    passport: data.passport,
     passportSync,
     familyUnavailable,
     guestEnabled: !familyUnavailable && data.guestEnabled === true,

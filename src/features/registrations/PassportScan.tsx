@@ -11,6 +11,7 @@ import {copy} from './ocr/copy';
 type Props = {
   locale: ProductLocale;
   value?: Passport;
+  replaceable?: Passport;
   onBusy: (busy: boolean) => void;
   onPicking: (picking: boolean) => void;
 } & (
@@ -55,9 +56,8 @@ export function PassportScan(props: Props) {
     const job = active.current;
     if (job) {
       // Remember typed values even if the applicant clears them before OCR ends.
-      // A replacement can start by clearing the previous automatic suggestions.
       for (const key of Object.keys(after) as (keyof Passport)[]) {
-        if (after[key] && after[key] !== before[key]) job.edited.add(key);
+        if (after[key] !== before[key]) job.edited.add(key);
       }
     }
     latest.current = props;
@@ -110,7 +110,9 @@ export function PassportScan(props: Props) {
           issuingCountry: result.issuer,
         };
         for (const key of Object.keys(values) as (keyof Passport)[]) {
-          if (values[key] && !job.edited.has(key) && !latest.current.value?.[key]) fields[key] = values[key];
+          const current = latest.current.value?.[key];
+          if (values[key] && !job.edited.has(key) && (!current || current === latest.current.replaceable?.[key]))
+            fields[key] = values[key];
         }
       }
       if (latest.current.local) {
