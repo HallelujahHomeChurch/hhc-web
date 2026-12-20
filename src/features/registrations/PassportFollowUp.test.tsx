@@ -276,3 +276,44 @@ it('shows the original when a correction deadline expired, without any write act
   expect(screen.getByText(labels.passportClosed)).toBeVisible();
   expect(screen.queryByRole('button')).toBeNull();
 });
+
+it('keeps a successful update when reading the new document fails, and retries reads only', async () => {
+  const ready = {...status, state: 'ready', revision: travelVersion};
+  const next = {...documentView, state: 'ready', revision: travelVersion,
+    passport: {...passport, passportNumber: 'UPDATED'}};
+  request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(status).mockResolvedValueOnce(documentView)
+    .mockResolvedValueOnce(ready).mockRejectedValueOnce({status: 503})
+    .mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(ready).mockResolvedValueOnce(next);
+  render(<PassportFollowUp {...props} />);
+  await screen.findByText(passport.passportNumber);
+  fireEvent.click(screen.getByText(labels.party.check));
+  fireEvent.click(screen.getByText(labels.party.edit));
+  fireEvent.change(screen.getByLabelText(labels.passportNumber), {target: {value: 'UPDATED'}});
+  fireEvent.click(screen.getByText(confirm));
+  expect(await screen.findByText(labels.passportUnavailable)).toBeVisible();
+  expect(screen.getByText(labels.originalEntry)).toBeVisible();
+  expect(screen.getByText(labels.readyPassport)).toBeVisible();
+  expect(screen.getByText(labels.party.edit)).toBeDisabled();
+  expect(document.body).not.toHaveTextContent(passport.passportNumber);
+  expect(screen.queryByLabelText(labels.passportNumber)).toBeNull();
+  fireEvent.click(screen.getByText(labels.retry));
+  expect(await screen.findByText('UPDATED')).toBeVisible();
+  expect(request.mock.calls.filter(([body]) => body.action === 'annual_ticket_manual')).toHaveLength(1);
+});
+
+it('cancels stale reads when moving to another registration', async () => {
+  const changedId = crypto.randomUUID();
+  const read = Promise.withResolvers<unknown>();
+  request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(status)
+    .mockImplementationOnce(() => read.promise)
+    .mockResolvedValueOnce({subjectId}).mockResolvedValueOnce({...status, entryId: changedId})
+    .mockResolvedValueOnce({...documentView, entryId: changedId, passport: {...passport, passportNumber:'NEXT'}});
+  const {rerender} = render(<PassportFollowUp {...props} />);
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+  rerender(<PassportFollowUp {...props} entryId={changedId} />);
+  expect(request.mock.calls[2][2].aborted).toBe(true);
+  await screen.findByText('NEXT');
+  await act(async () => read.resolve(documentView));
+  expect(screen.getByText('NEXT')).toBeVisible();
+  expect(document.body).not.toHaveTextContent(passport.passportNumber);
+});

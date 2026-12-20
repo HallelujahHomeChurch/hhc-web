@@ -179,12 +179,13 @@ it('requires explicit approval to replace an existing document and preserves edi
   expect(onFields).not.toHaveBeenCalled();
   choose();
   await screen.findByText(labels.scanCompare);
-  rerender(<PassportScan {...base} value={{...saved, passportNumber: 'KEPT'}} />);
+  rerender(<PassportScan {...base} value={{...saved, passportNumber: 'KEPT', issuingCountry: ''}} />);
   expect(screen.queryByText(labels.applyScan)).toBeNull();
   choose();
   fireEvent.click(await screen.findByText(labels.applyScan));
   expect(onFields).toHaveBeenCalledOnce();
   expect(onFields.mock.calls[0][0]).not.toHaveProperty('passportNumber');
+  expect(onFields.mock.calls[0][0]).not.toHaveProperty('issuingCountry');
   expect(onFields.mock.calls[0][0]).toMatchObject({passportExpiry: sample.expiry, nationality: 'TW'});
 });
 

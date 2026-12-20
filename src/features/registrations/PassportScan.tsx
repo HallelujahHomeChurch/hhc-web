@@ -141,6 +141,9 @@ export function PassportScan(props: Props) {
         };
         for (const key of Object.keys(values) as (keyof Passport)[]) {
           const current = latest.current.value?.[key];
+          // A manually cleared field is also an edit to an existing document.
+          if (latest.current.local && latest.current.replaceable &&
+              current !== latest.current.replaceable[key]) continue;
           if (values[key] && !job.edited.has(key) && (!current || current === latest.current.replaceable?.[key]))
             fields[key] = values[key];
         }
