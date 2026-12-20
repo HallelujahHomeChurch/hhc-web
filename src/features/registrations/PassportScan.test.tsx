@@ -198,10 +198,19 @@ it.each(['success', 'invalid', 'unreadable'])(
     expect(screen.getByLabelText('Given name')).toHaveValue('EDITED');
     if (result === 'success') {
       expect(props.onPhoto).toHaveBeenLastCalledWith('_9j_2Q', {
-        passportFamilyName:'NEXTFAMILY', passportNumber:'TEST2', passportExpiry:'2033-03-04',
+        passportNumber:'TEST2', passportExpiry:'2033-03-04',
         nationality:'TW', issuingCountry:'US',
       });
     } else if (result === 'invalid') expect(props.onPhoto).toHaveBeenLastCalledWith(undefined, undefined);
     else expect(props.onPhoto).toHaveBeenLastCalledWith('_9j_2Q', undefined);
   },
 );
+
+it('never fills half of a manually edited passport name', async () => {
+  render(<PassportScan {...props} value={{passportFamilyName: 'MANUAL'}} />);
+  choose();
+  await screen.findByText(/Check your passport/);
+  expect(props.onPhoto).toHaveBeenCalledWith('_9j_2Q', {
+    passportNumber: 'TEST1', passportExpiry: '2033-03-04', nationality: 'TW', issuingCountry: 'US',
+  });
+});

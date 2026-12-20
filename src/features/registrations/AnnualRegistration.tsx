@@ -23,6 +23,10 @@ import {
   flight,
   office,
   independent,
+  independentFlights,
+  isIndependent,
+  splitFlights,
+  type IndependentFlight,
   person,
   passportEdit,
   profiles,
@@ -43,7 +47,7 @@ type Props = {
   auth: Auth;
   api: ReturnType<typeof createRegistrationWindowsClient>['me'];
   labels: Labels;
-  done: (r: RegistrationWindowReceipt, create?: boolean) => void;
+  done: (r: RegistrationWindowReceipt) => void;
   records: () => void;
   busy: boolean;
   setBusy: (v: boolean) => void;
@@ -75,10 +79,19 @@ export function AnnualRegistration({
   const focusAfterChange = useRef<number | null>(null);
   function focusPerson(id: number) {
     const section = form.current?.querySelector<HTMLElement>('[data-annual-person="' + id + '"]');
-    const target = section?.querySelector<HTMLElement>(
-      'input:invalid, select:invalid, [aria-invalid="true"], a[href]',
-    ) ?? section;
-    target?.focus();
+    if (!section) return;
+    // Checking :invalid can dispatch validation events on the date picker's hidden input.
+    // Use the visible field's validation state and focus its first interactive control.
+    const fields = section.querySelectorAll<HTMLElement>('input, [data-registration-invalid], a[href]');
+    const target = Array.from(fields).find((field) => {
+      if (field instanceof HTMLInputElement) {
+        return !field.closest('[data-registration-invalid]') &&
+          (field.getAttribute('aria-invalid') === 'true' || !field.validity.valid);
+      }
+      return field.tagName === 'A' || field.dataset.registrationInvalid === 'true';
+    }) ?? section;
+    const control = target === section ? null : target.querySelector<HTMLElement>('[role="spinbutton"], button');
+    (control ?? target).focus();
     target?.scrollIntoView?.({block: 'center'});
   }
   function addPerson(p: Person) {
@@ -140,15 +153,22 @@ export function AnnualRegistration({
       if (!current || current === previous[key] || current === directory?.passport?.[key])
         suggested[key] = values?.[key];
     }
+    if (!suggested.passportFamilyName || !suggested.passportGivenName) {
+      delete suggested.passportFamilyName;
+      delete suggested.passportGivenName;
+    }
     recognized.current = suggested;
     setPhoto(image);
     setParty((current) =>
       current.map((person, i) => {
-        if (i !== 0 || person.ticket === 'independent') return person;
+        if (i !== 0 || isIndependent(person.ticket)) return person;
         const original = directory?.passport;
         const passport = {...(person.passport ?? original)};
         if (!image) {
+          const nameEdited = passport.passportFamilyName !== previous.passportFamilyName ||
+            passport.passportGivenName !== previous.passportGivenName;
           for (const key of Object.keys(previous) as (keyof Passport)[]) {
+            if (nameEdited && (key === 'passportFamilyName' || key === 'passportGivenName')) continue;
             if (passport[key] !== previous[key]) continue;
             if (original) passport[key] = original[key];
             else delete passport[key];
@@ -168,6 +188,9 @@ export function AnnualRegistration({
   const questions = row.form?.Pages.flatMap((p) => p.Questions) ?? [];
   const initial = questions.find((q) => q.ID === first);
   const travel = questions.find((q) => q.ID === flight);
+  const options: readonly IndependentFlight[] = splitFlights.every((key) =>
+    travel?.Options?.some((o) => o.ID === independentFlights[key]),
+  ) ? splitFlights : ['independent'];
   const valid =
     enabled &&
     initial?.Options?.length === 2 &&
@@ -212,7 +235,7 @@ export function AnnualRegistration({
               ...person(profile),
               firstTime: p.firstTime,
               needs: data.needsEnabled ? p.needs : undefined,
-              ...(p.ticket === 'independent' ? {ticket: 'independent' as const} : {}),
+              ...(isIndependent(p.ticket) ? {ticket: p.ticket} : {}),
             },
           ];
         }
@@ -263,7 +286,7 @@ export function AnnualRegistration({
     !scanning &&
     guestScans.length === 0 &&
     (!append || party.length === 2) &&
-    (!showStay || (!needsSelection && (!stay.code || stay.checked))) &&
+    (!showStay || (!needsSelection && (stay.code === undefined || stay.checked))) &&
     (!photo || (syncTravel && sync?.photoUpload)) &&
     party.length > 0 &&
     missingPerson === -1;
@@ -411,7 +434,7 @@ export function AnnualRegistration({
       const receipt = await api.submit(request, signal);
       if (receipt.mode !== submission.mode || !receipt.entryId || (append && receipt.entryId !== append))
         throw Error();
-      if (!signal.aborted) done(receipt, !!showStay && stay.create);
+      if (!signal.aborted) done(receipt);
     } catch (cause) {
       if (signal.aborted) return;
       const failure = cause as {status?: number; saved?: boolean};
@@ -525,7 +548,10 @@ export function AnnualRegistration({
         if (append && index === 0) return null;
         const update = (patch: Partial<Person>) =>
           setParty((current) => current.map((v, i) => (i === index ? {...v, ...patch} : v)));
-        const assisted = p.ticket !== 'independent';
+        const assisted = !isIndependent(p.ticket);
+        // A same-version refresh can add the new options while a legacy answer is selected.
+        const visibleOptions = isIndependent(p.ticket) && !options.includes(p.ticket)
+          ? [...options, p.ticket] : options;
         const original = index === 0 ? directory.passport : undefined;
         const documentFields = p.passport ?? original;
         return (
@@ -538,7 +564,7 @@ export function AnnualRegistration({
           >
             {index === 0 && fields && (
               <>
-                <ApplicantFields labels={t} verifiedEmail={verifiedEmail} value={fields} change={setFields} />
+                <ApplicantFields disabled={busy} labels={t} verifiedEmail={verifiedEmail} value={fields} change={setFields} />
                 <hr className="border-line" />
               </>
             )}
@@ -550,7 +576,7 @@ export function AnnualRegistration({
                 </button>
               </div>
             )}
-            {index > 0 && <GuestFields value={p} change={update} labels={t} />}
+            {index > 0 && <GuestFields disabled={busy} value={p} change={update} labels={t} />}
             <fieldset>
               <legend className="pb-2 font-semibold">{initial?.Label}</legend>
               <div className="grid grid-cols-2 gap-2 [&>label]:justify-center">
@@ -570,7 +596,7 @@ export function AnnualRegistration({
             </fieldset>
             <fieldset>
               <legend className="pb-2 font-semibold">{travel?.Label}</legend>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className={visibleOptions.length === 2 ? 'grid gap-2 md:grid-cols-3' : 'grid gap-2 sm:grid-cols-2'}>
                 <label className={pill}>
                   <input
                     type="radio"
@@ -580,18 +606,20 @@ export function AnnualRegistration({
                   />
                   {t.assisted}
                 </label>
-                <label className={pill}>
-                  <input
-                    type="radio"
-                    name={'ticket-' + index}
-                    checked={!assisted}
-                    onChange={() => {
-                      if (index === 0) clearPhoto();
-                      update({ticket: 'independent', passport: undefined});
-                    }}
-                  />
-                  {t.independent}
-                </label>
+                {visibleOptions.map((ticket) => (
+                  <label key={ticket} className={pill}>
+                    <input
+                      type="radio"
+                      name={'ticket-' + index}
+                      checked={p.ticket === ticket}
+                      onChange={() => {
+                        if (index === 0) clearPhoto();
+                        update({ticket, passport: undefined});
+                      }}
+                    />
+                    {t[ticket]}
+                  </label>
+                ))}
               </div>
             </fieldset>
             {assisted && <p className="text-sm text-muted">{t.party.delegate}</p>}
@@ -616,6 +644,8 @@ export function AnnualRegistration({
                   <p className="text-sm text-muted">{t.passportPrefilled}</p>
                 )}
                 <PassportFields
+                  disabled={busy}
+                  locale={locale}
                   labels={t}
                   value={documentFields ?? {}}
                   saved={p.ticket === 'saved' && !original}

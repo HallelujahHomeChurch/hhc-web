@@ -636,3 +636,22 @@ the current account and event before resuming a temporarily unavailable form.
 Never persist a registration draft in browser storage or send passport values
 in Operations requests. Verify the interruption path with synthetic data,
 including a failed windows query and a retry for the same event and user.
+
+### Annual roommate invitations
+
+Deploy the Operations support for reusable roommate invitations before this
+website build. Operations issues the first code when the new group takes effect,
+including after approval of an amendment. Opening or refreshing the original
+registration only requests status. A member can copy the same code or share a
+link that carries it in the URL fragment. Never cache the issuer's code in
+browser storage or send it to analytics. For signed-out recipients, the existing
+OAuth transaction temporarily keeps the return URL, including its fragment, in
+the same tab's session storage until the sign-in callback consumes it. A link
+requires preview and explicit submission before joining. These invitations are
+separate from companion invitations.
+
+An active legacy code may still work without being readable. Require confirmation
+before replacing or withdrawing an active invitation. When no invitation exists,
+the member can issue one manually. Test with synthetic records, including a
+pending application, approval, another device rotating a code and an expired
+invitation during review.
