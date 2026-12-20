@@ -132,6 +132,14 @@
     "passportGivenName": "護照英文名",
     "passportNumber": "護照號碼",
     "passportExpiry": "護照效期",
+    "previousMonth": "上個月",
+    "nextMonth": "下個月",
+    "passportCountry": {
+      "taiwan": "中華民國（臺灣）",
+      "choose": "請選擇",
+      "unset": "未提供",
+      "empty": "找不到符合的國家。"
+    },
     "nationality": "國籍",
     "issuingCountry": "核發國",
     "verifyPassport": "確認護照姓名及效期並委託訂票",

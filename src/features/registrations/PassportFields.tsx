@@ -1,49 +1,60 @@
-import {useEffect, useEffectEvent, useRef, useState} from 'react';
+import {useContext, useEffect, useEffectEvent, useRef, useState} from 'react';
 import type {getMessages} from '@/i18n/messages';
 import {complete, passportIssue, passportKeys, self, validId, type Auth, type Passport} from './annual';
+import {PassportCountrySelect} from './PassportCountrySelect';
+import {RegistrationDate, RegistrationMasked} from './RegistrationControls';
 import {PassportScan} from './PassportScan';
 import type {Locale} from '@/i18n/locales';
 import {annualRequest} from './annualTransport';
 
 export type Labels = ReturnType<typeof getMessages>['registrations'];
 export function PassportFields({
+  locale,
   labels: t,
   saved = false,
   optional = false,
+  disabled,
   value,
   change,
 }: {
+  locale: Locale;
   labels: Labels;
   saved?: boolean;
   optional?: boolean;
+  disabled?: boolean;
   value: Passport;
   change: (p: Passport) => void;
 }) {
+  const masked = useContext(RegistrationMasked);
   return (
     <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-      {passportKeys.map((key) => (
+      {passportKeys.map((key) => key === 'nationality' || key === 'issuingCountry' ? !masked && (
+        <PassportCountrySelect
+          key={key}
+          locale={locale}
+          labels={t}
+          label={t[key]}
+          value={value[key]}
+          saved={saved}
+          invalid={!optional && passportIssue(key, value[key])}
+          onChange={(id) => change({...value, [key]: id})}
+        />
+      ) : key === 'passportExpiry' ? (
+        <RegistrationDate key={key} labels={t} label={t[key]} value={value[key]} required={!optional}
+          invalid={!optional && passportIssue(key, value[key])} saved={saved} disabled={disabled}
+          onChange={(date) => change({...value, [key]: date})} />
+      ) : (
         <label key={key} className="grid min-w-0 content-start gap-1 text-sm font-semibold text-muted">
           {t[key]}
-          <span className="relative min-w-0">
-            <input
-              className="peer aria-invalid:border-red-600 h-11 w-full min-w-0 appearance-none rounded-xl border border-line bg-paper px-3 text-base font-normal text-ink"
-              required={!optional}
-              aria-invalid={!optional && passportIssue(key, value[key])}
-              placeholder={saved ? '••••••' : undefined}
-              autoComplete="off"
-              type={key === 'passportExpiry' ? 'date' : 'text'}
-              value={value[key] ?? ''}
-              onChange={(e) => change({...value, [key]: e.target.value})}
-            />
-            {saved && key === 'passportExpiry' && (
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-1 flex items-center rounded-lg bg-paper px-2 font-normal peer-focus:hidden"
-              >
-                ••••••
-              </span>
-            )}
-          </span>
+          <input
+            className="aria-invalid:border-red-600 h-11 w-full min-w-0 rounded-xl border border-line bg-paper px-3 text-base font-normal text-ink"
+            required={!optional}
+            aria-invalid={!optional && passportIssue(key, value[key])}
+            placeholder={saved ? '••••••' : undefined}
+            autoComplete="off"
+            value={value[key] ?? ''}
+            onChange={(e) => change({...value, [key]: e.target.value})}
+          />
         </label>
       ))}
     </div>
@@ -301,6 +312,8 @@ export function PassportFollowUp({
               onFields={(fields) => setManual((previous) => ({...previous, ...fields}))}
             />
             <PassportFields
+              disabled={busy}
+              locale={locale}
               labels={t}
               value={manual ?? {}}
               saved={!manual && !!current.travelVersion}

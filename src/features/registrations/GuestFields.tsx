@@ -1,3 +1,6 @@
+import {Select} from '@hallelujahhomechurch/ui';
+import {useContext} from 'react';
+import {RegistrationDate, RegistrationGender, RegistrationMasked} from './RegistrationControls';
 import {asProfileMobile} from './ApplicantFields';
 import type {Labels} from './PassportFields';
 import {person, type Person} from './annual';
@@ -16,32 +19,25 @@ export const guestName = (p: Person) =>
   p.profile.name || [p.guest?.familyName, p.guest?.givenName].filter(Boolean).join(' ');
 const control = 'block h-11 w-full min-w-0 rounded-xl border border-line bg-paper px-3 text-base text-ink';
 export function GuestFields({
+  disabled,
   value: p,
   change,
   labels: t,
 }: {
+  disabled?: boolean;
   value: Person;
   change: (patch: Partial<Person>) => void;
   labels: Labels;
 }) {
+  const masked = useContext(RegistrationMasked);
   const missing = p.profile.missingFields;
   const set = (field: string, value: string) => change({guest: {...p.guest, [field]: value}});
   return (
     <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 text-sm text-muted">
-      {p.local && (
-        <label className="col-span-full">
-          {t.party.guest}
-          <select
-            className={control}
-            value={p.profile.kind}
-            onChange={(e) =>
-              change({profile: {...p.profile, kind: e.target.value === 'elder' ? 'elder' : 'child'}})
-            }
-          >
-            <option value="child">{t.party.child}</option>
-            <option value="elder">{t.party.elder}</option>
-          </select>
-        </label>
+      {p.local && !masked && (
+        <Select className="col-span-full" label={t.party.guest} selectedKey={p.profile.kind} isDisabled={disabled}
+          items={[{id: 'child', label: t.party.child}, {id: 'elder', label: t.party.elder}]}
+          onSelectionChange={(id) => change({profile: {...p.profile, kind: id === 'elder' ? 'elder' : 'child'}})} />
       )}
       {(p.local || missing?.includes('name')) &&
         (['familyName', 'givenName'] as const).map((k) => (
@@ -58,36 +54,11 @@ export function GuestFields({
           </label>
         ))}
       {(p.local || missing?.includes('birthday')) && (
-        <label>
-          {t.profileFields.birthday}
-          <input
-            className={control + ' appearance-none'}
-            required
-            type="date"
-            autoComplete="off"
-            value={p.guest?.birthDate ?? ''}
-            onChange={(e) => set('birthDate', e.target.value)}
-          />
-        </label>
+        <RegistrationDate labels={t} label={t.profileFields.birthday} value={p.guest?.birthDate}
+          disabled={disabled} onChange={(date) => set('birthDate', date)} />
       )}
       {(p.local || missing?.includes('gender')) && (
-        <label>
-          {t.profileFields.gender}
-          <select
-            className={control}
-            required
-            value={p.guest?.gender ?? ''}
-            onChange={(e) => set('gender', e.target.value)}
-          >
-            <option value="" disabled>
-              {t.chooseGender}
-            </option>
-            <option value="male">{t.male}</option>
-            <option value="female">{t.female}</option>
-            <option value="other">{t.other}</option>
-            <option value="prefer_not_to_say">{t.undisclosed}</option>
-          </select>
-        </label>
+        <RegistrationGender labels={t} value={p.guest?.gender} disabled={disabled} onChange={(id) => set('gender', id)} />
       )}
       <label className="col-span-full flex min-h-11 gap-2 items-center">
         <input

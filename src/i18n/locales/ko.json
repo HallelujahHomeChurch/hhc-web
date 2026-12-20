@@ -132,6 +132,14 @@
     "passportGivenName": "여권 영문 이름",
     "passportNumber": "여권 번호",
     "passportExpiry": "만료일",
+    "previousMonth": "이전 달",
+    "nextMonth": "다음 달",
+    "passportCountry": {
+      "taiwan": "중화민국(대만)",
+      "choose": "국가 선택",
+      "unset": "미제공",
+      "empty": "일치하는 국가가 없습니다."
+    },
     "nationality": "국적",
     "issuingCountry": "발급국",
     "verifyPassport": "이름과 만료일 확인 후 예약 위임",

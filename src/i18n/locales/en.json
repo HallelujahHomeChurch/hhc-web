@@ -132,6 +132,14 @@
     "passportGivenName": "Passport given name",
     "passportNumber": "Passport number",
     "passportExpiry": "Expiry date",
+    "previousMonth": "Previous month",
+    "nextMonth": "Next month",
+    "passportCountry": {
+      "taiwan": "Republic of China (Taiwan)",
+      "choose": "Select a country",
+      "unset": "Not provided",
+      "empty": "No matching countries."
+    },
     "nationality": "Nationality",
     "issuingCountry": "Issuing country",
     "verifyPassport": "Confirm spelling and expiry and authorize booking",

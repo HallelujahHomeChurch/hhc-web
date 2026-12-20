@@ -132,6 +132,14 @@
     "passportGivenName": "旅券の名",
     "passportNumber": "旅券番号",
     "passportExpiry": "有効期限",
+    "previousMonth": "前月",
+    "nextMonth": "翌月",
+    "passportCountry": {
+      "taiwan": "中華民国（台湾）",
+      "choose": "選択してください",
+      "unset": "未提供",
+      "empty": "一致する国がありません。"
+    },
     "nationality": "国籍",
     "issuingCountry": "発行国",
     "verifyPassport": "氏名と有効期限を確認し予約を依頼",

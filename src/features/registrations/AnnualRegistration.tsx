@@ -82,7 +82,9 @@ export function AnnualRegistration({
     const target = section?.querySelector<HTMLElement>(
       'input:invalid, select:invalid, [aria-invalid="true"], a[href]',
     ) ?? section;
-    target?.focus();
+    const control = target?.matches('[aria-invalid="true"]')
+      ? target.querySelector<HTMLElement>('[role="spinbutton"], button') : null;
+    (control ?? target)?.focus();
     target?.scrollIntoView?.({block: 'center'});
   }
   function addPerson(p: Person) {
@@ -548,7 +550,7 @@ export function AnnualRegistration({
           >
             {index === 0 && fields && (
               <>
-                <ApplicantFields labels={t} verifiedEmail={verifiedEmail} value={fields} change={setFields} />
+                <ApplicantFields disabled={busy} labels={t} verifiedEmail={verifiedEmail} value={fields} change={setFields} />
                 <hr className="border-line" />
               </>
             )}
@@ -560,7 +562,7 @@ export function AnnualRegistration({
                 </button>
               </div>
             )}
-            {index > 0 && <GuestFields value={p} change={update} labels={t} />}
+            {index > 0 && <GuestFields disabled={busy} value={p} change={update} labels={t} />}
             <fieldset>
               <legend className="pb-2 font-semibold">{initial?.Label}</legend>
               <div className="grid grid-cols-2 gap-2 [&>label]:justify-center">
@@ -628,6 +630,8 @@ export function AnnualRegistration({
                   <p className="text-sm text-muted">{t.passportPrefilled}</p>
                 )}
                 <PassportFields
+                  disabled={busy}
+                  locale={locale}
                   labels={t}
                   value={documentFields ?? {}}
                   saved={p.ticket === 'saved' && !original}
