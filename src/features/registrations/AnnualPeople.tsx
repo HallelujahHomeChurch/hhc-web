@@ -356,7 +356,7 @@ function RecordPerson({
             </p>
           )}
           {member.requiresCare && <p>{t.party.childStay}</p>}
-          {canEditStay &&
+          {canEditStay && (delegated || members.length > 1 || ('splitAuthority' in row && row.splitAuthority === true)) &&
             (stayEdit ? (
               <>
                 {isFirst && childNames.length > 0 && (

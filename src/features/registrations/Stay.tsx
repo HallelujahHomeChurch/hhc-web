@@ -1,12 +1,14 @@
-import {useEffect, useState, useRef, useId} from 'react';
+import {useEffect, useEffectEvent, useState, useRef, useId} from 'react';
 import type {
   createRegistrationWindowsClient,
   RegistrationStay,
   RegistrationStayResult,
+  RegistrationWindowReceipt,
   FamilyStaySuggestion,
 } from '@hallelujahhomechurch/operations-client';
 import type {Labels} from './PassportFields';
 import {validId} from './annual';
+import {StayInvitation} from './StayInvitation';
 
 type Props = {eventId: string; api: ReturnType<typeof createRegistrationWindowsClient>['me']; labels: Labels};
 type StayStatus = RegistrationStayResult;
@@ -15,9 +17,14 @@ export function familyNotice(t: Labels['party'], name?: string, locked = false) 
   if (!host) return locked ? t.locked : t.familyLocked;
   return (locked ? t.familyHostLocked : t.familyHost).replaceAll('{name}', () => host);
 }
-export type Selection = RegistrationStay & {checked?: boolean};
+export type Selection = RegistrationStay & {checked?: boolean; keepGroup?: boolean};
 const action = 'min-h-11 font-semibold text-primary underline disabled:opacity-50';
 const validCode = /^[A-Z2-7]{16}$/;
+
+function groupSummary(t: Labels['party'], id: string, count: number) {
+  const people = count ? t.approvedPeople.replace('{count}', String(count)) : t.noApproved;
+  return t.groupRef + ' ' + id.slice(0, 8) + ' · ' + people;
+}
 
 export function initialStay(eventId: string): Selection {
   const prefix = '#event-' + eventId + '/';
@@ -65,7 +72,10 @@ export function useStaySelection(
   const locked = !!(family?.familyLocked || current?.familyLocked);
   const selectedStay: Selection = locked
     ? {choice: 'family'}
-    : (manual ?? {choice: current?.choice ?? (family?.suggestFamily ? 'family' : 'office')});
+    : (manual ?? {
+        choice: current?.choice ?? (family?.suggestFamily ? 'family' : 'office'),
+        keepGroup: current?.choice === 'friends' && !!current.groupId,
+      });
   const relatives = [
     ...household.map((p) => ({
       ...p,
@@ -109,7 +119,7 @@ export function useStaySelection(
   };
 }
 export function stayRequest({choice, code, create, checked, familySubjects}: Selection): RegistrationStay {
-  if (code && (!checked || !validCode.test(code))) throw Error();
+  if (code !== undefined && (!checked || !validCode.test(code))) throw Error();
   return {
     choice,
     ...(code ? {code} : {}),
@@ -126,15 +136,18 @@ export function StayFields({
   names,
   familyUI,
   personal = false,
+  confirmed = false,
 }: {
   value: Selection;
   change: (v: Selection) => void;
   names: string[];
   familyUI?: ReturnType<typeof useStaySelection>['familyUI'];
   personal?: boolean;
+  confirmed?: boolean;
 } & Props) {
   const t = labels.party;
   const radioName = useId();
+  const selected = value.create ? 'create' : value.code !== undefined ? 'haveCode' : value.keepGroup ? undefined : 'later';
   useEffect(() => {
     // Keep the fragment through sign-in. Once a member sees the invitation,
     // retain the code only in the draft until they explicitly preview it.
@@ -191,13 +204,13 @@ export function StayFields({
           </button>
         </p>
       )}
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className="grid min-w-0 gap-2 sm:grid-cols-3">
         {(['office', 'family', 'friends'] as const)
           .filter((choice) => !personal || choice !== 'family')
           .map((choice) => (
             <label
               key={choice}
-              className="flex min-h-11 gap-2 items-center border border-line rounded-xl px-3 has-checked:border-primary has-checked:bg-primary-soft"
+              className="flex min-h-11 min-w-0 gap-2 items-center border border-line rounded-xl px-3 has-checked:border-primary has-checked:bg-primary-soft"
             >
               <input
                 type="radio"
@@ -236,85 +249,88 @@ export function StayFields({
         )
       )}
       {value.choice === 'friends' && (
-        <>
-          <div className="grid min-w-0 gap-2 sm:flex sm:items-end sm:gap-3">
-            <label className="min-w-0">
-              {t.code}
-              <input
-                autoComplete="off"
-                autoCapitalize="characters"
-                className="block h-11 min-w-0 w-full rounded-xl border border-line px-3"
-                maxLength={16}
-                value={value.code ?? ''}
-                onChange={(e) => update({choice: 'friends', code: e.target.value.trim().toUpperCase()})}
-              />
-            </label>
-            <button
-              type="button"
-              className={action}
-              disabled={familyUI?.loading || familyUI?.unavailable || loading || !!value.checked}
-              onClick={() => void join()}
-            >
-              {t.join}
-            </button>
-          </div>
-          {error && <p role="alert">{t.invalid}</p>}
-          {preview && value.checked && (
-            <p role="status">
-              {t.group} · {preview.groupId.slice(0, 8)} · {preview.people} {t.count}
-            </p>
+        <div className="space-y-3 border-s-2 border-line ps-3 sm:ps-4">
+          {!personal && (
+            <>
+              <p className="text-sm text-muted">{t.friendsHint}</p>
+              <div className="flex flex-wrap gap-x-4">
+                {(['create', 'haveCode', 'later'] as const).map((option) => (
+                  <label key={option} className="flex min-h-11 min-w-0 items-center gap-2">
+                    <input
+                      type="radio"
+                      className="shrink-0 accent-primary-solid"
+                      name={radioName + '-friends'}
+                      checked={option === selected}
+                      onChange={() => update({
+                        choice: 'friends',
+                        ...(option === 'create' ? {create: true} : option === 'haveCode' ? {code: ''} : {}),
+                      })}
+                    />
+                    {t[option]}
+                  </label>
+                ))}
+              </div>
+              {value.create && <p className="text-sm text-muted">{confirmed ? t.createAfterApproval : t.createHint}</p>}
+            </>
           )}
-          {personal ? (
-            <p className="text-sm text-muted">{t.joinFirst}</p>
-          ) : (
-            <div className="flex flex-wrap gap-4">
-              <label className="flex min-h-11 items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={!!value.create}
-                  onChange={(e) => update({choice: 'friends', ...(e.target.checked ? {create: true} : {})})}
-                />
-                {t.create}
-              </label>
-              {(value.code || value.create || error) && (
-                <button className={action} type="button" onClick={() => update({choice: 'friends'})}>
-                  {t.later}
+          {(personal || value.code !== undefined) && (
+            <>
+              <div className="flex min-w-0 flex-wrap items-end gap-x-4 gap-y-1">
+                <label className="min-w-0">
+                  {t.code}
+                  <input
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    dir="ltr"
+                    className="block h-11 w-full min-w-0 rounded-xl border border-line bg-paper px-3 font-mono text-base"
+                    value={value.code ?? ''}
+                    onChange={(e) => update({choice: 'friends', code: e.target.value.trim().toUpperCase()})}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className={action}
+                  disabled={familyUI?.loading || familyUI?.unavailable || loading || !!value.checked || !value.code}
+                  onClick={() => void join()}
+                >
+                  {t.join}
                 </button>
-              )}
-            </div>
+              </div>
+              {error && <p role="alert">{t.invalid}</p>}
+              {preview && value.checked ? (
+                <p role="status">{groupSummary(t, preview.groupId, preview.people)} · {personal || confirmed ? t.requestHint : t.joinHint}</p>
+              ) : <p className="text-sm text-muted">{t.joinFirst}</p>}
+            </>
           )}
-        </>
+        </div>
       )}
       {value.choice !== 'family' && names.length > 1 && (
-        <p className="text-sm text-muted">{names.join('、')}</p>
+        <p className="text-sm text-muted">{t.affected} · {names.join('、')}</p>
       )}
     </fieldset>
   );
 }
 
 export function StayRecord({
-  entryId,
-  names,
+  receipt,
+  multiple,
   household,
   blocked,
   onStatus,
   refresh,
-  invite,
-  invited,
   ...props
 }: Props & {
-  entryId: string;
-  names: string[];
+  receipt: RegistrationWindowReceipt;
+  multiple: boolean;
   household: Household;
   blocked: boolean;
   onStatus: (s: StayStatus | undefined) => void;
   refresh: () => void;
-  invite: boolean;
-  invited: (v: boolean) => void;
 }) {
   const {api, eventId, labels} = props;
+  const {entryId} = receipt;
   const t = labels.party;
-  const [issue] = useState(invite);
   const [edit, setEdit] = useState(() => !!initialStay(eventId).code);
   const [current, setCurrent] = useState<StayStatus>();
   const {
@@ -334,62 +350,56 @@ export function StayRecord({
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
+  const reading = useRef<AbortController | null>(null);
   const [attempt, retry] = useState(0);
+  const editing = edit && !!current && !current.locked && !current.familyLocked && !current.pending && !blocked;
+  const deferRead = useEffectEvent(() => editing || !!request.current);
+  useEffect(() => () => request.current?.abort(), []);
+  // Each successful directory refresh returns a new receipt, even if only the
+  // stay changed on another device. A stale read must never overwrite a write.
   useEffect(() => {
+    if (deferRead()) return;
     const controller = new AbortController();
+    reading.current = controller;
     const {signal} = controller;
     api
       .stay({eventId, entryId, stay: {action: 'status'}}, signal)
-      .then(async (result: StayStatus) => {
-        if (
-          !signal.aborted &&
-          issue &&
-          !attempt &&
-          !result.awaitingHost &&
-          !result.familyLocked &&
-          result.choice === 'friends' &&
-          result.groupId &&
-          !result.locked
-        ) {
-          invited(false);
-          result = await api.stay(
-            {eventId, entryId, stay: {action: 'invite', revision: result.revision}},
-            signal,
-          );
-        }
+      .then((result: StayStatus) => {
         if (!signal.aborted) {
           setCurrent(result);
           onStatus(result);
+          setStatus((text) => text === labels.failed ? '' : text);
         }
       })
       .catch(() => {
         if (!signal.aborted) {
+          setCurrent(undefined);
           onStatus(undefined);
           setStatus(labels.failed);
         }
       });
-    return () => {
-      controller.abort();
-      request.current?.abort();
-    };
-  }, [api, eventId, entryId, attempt, labels.failed, issue, invited, onStatus]);
+    return () => controller.abort();
+  }, [api, eventId, entryId, receipt, attempt, labels.failed, onStatus]);
   const unchanged =
     selection.choice === current?.choice &&
     (selection.choice === 'office' ||
       (selection.choice === 'family' &&
         (selection.familySubjects?.length ?? 0) === (current.familySubjects?.length ?? 0) &&
         (selection.familySubjects ?? []).every((id) => current.familySubjects?.includes(id))) ||
-      (selection.choice === 'friends' && !selection.create && !selection.code && !current.groupId));
+      (selection.choice === 'friends' && !selection.create && !selection.code && (!current.groupId || selection.keepGroup)));
+  const needsCode = selection.code !== undefined && !selection.checked;
   async function submit(action: 'invite' | 'revoke' | 'change') {
     if (
+      document.hidden ||
       !current ||
       request.current ||
       current.familyLocked ||
       current.locked ||
       blocked ||
-      (action === 'change' && (unchanged || needsSelection || familyUI.locked))
+      (action === 'change' && (unchanged || needsCode || needsSelection || familyUI.locked))
     )
       return;
+    reading.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
@@ -401,11 +411,19 @@ export function StayRecord({
       const result = await api.stay({eventId, entryId, stay}, controller.signal);
       if (!validId(result.revision) || result.revision === revision) throw Error();
       if (!controller.signal.aborted) {
-        setCurrent(result);
-        onStatus(result);
+        // Invitation writes leave the pending arrangement alone. Older responses
+        // only return the pending choice and group, without its status hints.
+        const keepHints =
+          action !== 'change' && current.pending && result.pending &&
+          current.pending.choice === result.pending.choice && current.pending.groupId === result.pending.groupId;
+        const next = keepHints && result.pending
+          ? {...result, pending: {...current.pending, ...result.pending}}
+          : result;
+        setCurrent(next);
+        onStatus(next);
         setEdit(false);
         reset();
-        setStatus(labels.originalEntry);
+        setStatus(action === 'revoke' ? t.revoked : labels.originalEntry);
         if (action === 'change') refresh();
       }
     } catch {
@@ -419,28 +437,28 @@ export function StayRecord({
       if (!controller.signal.aborted) setBusy(false);
     }
   }
-  async function copy() {
-    try {
-      const url = new URL(location.pathname, location.origin);
-      url.hash = 'event-' + eventId + '/' + current?.code;
-      await navigator.clipboard.writeText(url.href);
-      setStatus(t.copied);
-    } catch {
-      setStatus(labels.failed);
-    }
+  function open(next?: Selection) {
+    reading.current?.abort();
+    setStatus('');
+    reset();
+    if (next) change(next);
+    setEdit(true);
   }
+  const invalid = current && 'invitationInvalid' in current && current.invitationInvalid === true;
   return (
     <fieldset disabled={busy} className="min-w-0 rounded-xl border border-line p-4 space-y-2">
       {current && (
         <>
-          <h3 className="font-semibold">
-            {t.group} · {t[current.choice]}{' '}
-            {current.groupId && '· ' + current.groupId.slice(0, 8) + ' · ' + current.people + ' ' + t.count}
-          </h3>
-          {current.awaitingHost && <p role="status">{t.awaitingHost}</p>}
+          <h3 className="font-semibold">{t.group} · {t[current.choice]}</h3>
+          {current.groupId && <p className="text-sm text-muted">{groupSummary(t, current.groupId, current.people)}</p>}
+          {current.awaitingHost && <p role="status">{invalid ? t.invitationInvalid : t.awaitingHost}</p>}
           {current.pending && (
-            <p>
-              {labels.pending} · {t[current.pending.choice]}
+            <p role="status">
+              {t.stayPending} · {t[current.pending.choice]}
+              {'invitationInvalid' in current.pending && current.pending.invitationInvalid === true && (
+                <span className="block">{t.pendingInvalid}</span>
+              )}
+              {'create' in current.pending && current.pending.create === true && ' · ' + t.createAfterApproval}
             </p>
           )}
           {current.familyLocked || familyUI.locked ? (
@@ -450,50 +468,62 @@ export function StayRecord({
             </label>
           ) : current.locked ? (
             <p>{t.locked}</p>
-          ) : blocked ? null : (
+          ) : blocked ? null : edit && !current.pending ? (
+            <>
+              <StayFields
+                {...props}
+                value={selection}
+                change={change}
+                names={[]}
+                familyUI={familyUI}
+                confirmed={receipt.state === 'confirmed'}
+              />
+              {multiple && selection.choice !== 'family' && <p className="text-sm text-muted">{t.sharedChange}</p>}
+              {current.groupId && current.choice === 'friends' && !unchanged && !invalid && (
+                <p className="text-sm text-muted">{t.moveWarning}</p>
+              )}
+              <div className="flex flex-wrap gap-x-5">
+                <button type="button" className={action} onClick={() => {reset(); setEdit(false)}}>
+                  {t.back}
+                </button>
+                <button
+                  type="button"
+                  className={action}
+                  disabled={unchanged || needsSelection || needsCode}
+                  onClick={() => void submit('change')}
+                >
+                  {t.update}
+                </button>
+              </div>
+            </>
+          ) : (
             <>
               {!current.awaitingHost && current.choice === 'friends' && current.groupId && (
-                <div className="flex flex-wrap items-center gap-x-4">
-                  {current.code && (
+                <StayInvitation
+                  key={current.revision}
+                  eventId={eventId}
+                  current={current}
+                  labels={labels}
+                  submit={submit}
+                />
+              )}
+              {!current.pending && (
+                <div className="flex flex-wrap gap-x-5">
+                  {(!current.groupId || invalid) && (
                     <>
-                      <code>{current.code}</code>
-                      <button type="button" className={action} onClick={() => void copy()}>
-                        {t.copy}
+                      <button type="button" className={action} onClick={() => open({choice: 'friends', create: true})}>
+                        {t.inviteRoommate}
+                      </button>
+                      <button type="button" className={action} onClick={() => open({choice: 'friends', code: ''})}>
+                        {t.enterCode}
                       </button>
                     </>
                   )}
-                  <button type="button" className={action} onClick={() => void submit('invite')}>
-                    {t.invite}
-                  </button>
-                  <button type="button" className={action} onClick={() => void submit('revoke')}>
-                    {t.revoke}
+                  <button className={action} type="button" onClick={() => open()}>
+                    {multiple ? t.wholeStay : t.update}
                   </button>
                 </div>
               )}
-              {!current.pending &&
-                (edit ? (
-                  <>
-                    <StayFields
-                      {...props}
-                      value={selection}
-                      change={change}
-                      names={names}
-                      familyUI={familyUI}
-                    />
-                    <button
-                      type="button"
-                      className={action}
-                      disabled={unchanged || needsSelection || (!!selection.code && !selection.checked)}
-                      onClick={() => void submit('change')}
-                    >
-                      {t.update}
-                    </button>
-                  </>
-                ) : (
-                  <button className={action} type="button" onClick={() => setEdit(true)}>
-                    {t.wholeStay}
-                  </button>
-                ))}
             </>
           )}
         </>

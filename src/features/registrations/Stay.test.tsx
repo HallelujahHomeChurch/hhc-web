@@ -1,0 +1,243 @@
+import {StrictMode} from 'react';
+import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {afterEach, expect, it, vi} from 'vitest';
+import type {createRegistrationWindowsClient, RegistrationStayResult} from '@hallelujahhomechurch/operations-client';
+import {getMessages} from '@/i18n/messages';
+import {StayRecord} from './Stay';
+
+const eventId = crypto.randomUUID();
+const entryId = crypto.randomUUID();
+const groupId = crypto.randomUUID();
+const code = 'ABCDEFGHIJKLMN23';
+const newCode = 'ABCDEFGHIJKLMN24';
+const labels = getMessages('zh-Hant').registrations;
+const family = {members: [], suggestFamily: false, familyLocked: false};
+const current: RegistrationStayResult = {
+  revision: crypto.randomUUID(), choice: 'friends', locked: false, people: 0, groupId, code,
+};
+const action = (text: string) => screen.getByRole('button', {name: text});
+const click = (text: string) => fireEvent.click(action(text));
+
+function setup(state = current) {
+  const stay = vi.fn(async ({stay}) => {
+    if (stay.action === 'family') return family;
+    if (stay.action === 'status') return state;
+    if (stay.action === 'preview') return {groupId, people: 1};
+    if (stay.action === 'change') return {...current, revision: crypto.randomUUID()};
+    return {...current, revision: crypto.randomUUID(), code: stay.action === 'invite' ? newCode : undefined};
+  });
+  const api = {stay} as unknown as ReturnType<typeof createRegistrationWindowsClient>['me'];
+  const props = {api, labels, eventId, multiple: false, household: [], onStatus: vi.fn(),
+    refresh: vi.fn(), blocked: false};
+  const entryVersion = crypto.randomUUID();
+  const element = () => (
+    <StrictMode>
+      <StayRecord
+        {...props}
+        receipt={{entryId, entryVersion, state: 'confirmed', mode: 'live', submittedAt: '2026-12-20'}}
+      />
+    </StrictMode>
+  );
+  const view = () => render(element());
+  const initial = view();
+  return {stay, view, initial, reload: () => initial.rerender(element())};
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('reads the existing code after remount and copies code and URL without rotating', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', {...navigator, clipboard: {writeText}});
+  const {stay, view, initial} = setup();
+  expect(await screen.findByText(code)).toBeVisible();
+  initial.unmount();
+  view();
+  expect(await screen.findByText(code)).toBeVisible();
+  click('複製邀請連結');
+  expect(writeText).toHaveBeenCalledWith(location.origin + location.pathname + '#event-' + eventId + '/' + code);
+  click('複製邀請碼');
+  expect(writeText).toHaveBeenCalledWith(code);
+  expect(stay.mock.calls.every(([q]) => q.stay.action === 'status')).toBe(true);
+  expect(JSON.stringify(localStorage)).not.toContain(code);
+  expect(JSON.stringify(sessionStorage)).not.toContain(code);
+});
+
+it('makes replacing and withdrawing an invitation explicit and updates what can be shared', async () => {
+  const {stay} = setup();
+  await screen.findByText(code);
+  click('產生新邀請碼');
+  click('返回');
+  click('產生新邀請碼');
+  expect(stay.mock.calls.every(([q]) => q.stay.action === 'status')).toBe(true);
+  click('確認產生新邀請碼');
+  await screen.findByText(newCode);
+  expect(screen.queryByText(code)).toBeNull();
+  click('撤回我的邀請碼');
+  expect(stay.mock.calls.at(-1)![0].stay.action).toBe('invite');
+  click('確認撤回邀請碼');
+  await waitFor(() => expect(screen.queryByText(newCode)).toBeNull());
+  expect(screen.queryByText('複製邀請連結')).toBeNull();
+  expect(stay.mock.calls.filter(([q]) => q.stay.action !== 'status')).toHaveLength(2);
+});
+
+it('keeps an older, unreadable invite valid until its owner confirms replacement', async () => {
+  const old = {...current, code: undefined, inviteUnavailable: true};
+  const {stay} = setup(old);
+  await screen.findByText(/原邀請碼無法顯示/);
+  expect(screen.queryByText('複製邀請碼')).toBeNull();
+  click('產生新邀請碼');
+  expect(action('確認產生新邀請碼')).toBeVisible();
+  expect(stay.mock.calls.every(([q]) => q.stay.action === 'status')).toBe(true);
+});
+
+it.each([{locked: true}, {familyLocked: true}, {awaitingHost: true}])('hides invitation when unavailable %j', async (flags) => {
+  setup({...current, ...flags});
+  await screen.findByText(/同房意願/);
+  expect(screen.queryByText(code)).toBeNull();
+  expect(screen.queryByText('複製邀請連結')).toBeNull();
+  expect(screen.queryByText('產生新邀請碼')).toBeNull();
+});
+
+it('creates a group from the same receipt and uses its returned code', async () => {
+  const {stay} = setup({...current, choice: 'office', code: undefined, groupId: undefined});
+  fireEvent.click(await screen.findByText('邀請同住人'));
+  expect(await screen.findByLabelText('我來邀請同住人')).toBeChecked();
+  await waitFor(() => expect(action('變更住宿')).toBeEnabled());
+  click('變更住宿');
+  await screen.findByText(code);
+  expect(stay.mock.calls.at(-1)![0]).toEqual({
+    entryId, eventId, stay: {action: 'change', create: true, choice: 'friends', revision: current.revision},
+  });
+});
+
+it('shows an expired invitation separately and prompts for a replacement', async () => {
+  const expired = {...current, code: undefined, awaitingHost: true, invitationInvalid: true};
+  setup(expired);
+  fireEvent.click(await screen.findByText('輸入邀請碼'));
+  expect(await screen.findByLabelText('同房邀請碼')).toHaveValue('');
+  expect(screen.queryByText(labels.party.awaitingHost)).toBeNull();
+});
+
+it('shows the current arrangement and a separate warning for invalidated pending requests', async () => {
+  const state = {...current, pending: {choice: 'friends' as const, groupId: crypto.randomUUID(), invitationInvalid: true}};
+  setup(state);
+  expect(await screen.findByText(labels.party.pendingInvalid)).toBeVisible();
+  expect(screen.getByText(code)).toBeVisible();
+  expect(screen.queryByText('輸入邀請碼')).toBeNull();
+  expect(screen.queryByText('變更住宿')).toBeNull();
+});
+
+it('states that a pending group must be approved before sharing', async () => {
+  const state = {...current, code: undefined, groupId: undefined, pending: {choice: 'friends' as const, groupId, create: true}};
+  setup(state);
+  expect(await screen.findByText(/住宿變更核准後即可分享邀請碼/)).toBeVisible();
+  expect(screen.queryByText('產生新邀請碼')).toBeNull();
+  expect(screen.queryByText('複製邀請連結')).toBeNull();
+});
+
+it('shares a fragment-only invitation on supported devices and preserves manual copy on denial', async () => {
+  const share = vi.fn().mockResolvedValue(undefined);
+  const writeText = vi.fn().mockRejectedValue(new Error());
+  vi.stubGlobal('navigator', {...navigator, clipboard: {writeText}, share});
+  const {stay} = setup();
+  await screen.findByText(code);
+  click('分享邀請連結');
+  expect(share).toHaveBeenCalledWith({
+    title: labels.party.code, url: location.origin + location.pathname + '#event-' + eventId + '/' + code,
+  });
+  click('複製邀請碼');
+  expect(await screen.findByText(labels.party.copyManually)).toBeVisible();
+  expect(screen.getByText(code)).toBeVisible();
+  expect(stay.mock.calls.every(([q]) => q.stay.action === 'status')).toBe(true);
+});
+
+it('does not drop the current group when opening and closing the editor', async () => {
+  const {stay} = setup();
+  await screen.findByText(code);
+  click('變更住宿');
+  expect(await screen.findByLabelText('稍後再找')).not.toBeChecked();
+  expect(action('變更住宿')).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('稍後再找'));
+  expect(screen.getByText(labels.party.moveWarning)).toBeVisible();
+  await waitFor(() => expect(action('變更住宿')).toBeEnabled());
+  click('返回');
+  expect(screen.getByText(code)).toBeVisible();
+  expect(stay.mock.calls.every(([q]) => ['status', 'family'].includes(q.stay.action))).toBe(true);
+});
+
+it('refreshes a pending group after approval, preserves confirmation on identical data and observes rotation', async () => {
+  const state = {...current, code: undefined, groupId: undefined, pending: {choice: 'friends' as const, groupId, create: true}};
+  const {reload, stay} = setup(state);
+  await screen.findByText(/住宿變更核准後即可分享邀請碼/);
+  stay.mockResolvedValue(current);
+  reload();
+  expect(await screen.findByText(code)).toBeVisible();
+  click('產生新邀請碼');
+  await act(async () => reload());
+  expect(action('確認產生新邀請碼')).toBeVisible();
+  stay.mockResolvedValue({...current, code: newCode, revision: crypto.randomUUID()});
+  reload();
+  expect(await screen.findByText(newCode)).toBeVisible();
+  expect(screen.queryByText(code)).toBeNull();
+  expect(screen.queryByText('確認產生新邀請碼')).toBeNull();
+  expect(stay.mock.calls.every(([q]) => q.stay.action === 'status')).toBe(true);
+});
+
+it('ignores late directory refreshes during rotation and preserves the result of the write', async () => {
+  const {reload, stay} = setup();
+  await screen.findByText(code);
+  let release!: () => void;
+  stay.mockImplementationOnce(() => new Promise(resolve => {release = () => resolve(current)}));
+  reload();
+  click('產生新邀請碼');
+  click('確認產生新邀請碼');
+  await screen.findByText(newCode);
+  await act(async () => release());
+  expect(screen.getByText(newCode)).toBeVisible();
+  expect(screen.queryByText(code)).toBeNull();
+});
+
+it('preserves input and defers status refresh during manual edits', async () => {
+  const {reload, stay} = setup({...current, choice: 'office', code: undefined, groupId: undefined});
+  fireEvent.click(await screen.findByText('輸入邀請碼'));
+  const input = await screen.findByLabelText('同房邀請碼');
+  fireEvent.change(input, {target: {value: 'ABCDEFG'}});
+  const count = stay.mock.calls.length;
+  await act(async () => reload());
+  expect(input).toHaveValue('ABCDEFG');
+  expect(stay).toHaveBeenCalledTimes(count);
+});
+
+it.each(['create', 'invitationInvalid'])('retains pending %s after code replacement and withdrawal', async (flag) => {
+  const pending = {choice: 'friends' as const, groupId: crypto.randomUUID()};
+  const {stay} = setup({...current, pending: {...pending, [flag]: true}});
+  await screen.findByText(code);
+  const hint = flag === 'create' ? /住宿變更核准後即可分享邀請碼/ : labels.party.pendingInvalid;
+  expect(screen.getByText(hint)).toBeVisible();
+  stay.mockResolvedValueOnce({...current, pending, revision: crypto.randomUUID(), code: newCode});
+  click('產生新邀請碼');
+  click('確認產生新邀請碼');
+  await screen.findByText(newCode);
+  expect(screen.getByText(hint)).toBeVisible();
+  stay.mockResolvedValueOnce({...current, pending, revision: crypto.randomUUID(), code: undefined});
+  click('撤回我的邀請碼');
+  click('確認撤回邀請碼');
+  await screen.findByText(labels.party.revoked);
+  expect(screen.getByText(hint)).toBeVisible();
+});
+
+it('keeps the active request alive while the registration list is refreshed', async () => {
+  const {reload, stay} = setup();
+  await screen.findByText(code);
+  let finish!: () => void;
+  stay.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({...current, revision: crypto.randomUUID(), code: newCode});
+  }));
+  click('產生新邀請碼');
+  click('確認產生新邀請碼');
+  const count = stay.mock.calls.length;
+  await act(async () => reload());
+  expect(stay).toHaveBeenCalledTimes(count);
+  await act(async () => finish());
+  expect(screen.getByText(newCode)).toBeVisible();
+});

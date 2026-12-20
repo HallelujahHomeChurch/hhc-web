@@ -1335,7 +1335,7 @@ it('locks an invited family member, ignores a conflicting room code, and sends n
   expect(await screen.findByText(/由合成發起人選擇全家同住/)).toBeVisible();
   expect(screen.getByLabelText('與家人同住')).toBeChecked();
   expect(screen.getByLabelText('由辦公室安排')).toBeDisabled();
-  expect(screen.getByLabelText('自行安排')).toBeDisabled();
+  expect(screen.getByLabelText('自行找同住人')).toBeDisabled();
   expect(screen.queryByLabelText('同房邀請碼')).toBeNull();
   fireEvent.click(screen.getByLabelText('否'));
   acknowledge();
@@ -1434,14 +1434,14 @@ it.each(['inherited', 'locked'] as const)(
     ).toBeVisible();
     await screen.findByText(/合成0/, {selector: 'h3'});
     expect(screen.getByLabelText('與家人同住')).toBeDisabled();
-    expect(screen.queryByText(/變更個人住宿|變更整單住宿/)).toBeNull();
+    expect(screen.queryByText(/變更個人住宿|變更共同住宿/)).toBeNull();
     expect(stay).toHaveBeenCalledOnce();
   },
 );
 it('allows the family organizer to revise existing selections without excluding a dependent child', async () => {
   const {stay, entryId, revision, participants} = stayEntry('owner');
   fireEvent.click(await screen.findByText('管理我的報名'));
-  fireEvent.click(await screen.findByText('變更整單住宿'));
+  fireEvent.click(await screen.findByText('變更共同住宿'));
   expect(await screen.findByLabelText(peerA.name)).toBeChecked();
   expect(screen.getByLabelText(peerB.name)).not.toBeChecked();
   expect(screen.getByLabelText('合成1')).toBeDisabled();
@@ -1475,7 +1475,7 @@ it('changes one caregiver and displays pending status only for that caregiver an
   fireEvent.click(screen.getByText('送出住宿申請 · 合成0'));
   expect(await screen.findAllByText(/住宿變更待審/)).toHaveLength(2);
   expect(screen.getByText('變更個人住宿 · 合成2')).toBeVisible();
-  expect(screen.queryByText('變更整單住宿')).toBeNull();
+  expect(screen.queryByText('變更共同住宿')).toBeNull();
   expect(person).toHaveBeenCalledWith(
     {
       eventId: event.eventId,
@@ -2034,4 +2034,47 @@ it('reports the first incomplete applicant field and focuses it even with a gues
     fireEvent.change(field, {target:{value:before}});
     expect(progress()).toHaveTextContent('已完成');
   }
+});
+
+it.each(['later', 'create', 'join'])('registers only the chosen roommate intent (%s)', async (intent) => {
+  const groupId = crypto.randomUUID();
+  const stay = vi.fn(async ({stay}) =>
+    stay.action === 'family' ? {...familyData, suggestFamily: false} : {groupId, people: 0},
+  );
+  const {submit} = start(undefined, stay);
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByLabelText('自行找同住人'));
+  expect(screen.getByLabelText('稍後再找')).toBeChecked();
+  expect(screen.queryByLabelText('同房邀請碼')).toBeNull();
+  fireEvent.click(screen.getByLabelText('否'));
+  acknowledge();
+  const confirm = screen.getByRole('button', {name: '確認報名'});
+  if (intent === 'create') fireEvent.click(screen.getByLabelText('我來邀請同住人'));
+  if (intent === 'join') {
+    fireEvent.click(screen.getByLabelText('我有邀請碼'));
+    expect(confirm).toBeDisabled();
+    const input = screen.getByLabelText('同房邀請碼');
+    fireEvent.change(input, {target: {value: 'abcdefghijklmn23'}});
+    expect(confirm).toBeDisabled();
+    fireEvent.click(screen.getByText('確認邀請碼'));
+    expect(await screen.findByText(/目前尚無核准成員/)).toBeVisible();
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.change(input, {target: {value: 'abcdefghijklmn24'}});
+    expect(confirm).toBeDisabled();
+    fireEvent.click(screen.getByText('確認邀請碼'));
+    await screen.findByText(/目前尚無核准成員/);
+  }
+  fireEvent.click(confirm);
+  expect(await screen.findByText('報名已送出')).toBeVisible();
+  const detail = intent === 'create' ? {create: true} : intent === 'join' ? {code: 'ABCDEFGHIJKLMN24'} : {};
+  expect(submit.mock.calls[0][0].stay).toEqual({choice: 'friends', ...detail});
+  expect(stay.mock.calls.some(([q]) => q.stay.action === 'invite')).toBe(false);
+});
+
+it('explains which roommates keep a separate arrangement without claiming to move them', async () => {
+  stayEntry('personal');
+  fireEvent.click(await screen.findByText('管理我的報名'));
+  fireEvent.click(await screen.findByText('變更共同住宿'));
+  expect(await screen.findByText(/已另行安排住宿的成員/)).toBeVisible();
+  expect(screen.queryByText(/^一併調整/)).toBeNull();
 });
