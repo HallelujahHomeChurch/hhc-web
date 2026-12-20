@@ -1,4 +1,3 @@
-import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {useEffect, useEffectEvent, useState, useRef, useId} from 'react';
 import type {
   createRegistrationWindowsClient,
@@ -7,6 +6,7 @@ import type {
   RegistrationWindowReceipt,
   FamilyStaySuggestion,
 } from '@hallelujahhomechurch/operations-client';
+import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import type {Labels} from './PassportFields';
 import {validId} from './annual';
 import {StayInvitation} from './StayInvitation';
@@ -465,8 +465,8 @@ export function StayRecord({
   const invalid = current && 'invitationInvalid' in current && current.invitationInvalid === true;
   return (
     <fieldset disabled={busy} className="min-w-0 rounded-xl border border-line p-4 space-y-2">
-      {until && <p role="status" className="text-sm text-muted">{closed ? labels.stayClosed : labels.stayCutoff.replace('{time}', new Date(until).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}))}</p>}
       {!current && !status && <p role="status">{labels.loading}</p>}
+      {until && <p role="status" className="text-sm text-muted">{closed ? labels.stayClosed : labels.stayCutoff.replace('{time}', new Date(until).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}))}</p>}
       {current && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-x-3">

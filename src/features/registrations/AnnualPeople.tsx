@@ -1,10 +1,10 @@
-import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {useEffect, useState, useRef, useCallback} from 'react';
 import type {
   RegistrationWindowMember,
   RegistrationStayResult,
   createRegistrationWindowsClient,
 } from '@hallelujahhomechurch/operations-client';
+import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {office, independentFlights, splitFlights, self, validId, type Auth} from './annual';
 import {PersonalStay, stayRequest, familyNotice, type Selection} from './Stay';
 import {annualRequest} from './annualTransport';
@@ -575,7 +575,6 @@ function RecordPerson({
                 {member.stay.groupId && ' · ' + member.stay.groupId.slice(0, 8)}
               </p>
             </div>
-            {delegated && cutoff && <span>{stayClosed ? t.stayClosed : t.stayCutoff.replace('{time}', new Date(cutoff).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}))}</span>}
             {canEditStay && !stayEdit && !solo && (
               <button
                 className={button}
@@ -594,6 +593,7 @@ function RecordPerson({
               {t.party.stayPending} · {t.party[pendingStay.choice]}
             </p>
           )}
+          {delegated && cutoff && <span>{stayClosed ? t.stayClosed : t.stayCutoff.replace('{time}', new Date(cutoff).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}))}</span>}
           {familyLocked && (delegated || ('splitAuthority' in row && row.splitAuthority === true)) && (
             <p>
               {familyNotice(
