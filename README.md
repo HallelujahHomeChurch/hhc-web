@@ -655,3 +655,13 @@ before replacing or withdrawing an active invitation. When no invitation exists,
 the member can issue one manually. Test with synthetic records, including a
 pending application, approval, another device rotating a code and an expired
 invitation during review.
+
+### Annual emergency contacts
+
+Deploy Account support for encrypted participant emergency contacts before this
+build. Enable server enforcement after the updated form is available. Each new
+participant supplies a name and phone. Appending a guest leaves the existing
+applicant alone. Existing registrations can add or correct a contact when
+Account returns `canEditEmergency`. Corrections send the original contact version
+to prevent overwriting a newer edit. Reload the participant after a failed write
+before retrying. Keep these values out of profiles, Operations and browser storage.
