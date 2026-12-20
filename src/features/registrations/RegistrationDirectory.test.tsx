@@ -1240,7 +1240,7 @@ it('returns to the invited event after sign-in and requires an explicit preview 
   );
   rerender(directory());
   expect(await screen.findByLabelText('同房邀請碼')).toHaveValue(code);
-  expect(location.hash).toBe(prefix);
+  expect(location.hash).toBe(prefix + '/stay');
   expect(stay).toHaveBeenCalledTimes(2);
   expect(stay).toHaveBeenCalledWith(
     expect.objectContaining({stay: {action: 'status'}}),
@@ -1272,7 +1272,7 @@ it('switches an open receipt to a same-tab invitation only after releasing an ed
     history.replaceState(null, '', prefix + '/' + code);
     fireEvent(window, new HashChangeEvent('hashchange'));
   };
-  render(directory());
+  const {unmount} = render(directory());
   fireEvent.click(await screen.findByText('管理'));
   await screen.findByText(examplePassport.passportNumber);
   fireEvent.click(screen.getByRole('button', {name: '編輯 · 測試'}));
@@ -1286,17 +1286,43 @@ it('switches an open receipt to a same-tab invitation only after releasing an ed
     invite();
     expect(discard).toHaveBeenCalledTimes(2);
     expect(await screen.findByLabelText('同房邀請碼')).toHaveValue(code);
-    expect(location.hash).toBe(prefix);
+    expect(location.hash).toBe(prefix + '/stay');
     expect(screen.queryByLabelText('護照號碼')).toBeNull();
     expect(screen.queryByText(examplePassport.passportNumber)).toBeNull();
     expect(calls.mock.calls.filter(([q]) => q.viewPassport)).toHaveLength(1);
     expect(calls.mock.calls.some(([q]) => q.action === 'annual_ticket_manual')).toBe(false);
     expect(stay.mock.calls.every(([q]) => ['status', 'family'].includes(q.stay.action))).toBe(true);
+    // A reload preserves the privacy boundary, but not the invitation secret.
+    unmount();
+    render(directory());
+    expect(await screen.findByLabelText('同房邀請碼')).toHaveValue('');
+    expect(screen.queryByText(examplePassport.passportNumber)).toBeNull();
+    expect(calls.mock.calls.filter(([q]) => q.viewPassport)).toHaveLength(1);
     fireEvent.click(screen.getByText('查看完整報名資料'));
     expect(await screen.findByText(examplePassport.passportNumber)).toBeVisible();
+    expect(location.hash).toBe(prefix);
+    expect(calls.mock.calls.filter(([q]) => q.viewPassport)).toHaveLength(2);
   } finally {
     discard.mockRestore();
   }
+});
+
+it.each(['ABCDEFGHIJKLMNO2', 'stay'])('loads the applicant profile only after explicitly opening an invitation (%s)', async code => {
+  const prefix = '#event-' + event.eventId;
+  history.replaceState({other: true}, '', prefix + '/' + code);
+  const stay = vi.fn().mockResolvedValue({members: [], suggestFamily: false, familyLocked: false});
+  start(undefined, stay);
+  const begin = await screen.findByText('開始報名');
+  expect(location.hash).toBe(prefix + '/stay');
+  expect(history.state).toEqual({other: true});
+  expect(annualRequest).not.toHaveBeenCalled();
+  expect(stay).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText('護照號碼')).toBeNull();
+  fireEvent.click(begin);
+  expect(await screen.findByLabelText('同房邀請碼')).toHaveValue(code === 'stay' ? '' : code);
+  expect(location.hash).toBe(prefix);
+  expect(vi.mocked(annualRequest).mock.calls.some(([q]) => q.action === 'annual_review' && q.includePassport)).toBe(true);
+  expect(stay.mock.calls.every(([q]) => q.stay.action === 'family')).toBe(true);
 });
 
 it('keeps an unfinished annual application when declining a same-tab invitation', async () => {
@@ -1550,6 +1576,7 @@ it('locks an invited family member, ignores a conflicting room code, and sends n
     familyHostName: '合成發起人',
   });
   const {submit} = start(undefined, stay);
+  fireEvent.click(await screen.findByText('開始報名'));
   expect(await screen.findByText(/由合成發起人選擇全家同住/)).toBeVisible();
   expect(screen.getByLabelText('與家人同住')).toBeChecked();
   expect(screen.getByLabelText('由辦公室安排')).toBeDisabled();
@@ -2955,6 +2982,11 @@ it.each([false, true])(
       expect(await screen.findByText(/未完成全部變更/)).toBeVisible();
       expect(save).toBeDisabled();
       expect(screen.getByLabelText('名字')).toHaveValue('小安');
+      expect(screen.getByLabelText('名字')).toBeDisabled();
+      const progress = screen.getByText(/未完成全部變更/).closest('[role=alert]')!;
+      expect(progress).toHaveTextContent('已儲存');
+      expect(progress).toHaveTextContent('結果待確認');
+      expect(progress).toHaveTextContent('尚未送出');
       expect(person).not.toHaveBeenCalled();
       expect(screen.queryByText('已更新原報名')).toBeNull();
     } else {

@@ -108,7 +108,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
       // detail without putting its code in keys, history state or storage.
       if (eventId && hash.length > ('#event-' + eventId + '/').length && editor) {
         if (!editor.release()) {
-          window.history.replaceState(window.history.state, '', '#event-' + editor.eventId);
+          window.history.replaceState(window.history.state, '', editor.returnHash);
           return;
         }
         discardDraft((n) => n + 1);
