@@ -1011,6 +1011,9 @@ it.each([
   render(directory());
   fireEvent.click(await screen.findByText('我的報名'));
   fireEvent.click(await screen.findByText('管理'));
+  const person = await screen.findByRole('button', {name: '合成孩子', expanded: false});
+  fireEvent.click(person);
+  expect(person).toHaveAttribute('aria-expanded', 'true');
   expect(await screen.findByText(new RegExp(label + '$'))).toBeVisible();
   expect(screen.queryByText(/申請改為自行購票/)).toBeNull();
   expect(vi.mocked(annualRequest).mock.calls.some(([b]) => b.action === 'annual_ticket_status')).toBe(false);
@@ -1058,7 +1061,7 @@ it('accepts returned documents from the delegated original entry while contact i
   fireEvent.click(await screen.findByText('管理'));
   expect(await screen.findByText('護照退回待補正')).toBeVisible();
   fireEvent.click(screen.getByText('補正'));
-  expect(screen.getByText(/待確認聯絡方式/)).toBeVisible();
+  expect(screen.getByText(/^待確認聯絡方式/)).toBeVisible();
   expect(screen.queryByText('申請取消報名')).toBeNull();
   fireEvent.click(screen.getByText('local scan'));
   expect(screen.getByLabelText('護照號碼')).toHaveValue('SYNTH');
@@ -1244,6 +1247,73 @@ it('returns to the invited event after sign-in and requires an explicit preview 
     expect.any(AbortSignal),
   );
   expect(screen.getByText('送出住宿申請')).toBeDisabled();
+});
+
+it('switches an open receipt to a same-tab invitation only after releasing an edited passport', async () => {
+  const entryId = crypto.randomUUID(), revision = crypto.randomUUID();
+  const prefix = '#event-' + event.eventId, code = 'ABCDEFGHIJKLMNO2';
+  const stay = vi.fn(async ({stay}) => stay.action === 'family'
+    ? {members: [], suggestFamily: false, familyLocked: false}
+    : {revision: crypto.randomUUID(), choice: 'office', locked: false});
+  api.client.mockReturnValue({me: {query: api.query, stay}});
+  api.query.mockResolvedValue({rows: [{
+    ...event, ticketFollowUp: true, stayEnabled: true,
+    receipt: {entryId, mode: 'live', state: 'pending'},
+    participants: [{subjectId: id, position: 1, state: 'active', choice: 'office', revision, firstTime: true}],
+  }]});
+  const calls = vi.mocked(annualRequest).mockImplementation(async (b) => {
+    if (b.action === 'annual_self') return {subjectId: id};
+    if (b.action === 'annual_people') return {people: [{subjectId: id, name: '測試', kind: 'self'}]};
+    if (b.action === 'annual_ticket_status') return {entryId, revision, state: 'ready',
+      ...(b.viewPassport === true && {eventId: event.eventId, subjectId: id, passport: examplePassport})};
+    throw Error();
+  });
+  const invite = () => {
+    history.replaceState(null, '', prefix + '/' + code);
+    fireEvent(window, new HashChangeEvent('hashchange'));
+  };
+  render(directory());
+  fireEvent.click(await screen.findByText('管理'));
+  await screen.findByText(examplePassport.passportNumber);
+  fireEvent.click(screen.getByRole('button', {name: '編輯 · 測試'}));
+  fireEvent.change(screen.getByLabelText('護照號碼'), {target: {value: 'DRAFT'}});
+  const discard = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  try {
+    invite();
+    expect(discard).toHaveBeenCalledOnce();
+    expect(location.hash).toBe(prefix);
+    expect(screen.getByLabelText('護照號碼')).toHaveValue('DRAFT');
+    invite();
+    expect(discard).toHaveBeenCalledTimes(2);
+    expect(await screen.findByLabelText('同房邀請碼')).toHaveValue(code);
+    expect(location.hash).toBe(prefix);
+    expect(screen.queryByLabelText('護照號碼')).toBeNull();
+    expect(screen.queryByText(examplePassport.passportNumber)).toBeNull();
+    expect(calls.mock.calls.filter(([q]) => q.viewPassport)).toHaveLength(1);
+    expect(calls.mock.calls.some(([q]) => q.action === 'annual_ticket_manual')).toBe(false);
+    expect(stay.mock.calls.every(([q]) => ['status', 'family'].includes(q.stay.action))).toBe(true);
+    fireEvent.click(screen.getByText('查看完整報名資料'));
+    expect(await screen.findByText(examplePassport.passportNumber)).toBeVisible();
+  } finally {
+    discard.mockRestore();
+  }
+});
+
+it('keeps an unfinished annual application when declining a same-tab invitation', async () => {
+  start();
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.change(await screen.findByLabelText('護照號碼'), {target: {value: 'DRAFT'}});
+  const discard = vi.spyOn(window, 'confirm').mockReturnValueOnce(false);
+  try {
+    const prefix = '#event-' + event.eventId;
+    history.replaceState(null, '', prefix + '/ABCDEFGHIJKLMNO2');
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(discard).toHaveBeenCalledOnce();
+    expect(location.hash).toBe(prefix);
+    expect(screen.getByLabelText('護照號碼')).toHaveValue('DRAFT');
+  } finally {
+    discard.mockRestore();
+  }
 });
 
 it.each(['assigned', 'issued'])(
@@ -3022,7 +3092,12 @@ it.each(['review', 'ready'])('shows the %s self passport in the card and require
     expect(screen.getByRole('button', {name: /核發國.*臺灣/})).toBeVisible();
     const number = screen.getByLabelText('護照號碼');
     fireEvent.change(number, {target: {value: 'CHANGED'}});
-    fireEvent.click(screen.getByLabelText('護照資料正確，確認訂票資料'));
+    const confirm = screen.getByLabelText('護照資料正確，確認訂票資料');
+    fireEvent.click(save);
+    await waitFor(() => expect(confirm).toHaveFocus());
+    expect(confirm).not.toBeChecked();
+    expect(calls.mock.calls.some(([b]) => b.action === 'annual_ticket_manual')).toBe(false);
+    fireEvent.click(confirm);
     expect(save).toBeEnabled();
     fireEvent.change(number, {target: {value: examplePassport.passportNumber}});
     expect(save).toBeDisabled();
