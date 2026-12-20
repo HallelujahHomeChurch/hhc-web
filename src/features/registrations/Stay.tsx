@@ -1,3 +1,4 @@
+import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {useEffect, useEffectEvent, useState, useRef, useId} from 'react';
 import type {
   createRegistrationWindowsClient,
@@ -316,7 +317,8 @@ export function StayRecord({
   receipt,
   multiple,
   household,
-  blocked,
+  blocked: restricted,
+  stayChangeUntil,
   personalPending = false,
   onStatus,
   refresh,
@@ -326,6 +328,7 @@ export function StayRecord({
   multiple: boolean;
   household: Household;
   blocked: boolean;
+  stayChangeUntil?: string;
   personalPending?: boolean;
   onStatus: (s: StayStatus | undefined) => void;
   refresh: () => void;
@@ -335,6 +338,9 @@ export function StayRecord({
   const t = labels.party;
   const [edit, setEdit] = useState(() => !!initialStay(eventId).code);
   const [current, setCurrent] = useState<StayStatus>();
+  const until = stayDeadlineOf(current) ?? stayChangeUntil;
+  const closed = useStayDeadline(until);
+  const blocked = restricted || closed;
   const editing = edit && !!current && !current.locked && !current.familyLocked && !current.pending && !blocked && !personalPending;
   const {
     stay: selection,
@@ -459,6 +465,7 @@ export function StayRecord({
   const invalid = current && 'invitationInvalid' in current && current.invitationInvalid === true;
   return (
     <fieldset disabled={busy} className="min-w-0 rounded-xl border border-line p-4 space-y-2">
+      {until && <p role="status" className="text-sm text-muted">{closed ? labels.stayClosed : labels.stayCutoff.replace('{time}', new Date(until).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}))}</p>}
       {!current && !status && <p role="status">{labels.loading}</p>}
       {current && (
         <>

@@ -1,3 +1,4 @@
+import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {useEffect, useState, useRef, useCallback} from 'react';
 import type {
   RegistrationWindowMember,
@@ -421,7 +422,10 @@ function RecordPerson({
   const confirmed = (delegated ? member.entryState : row.receipt?.state) === 'confirmed';
   const canCancel = active && confirmed && !hasPending;
   const familyLocked = member.familyLocked === true;
+  const cutoff = stayDeadlineOf(stayStatus) ?? stayDeadlineOf(member) ?? stayDeadlineOf(row);
+  const stayClosed = useStayDeadline(cutoff);
   const canEditStay =
+    !stayClosed &&
     canCancel &&
     !!revision &&
     !!row.stayEnabled &&
@@ -571,6 +575,7 @@ function RecordPerson({
                 {member.stay.groupId && ' · ' + member.stay.groupId.slice(0, 8)}
               </p>
             </div>
+            {delegated && cutoff && <span>{stayClosed ? t.stayClosed : t.stayCutoff.replace('{time}', new Date(cutoff).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}))}</span>}
             {canEditStay && !stayEdit && !solo && (
               <button
                 className={button}
