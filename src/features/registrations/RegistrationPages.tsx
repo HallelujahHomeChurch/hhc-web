@@ -26,7 +26,7 @@ export function RegistrationPages({locale, labels, home = false}: Props) {
   const [revision, setRevision] = useState(0);
   const [view, setView] = useState<View>(null);
   const [masked, setMasked] = useState(false);
-  const guestLocale = !home && (locale === 'en' || locale === 'zh-Hant') ? locale : undefined;
+  const guestLocale = home ? undefined : locale;
 
   useEffect(() => {
     if (!pilotEnabled(process.env.NODE_ENV, process.env.NEXT_PUBLIC_REGISTRATION_PILOT, location.hostname)) return;

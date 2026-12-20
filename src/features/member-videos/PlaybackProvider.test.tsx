@@ -141,7 +141,7 @@ it('shows the source list only for an explicit library snapshot and keeps media 
   controls?.start({key:'vod:recording:package',href:'/video/A',title:'First',player});controls?.markStarted('vod:recording:package');
  });
  const video=screen.getByLabelText('Current recording');
- expect(screen.getByText('哈利路亞家教會')).toBeInTheDocument();
+ expect(screen.getByText('Hallelujah Home Church')).toBeInTheDocument();
  const toggle=screen.getByRole('button',{name:'Expand video list'});
  expect(toggle).toHaveAttribute('aria-expanded','false');
  expect(screen.queryByRole('navigation',{name:'Video list'})).toBeNull();

@@ -24,7 +24,7 @@ it('expands server-defined reply branches independently and retains a collapsed 
  const api=fixture();api.comments.mockImplementation(async(_id,options)=>({items:options.parentId==='reply'?[nested]:options.parentId?[{...reply,directChildCount:1,descendantReplyCount:1}]:[{...root,descendantReplyCount:2}]}));
  render(<VideoComments api={api as unknown as ReturnType<typeof createMemberVideoApi>} id="r" locale="en" enabled onChanged={()=>{}}/>);
  const rootToggle=await screen.findByRole('button',{name:'2 Replies'});fireEvent.click(rootToggle);
- fireEvent.click(await screen.findByRole('button',{name:'1 Replies'}));
+ fireEvent.click(await screen.findByRole('button',{name:'1 Reply'}));
  const nestedArticle=(await screen.findByText('Nested reply')).closest('article')!;
  fireEvent.click(within(nestedArticle).getByRole('button',{name:'Reply'}));
  fireEvent.change(within(nestedArticle).getByPlaceholderText('Reply'),{target:{value:'Retained nested draft'}});
@@ -45,14 +45,14 @@ it('keeps mobile root and thread scroll positions, drafts and the same player on
  await screen.findByText('Root',{selector:'p'});
  const content=view.container.querySelector('dialog header')!.nextElementSibling as HTMLDivElement;
  content.scrollTop=120;
- fireEvent.click(screen.getByRole('button',{name:'1 Replies'}));
+ fireEvent.click(screen.getByRole('button',{name:'1 Reply'}));
  await screen.findByText('Reply text');expect(content.scrollTop).toBe(0);content.scrollTop=75;
  const input=screen.getAllByPlaceholderText('Reply').find(node=>!node.closest('[hidden]'))!;
  fireEvent.focus(input);fireEvent.change(input,{target:{value:'Thread draft'}});
  const back=screen.getByRole('button',{name:'Back to comments'});fireEvent.pointerDown(back);fireEvent.blur(input,{relatedTarget:back});
  expect(view.container.querySelector<HTMLElement>('[data-video-watch]')?.style.getPropertyValue('--discussion-reading-top')).toBe('200px');
  fireEvent.pointerUp(back);fireEvent.click(back);expect(content.scrollTop).toBe(120);expect(view.container.querySelector<HTMLElement>('[data-video-watch]')?.style.getPropertyValue('--discussion-reading-top')).toBe('200px');
- fireEvent.click(screen.getByRole('button',{name:'1 Replies'}));expect(content.scrollTop).toBe(75);
+ fireEvent.click(screen.getByRole('button',{name:'1 Reply'}));expect(content.scrollTop).toBe(75);
  expect(input).toHaveValue('Thread draft');
  fireEvent.click(screen.getByRole('button',{name:'Close'}));
  fireEvent.click(screen.getByRole('button',{name:/2 Comments/}));
@@ -65,7 +65,7 @@ it('rejects legacy payloads instead of guessing a tree',async()=>{
 });
 it('replies to a reply within the root thread and never fetches a nested thread',async()=>{
  const api=fixture();render(<VideoComments api={api as unknown as ReturnType<typeof createMemberVideoApi>} id="r" locale="en" count={2} enabled onChanged={()=>{}}/>);
- fireEvent.click(await screen.findByRole('button',{name:'1 Replies'}));await screen.findByText('Reply text');
+ fireEvent.click(await screen.findByRole('button',{name:'1 Reply'}));await screen.findByText('Reply text');
  const item=screen.getByText('Reply text').closest('article')!;fireEvent.click(within(item).getByRole('button',{name:'Reply'}));
  fireEvent.change(within(item).getByPlaceholderText('Reply'),{target:{value:'Answer'}});fireEvent.click(within(item.querySelector('form')!).getByRole('button',{name:'Reply'}));
  await waitFor(()=>expect(api.createComment).toHaveBeenCalledWith('r',expect.objectContaining({parentId:'root',replyToId:'reply',text:'Answer'})));
@@ -112,7 +112,7 @@ it('shows initial and reply skeletons without discarding the composer draft',asy
  fireEvent.change(screen.getByPlaceholderText('Add a comment'),{target:{value:'Keep draft'}});
  await waitFor(()=>expect(roots).toBeTypeOf('function'));
  await act(async()=>roots({items:[root]}));
- fireEvent.click(await screen.findByRole('button',{name:'1 Replies'}));
+ fireEvent.click(await screen.findByRole('button',{name:'1 Reply'}));
  await waitFor(()=>expect(replies).toBeTypeOf('function'));
  expect(view.container.querySelector('[data-loading-layout="video-replies"]')).not.toBeNull();
  await act(async()=>replies({items:[reply]}));
@@ -128,7 +128,7 @@ it('uses account avatars for roots and replies, falls back on failure, and retri
  await screen.findByText('Root',{selector:'p'});
  const avatar=()=>view.container.querySelector('article')?.querySelector('img') ?? null;
  expect(avatar()).toHaveAttribute('src',first);
- fireEvent.click(screen.getByRole('button',{name:'1 Replies'}));await screen.findByText('Reply text');
+ fireEvent.click(screen.getByRole('button',{name:'1 Reply'}));await screen.findByText('Reply text');
  expect(view.container.querySelectorAll('article img')).toHaveLength(2);
  fireEvent.error(avatar()!);expect(avatar()).toBeNull();
  api.comments.mockResolvedValue({items:[{...root,avatarUrl:second}]});
@@ -210,7 +210,7 @@ it('keeps all changed avatar URLs when a mutation reconciles several loaded page
 it.each([{...reply,threadParentId:'wrong-branch'},{...reply,id:'root'}])('rejects wrong-branch or cyclic children before rendering them: %j',async child=>{
  const api=fixture();api.comments.mockImplementation(async(_id,options)=>({items:options.parentId?[child]:[root]}));
  render(<VideoComments api={api as unknown as ReturnType<typeof createMemberVideoApi>} id="r" locale="en" enabled onChanged={()=>{}}/>);
- fireEvent.click(await screen.findByRole('button',{name:'1 Replies'}));await screen.findByRole('button',{name:'Retry'});
+ fireEvent.click(await screen.findByRole('button',{name:'1 Reply'}));await screen.findByRole('button',{name:'Retry'});
  expect(screen.queryByText('Reply text')).toBeNull();
 });
 it.each(['deleted','hidden'])('redacts stale identity, body and target for a %s intermediate node',async flag=>{
@@ -218,7 +218,7 @@ it.each(['deleted','hidden'])('redacts stale identity, body and target for a %s 
  const view=render(<VideoComments api={api as unknown as ReturnType<typeof createMemberVideoApi>} id="r" locale="en" enabled onChanged={()=>{}}/>);
  await waitFor(()=>expect(view.container.querySelector('article')).not.toBeNull());
  expect(screen.queryByText(/Private/)).toBeNull();expect(view.container.querySelector('article img')).toBeNull();
- expect(screen.queryByRole('button',{name:'Like'})).toBeNull();expect(screen.getByRole('button',{name:'1 Replies'})).toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:'Like'})).toBeNull();expect(screen.getByRole('button',{name:'1 Reply'})).toBeInTheDocument();
 });
 
 it('ignores the active mobile sort choice and loads a changed choice',async()=>{
@@ -234,7 +234,7 @@ it('ignores a pending Top reconciliation after selecting Newest',async()=>{
  const old={...root,text:'Old Top row'},newest={...root,id:'newest',text:'Newest row'};
  const api=fixture();api.comments.mockResolvedValueOnce({items:[old]}).mockImplementation(async(_id,options)=>options.order==='newest'?{items:[newest]}:new Promise(resolve=>{resolveTop=resolve;}));
  render(<VideoComments api={api as unknown as ReturnType<typeof createMemberVideoApi>} id="r" locale="en" count={1} enabled onChanged={()=>{}}/>);
- fireEvent.click(screen.getByRole('button',{name:/1 Comments/}));await screen.findByText('Old Top row',{selector:'p'});
+ fireEvent.click(screen.getByRole('button',{name:/1 Comment/}));await screen.findByText('Old Top row',{selector:'p'});
  fireEvent.change(screen.getByPlaceholderText('Add a comment'),{target:{value:'New post'}});fireEvent.click(screen.getByRole('button',{name:'Comment'}));
  await waitFor(()=>expect(resolveTop).toBeTypeOf('function'));
  fireEvent.click(screen.getByRole('button',{name:'Newest first'}));
@@ -245,7 +245,7 @@ it('ignores a pending Top reconciliation after selecting Newest',async()=>{
 it('returns to below-player reading after the empty composer loses focus',async()=>{
  mobile=true;const api=fixture();const view=render(<div data-video-watch><video data-testid="player"/><VideoComments api={api as unknown as ReturnType<typeof createMemberVideoApi>} id="r" locale="en" count={1} enabled onChanged={()=>{}}/></div>);
  vi.spyOn(screen.getByTestId('player'),'getBoundingClientRect').mockReturnValue(new DOMRect(0,0,390,200));
- fireEvent.click(screen.getByRole('button',{name:/1 Comments/}));await screen.findByText('Root',{selector:'p'});
+ fireEvent.click(screen.getByRole('button',{name:/1 Comment/}));await screen.findByText('Root',{selector:'p'});
  const watch=view.container.querySelector<HTMLElement>('[data-video-watch]')!;expect(watch.style.getPropertyValue('--discussion-reading-top')).toBe('200px');
  await act(async()=>screen.getByPlaceholderText('Add a comment').focus());expect(watch.style.getPropertyValue('--discussion-reading-top')).toBe('200px');
  await act(async()=>screen.getByRole('button',{name:'Like'}).focus());fireEvent(window,new Event('resize'));
@@ -291,7 +291,7 @@ it('stops pagination after a later page reaches the traversal limit',async()=>{
 it('renders an unknown nonroot reply total without inventing a zero count',async()=>{
  const api=fixture();api.comments.mockImplementation(async(_id,options)=>({items:options.parentId==='reply'?[{...reply,id:'nested',threadParentId:'reply',text:'Nested reply'}]:options.parentId?[{...reply,directChildCount:1,descendantReplyCount:undefined}]:[root]}));
  render(<VideoComments api={api as unknown as ReturnType<typeof createMemberVideoApi>} id="r" locale="en" enabled onChanged={()=>{}}/>);
- fireEvent.click(await screen.findByRole('button',{name:'1 Replies'}));
+ fireEvent.click(await screen.findByRole('button',{name:'1 Reply'}));
  const toggle=await screen.findByRole('button',{name:'View replies'});expect(screen.queryByText('0 Replies')).toBeNull();
  fireEvent.click(toggle);await screen.findByText('Nested reply');
 });
@@ -299,7 +299,7 @@ it('renders an unknown nonroot reply total without inventing a zero count',async
 it('expands a root with an exact total and the hasChildren fallback',async()=>{
  const api=fixture();api.comments.mockImplementation(async(_id,options)=>({items:options.parentId?[reply]:[{...root,directChildCount:undefined,hasChildren:true}]}));
  render(<VideoComments api={api as unknown as ReturnType<typeof createMemberVideoApi>} id="r" locale="en" enabled onChanged={()=>{}}/>);
- fireEvent.click(await screen.findByRole('button',{name:'1 Replies'}));await screen.findByText('Reply text');
+ fireEvent.click(await screen.findByRole('button',{name:'1 Reply'}));await screen.findByText('Reply text');
 });
 
 it.each([
@@ -315,7 +315,7 @@ it.each([
 it('does not treat hasChildren as a replacement for a nonroot direct count',async()=>{
  const api=fixture();api.comments.mockImplementation(async(_id,options)=>({items:options.parentId?[{...reply,directChildCount:undefined,hasChildren:true}]:[root]}));
  render(<VideoComments api={api as unknown as ReturnType<typeof createMemberVideoApi>} id="r" locale="en" enabled onChanged={()=>{}}/>);
- fireEvent.click(await screen.findByRole('button',{name:'1 Replies'}));await screen.findByRole('button',{name:'Retry'});expect(screen.queryByText('Reply text')).toBeNull();
+ fireEvent.click(await screen.findByRole('button',{name:'1 Reply'}));await screen.findByRole('button',{name:'Retry'});expect(screen.queryByText('Reply text')).toBeNull();
 });
 
 it('dismisses the discussion when the player commits to mini',async()=>{
