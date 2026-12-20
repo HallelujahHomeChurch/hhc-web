@@ -25,7 +25,7 @@ const labels = {
   checking: 'Checking', retry: 'Retry', retrySession: 'Check sign-in status again', retryAccess: 'Reload member features',
   signInError: 'Cannot open sign-in.', storageError: 'Storage unavailable.', retrySignOut: 'Retry sign-out', close: 'Close',
   hideSignOut: 'Hide and continue signing out', accessError: 'Cannot check member access.', sessionError: 'Cannot check session.',
-  menu: 'Account menu', website: 'Website', booking: 'Resource booking', projectionSystem: 'Projection system', projectionWindowLabel: 'Open in a new window', projectionPopupBlocked: 'Popup blocked.', adminManagement: 'Admin console',
+  menu: 'Account menu', website: 'Website', booking: 'Resource booking', adminManagement: 'Admin console',
   manageAccount: 'Manage account', organizationManagement: 'Small group management', signIn: 'Sign in', signOut: 'Sign out', signOutBlocked: 'Close other tabs to continue signing out.', signOutError: 'Unable to sign out. Try again.', unsyncedWarning: 'Unsynced changes will be removed. Continue?'
 };
 

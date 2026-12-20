@@ -35,9 +35,6 @@ type AccountControlLabels = {
   menu: string;
   website: string;
   booking: string;
-  projectionSystem: string;
-  projectionWindowLabel: string;
-  projectionPopupBlocked: string;
   adminManagement: string;
   manageAccount: string;
   organizationManagement: string;
