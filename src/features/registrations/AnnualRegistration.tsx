@@ -331,13 +331,14 @@ export function AnnualRegistration({
     try {
       const operationId = crypto.randomUUID();
       let people = party;
-      let allocationRow=row;
+      let allocationRow: RegistrationWindowMember = row;
       if (party.some(p=>p.local && p.profile.kind==='eventGuest')) {
         const {rows}=await api.query({},signal);
         signal.throwIfAborted();
         const latest=rows.find(r=>currentWindow(r) && r.eventId===eventId &&
           r.eventVersion===eventVersion && r.programRevision===programRevision && r.surfaceRevision===surfaceRevision);
-        if(!latest || !canApply(latest) || (latest.receipt?.entryId || undefined)!==(append || undefined) ||
+        if (!latest || !('annualConsent' in latest) || latest.annualConsent !== true ||
+          !canApply(latest) || (latest.receipt?.entryId || undefined)!==(append || undefined) ||
           !canRefresh(policy.types,guestPolicy(latest).types,party,latest.participants??[])) {
           setNotice(t.groupChanged);
           return;
