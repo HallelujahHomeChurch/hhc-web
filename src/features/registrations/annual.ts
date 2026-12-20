@@ -52,6 +52,7 @@ export type Person = {
   local?: boolean;
   typeId?: string;
   proxyConfirmed?: boolean;
+  proceed?: boolean;
   guest?: Partial<Pick<Editable, 'familyName' | 'givenName' | 'birthDate' | 'gender' | 'mobile' | 'email'>>;
   needs?: string;
   firstTime?: string;

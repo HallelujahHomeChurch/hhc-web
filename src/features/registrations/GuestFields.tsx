@@ -1,6 +1,6 @@
 import type {Locale} from '@/i18n/locales';
 import {GuestMembershipHint} from './GuestMembershipHint';
-import {adult,category,guestLabel,guestPolicy,selectType,type GuestType} from './GuestPolicy';
+import {awaitingChoice,adult,category,guestLabel,guestPolicy,selectType,type GuestType} from './GuestPolicy';
 import {Select} from '@hallelujahhomechurch/ui';
 import {useContext} from 'react';
 import {RegistrationDate, RegistrationGender, RegistrationMasked} from './RegistrationControls';
@@ -26,12 +26,13 @@ export const guestName = (p: Person) =>
 const control = 'block h-11 w-full min-w-0 rounded-xl border border-line bg-paper px-3 text-base text-ink';
 export function GuestFields({
   types = guestPolicy({}).types, locale = "zh-Hant", disabled,
-  value: p,
+  value: p, remove,
   change,
   labels: t,
 }: {
   types?:GuestType[]; locale?:Locale; disabled?: boolean;
   value: Person;
+  remove: ()=>void;
   change: (patch: Partial<Person>) => void;
   labels: Labels;
 }) {
@@ -49,8 +50,9 @@ export function GuestFields({
             if(next && id!==category(p)) change(selectType(p,next));
           }} />
       )}
-      {!masked && selected?.remindMembership && <GuestMembershipHint labels={t} />}
+      {!masked && selected?.remindMembership && <GuestMembershipHint labels={t} disabled={disabled} person={p} remove={remove} proceed={()=>change({proceed:true})} />}
       {!selected && <p role="alert">{t.party.unavailable}</p>}
+      {!awaitingChoice(p,types) && <>
       {(p.local || missing?.includes('name')) &&
         (['familyName', 'givenName'] as const).map((k) => (
           <label key={k}>
@@ -120,10 +122,11 @@ export function GuestFields({
         {selected?.rule==='adultOnly' && p.guest?.birthDate && !adult(p.guest.birthDate) && <p role="alert">{t.party.adultOnly}</p>}
         <label className="col-span-full flex min-h-11 items-center gap-2 text-ink">
           <input type="checkbox" required checked={!!p.proxyConfirmed} onChange={e=>change({proxyConfirmed:e.target.checked})}/>
-          {t.party.proxyConsent}
+          {p.typeId==='spouse' ? t.party.spouseConsent : t.party.proxyConsent}
         </label>
       </>}
       {p.profile.kind === 'elder' && <p className="col-span-full">{t.party.permission}</p>}
+      </>}
     </div>
   );
 }
