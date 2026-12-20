@@ -64,3 +64,14 @@
   bottom: auto;
   z-index: 25;
 }
+
+/* Give the first-visit notice a normal row on narrow registration pages.
+   A sticky toast can otherwise intercept the primary registration action. */
+@media (width < 768px) {
+  :global([data-locale]:has([data-registration-page])) > .notice :global(.hhc-toast-region):not(:empty) {
+    position: static;
+    order: 0;
+    align-self: center;
+    margin: 12px 20px;
+  }
+}

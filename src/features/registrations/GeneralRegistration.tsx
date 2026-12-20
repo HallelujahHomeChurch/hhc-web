@@ -98,7 +98,8 @@ export function GeneralRegistration({row, api, auth, locale, labels: t, busy, se
   const [usage, required] = copy[locale];
   const label = (field: Field) => field === 'nationality' ? t.nationality : t.profileFields[field];
   const visible = visiblePages(application, answers).flatMap((page) => page.Questions);
-  const ready = consent && visible.every((q) => q.Kind === 'member' || !q.Required || answers[q.ID]?.length);
+  const missing = visible.find((q) => q.Kind !== 'member' && q.Required && !answers[q.ID]?.length);
+  const ready = consent && !missing;
   const {eventId, eventVersion, programRevision, surfaceRevision} = row;
 
   async function submit() {
@@ -184,6 +185,19 @@ export function GeneralRegistration({row, api, auth, locale, labels: t, busy, se
         </label>
       </fieldset>
       {notice && <p role="alert">{notice}</p>}
+      {!ready && !busy && (
+        <button type="button" className="min-h-11 text-start font-semibold text-primary underline underline-offset-4"
+          onClick={(e) => {
+            const selector = missing
+              ? `[data-question="${missing.ID}"] :is(input,select)`
+              : 'input[name="dataUseConsent"]';
+            const target = e.currentTarget.form?.querySelector<HTMLElement>(selector);
+            target?.focus({preventScroll: true});
+            target?.scrollIntoView?.({block: 'center'});
+          }}>
+          {t.missingAnswer} · {missing?.Label ?? t.party.dataConfirm}
+        </button>
+      )}
       <button type="submit" disabled={busy || !ready}
         className="min-h-12 w-full rounded-full bg-primary-solid px-5 font-semibold text-primary-foreground disabled:opacity-50">
         {busy ? t.registrationSending : t.confirmRegistration}

@@ -1,5 +1,11 @@
 {
   "registrations": {
+    "publicEmpty": "目前没有公开活动，登录后可查看会员可报名的活动。",
+    "missingAnswer": "尚未填写",
+    "needsHint": "例如饮食或行动协助需求",
+    "passportPrefilled": "已带入会员护照，修改后会在报名时同步更新。",
+    "personComplete": "已完成",
+    "completeFirst": "请先填写",
     "party": {
       "familyHost": "由{name}选择全家同住，锁房前请联系{name}从原单调整。",
       "familyHostLocked": "由{name}选择全家同住。住宿安排已锁定，如需协助请联系办公室。",
