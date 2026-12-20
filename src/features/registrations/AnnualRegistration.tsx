@@ -735,6 +735,7 @@ export function AnnualRegistration({
                 )}
                 {index > 0 && (
                   <PassportScan
+                    key={category(p)}
                     local={t.party}
                     locale={locale}
                     value={p.passport}
