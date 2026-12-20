@@ -13,6 +13,7 @@ import {
   useAccountSignIn,
 } from '@/components/layout/AccountControl';
 import {sameOrigin} from './memberClient';
+import {RegistrationTasks} from './RegistrationTasks';
 import {EventArtwork} from './EventArtwork';
 import type {getMessages} from '@/i18n/messages';
 import type {Locale} from '@/i18n/locales';
@@ -309,9 +310,6 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
           {rows.map(({member: row, title, layout}, i) => {
             const receipt = row?.receipt;
             const delegated = !!row?.delegations?.length;
-            const tasks = [...(row?.participants ?? []), ...(row?.delegations ?? [])].filter(
-              p => p.state === 'active' && !p.splitAuthority && (p.contactPending || p.returned)
-            );
             const canRegister = row && canApply(row);
             const startsLater = row?.phase === 'scheduled' && !canRegister;
             const schedule = layout.find((b) => b.Kind === 'schedule')?.Text;
@@ -332,10 +330,8 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
                       {location && <span>{location}</span>}
                     </p>
                   )}
-                  {tasks.length > 0 && (
-                    <p className="font-semibold text-amber-800 dark:text-amber-300">
-                      {t.actionNeeded} · {new Set(tasks.map(p => p.subjectId)).size} {t.party.count}
-                    </p>
+                  {row && !masked && (receipt || delegated) && (
+                    <RegistrationTasks key={resume} row={row} auth={authorization} labels={t}/>
                   )}
                   {row && !receipt && (
                     <p className="text-sm">

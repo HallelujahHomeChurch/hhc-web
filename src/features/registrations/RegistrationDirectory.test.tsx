@@ -2613,3 +2613,16 @@ it('keeps failed corrections local and saves only the selected registration with
   expect(await screen.findByText('+886923456789')).toBeVisible();
   expect(attempts).toBe(2);
 });
+
+it('counts missing passport and contact once per active person without requesting a document',async()=>{
+  const entryId=crypto.randomUUID(),subjectId=crypto.randomUUID();
+  const participants=[{subjectId,position:1,state:'active',contactPending:true},
+    {subjectId:id,position:2,state:'active'},{subjectId:crypto.randomUUID(),state:'canceled',returned:true}];
+  api.query.mockResolvedValue({rows:[{...event,mode:'live',phase:'open',participants,ticketFollowUp:true,
+    dependentTicketSubjects:[id],receipt:{entryId,state:'confirmed',mode:'live'}}]});
+  const reads=vi.mocked(annualRequest).mockResolvedValue({entryId,revision:crypto.randomUUID(),state:'missing'});
+  render(directory());
+  expect(await screen.findByText('待處理 · 2 人',{},{timeout:3000})).toBeVisible();
+  expect(reads).toHaveBeenCalledTimes(2);
+  for(const [payload] of reads.mock.calls)expect(payload).toEqual({action:'annual_ticket_status',entryId,eventId:event.eventId,subjectId:expect.any(String)});
+});
