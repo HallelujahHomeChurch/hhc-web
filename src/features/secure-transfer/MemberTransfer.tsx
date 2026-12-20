@@ -6,6 +6,7 @@ import {useAccountAuth, useAccountAuthorization, useAccountSignIn, useMemberAcce
 import type {Locale} from '@/i18n/locales';
 import {MemberPanel} from './MemberPanel';
 import {labels, receipts} from './labels';
+import {readSent} from './sent';
 import {transferPost} from './post';
 
 export function MemberTransfer({locale}: {locale:Locale}) {
@@ -36,7 +37,8 @@ function TransferContent({locale}: {locale:Locale}) {
   const access = useTransferAccess();
   const {getAccessToken} = useAccountAuthorization();
   const signer = process.env.NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK?.trim();
-  const api = useMemo(() => signer ? passwordMemberTransfers(transferPost(getAccessToken), signer) : null, [getAccessToken, signer]);
+  const post = useMemo(() => transferPost(getAccessToken), [getAccessToken]);
+  const api = useMemo(() => signer ? {...passwordMemberTransfers(post, signer),sent:readSent(post)} : null, [post, signer]);
   const copy = receipts[locale];
   if (auth.status === 'anonymous') return <button className="rounded-xl bg-primary-solid p-4 text-primary-foreground" onClick={() => void signIn?.()}>{copy.login}</button>;
   if (auth.status === 'checking') return <p role="status">{copy.checking}</p>;

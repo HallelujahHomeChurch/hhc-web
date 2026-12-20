@@ -161,3 +161,43 @@ it('shows a clean form after rechecking access without a device request', async 
   expect(screen.getByRole('textbox')).toHaveValue('');
   expect(api.send).not.toHaveBeenCalled();
 });
+
+it('supports successive sends, a new device, and revoking only the selected message',async () => {
+  const rows:{id:string;sentAt:number;expiresAt:number;firstOpenedAt?:number;reusable:boolean}[]=[];
+  const api = {
+    sent:vi.fn(async () => [...rows]),
+    send:vi.fn(async (_draft,prepared) => {
+      const id=(rows.length+1)+'abcdef0-0000-4000-8000-000000000000';
+      const expiresAt=Date.now()+3600000;
+      rows.push({id,sentAt:Date.now(),expiresAt,reusable:true});
+      prepared(id,expiresAt);
+      return 'pending' as const;
+    }),
+    status:vi.fn(), revoke:vi.fn(async (id:string) => {
+      rows.splice(rows.findIndex(row=>row.id===id),1);
+      return 'revoked' as const;
+    })
+  };
+  const first = render(<MemberPanel api={api} binding="member" locale="zh-Hant"/>);
+  for (let i=1;i<=2;i++) {
+    fireEvent.change(await screen.findByRole('textbox'),{target:{value:'synthetic message'}});
+    fireEvent.click(screen.getAllByRole('radio')[1]);
+    fireEvent.change(screen.getByLabelText('解密密碼'),{target:{value:'synthetic password'}});
+    fireEvent.click(screen.getByText('安全傳送'));
+    await screen.findByRole('article',{name:'#'+i+'ABCDEF0'});
+    fireEvent.click(screen.getByText('傳送另一則'));
+  }
+  first.unmount();
+  rows[1].firstOpenedAt=Date.now();
+  render(<MemberPanel api={api} binding="member" locale="zh-Hant"/>);
+  await screen.findByText(/首次開啟/);
+  expect(screen.getByText('尚無開啟紀錄')).toBeVisible();
+  const target=rows[1].id;
+  fireEvent.click(screen.getAllByText('撤回')[1]);
+  expect(api.revoke).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('確認撤回'));
+  await screen.findByText(/已撤回/);
+  expect(api.revoke).toHaveBeenCalledExactlyOnceWith(target,expect.any(AbortSignal));
+  expect(screen.getByRole('article',{name:'#1ABCDEF0'})).toBeVisible();
+  expect(screen.queryByRole('article',{name:'#2ABCDEF0'})).toBeNull();
+});

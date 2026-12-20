@@ -4,7 +4,7 @@ export class SendNotStarted extends Error {}
 
 export function transferPost(token: () => string | null | Promise<string | null>): TransferPost {
   return async (path, body, signal) => {
-    if (!/^\/api\/operations\/me\/secure-transfer\/(?:prepare|send|status|revoke)$/.test(path)) throw Error();
+    if (!/^\/api\/operations\/me\/secure-transfer\/(?:prepare|send|status|revoke|sent)$/.test(path)) throw Error();
     let access;
     try {
       access = await token();
@@ -23,7 +23,10 @@ export function transferPost(token: () => string | null | Promise<string | null>
       body: JSON.stringify(path.endsWith('/prepare') ? {...body as object, reusable:true} : body),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout
     });
-    if (!response.ok) throw Object.assign(new Error('Transfer failed'), {status:response.status});
+    if (!response.ok) {
+      const reason = response.status === 429 ? (await response.json().catch(() => null))?.error : undefined;
+      throw Object.assign(new Error('Transfer failed'), {status:response.status, reason});
+    }
     return response.status === 204 ? undefined : response.json();
   };
 }

@@ -98,5 +98,5 @@ it('distinguishes sign-in and membership errors and resumes without receiver set
   view.rerender(<MemberTransfer locale="en"/>);
   expect(state.api.ready).not.toHaveBeenCalled();
   expect(await screen.findByRole('textbox')).toHaveValue('');
-  expect(screen.getByRole('heading')).toHaveTextContent('Encrypted messages');
+  expect(screen.getByRole('heading',{level:1})).toHaveTextContent('Encrypted messages');
 });
