@@ -1,3 +1,4 @@
+import {newsPageNumber} from '@/features/news/pagination';
 import type {Metadata} from 'next';
 import {setRequestLocale} from 'next-intl/server';
 import {notFound} from 'next/navigation';
@@ -14,7 +15,7 @@ import {getAlternates, getLocalizedPath, getOpenGraphLocale} from '@/lib/seo';
 import {siteConfig} from '@/lib/site';
 import {captureHandledError} from '@/lib/observability';
 
-type NewsPageProps = {params: Promise<{locale: string}>; searchParams: Promise<{page?: string}>};
+type NewsPageProps = {params: Promise<{locale: string}>; searchParams: Promise<{page?: string | string[]}>};
 
 async function resolveLocale(params: NewsPageProps['params']): Promise<Locale> {
   const {locale} = await params;
@@ -26,7 +27,7 @@ export async function generateMetadata({params, searchParams}: NewsPageProps): P
   const locale = await resolveLocale(params);
   const messages = getMessages(locale);
   const layout = await getSiteLayout(locale);
-  const page = Math.max(1, Number.parseInt((await searchParams).page ?? '1', 10) || 1);
+  const page = newsPageNumber((await searchParams).page);
   const path = page === 1 ? '/news' : `/news?page=${page}`;
   return {
     title: `${messages.news.title} | ${layout.seoTitleSuffix}`,
@@ -53,7 +54,7 @@ export default async function NewsPage({params, searchParams}: NewsPageProps) {
   const locale = await resolveLocale(params);
   setRequestLocale(locale);
   const messages = getMessages(locale);
-  const page = Math.max(1, Number.parseInt((await searchParams).page ?? '1', 10) || 1);
+  const page = newsPageNumber((await searchParams).page);
   const [result, layout] = await Promise.all([getNewsPage(locale, page, 12).then((value) => ({...value, failed: false})).catch((error) => {
     captureHandledError(error, {operation: 'news.list', tags: {locale, page}});
     return {items: [], meta: {page, pageSize: 12, total: 0}, failed: true};
@@ -65,13 +66,15 @@ export default async function NewsPage({params, searchParams}: NewsPageProps) {
     <>
       <SiteHeaderServer locale={locale} pathname={pathname} />
       <main className="min-h-[calc(100vh-76px)] bg-[image:var(--hhc-page-gradient)]">
-        <AboutHero imageUrl={layout.bannerImageUrl} locale={locale} title={messages.news.title} subtitle={messages.news.heroSubtitle} />
+        <AboutHero compact imageUrl={layout.bannerImageUrl} locale={locale} title={messages.news.title} subtitle={messages.news.heroSubtitle} />
         <section className="shell py-10 max-[620px]:py-6" aria-label={messages.news.allNews}>
           <NewsSection
+            listPage={page}
             title={messages.news.allNews}
             items={result.items}
             errorMessage={result.failed ? messages.news.loadError : result.items.length === 0 ? messages.news.empty : undefined}
           />
+          {page > totalPages && !result.failed && <a className="inline-flex min-h-11 items-center text-primary underline" href={pathname}>{messages.news.back}</a>}
           <PageNavigation basePath={pathname} page={page} totalPages={totalPages} labels={messages.site.pagination} />
         </section>
       </main>

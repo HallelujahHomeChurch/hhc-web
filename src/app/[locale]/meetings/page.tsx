@@ -28,6 +28,9 @@ export default async function MeetingsPage({params}: Props) {
       <main className="shell py-10">
         <h1 className="mb-4 text-3xl font-bold">{labels.title}</h1>
         <UpcomingMeetings locale={locale} labels={labels} />
+        <a className="mt-6 inline-flex min-h-11 items-center text-primary underline" href={`/${locale}#locations-title`}>
+          {getMessages(locale).home.locationsTitle} →
+        </a>
       </main>
       <SiteFooterServer locale={locale} pathname={pathname} />
     </>

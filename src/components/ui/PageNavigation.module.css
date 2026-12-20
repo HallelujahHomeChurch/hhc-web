@@ -46,4 +46,5 @@
   .direction > span:not([data-navigation-pending]) {display: none;}
   .direction svg {display: block;}
   .direction {padding-inline: 0;}
+  .pagination .jump {min-width: 0; max-width: min(7rem, 100% - 88px - 1rem);}
 }

@@ -1,8 +1,49 @@
-import {render, screen} from '@testing-library/react';
-import {describe, expect, it} from 'vitest';
+import {fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {describe, expect, it, vi} from 'vitest';
 import {LocationSection} from './LocationSection';
 
+const navigation = vi.hoisted(() => ({ready: true}));
+vi.mock('@/components/layout/AccountControl', () => ({useNavigationPresentation: () => navigation}));
+
 describe('LocationSection', () => {
+  it('does not pull the user back if they scroll before navigation is ready', async () => {
+    window.history.replaceState(null, '', '/zh-Hant#locations-title');
+    navigation.ready = false;
+    try {
+      const section = () => <LocationSection title="服務據點" mapLabel="地圖" items={[]}/>;
+      const view = render(section());
+      fireEvent.wheel(window);
+      navigation.ready = true;
+      view.rerender(section());
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      expect(screen.getByRole('heading', {name: '服務據點'})).not.toHaveFocus();
+    } finally {
+      navigation.ready = true;
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
+  it('places focus at the location heading when arriving from meetings', async () => {
+    window.history.replaceState(null, '', '/zh-Hant#locations-title');
+    const disconnect = vi.fn();
+    const observe = vi.fn();
+    vi.stubGlobal('ResizeObserver', class {
+      observe = observe;
+      disconnect = disconnect;
+    });
+    try {
+      render(<main><LocationSection title="服務據點" mapLabel="地圖" items={[]}/></main>);
+      const heading = screen.getByRole('heading', {name: '服務據點'});
+      await waitFor(() => expect(heading).toHaveFocus());
+      expect(observe).toHaveBeenCalledWith(screen.getByRole('main'));
+      fireEvent.keyDown(heading, {key: 'Tab'});
+      expect(disconnect).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
   it('renders the locations and their map links', () => {
     render(<LocationSection
       title="聚會地點"

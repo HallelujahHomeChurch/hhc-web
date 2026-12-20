@@ -9,10 +9,10 @@ type AboutHeroProps = {
   title: string;
   subtitle: string;
   imageUrl?: string;
-  compactMobile?: boolean;
+  compact?: boolean;
 };
 
-export function AboutHero({locale, title, subtitle, imageUrl = '/assets/banners/hero.jpg', compactMobile=false}: AboutHeroProps) {
+export function AboutHero({locale, title, subtitle, imageUrl = '/assets/banners/hero.jpg', compact = false}: AboutHeroProps) {
   const displayFont = bannerFontByLocale[locale].className;
   const titleTypography = locale === 'ja'
     ? 'text-[clamp(44px,5.8vw,76px)] tracking-[0.03em] max-[620px]:whitespace-normal max-[620px]:text-[clamp(34px,10vw,46px)] max-[620px]:tracking-[0.01em]'
@@ -27,7 +27,8 @@ export function AboutHero({locale, title, subtitle, imageUrl = '/assets/banners/
 
   return (
     <section
-      className={`relative min-h-[clamp(430px,56vw,610px)] overflow-hidden bg-paper ${compactMobile?styles.compactMobile:''}`}
+      className={`relative min-h-[clamp(430px,56vw,610px)] overflow-hidden bg-paper ${compact ? styles.compact : ''}`}
+      data-task-hero={compact || undefined}
       aria-labelledby="page-title"
     >
       <picture className="absolute inset-0">
@@ -47,7 +48,7 @@ export function AboutHero({locale, title, subtitle, imageUrl = '/assets/banners/
           <h1 id="page-title" className={`${displayFont} ${titleTypography} whitespace-nowrap font-normal leading-[1.08] text-[var(--hhc-brand-strong)]`}>
             {title}
           </h1>
-          <BannerSubtitle className={`${displayFont} ${subtitleTypography} mt-5 font-normal text-[var(--hhc-brand-copy)]`}>{subtitle}</BannerSubtitle>
+          {compact ? <p className="text-[var(--hhc-brand-copy)]">{subtitle}</p> : <BannerSubtitle className={`${displayFont} ${subtitleTypography} mt-5 font-normal text-[var(--hhc-brand-copy)]`}>{subtitle}</BannerSubtitle>}
         </div>
       </div>
     </section>

@@ -3,14 +3,17 @@ import {OrganizationHistorySkeleton} from './OrganizationLoading'
 import {LoadingStatus} from '@/components/ui/ContentLoading'
 
 import { Button, Dialog } from '@hallelujahhomechurch/ui'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 
 import { useOrganizationApi } from './context'
 import { useOrganizationMessages } from './context'
 import type { UnitNotificationPage, UnitNotificationPreview } from './notifications-api'
-import { useManagedMutation } from './organization-state'
+import { isForbidden, useManagedMutation } from './organization-state'
 
-export function OrganizationNotificationDialog({ unitId, isOpen, onOpenChange }: { unitId: string; isOpen: boolean; onOpenChange: (open: boolean) => void }) {
+const subjectLimit = 120
+const bodyByteLimit = 20000
+
+export function OrganizationNotificationDialog({ unitId, isOpen, onOpenChange, onForbidden }: { unitId: string; isOpen: boolean; onOpenChange: (open: boolean) => void; onForbidden?: () => void }) {
   const { unitNotificationsApi } = useOrganizationApi()
   const { messages: { organizations: t }, locale } = useOrganizationMessages()
   const [subject, setSubject] = useState('')
@@ -23,30 +26,53 @@ export function OrganizationNotificationDialog({ unitId, isOpen, onOpenChange }:
   const history=historyResult?.scope===historyScope?historyResult.value:null
   const [historyLoading,setHistoryLoading]=useState(true)
   const [revision, setRevision] = useState(0)
-  const [loadError, setLoadError] = useState(false)
+  const [historyError, setHistoryError] = useState(false)
+  const [previewError, setPreviewError] = useState(false)
+  const [composing, setComposing] = useState(false)
+  const id = useId()
   const [sent, setSent] = useState(false)
   const { mutate, pending, error } = useManagedMutation()
-  const valid = Boolean(subject.trim() && body.trim()) && [...subject.trim()].length <= 120 && new TextEncoder().encode(body).length <= 20000
+  const [readDenied, setReadDenied] = useState(false)
+  const denied = readDenied || error === 'forbidden'
+  useEffect(() => {
+    if (!denied) return
+    if (onForbidden) onForbidden()
+    else onOpenChange(false)
+  }, [denied, onForbidden, onOpenChange])
+
+  const subjectCount = [...subject.trim()].length
+  const bodyBytes = new TextEncoder().encode(body).length
+  const subjectOver = !composing && subjectCount > subjectLimit
+  const bodyOver = !composing && bodyBytes > bodyByteLimit
+  const valid = !composing && Boolean(subject.trim() && body.trim()) && !subjectOver && !bodyOver
 
   useEffect(() => {
-    if (!isOpen) return
+    if (!isOpen || denied) return
     const controller = new AbortController()
-    queueMicrotask(() => { if (!controller.signal.aborted) { setLoadError(false); setHistoryLoading(true) } })
+    queueMicrotask(() => { if (!controller.signal.aborted) { setHistoryError(false); setHistoryLoading(true) } })
     void unitNotificationsApi.list(unitId, page, 10, controller.signal)
       .then(value => { if (!controller.signal.aborted) setHistoryResult({scope:historyScope,value}) })
-      .catch(() => { if (!controller.signal.aborted) setLoadError(true) })
+      .catch(reason => {
+        if (controller.signal.aborted) return
+        if (isForbidden(reason)) setReadDenied(true)
+        else setHistoryError(true)
+      })
       .finally(()=>{if(!controller.signal.aborted)setHistoryLoading(false)})
     return () => controller.abort()
-  }, [isOpen, page, revision, unitId, unitNotificationsApi, historyScope])
+  }, [isOpen, denied, page, revision, unitId, unitNotificationsApi, historyScope])
 
   async function previewAudience() {
-    setPreviewing(true); setLoadError(false); setSent(false)
+    setPreviewing(true); setPreviewError(false); setSent(false)
     try { setPreview(await unitNotificationsApi.preview(unitId)) }
-    catch { setPreview(null); setLoadError(true) }
+    catch (reason) {
+      setPreview(null)
+      if (isForbidden(reason)) setReadDenied(true)
+      else setPreviewError(true)
+    }
     finally { setPreviewing(false) }
   }
   async function send() {
-    if (!valid || !preview) return
+    if (denied || !valid || !preview) return
     if (await mutate(JSON.stringify([unitId, subject.trim(), body]), key => unitNotificationsApi.submit(unitId, subject.trim(), body, key))) {
       setSubject(''); setBody(''); setPreview(null); setSent(true); setPage(1); setRevision(value => value + 1)
     }
@@ -58,15 +84,26 @@ export function OrganizationNotificationDialog({ unitId, isOpen, onOpenChange }:
     return t.failed
   }
 
+  if (denied) return null
   return <Dialog isOpen={isOpen} onOpenChange={open => { if (!pending && !previewing) onOpenChange(open) }} title={t.notifications} closeLabel={t.cancel}>
     <div className="organization-dialog-stack">
       <p className="muted-copy">{t.notificationHint}</p>
-      {loadError || error ? <p className="form-error" role="alert">{error === 'forbidden' ? t.forbidden : error === 'conflict' ? t.conflict : t.requestFailed}</p> : null}
+      {previewError || error ? <p className="form-error" role="alert">{error === 'conflict' ? t.conflict : t.requestFailed}</p> : null}
       {sent ? <p className="organization-success" role="status">{t.sent}</p> : null}
-      <fieldset disabled={pending || previewing} className="organization-dialog-stack">
-        <label>{t.subject}<input className="organization-input" value={subject} onChange={event => { setSubject(event.target.value); setPreview(null); setSent(false) }} /></label>
-        <label>{t.body}<textarea className="organization-input" rows={6} value={body} onChange={event => { setBody(event.target.value); setPreview(null); setSent(false) }} /></label>
-        <p className="muted-copy">{t.subjectLimit}</p>
+      <fieldset disabled={pending || previewing} className="organization-dialog-stack"
+        onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}>
+        <label>{t.subject}<input className="organization-input" value={subject}
+          aria-describedby={id + '-subject'} aria-invalid={subjectOver}
+          onChange={event => { setSubject(event.target.value); setPreview(null); setSent(false) }} /></label>
+        <p id={id + '-subject'} className={subjectOver ? 'form-error' : 'muted-copy'}>
+          {subjectCount} / {subjectLimit} {subjectOver && <strong role="alert">{t.overLimit} +{subjectCount - subjectLimit}</strong>}
+        </p>
+        <label>{t.body}<textarea className="organization-input" rows={6} value={body}
+          aria-describedby={id + '-body'} aria-invalid={bodyOver}
+          onChange={event => { setBody(event.target.value); setPreview(null); setSent(false) }} /></label>
+        <p id={id + '-body'} className={bodyOver ? 'form-error' : 'muted-copy'}>
+          {bodyBytes.toLocaleString(locale)} / {bodyByteLimit.toLocaleString(locale)} UTF-8 bytes {bodyOver && <strong role="alert">{t.overLimit} +{bodyBytes - bodyByteLimit}</strong>}
+        </p>
       </fieldset>
       {preview ? <section className="organization-confirmation">
         <p>{t.sendConfirm}</p>
@@ -78,7 +115,8 @@ export function OrganizationNotificationDialog({ unitId, isOpen, onOpenChange }:
       </div>
       <div className="organization-section-heading organization-danger-zone"><h3>{t.history}</h3><Button size="sm" variant="secondary" isDisabled={pending} onPress={() => setRevision(value => value + 1)}>{t.refresh}</Button></div>
       <p className="muted-copy">{t.deliveryHint}</p>
-      {!history && !loadError ? <OrganizationHistorySkeleton label={t.refreshing}/> : null}
+      {historyError ? <p className="form-error" role="alert">{t.requestFailed}</p> : null}
+      {!history && !historyError ? <OrganizationHistorySkeleton label={t.refreshing}/> : null}
       {history&&historyLoading?<LoadingStatus label={t.refreshing}/>:null}
       {history?.items.length === 0 ? <p className="muted-copy">{t.emptyHistory}</p> : null}
       <ul className="organization-history">{history?.items.map(item => <li key={item.id}>

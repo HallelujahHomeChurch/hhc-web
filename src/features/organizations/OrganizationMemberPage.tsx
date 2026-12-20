@@ -39,7 +39,7 @@ function MemberDetail({ unitId, memberId }: { unitId: string; memberId: string }
       operationsApi.getManagedMember(unitId, memberId, controller.signal),
       operationsApi.getManagedUnit(unitId, controller.signal),
     ]).then(([nextMember, nextFolder]) => {
-      if (!controller.signal.aborted) { setMember(nextMember); setFolder(nextFolder); setRefreshRequired(false) }
+      if (!controller.signal.aborted) { setMember(nextMember); setFolder(nextFolder); setEndAffiliation(null); setRefreshRequired(false) }
     }).catch(reason => {
       if (!controller.signal.aborted) {
         setMember(null)
@@ -54,7 +54,7 @@ function MemberDetail({ unitId, memberId }: { unitId: string; memberId: string }
     const completed = await mutate(JSON.stringify(['remove', affiliation.id, affiliation.version, end]), async key => {
       try { await operationsApi.removeManagedAffiliation(unitId, memberId, affiliation.id, affiliation.version, end, key) }
       catch (reason) {
-        if (!end && reason instanceof OperationsApiError && reason.code === 'last_binding_requires_membership_end') {
+        if (!end && reason instanceof OperationsApiError && reason.status === 409 && reason.code === 'last_binding_requires_membership_end') {
           confirmationRequired = true
           setEndAffiliation(affiliation)
         } else throw reason
@@ -70,13 +70,18 @@ function MemberDetail({ unitId, memberId }: { unitId: string; memberId: string }
     : <OrganizationMemberSkeleton label={t.loading}/>
 
   const canReadEmail = member.actions.manageMembers || member.actions.manageEntitlements
-  const currentAffiliation = member.affiliations.find(affiliation => affiliation.orgUnitId === unitId)
-  return <section className="organization-document organization-page">
-    <nav className="organization-breadcrumb" aria-label={t.title}><Link href={organizationHref(locale, "/organizations")}>{t.title}</Link><ChevronRight size={14} aria-hidden="true" /><Link href={organizationHref(locale, '/organizations/' + unitId)}>{folder.unit.name}</Link><ChevronRight size={14} aria-hidden="true" /><span aria-current="page">{member.displayName || (canReadEmail ? member.email : '')}</span></nav>
-    <div className="organization-heading"><div className="page-heading"><h1>{member.displayName || (canReadEmail ? member.email : '')}</h1>{canReadEmail ? <p>{member.email}</p> : null}</div>
-      {member.actions.manageMembers && currentAffiliation ? <div className="organization-actions"><Button variant="secondary" isDisabled={pending || refreshRequired} onPress={() => void remove(currentAffiliation)}>{t.removeAffiliation}</Button></div> : null}
+  const name = member.displayName?.trim() || t.unnamed
+  const currentAffiliation = member.actions.manageMembers
+    ? member.affiliations.find(affiliation => affiliation.orgUnitId === unitId)
+    : undefined
+  const confirming = Boolean(currentAffiliation && endAffiliation && currentAffiliation.id === endAffiliation.id
+    && currentAffiliation.version === endAffiliation.version)
+  return <section className="organization-document organization-page organization-member-page">
+    <nav className="organization-breadcrumb" aria-label={t.title}><Link href={organizationHref(locale, "/organizations")}>{t.title}</Link><ChevronRight size={14} aria-hidden="true" /><Link href={organizationHref(locale, '/organizations/' + unitId)}>{folder.unit.name}</Link><ChevronRight size={14} aria-hidden="true" /><span aria-current="page">{name}</span></nav>
+    <div className="organization-heading"><div className="page-heading"><h1>{name}</h1>{canReadEmail && member.email ? <p>{member.email}</p> : null}</div>
+      {currentAffiliation ? <div className="organization-actions"><Button variant="secondary" isDisabled={pending || refreshRequired} onPress={() => void remove(currentAffiliation)}>{t.removeAffiliation}</Button></div> : null}
     </div>
-    {!endAffiliation ? mutationError : null}
+    {!confirming ? mutationError : null}
     {refreshRequired && !pending ? <><p className="form-error" role="alert">{t.loadFailed}</p><Button onPress={() => setRevision(value => value + 1)}>{t.retry}</Button></> : null}
     <Card className="panel-card organization-entitlement-card"><Card.Header><Card.Title>{t.entitlements}</Card.Title></Card.Header><Card.Content>
       <ul className="organization-list">{managedEntitlementCodes.map((code, index) => {
@@ -90,12 +95,28 @@ function MemberDetail({ unitId, memberId }: { unitId: string; memberId: string }
             try {
               setMember(await operationsApi.getManagedMember(unitId, memberId))
               setRefreshRequired(false)
-            } catch { setLoadError('failed') }
+            } catch (reason) {
+              if (reason instanceof OperationsApiError && reason.status === 403) {
+                setMember(null)
+                setFolder(null)
+                setLoadError('forbidden')
+              } else {
+                setLoadError('failed')
+              }
+            }
           })} /></li>
       })}</ul>
     </Card.Content></Card>
-    <Dialog isOpen={Boolean(endAffiliation)} onOpenChange={open => { if (!open && !pending) setEndAffiliation(null) }} title={t.removeAffiliation} closeLabel={t.cancel}>
-      <div className="organization-dialog-stack">{mutationError}<p>{t.endMembership}</p><div className="organization-actions"><Button variant="secondary" isDisabled={pending} onPress={() => setEndAffiliation(null)}>{t.cancel}</Button><Button isDisabled={pending} onPress={() => { if (endAffiliation) void remove(endAffiliation, true) }}>{t.removeAffiliation}</Button></div></div>
+    <Dialog isOpen={confirming} onOpenChange={open => { if (!open && !pending) setEndAffiliation(null) }} title={t.endTitle} closeLabel={t.cancel}>
+      <div className="organization-dialog-stack">
+        {mutationError}
+        <strong>{name} · {folder.unit.name}</strong>
+        <p>{t.endMembership}</p>
+        <div className="organization-actions">
+          <Button variant="secondary" isDisabled={pending} onPress={() => setEndAffiliation(null)}>{t.cancel}</Button>
+          <Button variant="danger" isDisabled={pending} onPress={() => { if (confirming && endAffiliation) void remove(endAffiliation, true) }}>{t.removeAffiliation}</Button>
+        </div>
+      </div>
     </Dialog>
   </section>
 }

@@ -20,57 +20,39 @@ type WeeklyCardProps = {
   messages: {general: string; children: string; loading: string; downloading: string; downloadReady: string; downloadError: string; error: string; retry: string; readOnline: string; empty: string; downloadPdf: string; pdfFallback: string};
 };
 
-const weeklyCardClassName='grid min-h-[350px] place-items-center rounded-[14px] border border-panel-border bg-panel px-6 py-8 text-center shadow-[inset_0_1px_0_var(--hhc-inset-highlight)] max-[900px]:order-first';
+const weeklyCardClassName='grid min-h-[350px] place-items-center rounded-[14px] border border-panel-border bg-panel px-6 py-8 text-center shadow-[inset_0_1px_0_var(--hhc-inset-highlight)] min-w-0 [overflow-wrap:anywhere] max-[620px]:px-3';
 
-export function WeeklyCard({locale, ctaLabel, messages}: WeeklyCardProps) {
-  const bulletinAccess = useBulletinAccess();
+export function WeeklyCard(props: WeeklyCardProps) {
+  const {status, editions} = useBulletinAccess();
   const auth = useAccountAuth();
-  const authorization = useBulletinAuthorization();
   const accountId = useAccountIdentity();
+  if (auth.status === 'checking' || status === 'loading') {
+    return <aside data-weekly-card className={weeklyCardClassName} aria-label={props.ctaLabel}><HomeWeeklySkeleton label={props.messages.loading}/></aside>;
+  }
+  if (auth.status !== 'authenticated' || !accountId || status !== 'available' || !editions.length) return null;
+  const scope = JSON.stringify([accountId, props.locale, editions]);
+  return <MemberWeeklyCard key={scope} {...props} editions={editions}/>;
+}
+
+function MemberWeeklyCard({locale, ctaLabel, messages, editions}: WeeklyCardProps & {
+  editions: ReturnType<typeof useBulletinAccess>['editions'];
+}) {
+  const authorization = useBulletinAuthorization();
   const api = useMemo(() => createWeeklyBulletinApi(authorization), [authorization]);
-  const editions = bulletinAccess.editions;
-  const canRead = bulletinAccess.status === 'available' && editions.length > 0;
   const series = useMemo(() => (['general', 'children'] as const).filter((value) => editions.some((edition) => edition.series === value)), [editions]);
   const [selectedSeries, setSelectedSeries] = useState<BulletinSeries>('general');
-  const [retryKey, setRetryKey] = useState(0);
-  const requestKey = `${accountId}:${editions.map(({series, locale}) => `${series}/${locale}`).join(',')}:${retryKey}`;
-  const [results, setResults] = useState<Partial<Record<BulletinSeries, {key: string; state: 'ready' | 'error'; weekly: WeeklyIssue | null}>>>({});
   const activeSeries = series.includes(selectedSeries) ? selectedSeries : series[0];
-  const result = activeSeries ? results[activeSeries] : undefined;
-  const state = result?.key === requestKey ? result.state : 'loading';
-  const weekly = result?.key === requestKey ? result.weekly : null;
+  const general = useLatestIssue(api, editions, 'general', locale);
+  const children = useLatestIssue(api, editions, 'children', locale);
+  const {state, weekly, retry} = activeSeries === 'general' ? general : children;
   const issueLabel = formatIssueNumber(locale, weekly?.issueNumber);
   const resolved = weekly && activeSeries ? resolveEdition({uiLocale: locale, series: activeSeries, authorizedEditions: editions, publishedEditions: weekly.versions}) : null;
   const copy = resolved?.version;
   const downloadLabel = messages.downloadPdf;
 
-  useEffect(() => {
-    if (!canRead) return;
-    const controller = new AbortController();
-    for (const bulletinSeries of series) {
-      const locales = editions.filter((edition) => edition.series === bulletinSeries).map((edition) => edition.locale);
-      api.fetchLatest(bulletinSeries, locales, controller.signal)
-        .then((value) => {
-          if (controller.signal.aborted) return;
-          setResults((current) => ({...current, [bulletinSeries]: {key: requestKey, state: 'ready', weekly: value}}));
-        })
-        .catch((error: unknown) => {
-          if (controller.signal.aborted) return;
-          if (!(error instanceof DOMException && error.name === 'AbortError')) {
-            captureHandledError(error, {operation: 'weekly.latest', tags: {locale, series: bulletinSeries}});
-            setResults(current=>current[bulletinSeries]?.key===requestKey&&current[bulletinSeries]?.state==='ready'?current:{...current,[bulletinSeries]:{key:requestKey,state:'error',weekly:null}});
-          }
-        });
-    }
-    return () => controller.abort();
-  }, [api, canRead, editions, locale, requestKey, series]);
-
-  if (auth.status==='checking'||bulletinAccess.status==='loading') return <aside data-weekly-card className={weeklyCardClassName} aria-label={ctaLabel}><HomeWeeklySkeleton label={messages.loading}/></aside>;
-  if (!canRead) return null;
-
   return (
     <aside data-weekly-card className={weeklyCardClassName} aria-labelledby={state==='loading'?undefined:'weekly-title'} aria-label={state==='loading'?ctaLabel:undefined}>
-      {series.length > 1 ? <div role="tablist" aria-label={ctaLabel} className="mb-5 inline-flex rounded-full border border-panel-border bg-paper p-1">
+      {series.length > 1 ? <div role="tablist" aria-label={ctaLabel} className="mb-5 inline-flex flex-wrap justify-center rounded-3xl border border-panel-border bg-paper p-1">
         {series.map((value, index) => <button key={value} id={`weekly-tab-${value}`} role="tab" aria-controls="weekly-series-panel" aria-selected={activeSeries === value} tabIndex={activeSeries === value ? 0 : -1} className={`min-h-10 rounded-full px-4 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${activeSeries === value ? 'bg-primary text-primary-foreground' : 'text-muted hover:text-ink'}`} type="button" onClick={() => setSelectedSeries(value)} onKeyDown={(event) => {
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
           event.preventDefault();
@@ -110,7 +92,7 @@ export function WeeklyCard({locale, ctaLabel, messages}: WeeklyCardProps) {
         <div>
           <BulletinMark />
           <h3 id="weekly-title" className="mb-5 text-[18px] font-semibold text-ink">{messages.error}</h3>
-          <button className="inline-flex min-h-11 items-center justify-center rounded-full border border-[var(--hhc-control-border)] bg-paper px-5 font-semibold text-[var(--hhc-control)] transition hover:border-primary hover:bg-primary hover:text-primary-foreground" type="button" onClick={() => setRetryKey((value) => value + 1)}>
+          <button className="inline-flex min-h-11 items-center justify-center rounded-full border border-[var(--hhc-control-border)] bg-paper px-5 font-semibold text-[var(--hhc-control)] transition hover:border-primary hover:bg-primary hover:text-primary-foreground" type="button" onClick={retry}>
             {messages.retry}
           </button>
         </div>
@@ -120,6 +102,37 @@ export function WeeklyCard({locale, ctaLabel, messages}: WeeklyCardProps) {
       </div>
     </aside>
   );
+}
+
+function useLatestIssue(
+  api: ReturnType<typeof createWeeklyBulletinApi>,
+  editions: ReturnType<typeof useBulletinAccess>['editions'],
+  series: BulletinSeries,
+  locale: Locale
+) {
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{state: 'ready' | 'error'; weekly: WeeklyIssue | null}>();
+  useEffect(() => {
+    const locales = editions.filter(edition => edition.series === series).map(edition => edition.locale);
+    if (!locales.length) return;
+    const controller = new AbortController();
+    api.fetchLatest(series, locales, controller.signal)
+      .then(weekly => {
+        if (!controller.signal.aborted) setResult({state: 'ready', weekly});
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        captureHandledError(error, {operation: 'weekly.latest', tags: {locale, series}});
+        setResult({state: 'error', weekly: null});
+      });
+    return () => controller.abort();
+  }, [api, editions, series, locale, attempt]);
+
+  function retry() {
+    setResult(undefined);
+    setAttempt(value => value + 1);
+  }
+  return {state: result?.state ?? 'loading', weekly: result?.weekly ?? null, retry};
 }
 
 function BulletinMark() {

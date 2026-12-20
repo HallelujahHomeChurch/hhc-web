@@ -10,7 +10,7 @@ import * as excerpts from '@/features/weekly-reader/excerpts';
 import {readerFixture} from '@/features/weekly-reader/test-fixture';
 import {getMessages} from '@/i18n/messages';
 import {WeeklyReader} from './WeeklyReader';
-import {saveReaderReturn} from '@/features/weekly-reader/return-state';
+import {readReaderReturn, saveReaderReturn} from '@/features/weekly-reader/return-state';
 import {applyLocalMutation} from '@/features/weekly-reader/private-state';
 import {writeTabs, readTabs} from '@/features/weekly-reader/workspace';
 
@@ -1035,14 +1035,14 @@ describe('protected weekly reader', () => {
     const {container} = render(<WeeklyReader {...props}/>);
     await screen.findByText('Private weekly');
     await waitFor(() => expect(screen.getByRole('button', {name: 'My notes'})).not.toBeDisabled());
-    act(() => resize(1300));
+    act(() => resize(1068));
     selectText(container.querySelector('[data-sentence-id="s0"]')!);
     fireEvent.click(screen.getByRole('button', {name: 'Note'}));
     fireEvent.change(screen.getByRole('textbox', {name: props.messages.noteText}), {target: {value: 'Do not lose this draft'}});
-    act(() => resize(800));
+    act(() => resize(1067));
     expect(await screen.findByRole('textbox', {name: props.messages.noteText})).toHaveValue('Do not lose this draft');
     await waitFor(() => expect(screen.getByRole('textbox', {name: props.messages.noteText})).toHaveFocus());
-    act(() => resize(1300));
+    act(() => resize(1068));
     expect(await screen.findByRole('textbox', {name: props.messages.noteText})).toHaveValue('Do not lose this draft');
     await waitFor(() => expect(screen.getByRole('textbox', {name: props.messages.noteText})).toHaveFocus());
     vi.unstubAllGlobals();
@@ -1627,17 +1627,32 @@ it.each([false,true])('separates reading mode from the device shell (mobile=%s)'
   shell.dispatchEvent(event); expect(event.defaultPrevented).toBe(false);
 });
 
-it('keeps a dirty note and mode when closing is cancelled', async()=>{
-    sessionStorage.setItem(`weekly-reader-position:account-a:${readerFixture().document.documentId}:1:mode`, 'paper');
+it('keeps a dirty note on cancel and clears its return draft after confirmed mode navigation', async()=>{
+  const binding = {accountId: 'account-a', documentId: readerFixture().document.documentId};
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private callback: (entries: {contentRect: {width: number; height: number}}[]) => void) {}
+    observe(element: HTMLElement) {
+      if (element.className === 'reader-document') this.callback([{contentRect: {width: 1068, height: 800}}]);
+    }
+    disconnect() {}
+  });
+  sessionStorage.setItem(`weekly-reader-position:account-a:${readerFixture().document.documentId}:1:mode`, 'paper');
   const {container}=render(<WeeklyReader {...props}/>);
   await waitFor(()=>expect(screen.getByRole('button',{name:props.messages.myNotes})).toBeEnabled());
   selectText(container.querySelector('[data-sentence-id="s0"]')!);
   fireEvent.click(screen.getByRole('button',{name:props.messages.addNote}));
   fireEvent.change(screen.getByRole('textbox',{name:props.messages.noteText}),{target:{value:'draft'}});
-  fireEvent.click(screen.getByRole('button',{name:props.messages.noteCancel}));
+  expect(readReaderReturn(binding)?.draft?.text).toBe('draft');
+  fireEvent.click(screen.getByRole('button',{name:props.messages.typography}));
   fireEvent.click(await screen.findByRole('button',{name:props.messages.noteContinueEditing}));
   expect(screen.getByRole('textbox',{name:props.messages.noteText})).toHaveValue('draft');
   expect(container.querySelector('.reader-document')).toHaveAttribute('data-reading-mode','paper');
+  fireEvent.click(screen.getByRole('button',{name:props.messages.typography}));
+  fireEvent.click(await screen.findByRole('button',{name:props.messages.noteDiscard}));
+  fireEvent.click(await screen.findByRole('button',{name:props.messages.easyMode}));
+  await waitFor(() => expect(container.querySelector('.reader-document')).toHaveAttribute('data-reading-mode','easy'));
+  expect(screen.queryByRole('textbox',{name:props.messages.noteText})).toBeNull();
+  expect(readReaderReturn(binding)?.draft).toBeUndefined();
 });
 
 it('exposes mobile paper sentence keyboard semantics without toggling twice', async()=>{
@@ -1794,6 +1809,21 @@ it.each([false, true])('keeps contents for navigation and exposes separate setti
   const settings = screen.getByRole('dialog', {name: props.messages.typography});
   expect(within(settings).getByRole('group', {name: props.messages.readingMode})).toBeInTheDocument();
   expect(within(settings).queryByRole('button', {name: 'Page 1'})).not.toBeInTheDocument();
+});
+
+it('leaves Escape to the IME even if only the composition event or key code is present', async () => {
+  render(<WeeklyReader {...props}/>);
+  fireEvent.click(await screen.findByRole('button', {name: props.messages.search}));
+  const input = screen.getByRole('searchbox');
+  fireEvent.change(input, {target: {value: '內容'}});
+  fireEvent.compositionStart(input);
+  fireEvent.keyDown(input, {key: 'Escape'});
+  expect(screen.getByRole('searchbox')).toHaveValue('內容');
+  fireEvent.compositionEnd(input);
+  fireEvent.keyDown(input, {key: 'Escape', keyCode: 229});
+  expect(screen.getByRole('searchbox')).toHaveFocus();
+  fireEvent.keyDown(input, {key: 'Escape'});
+  expect(screen.queryByRole('searchbox')).toBeNull();
 });
 
 it('focuses search during its opening gesture and keeps clear within the input', async () => {

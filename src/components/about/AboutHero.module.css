@@ -1,7 +1,27 @@
-@media(max-width:767px) {
-  .compactMobile {min-height:0;}
-  .compactMobile > div:last-child {min-height:0;padding-block:24px;}
-  .compactMobile > div:last-child > div {padding-top:0;}
-  .compactMobile h1 {white-space:normal;font-size:28px;line-height:1.2;letter-spacing:.02em;}
-  .compactMobile p {margin-top:8px;font-size:16px;line-height:1.5;letter-spacing:0;}
+.compact,
+.compact > div:last-child {
+  min-height: 0;
+}
+
+.compact > div:last-child {
+  padding-block: clamp(16px, 5vw, 64px);
+}
+
+.compact > div:last-child > div {
+  padding-top: 0;
+  overflow-wrap: anywhere;
+}
+
+.compact h1 {
+  white-space: normal;
+  font-size: clamp(2rem, 4.8vw, 4rem);
+  line-height: 1.18;
+  letter-spacing: .02em;
+}
+
+.compact p {
+  margin-top: 4px;
+  font-size: clamp(1rem, 2vw, 1.625rem);
+  line-height: 1.45;
+  text-wrap: pretty;
 }

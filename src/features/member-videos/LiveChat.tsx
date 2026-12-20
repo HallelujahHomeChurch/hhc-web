@@ -115,6 +115,7 @@ export function LiveChat({
         if (signal.aborted) return;
         if ([401, 403, 404, 410, 428].includes(res.status)) {
           setAvailable(false);
+          setRetrying(false);
           // Staff can reopen this room while a viewer remains on the watch page.
           if (res.status === 404) {
             probeDone.current = false;
@@ -226,7 +227,9 @@ export function LiveChat({
     following.current=false;
     list.current.scrollTop=saved.scroll;
   },[room,session,messages]);
-  if (!available || terminal) return null;
+  if (!available || terminal) {
+    return retrying && !terminal ? <p role="status" className="px-3 text-sm text-muted">{t.title} · {t.reconnect}</p> : null;
+  }
 
   const latestMessage = messages.at(-1);
   const viewerCountLabel =

@@ -1,5 +1,6 @@
 import {render, screen} from '@testing-library/react';
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
+import {NewsPoster} from './NewsPoster';
 import {NewsDetailArticle} from './NewsDetailArticle';
 
 const news = {
@@ -22,6 +23,16 @@ const news = {
 };
 
 describe('NewsDetailArticle', () => {
+  it('reclaims the poster column when an image failed before hydration', () => {
+    const complete = vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true);
+    try {
+      render(<NewsPoster src="/broken.jpg" alt="Poster" lang="en"/>);
+      expect(screen.queryByRole('img')).toBeNull();
+    } finally {
+      complete.mockRestore();
+    }
+  });
+
   it('keeps the image and all content in the selected side layout', () => {
     render(<NewsDetailArticle
       news={news}

@@ -87,3 +87,20 @@ it('keeps password mode off by default and clears drafts on capability change', 
   expect(screen.queryByRole('switch')).not.toBeInTheDocument();
   expect(screen.getByRole('textbox')).toHaveValue('');
 });
+
+it('clears both private fields when the tab is hidden', () => {
+  const {type, text, button, seal} = setup();
+  type('synthetic private fixture');
+  fireEvent.click(screen.getByRole('switch'));
+  fireEvent.change(screen.getByLabelText('解密密碼'), {target:{value:'synthetic passphrase'}});
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  try {
+    fireEvent(document, new Event('visibilitychange'));
+    expect(text).toHaveValue('');
+    expect(screen.queryByLabelText('解密密碼')).toBeNull();
+    expect(button).toBeDisabled();
+    expect(seal).not.toHaveBeenCalled();
+  } finally {
+    hidden.mockRestore();
+  }
+});

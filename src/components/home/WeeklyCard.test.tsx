@@ -141,3 +141,40 @@ it('ignores a rejected request from the previous account after the new account i
  expect(screen.getByText('週報')).toBeInTheDocument();
  expect(view.container.querySelector('[data-loading-layout="weekly-home"]')).toBeNull();
 });
+
+it('drops the earlier issue when returning to an account before the other account responds', async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(discoveryResponse([bulletin]))
+    .mockImplementationOnce(() => new Promise<Response>(() => {}))
+    .mockResolvedValueOnce(Response.json({error: {code: 'forbidden'}}, {status: 403}));
+  vi.stubGlobal('fetch', request);
+  const card = () => <WeeklyCard locale="en" ctaLabel="Download" messages={messagesFor("en")} />;
+  const view = render(card());
+  await screen.findByText('週報');
+  auth.id = 'other';
+  view.rerender(card());
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  auth.id = 'member';
+  view.rerender(card());
+  expect(screen.queryByText('週報')).toBeNull();
+  expect(await screen.findByRole('button', {name: 'Retry'})).toBeVisible();
+  expect(screen.queryByText('週報')).toBeNull();
+});
+
+it('keeps the loaded edition usable while retrying its sibling', async () => {
+  access.editions = [{series:'general', locale:'zh-Hant'}, {series:'children',locale:'zh-Hant'}];
+  const general = vi.fn(() => discoveryResponse([bulletin]));
+  let first = true;
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => {
+    if (!(input as Request).url.includes('series=children')) return general();
+    if (!first) return new Promise<Response>(() => {});
+    first = false;
+    return Response.json({}, {status:403});
+  }));
+  render(<WeeklyCard locale="en" ctaLabel="Download" messages={messagesFor("en")} />);
+  await screen.findByText('週報');
+  await userEvent.click(screen.getByRole('tab', {name:"Children's"}));
+  await userEvent.click(await screen.findByRole('button', {name:'Retry'}));
+  await userEvent.click(screen.getByRole('tab', {name:'General'}));
+  expect(screen.getByText('週報')).toBeVisible();
+  expect(general).toHaveBeenCalledOnce();
+});

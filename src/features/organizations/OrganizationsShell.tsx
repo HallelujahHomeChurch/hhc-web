@@ -33,7 +33,7 @@ export function OrganizationsShell({locale, layout, messages, heroTitle, heroSub
     <SiteHeader layout={layout} locale={locale} pathname={pathname} />
     <OrganizationsGate locale={locale} messages={messages} loadingFallback={pathname===root?<OrganizationRootsSkeleton label={messages.organizations.loading}/>:pathname.includes('/members/')?<OrganizationMemberSkeleton label={messages.organizations.loading}/>:<OrganizationDirectorySkeleton label={messages.organizations.loading}/>}>
       <main className="organizations">
-        {pathname === root ? <AboutHero locale={locale} imageUrl={layout.bannerImageUrl} title={heroTitle} subtitle={heroSubtitle} /> : null}
+        {pathname === root ? <AboutHero compact locale={locale} imageUrl={layout.bannerImageUrl} title={heroTitle} subtitle={heroSubtitle} /> : null}
         <div className="organizations-main">{children}</div>
       </main>
     </OrganizationsGate>

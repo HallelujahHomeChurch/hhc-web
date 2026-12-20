@@ -1,0 +1,19 @@
+/* Keep one reading order. When the poster is missing, the copy uses all available space. */
+@media (width >= 760px) {
+  :is(.left, .right):has(> img) {
+    display: grid;
+    grid-template-columns: minmax(280px, .9fr) minmax(0, 1.1fr);
+    align-items: start;
+    gap: clamp(28px, 5vw, 64px);
+  }
+
+  .left > img { grid-area: 1 / 1; }
+  .right:has(> img) { grid-template-columns: minmax(0, 1.1fr) minmax(280px, .9fr); }
+}
+
+@media (width < 760px) {
+  .left, .right { display: grid; grid-template-columns: minmax(0, 1fr); }
+  :is(.left, .right) > [data-news-copy] { display: contents; }
+  :is(.left, .right) > [data-news-copy] > header { order: -2; }
+  :is(.left, .right) > img { order: -1; }
+}

@@ -3,7 +3,7 @@ import {OrganizationDirectorySkeleton, OrganizationRowsSkeleton} from './Organiz
 
 import { Button, DataTableFrame, Dialog,  Switch } from '@hallelujahhomechurch/ui'
 import { ChevronRight, FolderPlus, Pencil, Send, UserRoundPlus } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { organizationHref } from './routes'
@@ -12,7 +12,7 @@ import { useOrganizationApi } from './context'
 import { useOrganizationMessages } from './context'
 import type { EntitlementCode, ManagedJoinCandidate, ManagedMemberPage, ManagedResponsibility, ManagedResponsibilityCandidate, ManagedUnitFolder } from './api'
 import { OrganizationNotificationDialog } from './OrganizationNotificationDialog'
-import { managedEntitlementCodes, managedEntitlementLabels, useManagedMutation } from './organization-state'
+import { isForbidden, managedEntitlementCodes, managedEntitlementLabels, useManagedMutation } from './organization-state'
 
 export type OrganizationSearchStatus = { unitId: string; available: boolean }
 
@@ -53,6 +53,19 @@ function UnitFolder({ unitId, query, onSearchAvailabilityChange }: {
   const [responsibilityError, setResponsibilityError] = useState(false)
   const { mutate, pending, error } = useManagedMutation()
   const refresh = () => setRevision(value => value + 1)
+  const [dialogDenied, setDialogDenied] = useState(false)
+  const closeDeniedDialog = useCallback(() => {
+    setDialog(null)
+    setDialogDenied(true)
+    setCandidateQuery('')
+    setCandidateLookup(null)
+    setCandidates([])
+    setAdmissionCodes([])
+    setResponsibilityQuery('')
+    setResponsibilityCandidates([])
+    setResponsibilities([])
+    setSelfMemberId(null)
+  }, [])
 
   const requestedMemberScope = `${unitId}:${search}:${page}`
   const visibleMembers = memberScope === requestedMemberScope ? members : null
@@ -68,12 +81,15 @@ function UnitFolder({ unitId, query, onSearchAvailabilityChange }: {
     void (async () => {
       try {
         const nextFolder = await operationsApi.getManagedUnit(unitId, controller.signal)
+        if (controller.signal.aborted) return
+        // Apply revoked actions before the slower roster response arrives.
+        setFolder(current => current ? nextFolder : null)
         const nextMembers = nextFolder.unit.status === 'archived' ? { items: [], page: 1 } : await operationsApi.listManagedMembers(unitId, search, page, controller.signal, false)
         if (!controller.signal.aborted) { setFolder(nextFolder); setMembers(nextMembers); setMemberScope(requestedMemberScope) }
       } catch (reason) {
         if (!controller.signal.aborted) {
           setFolder(null); setMembers(null)
-          setLoadError(reason instanceof Error && 'status' in reason && reason.status === 403 ? 'forbidden' : 'failed')
+          setLoadError(isForbidden(reason) ? 'forbidden' : 'failed')
         }
       } finally { if (!controller.signal.aborted) setLoading(false) }
     })()
@@ -90,10 +106,14 @@ function UnitFolder({ unitId, query, onSearchAvailabilityChange }: {
     if (dialog !== 'add' || !folder?.actions.manageMembers || !candidateLookup) return () => controller.abort()
     void operationsApi.searchManagedCandidates(unitId, candidateLookup.email, controller.signal)
       .then(value => { if (!controller.signal.aborted) setCandidates(value) })
-      .catch(() => { if (!controller.signal.aborted) setCandidateError(true) })
+      .catch(reason => {
+        if (controller.signal.aborted) return
+        if (isForbidden(reason)) closeDeniedDialog()
+        else setCandidateError(true)
+      })
       .finally(() => { if (!controller.signal.aborted) setCandidateLoading(false) })
     return () => controller.abort()
-  }, [candidateLookup, dialog, folder?.actions.manageMembers, operationsApi, unitId])
+  }, [candidateLookup, closeDeniedDialog, dialog, folder?.actions.manageMembers, operationsApi, unitId])
 
   useEffect(() => {
     if (dialog !== 'settings' || !folder?.actions.manageResponsibilities) return
@@ -107,9 +127,13 @@ function UnitFolder({ unitId, query, onSearchAvailabilityChange }: {
         if (!access.memberId) throw new Error('Missing current member identity')
         if (!controller.signal.aborted) { setResponsibilities(value); setSelfMemberId(access.memberId) }
       })
-      .catch(() => { if (!controller.signal.aborted) setResponsibilityError(true) })
+      .catch(reason => {
+        if (controller.signal.aborted) return
+        if (isForbidden(reason)) closeDeniedDialog()
+        else setResponsibilityError(true)
+      })
     return () => controller.abort()
-  }, [dialog, folder?.actions.manageResponsibilities, operationsApi, revision, unitId])
+  }, [closeDeniedDialog, dialog, folder?.actions.manageResponsibilities, operationsApi, revision, unitId])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -119,27 +143,43 @@ function UnitFolder({ unitId, query, onSearchAvailabilityChange }: {
     const timer = window.setTimeout(() => {
       void operationsApi.listResponsibilityCandidates(unitId, responsibilityQuery.trim(), controller.signal)
         .then(value => { if (!controller.signal.aborted) setResponsibilityCandidates(value) })
-        .catch(() => { if (!controller.signal.aborted) setResponsibilityError(true) })
+        .catch(reason => {
+          if (controller.signal.aborted) return
+          if (isForbidden(reason)) closeDeniedDialog()
+          else setResponsibilityError(true)
+        })
     }, 250)
     return () => { controller.abort(); window.clearTimeout(timer) }
-  }, [dialog, folder?.actions.manageResponsibilities, operationsApi, responsibilityQuery, unitId])
+  }, [closeDeniedDialog, dialog, folder?.actions.manageResponsibilities, operationsApi, responsibilityQuery, unitId])
 
   async function run(signature: unknown, execute: (key: string) => Promise<unknown>, done?: () => void) {
-    if (await mutate(JSON.stringify(signature), execute)) { done?.(); refresh() }
+    if (await mutate(JSON.stringify(signature), async key => {
+      try { return await execute(key) }
+      catch (reason) {
+        if (isForbidden(reason)) closeDeniedDialog()
+        throw reason
+      }
+    })) { done?.(); refresh() }
   }
   const dialogAllowed = dialog === 'add' ? folder?.actions.manageMembers
     : dialog === 'child' ? folder?.actions.createChild
     : dialog === 'settings' ? folder?.actions.editUnit
     : dialog === 'notification' ? folder?.actions.sendNotifications
     : true
-  if (dialog && !dialogAllowed) setDialog(null)
+  if (dialog && !dialogAllowed) {
+    if (folder) closeDeniedDialog()
+    else setDialog(null)
+  } else if (dialog && dialogDenied) setDialogDenied(false)
 
-  const errorText = error === 'forbidden' ? t.forbidden : error === 'conflict' ? t.conflict : t.requestFailed
-  const mutationError = error ? <p className="form-error" role="alert">{errorText}</p> : null
+  const errorText = error === 'conflict' ? t.conflict : t.requestFailed
+  const mutationError = error && error !== 'forbidden' ? <p className="form-error" role="alert">{errorText}</p> : null
   if (!folder && loading) return <OrganizationDirectorySkeleton label={t.loading}/>
   if (!folder) return <section className="organization-document"><p className="form-error" role="alert">{loadError === 'forbidden' ? t.forbidden : t.loadFailed}</p><Button onPress={refresh}>{t.retry}</Button></section>
   const canManageMembers = folder.actions.manageMembers || folder.actions.manageEntitlements
   const canReadEmail = Boolean(canManageMembers)
+  const selectedCodes = folder.actions.manageEntitlements
+    ? admissionCodes.filter(code => folder.unit.effectiveGrantableEntitlementCodes?.includes(code)).sort()
+    : []
   const unitRows = folder.children.filter(child => !search || child.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
   const memberRows = visibleMembers?.items ?? []
   const childKinds = folder.unit.kind === 'church' ? ['family', 'fellowship'] as const : folder.unit.kind === 'family' ? ['small_group'] as const : []
@@ -164,25 +204,35 @@ function UnitFolder({ unitId, query, onSearchAvailabilityChange }: {
         {folder.actions.sendNotifications ? <Button aria-label={site.notifications} isDisabled={loading} onPress={() => setDialog('notification')}><Send size={17} aria-hidden="true" /><span className="organization-action-label">{site.notifications}</span></Button> : null}
       </div>
     </header>
-    {!dialog ? mutationError : null}
+    {dialogDenied ? <p className="form-error" role="alert">{t.forbidden}</p> : null}
+    {!dialog && !dialogDenied ? mutationError : null}
     <div className="organization-directory">
         <DataTableFrame footer={<div className="organization-section-heading organization-pagination">
           <span className="muted-copy" role="status">{loading ? t.refreshing : t.members + ' · ' + page}</span>
           <div className="organization-actions"><Button size="sm" isDisabled={page === 1 || loading || pending} variant="ghost" onPress={() => setPage(value => value - 1)}>{t.previous}</Button><Button size="sm" isDisabled={!visibleMembers?.nextPage || loading || pending} variant="ghost" onPress={() => setPage(value => value + 1)}>{t.next}</Button></div>
         </div>}>
-          <table className={`organization-table${isReadOnlyRoster ? ' organization-table--readonly' : ''}`} aria-label={t.directory} aria-busy={loading}>
-            <thead><tr><th>{t.name}</th>{canReadEmail ? <th>{t.email}</th> : null}<th className="organization-type-cell">{t.type}</th>{childKinds.length ? <th className="organization-unit-kind-cell">{t.unitKind}</th> : null}{canManageMembers ? <th className="organization-row-action"><span className="sr-only">{t.settings}</span></th> : null}</tr></thead>
-            <tbody>
+          <table role="table" className={`organization-table${canManageMembers ? ' organization-table--managed' : ''}${isReadOnlyRoster ? ' organization-table--readonly' : ''}`} aria-label={t.directory} aria-busy={loading}>
+            <thead role="rowgroup"><tr role="row"><th scope="col">{t.name}</th>{canReadEmail ? <th scope="col" className="organization-email">{t.email}</th> : null}<th scope="col" className="organization-type-cell">{t.type}</th>{childKinds.length ? <th scope="col" className="organization-unit-kind-cell">{t.unitKind}</th> : null}{canManageMembers ? <th scope="col" className="organization-row-action"><span className="sr-only">{t.manage}</span></th> : null}</tr></thead>
+            <tbody role="rowgroup">
               {loading&&!visibleMembers?<OrganizationRowsSkeleton columns={columnCount}/>:null}
-              {unitRows.map(child => <tr className="organization-folder-row" key={child.id}>
+              {unitRows.map(child => <tr role="row" className="organization-folder-row" key={child.id}>
                 <td><Link className="organization-row-link" href={organizationHref(locale, '/organizations/' + child.id)}><span>{child.name}</span></Link></td>
                 {canReadEmail ? <td className="organization-email">{child.email || '—'}</td> : null}<td className="organization-type-cell">{t.unitButton}</td>{childKinds.length ? <td className="organization-unit-kind-cell">{t[child.kind]}</td> : null}
                 {canManageMembers ? <td className="organization-row-action"><Link className="organization-icon-action" aria-label={t.view + ' ' + child.name} href={organizationHref(locale, '/organizations/' + child.id)}><Pencil size={16} aria-hidden="true" /></Link></td> : null}
               </tr>)}
-              {memberRows.map(member => <tr key={member.memberId}>
-                <td>{canManageMembers ? <Link className="organization-row-link" href={organizationHref(locale, '/organizations/' + unitId + '/members/' + member.memberId)}><span>{member.displayName || (canReadEmail ? member.email : '')}</span></Link> : <span>{member.displayName || (canReadEmail ? member.email : '')}</span>}</td>{canReadEmail ? <td className="organization-email">{member.email}</td> : null}<td className="organization-type-cell">{member.isResponsible === true ? t.responsibility : t.memberButton}</td>{childKinds.length ? <td className="organization-unit-kind-cell" /> : null}
-                {canManageMembers ? <td className="organization-row-action"><Link className="organization-icon-action" aria-label={t.entitlements + ' ' + (member.displayName || (canReadEmail ? member.email : ''))} href={organizationHref(locale, '/organizations/' + unitId + '/members/' + member.memberId)}><Pencil size={16} aria-hidden="true" /></Link></td> : null}
-              </tr>)}
+              {memberRows.map(member => {
+                const name = member.displayName?.trim() || t.unnamed
+                const href = organizationHref(locale, '/organizations/' + unitId + '/members/' + member.memberId)
+                return <tr role="row" key={member.memberId}>
+                  <td>{canManageMembers ? <Link className="organization-row-link" href={href}><span>{name}</span></Link> : <span>{name}</span>}</td>
+                  {canReadEmail ? <td className="organization-email">{member.email}</td> : null}
+                  <td className="organization-type-cell">{member.isResponsible === true ? t.responsibility : t.memberButton}</td>
+                  {childKinds.length ? <td className="organization-unit-kind-cell" /> : null}
+                  {canManageMembers ? <td className="organization-row-action">
+                    <Link className="organization-icon-action" title={t.manage} aria-label={t.entitlements + ' ' + name} href={href}><Pencil size={16} aria-hidden="true" /></Link>
+                  </td> : null}
+                </tr>
+              })}
               {!loading && !memberRows.length && !unitRows.length ? <tr><td colSpan={columnCount} className="organization-empty">{search ? t.noResults : t.noMembers}</td></tr> : null}
             </tbody>
           </table>
@@ -204,7 +254,7 @@ function UnitFolder({ unitId, query, onSearchAvailabilityChange }: {
             isSelected={admissionCodes.includes(code)} isDisabled={pending}
             onChange={selected => setAdmissionCodes(current => selected ? [...current, code] : current.filter(value => value !== code))} />)}
         </fieldset> : null}
-        <ul className="organization-list">{candidates.map(candidate => <li key={candidate.account.accountUserId}><span>{candidate.account.displayName || candidate.account.email}<small>{candidate.account.email}</small></span><Button isDisabled={pending || candidate.state !== 'available'} size="sm" onPress={() => void run(['admit', unitId, candidate.account.accountUserId, [...admissionCodes].sort()], key => operationsApi.admitManagedMember(unitId, candidate.account.accountUserId, key, [...admissionCodes].sort()), () => { setCandidateQuery(''); setDialog(null) })}>{candidate.state === 'available' ? t.addMember : t.alreadyJoined}</Button></li>)}</ul>
+        <ul className="organization-list">{candidates.map(candidate => <li key={candidate.account.accountUserId}><span>{candidate.account.displayName || candidate.account.email}<small>{candidate.account.email}</small></span><Button isDisabled={pending || candidate.state !== 'available'} size="sm" onPress={() => void run(['admit', unitId, candidate.account.accountUserId, selectedCodes], key => operationsApi.admitManagedMember(unitId, candidate.account.accountUserId, key, selectedCodes), () => { setCandidateQuery(''); setDialog(null) })}>{candidate.state === 'available' ? t.addMember : t.alreadyJoined}</Button></li>)}</ul>
       </div>
     </Dialog> : null}
     {folder.actions.createChild ? <Dialog isOpen={dialog === 'child'} onOpenChange={close} title={t.createChild} closeLabel={t.cancel}>
@@ -229,7 +279,7 @@ function UnitFolder({ unitId, query, onSearchAvailabilityChange }: {
         </section> : null}
       </div>
     </Dialog> : null}
-    {dialog === 'notification' && folder.actions.sendNotifications ? <OrganizationNotificationDialog isOpen unitId={unitId} onOpenChange={open => { if (!open) setDialog(null) }} /> : null}
+    {dialog === 'notification' && folder.actions.sendNotifications ? <OrganizationNotificationDialog isOpen unitId={unitId} onForbidden={closeDeniedDialog} onOpenChange={open => { if (!open) setDialog(null) }} /> : null}
   </section>
 }
 
