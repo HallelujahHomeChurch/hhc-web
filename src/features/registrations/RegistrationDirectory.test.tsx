@@ -2521,6 +2521,12 @@ it('requires a valid emergency contact before each participant’s first attenda
   fireEvent.change(name, {target: {value: '合成'}});
   fireEvent.click(screen.getByRole('button', {name: /請先填寫.*緊急聯絡人/}));
   expect(phone).toHaveFocus();
+  for (const value of ['+60', '+886', '+123456', '+1234567890123456']) {
+    fireEvent.change(phone, {target: {value}});
+    expect(phone).toBeInvalid();
+  }
+  fireEvent.change(phone, {target: {value: '+1234567'}});
+  expect(phone).toBeValid();
   fireEvent.change(phone, {target: {value: '+60 1234 5678'}});
   expect(screen.getByRole('button', {name: /請先填寫.*是否首次/})).toBeVisible();
 });

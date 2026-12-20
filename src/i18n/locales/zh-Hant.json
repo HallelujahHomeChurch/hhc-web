@@ -6,7 +6,7 @@
     "missingAnswer": "尚未填寫",
     "needsHint": "例如飲食或行動協助需求",
     "passportPrefilled": "已帶入會員護照，修改後會在報名時同步更新。",
-    "emergency": {"title": "緊急聯絡人", "name": "聯絡人姓名", "phone": "聯絡人電話", "notice": "兩欄皆必填，僅供本次年會緊急聯絡，不會同步至會員資料。", "hint": "台灣電話請含區碼，海外電話請加國碼（如 +60）。", "waiting": "待補資料", "save": "儲存"},
+    "emergency": {"title": "緊急聯絡人", "name": "聯絡人姓名", "phone": "聯絡人電話", "notice": "兩欄皆必填，僅供本次年會緊急聯絡，不會同步至會員資料。", "hint": "台灣電話請含區碼，海外電話請含國碼及完整號碼（共 7–15 位數）。", "waiting": "待補資料", "save": "儲存"},
     "personComplete": "已完成",
     "completeFirst": "請先填寫",
     "party": {

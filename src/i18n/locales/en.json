@@ -6,7 +6,7 @@
     "missingAnswer": "Not answered",
     "needsHint": "For example, dietary needs or mobility assistance",
     "passportPrefilled": "Passport details are from your profile. Changes will also update your profile when you register.",
-    "emergency": {"title": "Emergency contact", "name": "Contact name", "phone": "Contact phone", "notice": "Both fields are required for emergencies at this event only. Your profile will stay unchanged.", "hint": "Include the area code in Taiwan or the country code abroad (e.g. +60).", "waiting": " with missing details", "save": "Save"},
+    "emergency": {"title": "Emergency contact", "name": "Contact name", "phone": "Contact phone", "notice": "Both fields are required for emergencies at this event only. Your profile will stay unchanged.", "hint": "Include the area code in Taiwan. For international numbers, enter + and 7–15 digits including the country code.", "waiting": " with missing details", "save": "Save"},
     "personComplete": "Complete",
     "completeFirst": "Please complete",
     "party": {

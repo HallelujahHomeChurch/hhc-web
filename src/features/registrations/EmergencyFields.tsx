@@ -9,7 +9,7 @@ function validName(name: string) {
 
 function emergencyPhone(phone: string) {
   const normalized = asProfileMobile(phone).replace(/^0([2-8]\d{7,8})$/, '+886$1');
-  if (/^\+[1-9]\d{1,14}$/.test(normalized)) return normalized;
+  if (/^\+[1-9]\d{6,14}$/.test(normalized)) return normalized;
 }
 
 export function emergencyValue(contact?: EmergencyContact) {
