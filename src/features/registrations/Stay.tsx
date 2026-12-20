@@ -368,7 +368,8 @@ export function StayRecord({
         if (!signal.aborted) {
           setCurrent(result);
           onStatus(result);
-          setStatus((text) => text === labels.failed ? '' : text);
+          const issued = !!result.code || ('inviteUnavailable' in result && result.inviteUnavailable === true);
+          setStatus((text) => text === labels.failed || (text === t.revoked && issued) ? '' : text);
         }
       })
       .catch(() => {
@@ -379,7 +380,7 @@ export function StayRecord({
         }
       });
     return () => controller.abort();
-  }, [api, eventId, entryId, receipt, attempt, labels.failed, onStatus]);
+  }, [api, eventId, entryId, receipt, attempt, labels.failed, t.revoked, onStatus]);
   const unchanged =
     selection.choice === current?.choice &&
     (selection.choice === 'office' ||
@@ -437,6 +438,14 @@ export function StayRecord({
       if (!controller.signal.aborted) setBusy(false);
     }
   }
+  function back() {
+    reset();
+    setEdit(false);
+    // An edit can span multiple refreshes. Do not display the previous code
+    // again until the server confirms it is still active.
+    setCurrent(undefined);
+    retry((n) => n + 1);
+  }
   function open(next?: Selection) {
     reading.current?.abort();
     setStatus('');
@@ -447,6 +456,7 @@ export function StayRecord({
   const invalid = current && 'invitationInvalid' in current && current.invitationInvalid === true;
   return (
     <fieldset disabled={busy} className="min-w-0 rounded-xl border border-line p-4 space-y-2">
+      {!current && !status && <p role="status">{labels.loading}</p>}
       {current && (
         <>
           <h3 className="font-semibold">{t.group} · {t[current.choice]}</h3>
@@ -483,7 +493,7 @@ export function StayRecord({
                 <p className="text-sm text-muted">{t.moveWarning}</p>
               )}
               <div className="flex flex-wrap gap-x-5">
-                <button type="button" className={action} onClick={() => {reset(); setEdit(false)}}>
+                <button type="button" className={action} onClick={back}>
                   {t.back}
                 </button>
                 <button

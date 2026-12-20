@@ -161,7 +161,7 @@ it('does not drop the current group when opening and closing the editor', async 
   expect(screen.getByText(labels.party.moveWarning)).toBeVisible();
   await waitFor(() => expect(action('變更住宿')).toBeEnabled());
   click('返回');
-  expect(screen.getByText(code)).toBeVisible();
+  expect(await screen.findByText(code)).toBeVisible();
   expect(stay.mock.calls.every(([q]) => ['status', 'family'].includes(q.stay.action))).toBe(true);
 });
 
@@ -240,4 +240,29 @@ it('keeps the active request alive while the registration list is refreshed', as
   expect(stay).toHaveBeenCalledTimes(count);
   await act(async () => finish());
   expect(screen.getByText(newCode)).toBeVisible();
+});
+
+it('checks for a new code immediately on leaving the editor without showing the old code', async () => {
+  const {stay, reload} = setup();
+  await screen.findByText(code);
+  click('變更住宿');
+  await screen.findByLabelText('稍後再找');
+  stay.mockResolvedValue({...current, revision: crypto.randomUUID(), code: newCode});
+  await act(async () => reload());
+  click('返回');
+  expect(screen.queryByText(code)).toBeNull();
+  expect(await screen.findByText(newCode)).toBeVisible();
+  expect(stay.mock.calls.at(-1)![0].stay.action).toBe('status');
+});
+
+it('clears withdrawal feedback when another device issues a new invitation', async () => {
+  const {stay, reload} = setup();
+  await screen.findByText(code);
+  click('撤回我的邀請碼');
+  click('確認撤回邀請碼');
+  await screen.findByText(labels.party.revoked);
+  stay.mockResolvedValue({...current, revision: crypto.randomUUID(), code: newCode});
+  reload();
+  await screen.findByText(newCode);
+  expect(screen.queryByText(labels.party.revoked)).toBeNull();
 });
