@@ -48,7 +48,7 @@ type Props = {
   auth: Auth;
   api: ReturnType<typeof createRegistrationWindowsClient>['me'];
   labels: Labels;
-  done: (r: RegistrationWindowReceipt) => void;
+  done: (r: RegistrationWindowReceipt, added?: string) => void;
   records: () => void;
   busy: boolean;
   setBusy: (v: boolean) => void;
@@ -444,7 +444,7 @@ export function AnnualRegistration({
       const receipt = await api.submit(request, signal);
       if (receipt.mode !== submission.mode || !receipt.entryId || (append && receipt.entryId !== append))
         throw Error();
-      if (!signal.aborted) done(receipt);
+      if (!signal.aborted) done(receipt, added);
     } catch (cause) {
       if (signal.aborted) return;
       const failure = cause as {status?: number; saved?: boolean};
@@ -470,7 +470,7 @@ export function AnnualRegistration({
             (!append ||
               (found.receipt.entryId === append && found.participants?.some((p) => p.subjectId === added)))
           ) {
-            done(found.receipt);
+            done(found.receipt, added);
             return;
           }
         } catch {

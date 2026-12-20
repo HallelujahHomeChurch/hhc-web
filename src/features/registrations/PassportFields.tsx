@@ -1,5 +1,5 @@
 import {Field} from '@hallelujahhomechurch/ui';
-import {useContext, useEffect, useEffectEvent, useRef, useState} from 'react';
+import {useContext, useEffect, useLayoutEffect, useEffectEvent, useRef, useState} from 'react';
 import type {getMessages} from '@/i18n/messages';
 import {complete, passportIssue, passportKeys, self, validId, type Auth, type Passport} from './annual';
 import {PassportCountrySelect} from './PassportCountrySelect';
@@ -160,13 +160,13 @@ function Ticket({
   const [updated, setUpdated] = useState(false);
   const pending = useRef<AbortController | null>(null);
   const [lastResume, resumed] = useState(resume);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const id = personId ?? current?.subjectId;
     if (!id || !onTicket) return;
     const state = failed ? 'failed' : !current || resume !== lastResume ? 'loading'
       : expired && (current.state === 'missing' || current.state === 'returned') ? 'closed' : current.state;
     onTicket(id, state);
-    return () => onTicket(id, 'loading');
+    return () => onTicket(id, 'unmounted');
   }, [current, failed, expired, onTicket, personId, resume, lastResume]);
   const accept = useEffectEvent((info: Status, subjectId: string) => {
     if (
