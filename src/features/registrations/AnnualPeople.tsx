@@ -414,7 +414,7 @@ function RecordPerson({
       )) &&
     !member.requiresCare &&
     member.ticketChange !== 'pending' &&
-    (!delegated || person.kind === 'elder') &&
+    (!delegated || person.kind === 'elder' || (person.kind === 'eventGuest' && member.requiresCare === false)) &&
     (!isFirst ||
       (!('splitAuthority' in row && row.splitAuthority === true) && member.stay.choice !== 'family'));
   const status =
