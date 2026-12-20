@@ -6,7 +6,7 @@ type Props = {
   current: RegistrationStayResult;
   eventId: string;
   labels: Labels;
-  submit: (action: 'invite' | 'revoke') => Promise<void>;
+  submit?: (action: 'invite' | 'revoke') => Promise<void>;
 };
 
 const action = 'min-h-11 font-semibold underline text-primary';
@@ -53,7 +53,7 @@ export function StayInvitation({current, labels, eventId, submit}: Props) {
           {notice && <p role="status">{notice}</p>}
         </div>
       ) : unavailable ? <p className="text-sm">{t.inviteUnavailable}</p> : null}
-      {confirm ? (
+      {!submit ? null : confirm ? (
         <div className="space-y-1 border-t border-line pt-3">
           <p role="alert">{t.replaceWarning}</p>
           <div className="flex flex-wrap gap-x-4">

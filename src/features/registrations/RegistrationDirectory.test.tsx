@@ -1345,7 +1345,7 @@ it('locks an invited family member, ignores a conflicting room code, and sends n
   expect(stay).toHaveBeenCalledOnce();
 });
 
-function stayEntry(mode: 'owner' | 'inherited' | 'locked' | 'personal') {
+function stayEntry(mode: 'owner' | 'inherited' | 'locked' | 'personal', pendingAdult = false) {
   const entryId = crypto.randomUUID(),
     revision = crypto.randomUUID();
   const familyLocked = mode === 'inherited' || mode === 'locked',
@@ -1360,6 +1360,7 @@ function stayEntry(mode: 'owner' | 'inherited' | 'locked' | 'personal') {
     requiresCare: i === 1,
     familyLocked,
     stay: {choice: mode === 'personal' ? 'friends' : 'family'},
+    ...(pendingAdult && i === 2 && {pendingStay: {choice: 'office', affectedPositions: [3]}}),
   }));
   const record = {
     ...event,
@@ -1382,6 +1383,7 @@ function stayEntry(mode: 'owner' | 'inherited' | 'locked' | 'personal') {
     locked,
     familyLocked,
     familyHostName: familyLocked ? '合成發起人' : undefined,
+    ...(pendingAdult && {code: 'ABCDEFGHIJKLMN23', groupId: crypto.randomUUID(), people: 3}),
     familySubjects: [participants[1].subjectId, peerA.subjectId],
   };
   const stay = vi.fn(async ({stay}) => {
@@ -2077,4 +2079,16 @@ it('explains which roommates keep a separate arrangement without claiming to mov
   fireEvent.click(await screen.findByText('變更共同住宿'));
   expect(await screen.findByText(/已另行安排住宿的成員/)).toBeVisible();
   expect(screen.queryByText(/^一併調整/)).toBeNull();
+});
+
+it('keeps the owner’s code available for sharing while another adult has a pending personal stay change', async () => {
+  const {stay} = stayEntry('personal', true);
+  fireEvent.click(await screen.findByText('管理我的報名'));
+  expect(await screen.findByText('ABCDEFGHIJKLMN23')).toBeVisible();
+  expect(screen.getByText('複製邀請碼')).toBeEnabled();
+  expect(screen.getByText('複製邀請連結')).toBeEnabled();
+  expect(screen.queryByText('變更共同住宿')).toBeNull();
+  expect(screen.queryByText('產生新邀請碼')).toBeNull();
+  expect(screen.queryByText('撤回我的邀請碼')).toBeNull();
+  expect(stay.mock.calls.every(([q]) => q.stay.action === 'status')).toBe(true);
 });

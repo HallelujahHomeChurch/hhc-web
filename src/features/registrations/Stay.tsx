@@ -317,6 +317,7 @@ export function StayRecord({
   multiple,
   household,
   blocked,
+  personalPending = false,
   onStatus,
   refresh,
   ...props
@@ -325,6 +326,7 @@ export function StayRecord({
   multiple: boolean;
   household: Household;
   blocked: boolean;
+  personalPending?: boolean;
   onStatus: (s: StayStatus | undefined) => void;
   refresh: () => void;
 }) {
@@ -333,6 +335,7 @@ export function StayRecord({
   const t = labels.party;
   const [edit, setEdit] = useState(() => !!initialStay(eventId).code);
   const [current, setCurrent] = useState<StayStatus>();
+  const editing = edit && !!current && !current.locked && !current.familyLocked && !current.pending && !blocked && !personalPending;
   const {
     stay: selection,
     changeStay: change,
@@ -342,7 +345,7 @@ export function StayRecord({
   } = useStaySelection(
     api,
     eventId,
-    !!(edit && current && !current.familyLocked && !current.locked && !blocked),
+    editing,
     household,
     0,
     current,
@@ -352,7 +355,6 @@ export function StayRecord({
   const request = useRef<AbortController | null>(null);
   const reading = useRef<AbortController | null>(null);
   const [attempt, retry] = useState(0);
-  const editing = edit && !!current && !current.locked && !current.familyLocked && !current.pending && !blocked;
   const deferRead = useEffectEvent(() => editing || !!request.current);
   useEffect(() => () => request.current?.abort(), []);
   // Each successful directory refresh returns a new receipt, even if only the
@@ -397,6 +399,7 @@ export function StayRecord({
       current.familyLocked ||
       current.locked ||
       blocked ||
+      personalPending ||
       (action === 'change' && (unchanged || needsCode || needsSelection || familyUI.locked))
     )
       return;
@@ -478,7 +481,7 @@ export function StayRecord({
             </label>
           ) : current.locked ? (
             <p>{t.locked}</p>
-          ) : blocked ? null : edit && !current.pending ? (
+          ) : blocked ? null : editing ? (
             <>
               <StayFields
                 {...props}
@@ -510,14 +513,14 @@ export function StayRecord({
             <>
               {!current.awaitingHost && current.choice === 'friends' && current.groupId && (
                 <StayInvitation
-                  key={current.revision}
+                  key={current.revision + '/' + personalPending}
                   eventId={eventId}
                   current={current}
                   labels={labels}
-                  submit={submit}
+                  submit={personalPending ? undefined : submit}
                 />
               )}
-              {!current.pending && (
+              {!current.pending && !personalPending && (
                 <div className="flex flex-wrap gap-x-5">
                   {(!current.groupId || invalid) && (
                     <>

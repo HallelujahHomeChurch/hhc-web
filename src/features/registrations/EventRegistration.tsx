@@ -239,9 +239,8 @@ export function EventRegistration({
                 multiple={activeParticipants.length > 1}
                 household={household}
                 refresh={refresh}
-                blocked={
-                  !!personalPending || !!row.stayLocked || activeParticipants.some((p) => !bySubject?.get(p.subjectId))
-                }
+                personalPending={!!personalPending}
+                blocked={!!row.stayLocked || activeParticipants.some((p) => !bySubject?.get(p.subjectId))}
                 api={api}
                 labels={t}
               />
