@@ -9,6 +9,12 @@
     "personComplete": "Complete",
     "completeFirst": "Please complete",
     "party": {
+      "membership": "Family members with accounts should register themselves. Link your accounts in the member center to request a shared room.",
+      "linkFamily": "Link family in the member center",
+      "proxyConsent": "I confirm this person has no member account, has not registered and agreed that I may register them.",
+      "adultOnly": "This type is for adults aged 18 or older.",
+      "newDynamic": "Enter family member details",
+      "appendDynamic": "Choose a saved family member or enter their details. Add one person at a time.",
       "members": "Participants",
       "append": "Add family member",
       "newGuest": "Add a child or elder",

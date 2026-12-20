@@ -1,3 +1,4 @@
+import {savedType,guestLabel,guestPolicy,possibleGuests} from './GuestPolicy';
 import {RegistrationField, useEditor, EditScope} from './RegistrationField';
 import {useContext} from 'react';
 import {useEffect, useState, useRef, useCallback} from 'react';
@@ -69,7 +70,7 @@ export function nameScope(entryId: string, members: Person[], resume: number) {
 type Snapshot = {
   subjectId: string;
   name: string;
-  kind: 'self' | 'elder' | 'child';
+  kind: 'self' | 'elder' | 'child' | 'eventGuest';
   needs?: string;
   canSave?: boolean;
 };
@@ -220,7 +221,7 @@ export function AnnualPeople(props: Props) {
             </span>
           )}
         </h2>
-        {props.onAppend && (
+        {props.onAppend && possibleGuests(guestPolicy(props.row).types,[],members).length>0 && (
           <button
             type="button"
             className="min-h-11 rounded-full border border-line bg-paper px-4 text-sm font-semibold text-primary"
@@ -409,7 +410,7 @@ function RecordPerson({
   const active = state === 'active';
   const caregiver = members.find((p) => p.position === 1);
   const needsCaregiver =
-    person.kind === 'child' && (caregiver ? caregiver.state !== 'active' : row.receipt?.state === 'canceled');
+    (person.kind === 'child' || member.requiresCare) && (caregiver ? caregiver.state !== 'active' : row.receipt?.state === 'canceled');
   const isFirst = member.position === 1 || person.kind === 'self';
   const caregiverBlocked =
     member.position === 1 &&
@@ -444,7 +445,7 @@ function RecordPerson({
       )) &&
     !member.requiresCare &&
     member.ticketChange !== 'pending' &&
-    (!delegated || person.kind === 'elder') &&
+    (!delegated || person.kind === 'elder' || (person.kind === 'eventGuest' && member.requiresCare === false)) &&
     (!isFirst ||
       (!('splitAuthority' in row && row.splitAuthority === true) && member.stay.choice !== 'family'));
   const status =
@@ -470,7 +471,10 @@ function RecordPerson({
     setConfirm(action);
     if (action === 'flight') choose(original);
   }
-  const identity = delegated ? undefined : person.kind === 'self' ? t.party.applicant : t.party[person.kind];
+  const snapshot = savedType(member);
+  const identity = delegated ? undefined : person.kind === 'self' ? t.party.applicant :
+    snapshot ? guestLabel(snapshot,locale,t.party.familyMember) :
+    person.kind === 'child' || person.kind === 'elder' ? t.party[person.kind] : t.party.familyMember;
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-2 rounded-xl border border-line bg-paper p-3 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-x-3">
@@ -661,7 +665,7 @@ function RecordPerson({
             </button>
           </p>
         )}
-        {person.canSave &&
+        {(person.kind==='child'||person.kind==='elder') && person.canSave &&
           !delegated &&
           (saved ? (
             <p>{t.party.saved}</p>

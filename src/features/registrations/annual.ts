@@ -1,6 +1,7 @@
 import type {RegistrationWindowMember} from '@hallelujahhomechurch/operations-client';
 import type {useAccountAuthorization} from '@/components/layout/AccountControl';
 import {annualRequest} from './annualTransport';
+import {category, guestPolicy} from './GuestPolicy';
 import {validId} from './registrationId';
 export {validId} from './registrationId';
 
@@ -29,7 +30,7 @@ const profileFields = ['familyName', 'givenName', 'mobile', 'gender', 'birthDate
 export type Editable = Record<(typeof profileFields)[number], string> & {readonly email: string};
 export type Profile = {
   subjectId: string;
-  kind: 'self' | 'child' | 'elder';
+  kind: 'self' | 'child' | 'elder' | 'eventGuest';
   name: string;
   phone?: string;
   missingFields?: ('name' | 'gender' | 'birthday' | 'phone' | 'email')[];
@@ -49,6 +50,8 @@ export type Passport = Partial<Record<(typeof passportKeys)[number], string>>;
 export type Person = {
   profile: Profile;
   local?: boolean;
+  typeId?: string;
+  proxyConfirmed?: boolean;
   guest?: Partial<Pick<Editable, 'familyName' | 'givenName' | 'birthDate' | 'gender' | 'mobile' | 'email'>>;
   needs?: string;
   firstTime?: string;
@@ -86,7 +89,8 @@ export function passportEdit(
     ticket: withPhoto || Object.values(value).some((v) => v.trim()) ? 'manual' : 'pending',
   };
 }
-export const guestReady = ({local, guest, profile}: Person) =>
+export const guestReady = ({local, guest, profile, proxyConfirmed}: Person) =>
+  (profile.kind !== 'eventGuest' || proxyConfirmed === true) &&
   (!(local || profile.missingFields?.includes('name')) ||
     (!!guest?.familyName?.trim() && !!guest?.givenName?.trim())) &&
   (!(local || profile.missingFields?.includes('gender')) || !!guest?.gender) &&
@@ -275,12 +279,21 @@ export function answers(p: Person) {
     );
   return pairs.map(([question, value]) => ({question, values: [value]}));
 }
-export function approval({profile, ticket, passport, guest, needs}: Person) {
+// Verify the response against the request at the instant it returns. This
+// also covers an authorization recovered after a lost network response.
+export function checkAnnualAuthorization(result:{operationId:string;expiresAt:number},operationId:string) {
+  if (result.operationId !== operationId || !Number.isFinite(result.expiresAt) ||
+      result.expiresAt * 1000 <= Date.now()) throw Error();
+}
+
+export function approval({profile, ticket, passport, guest, needs, proxyConfirmed}: Person) {
+  if (profile.kind === 'eventGuest' && !proxyConfirmed) throw Error();
   const {kind, subjectId, basicVersion, additionalVersion, travelVersion} = profile;
   if ((ticket === 'manual' && !complete(passport)) || (ticket === 'saved' && !travelVersion)) throw Error();
   return {
     subjectId,
     kind,
+    ...(kind === 'eventGuest' ? {proxyConfirmed:true} : {}),
     basicVersion: validId(basicVersion) ? basicVersion : null,
     additionalVersion: validId(additionalVersion) ? additionalVersion : null,
     ...(guest ? {guest: Object.fromEntries(Object.entries(guest).map(([k, v]) => [k, v.trim()]))} : {}),
@@ -294,7 +307,11 @@ export function approval({profile, ticket, passport, guest, needs}: Person) {
 }
 
 export async function allocateGuests(row: Scope, people: Person[], auth: Auth, signal: AbortSignal) {
-  const kinds = people.filter((p) => p.local).map((p) => p.profile.kind);
+  const local = people.filter((p) => p.local);
+  const kinds = local.map(p=>p.profile.kind);
+  const dynamic = kinds.includes('eventGuest');
+  const policyRevision = guestPolicy(row).revision;
+  if (dynamic && !policyRevision) throw Error();
   if (!kinds.length) return people;
   const {eventId, eventVersion, programRevision, surfaceRevision} = row;
   const {subjects} = (await annualRequest(
@@ -305,7 +322,7 @@ export async function allocateGuests(row: Scope, people: Person[], auth: Auth, s
       programRevision,
       surfaceRevision,
       subjectId: people[0].profile.subjectId,
-      kinds,
+      ...(dynamic ? {typeIds:local.map(category),policyRevision} : {kinds}),
     },
     auth,
     signal,

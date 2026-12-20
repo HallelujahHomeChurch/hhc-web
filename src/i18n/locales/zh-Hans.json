@@ -9,6 +9,12 @@
     "personComplete": "已完成",
     "completeFirst": "请先填写",
     "party": {
+      "membership": "若家人已有会员账号，请由本人报名。可在会员中心关联家人，再选择同住。",
+      "linkFamily": "前往会员中心关联家人",
+      "proxyConsent": "我确认这位家属没有会员账号、尚未报名，且已取得本人同意代为报名。",
+      "adultOnly": "这个类型限年满 18 岁。",
+      "newDynamic": "填写家属资料",
+      "appendDynamic": "选择已保存的家人，或填写家属资料。每次可新增一位。",
       "members": "报名成员",
       "append": "新增家人",
       "newGuest": "新增孩子或长辈",
