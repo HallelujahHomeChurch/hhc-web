@@ -7,7 +7,7 @@ import type {
 } from '@hallelujahhomechurch/operations-client';
 import type {Locale} from '@/i18n/locales';
 import type {getMessages} from '@/i18n/messages';
-import {annualForm, self, validId, type Auth} from './annual';
+import {annualForm, currentWindow, self, validId, type Auth} from './annual';
 import {annualRequest} from './annualTransport';
 import {GuestQuestions} from './GuestQuestions';
 import {visiblePages, type Answers, type Application, type Question} from './guest';
@@ -26,7 +26,6 @@ type Props = {
   row: RegistrationWindowMember;
   api: ReturnType<typeof createRegistrationWindowsClient>['me'];
   auth: Auth;
-  owner: string;
   busy: boolean;
   setBusy: (value: boolean) => void;
   done: (receipt: RegistrationWindowReceipt) => void;
@@ -46,7 +45,7 @@ function schedule(row: RegistrationWindowMember) {
     !form?.Pages?.length || form.ID === annualForm || 'annualConsent' in row || row.stayEnabled ||
     row.receipt || row.delegations?.length || row.participants?.length ||
     ![eventId, eventVersion, programRevision, surfaceRevision, form.ID].every(validId) ||
-    !((mode === 'trial' && row.phase === 'scheduled') || (mode === 'live' && row.phase === 'open'))
+    mode !== 'live' || row.phase !== 'open'
   ) return;
   const requested = new Set<Field>();
   const seen = new Map<string, Question>();
@@ -66,17 +65,16 @@ function schedule(row: RegistrationWindowMember) {
     }
   }
   if (!requested.size) return;
-  const visibleUntil = mode === 'trial' ? row.opensAt : row.closesAt;
   const application: Application = {
-    eventId, eventVersion, programRevision, surfaceRevision, endsAt, visibleUntil, form, submissionEnabled: false,
+    eventId, eventVersion, programRevision, surfaceRevision, endsAt, visibleUntil: row.closesAt, form, submissionEnabled: false,
   };
   const choices = {...application, form: {...form, Pages: form.Pages.map((page) => ({
     ...page, Questions: page.Questions.filter((q) => q.Kind !== 'member'),
   }))}};
-  return {application, choices, mode, requested: fields.filter((field) => requested.has(field))};
+  return {application, choices, mode: 'live' as const, requested: fields.filter((field) => requested.has(field))};
 }
 
-export function GeneralRegistration({row, api, auth, owner, locale, labels: t, busy, setBusy, done, records}: Props) {
+export function GeneralRegistration({row, api, auth, locale, labels: t, busy, setBusy, done, records}: Props) {
   const [answers, setAnswers] = useState<Answers>({});
   const [consent, agree] = useState(false);
   const [notice, tell] = useState('');
@@ -114,24 +112,22 @@ export function GeneralRegistration({row, api, auth, owner, locale, labels: t, b
     try {
       let deadline = Math.min(Date.parse(application.visibleUntil), Date.parse(application.endsAt));
       if (!before(deadline)) return tell(t.closed);
-      const subjectId = mode === 'trial' ? owner : await self(auth, signal);
+      const subjectId = await self(auth, signal);
       signal.throwIfAborted();
       if (!validId(subjectId)) throw Error();
-      if (mode === 'live') {
-        const grant = await annualRequest({
-          action: 'general_review', mode, dataUseConsent: consent, subjectId, eventId, eventVersion,
-          programRevision, surfaceRevision, fields: requested,
-        }, auth, signal) as {available: string[]; expiresAt: number};
-        signal.throwIfAborted();
-        if (!Number.isSafeInteger(grant?.expiresAt) || !Array.isArray(grant.available) ||
-          grant.available.some((field) => !profileField(field) || !requested.includes(field))) throw Error();
-        deadline = Math.min(deadline, grant.expiresAt * 1000);
-        const missing = visible.flatMap((q) =>
-          q.Kind === 'member' && q.Required && profileField(q.Field) && !grant.available.includes(q.Field)
-            ? [label(q.Field)] : [],
-        );
-        if (missing.length) return tell(t.profileFields.fill + ' · ' + missing.join('、'));
-      }
+      const grant = await annualRequest({
+        action: 'general_review', mode, dataUseConsent: consent, subjectId, eventId, eventVersion,
+        programRevision, surfaceRevision, fields: requested,
+      }, auth, signal) as {available: string[]; expiresAt: number};
+      signal.throwIfAborted();
+      if (!Number.isSafeInteger(grant?.expiresAt) || !Array.isArray(grant.available) ||
+        grant.available.some((field) => !profileField(field) || !requested.includes(field))) throw Error();
+      deadline = Math.min(deadline, grant.expiresAt * 1000);
+      const missing = visible.flatMap((q) =>
+        q.Kind === 'member' && q.Required && profileField(q.Field) && !grant.available.includes(q.Field)
+          ? [label(q.Field)] : [],
+      );
+      if (missing.length) return tell(t.profileFields.fill + ' · ' + missing.join('、'));
       const common: RegistrationWindowSubmission['application']['common'] = [];
       const individual: typeof common = [];
       for (const q of visible) {
@@ -159,7 +155,7 @@ export function GeneralRegistration({row, api, auth, owner, locale, labels: t, b
       if (!writing) return tell(t.checkProfile);
       try {
         const {rows} = await api.query({}, signal);
-        const match = rows.find((r) => r.eventId === eventId && r.eventVersion === eventVersion);
+        const match = rows.find((r) => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion);
         if (!signal.aborted && match?.receipt?.mode === mode && validId(match.receipt.entryId))
           return done(match.receipt);
       } catch {
@@ -177,14 +173,14 @@ export function GeneralRegistration({row, api, auth, owner, locale, labels: t, b
       <fieldset disabled={busy} className="grid min-w-0 gap-4 rounded-2xl border border-line bg-paper p-4">
         <GuestQuestions application={choices} answers={answers} onChange={setAnswers}
           labels={{required, select: t.chooseGender, number: ''}} />
-        {mode === 'live' && <p id="general-usage" className="text-sm leading-relaxed text-muted">
+        <p id="general-usage" className="text-sm leading-relaxed text-muted">
           {usage} {requested.map(label).join(' · ')}
-        </p>}
+        </p>
         <label className="flex min-h-11 cursor-pointer items-center gap-3 font-semibold">
           <input type="checkbox" name="dataUseConsent" required checked={consent}
-            className="size-5 shrink-0 accent-primary-solid" aria-describedby={mode === 'live' ? 'general-usage' : undefined}
+            className="size-5 shrink-0 accent-primary-solid" aria-describedby="general-usage"
             onChange={(e) => agree(e.target.checked)} />
-          {mode === 'trial' ? t.party.trialConfirm : t.party.dataConfirm}
+          {t.party.dataConfirm}
         </label>
       </fieldset>
       {notice && <p role="alert">{notice}</p>}

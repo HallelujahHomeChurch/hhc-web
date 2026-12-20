@@ -144,7 +144,7 @@ describe('annual www transport', () => {
 
   it('requires explicit consent for the scoped general profile check', async () => {
     const body = {
-      action: 'general_review', mode: 'trial', subjectId: subject, fields: ['name'],
+      action: 'general_review', mode: 'live', subjectId: subject, fields: ['name'],
       eventId: crypto.randomUUID(), eventVersion: crypto.randomUUID(),
       programRevision: crypto.randomUUID(), surfaceRevision: crypto.randomUUID(),
     };
@@ -154,6 +154,7 @@ describe('annual www transport', () => {
     });
     await expect(call(body)).rejects.toThrow();
     await expect(call({...body, dataUseConsent: false})).rejects.toThrow();
+    await expect(call({...body, mode: 'trial', dataUseConsent: true})).rejects.toThrow();
     expect(requests).toHaveLength(0);
     await expect(call({...body, dataUseConsent: true})).resolves.toEqual({available: ['name'], expiresAt: 42});
   });
