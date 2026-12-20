@@ -10,7 +10,7 @@ import {prepareCommentAvatars} from './comment-avatar-cache';
 import {DiscussionSession,useDraft} from './discussion-session';
 import {useDiscussionViewport} from './use-discussion-viewport';
 import {CommentAvatar, type CommentProfile} from './CommentAvatar';
-import {videoLabels, type VideoLabels as Labels} from './video-labels';
+import {videoCountLabel, videoLabels, type VideoLabels as Labels} from './video-labels';
 import {relativeVideoTime} from './video-format';
 import {VideoCommentsSkeleton} from './VideoLoading';
 import {LoadingBlock, LoadingStatus} from '@/components/ui/ContentLoading';
@@ -98,7 +98,7 @@ export function VideoComments({api,id,locale,count,enabled,onChanged,recommendat
    document.body.style.overflow=overflow;
   };
  },[mobile,open]);
- const heading=`${count===undefined?'—':new Intl.NumberFormat(locale).format(count)} ${t.comments}`;
+ const heading=`${count===undefined?'—':new Intl.NumberFormat(locale).format(count)} ${videoCountLabel(locale, 'comments', count)}`;
  const presentation={reading,setReadingOrder:(order:'top'|'newest')=>setReading(previous=>({...previous,order})),deferBlur,readComments,mobile,thread,composer,viewer,setScrollNode,showThread,selectComposer:setComposer,close,measureComposer:setComposerHeight};
  return <PresentationContext.Provider value={presentation}>
   <MediaTeaserCard buttonRef={trigger} className={styles.mobileEntry} title={heading} ariaExpanded={open} avatar={preview && <CommentAvatar comment={preview} size="preview"/>} previewText={preview?.text||(enabled?(count===0?t.firstComment:t.add):t.closed)} onClick={()=>setOpen(true)}/>
@@ -258,6 +258,6 @@ function CommentItem({api,id,t,locale,comment,ancestors,enabled,onChanged}:{api:
    {!removed?<details className={styles.more}><summary aria-label={t.actions}><MoreVertical size={20}/></summary><div>{comment.mine?<><button type="button" onClick={()=>{setText(comment.text);setMode('edit');}}>{t.edit}</button><button type="button" onClick={()=>setMode('delete')}>{t.remove}</button></>:<button type="button" disabled={reported} onClick={()=>setMode('report')}>{reported?t.reported:t.report}</button>}</div></details>:null}
   </article>
   {loaded?<div className={styles.branch} hidden={!visible}><CommentList api={api} id={id} t={t} locale={locale} parent={comment.id} ancestors={[...ancestors,comment.id]} enabled={enabled} revision={replyRevision} onCountChanged={onChanged}/></div>:null}
-  {hasChildren?<div className={styles.branchFooter} hidden={presentation.mobile&&isRoot&&presentation.thread===root}><button className={styles.replyToggle} type="button" aria-expanded={visible} onClick={toggle}>{!visible&&comment.replyPreviewAuthors?.[0]?<><CommentAvatar comment={comment.replyPreviewAuthors[0]} size="preview"/><span aria-hidden="true">·</span></>:null}{visible?t.hideReplies:replyTotal===undefined?t.viewReplies:`${new Intl.NumberFormat(locale).format(replyTotal)} ${t.replies}`}{visible?<ChevronUp size={20} aria-hidden="true"/>:presentation.mobile&&isRoot?<ChevronRight size={20} aria-hidden="true"/>:<ChevronDown size={20} aria-hidden="true"/>}</button></div>:null}
+  {hasChildren?<div className={styles.branchFooter} hidden={presentation.mobile&&isRoot&&presentation.thread===root}><button className={styles.replyToggle} type="button" aria-expanded={visible} onClick={toggle}>{!visible&&comment.replyPreviewAuthors?.[0]?<><CommentAvatar comment={comment.replyPreviewAuthors[0]} size="preview"/><span aria-hidden="true">·</span></>:null}{visible?t.hideReplies:replyTotal===undefined?t.viewReplies:`${new Intl.NumberFormat(locale).format(replyTotal)} ${videoCountLabel(locale, 'replies', replyTotal)}`}{visible?<ChevronUp size={20} aria-hidden="true"/>:presentation.mobile&&isRoot?<ChevronRight size={20} aria-hidden="true"/>:<ChevronDown size={20} aria-hidden="true"/>}</button></div>:null}
  </div>;
 }

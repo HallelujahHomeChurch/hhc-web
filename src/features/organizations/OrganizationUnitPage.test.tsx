@@ -191,7 +191,7 @@ it('shows responsible people with existing read access without requesting delega
   operationsApi.listManagedMembers.mockResolvedValue({ items: [{ memberId: 'leader', displayName: 'Alice', email: 'alice@example.test', isResponsible: true }], page: 1 })
   mount()
   const row = (await screen.findByText('alice@example.test')).closest('tr')!
-  expect(within(row).getByText('Responsible person')).toBeInTheDocument()
+  expect(within(row).getByText('Person in charge')).toBeInTheDocument()
   expect(within(row).getByRole('link', { name: 'Content access Alice' })).toBeInTheDocument()
   expect(operationsApi.listManagedResponsibilities).not.toHaveBeenCalled()
   expect(screen.queryByRole('button', { name: 'Unit settings' })).not.toBeInTheDocument()
@@ -204,7 +204,7 @@ it.each(['unit', 'member', 'responsibility', 'invalid'])('ignores the retired ty
   const table = await screen.findByRole('table')
   expect(within(table).getByRole('link', { name: 'Family' })).toBeInTheDocument()
   expect(within(table).getByText('alice@example.test')).toBeInTheDocument()
-  expect(within(table).getByText('Responsible person')).toBeInTheDocument()
+  expect(within(table).getByText('Person in charge')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Type/ })).not.toBeInTheDocument()
   expect(operationsApi.listManagedMembers).toHaveBeenLastCalledWith('church', '', 1, expect.any(AbortSignal), false)
 })

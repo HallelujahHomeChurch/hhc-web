@@ -2,7 +2,7 @@
 import {useState} from 'react';
 import {MediaDescriptionCard} from '@hallelujahhomechurch/ui/player';
 import type {RecordingMemberMetrics} from '@hallelujahhomechurch/hhc-web-client';
-import {videoLabels} from './video-labels';
+import {videoCountLabel, videoLabels} from './video-labels';
 import styles from './VideoInteractions.module.css';
 import {LoadingBlock, LoadingStatus} from '@/components/ui/ContentLoading';
 import {formatVideoViews, relativeVideoTime} from './video-format';
@@ -34,7 +34,7 @@ export function VideoInformation({
       : metrics
         ? live
           ? `${new Intl.NumberFormat(locale).format(metrics.currentViewers)} ${t.watching}`
-          : `${t.viewPrefix}${formatVideoViews(metrics.totalViews, locale, expanded)}${t.viewSeparator}${t.views}`
+          : `${t.viewPrefix}${formatVideoViews(metrics.totalViews, locale, expanded)}${t.viewSeparator}${videoCountLabel(locale, 'views', metrics.totalViews)}`
         : t.unavailable;
   const dateLabel = dateKind === 'uploaded' ? t.uploaded : dateKind === 'scheduled' ? t.scheduled : t.liveDate;
   const validDate = date && Number.isFinite(Date.parse(date)) ? date : null;
@@ -52,7 +52,7 @@ export function VideoInformation({
   const dateText = dateKind === 'scheduled' ? `${dateLabel} · ${exactDate}` : expanded ? exactDate :
     mobileSummary && live && dateKind === 'live' ? t.startedAgo.replace('{time}', age) : age;
   const views = mobileSummary && metrics && metrics.status !== 'not_started' && !live
-    ? t.viewsCount.replace('{count}', formatVideoViews(metrics.totalViews, locale, expanded)) : stats;
+    ? videoCountLabel(locale, 'viewsCount', metrics.totalViews).replace('{count}', formatVideoViews(metrics.totalViews, locale, expanded)) : stats;
 
   return (
     <MediaDescriptionCard
@@ -66,7 +66,7 @@ export function VideoInformation({
       metadata={
         <>
           {mobileSummary && <strong>{mobileSummary.channel}</strong>}
-          {mobileSummary?.likes!==undefined && <span>{t.likesCount.replace('{count}',new Intl.NumberFormat(locale).format(mobileSummary.likes))}</span>}
+          {mobileSummary?.likes!==undefined && <span>{videoCountLabel(locale, 'likesCount', mobileSummary.likes).replace('{count}',new Intl.NumberFormat(locale).format(mobileSummary.likes))}</span>}
           {loadingMetrics ? (
             <>
               <LoadingStatus label={t.loadingMetrics} />

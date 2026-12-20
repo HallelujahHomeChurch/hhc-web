@@ -33,7 +33,7 @@ vi.mock('next/link', async original => ({
 }));
 
 const baseMessages = {
-  eyebrow: 'Weekly Paper', archiveTitle: 'Downloads', archiveIntro: 'Available languages', latestLabel: 'Latest',
+  eyebrow: 'Weekly Bulletin', archiveTitle: 'Downloads', archiveIntro: 'Available languages', latestLabel: 'Latest',
   general: 'General bulletin', children: "Children's bulletin",
   allIssuesTitle: 'History', paginationNote: 'Newest first', paginationLabel: 'Pages', previousPage: 'Previous',
   nextPage: 'Next', pageLabel: 'Page {page}', loading: 'Loading', loadError: 'Unavailable', retry: 'Retry', empty: 'No bulletins',

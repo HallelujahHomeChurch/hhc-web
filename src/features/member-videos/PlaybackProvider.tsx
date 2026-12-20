@@ -1,4 +1,5 @@
 'use client';
+import {videoLabels} from './video-labels';
 
 import {DiscussionSession,createDiscussionSession} from './discussion-session';
 import {Suspense, createContext, useCallback, useContext, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type ReactNode} from 'react';
@@ -73,7 +74,7 @@ function PlaybackHistoryObserver({navigation}: {navigation: ReturnType<typeof cr
   return null;
 }
 
-function MemberPlaybackProvider({children, labels, member}: Props & {member: string | null}) {
+function MemberPlaybackProvider({children, labels, member, locale}: Props & {member: string | null}) {
   const router = useRouter();
   const invalidPull = useRef(false);
   const [owner, setOwner] = useState(() => ({member, generation: 0, discussion:createDiscussionSession(), cardProgress: createCardProgressStore()}));
@@ -300,7 +301,7 @@ function MemberPlaybackProvider({children, labels, member}: Props & {member: str
       {!watchSlot && <>
         <div className={styles.caption} data-mini-caption>
           <Link href={playback.href} aria-label={playback.title} onNavigate={event=>{event.preventDefault();expand();}} className={styles.captionLink}>
-            <span className={styles.captionTitle}>{playback.title}</span><span className={styles.captionBrand}>哈利路亞家教會</span>
+            <span className={styles.captionTitle}>{playback.title}</span><span className={styles.captionBrand}>{videoLabels(locale).channelName}</span>
           </Link>
           {playback.source?.items.length ? <button ref={sourceToggle} type="button" className={styles.sourceToggle}
             aria-expanded={sourceExpanded} aria-controls={sourcePanelId} aria-label={sourceExpanded ? labels.collapseSource ?? 'Collapse video list' : labels.expandSource ?? 'Expand video list'}

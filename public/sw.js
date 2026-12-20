@@ -49,11 +49,30 @@ async function codeResponse(request, required = false) {
   }
   return response;
 }
+const offlineMessages = {
+  'zh-Hant': {reader: '請連上網路以開啟閱讀器。', website: '請連上網路以開啟網站。', timeout: '載入逾時，請重新整理。', church: '哈利路亞家教會'},
+  'zh-Hans': {reader: '请连接网络以打开阅读器。', website: '请连接网络以打开网站。', timeout: '加载超时，请刷新页面。', church: '哈利路亚家教会'},
+  en: {reader: 'Connect to the internet to open the reader.', website: 'Connect to the internet to open the website.', timeout: 'Loading timed out. Please reload.', church: 'Hallelujah Home Church'},
+  ja: {reader: 'インターネットに接続してリーダーを開いてください。', website: 'インターネットに接続してサイトを開いてください。', timeout: '読み込みがタイムアウトしました。再読み込みしてください。', church: 'ハレルヤホームチャーチ'},
+  ko: {reader: '인터넷에 연결한 후 리더를 열어 주세요.', website: '인터넷에 연결한 후 웹사이트를 열어 주세요.', timeout: '로딩 시간이 초과되었습니다. 새로고침해 주세요.', church: '할렐루야홈처치'}
+};
+function workerLocale(preferred) {
+  if (readerLocales.includes(preferred)) return preferred;
+  const language = self.navigator?.language || 'zh-Hant';
+  if (/^zh/i.test(language)) return /^zh-(Hans|CN|SG)/i.test(language) ? 'zh-Hans' : 'zh-Hant';
+  return readerLocales.find(locale => locale === language.split('-')[0]) || 'en';
+}
+function offlineResponse(preferred, key) {
+  const locale = workerLocale(preferred);
+  return new Response(offlineMessages[locale][key], {status: 503, headers: {
+    'Content-Type': 'text/plain; charset=utf-8', 'Content-Language': locale, 'Cache-Control': 'no-store'
+  }});
+}
 async function readerNavigation(request, locale) {
   try {return await fetch(request);}
   catch {
-    const cache = await caches.open(readerCodeCache);
-    return await cache.match(readerShell(locale)) || new Response('Connect to open the reader.', {status: 503, headers: {'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store'}});
+    const cache = await caches.open(readerCodeCache).catch(() => null);
+    return await cache?.match(readerShell(locale)).catch(() => null) || offlineResponse(locale, 'reader');
   }
 }
 async function offlineLaunch(request, preferredLocale) {
@@ -71,7 +90,7 @@ async function offlineLaunch(request, preferredLocale) {
     for (const locale of locales) {
       if (await cache?.match(readerShell(locale)).catch(() => null)) return Response.redirect(`${self.location.origin}/${locale}/literature-ministry/offline`, 302);
     }
-    return new Response(controller.signal.aborted ? 'Loading timed out. Please reload. 載入逾時，請重新整理。' : 'Connect to open the website.', {status: 503, headers: {'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store'}});
+    return offlineResponse(preferredLocale, controller.signal.aborted ? 'timeout' : 'website');
   } finally {
     clearTimeout(timeout);
     request.signal.removeEventListener('abort', cancel);
@@ -138,12 +157,14 @@ self.addEventListener('push', (event) => {
   }
 
   const clickBehavior = notificationClickBehavior(payload);
-  event.waitUntil(self.registration.showNotification(payload.title || '哈利路亞家教會', {
+  const path = clickBehavior === 'url' ? notificationPath(payload.actionUrl) : '/';
+  const locale = workerLocale(path.split(/[/?#]/)[1]);
+  event.waitUntil(self.registration.showNotification(payload.title || offlineMessages[locale].church, {
     body: payload.body || '',
     icon: '/assets/brand/logo.png',
     data: {
       clickBehavior,
-      url: clickBehavior === 'url' ? notificationPath(payload.actionUrl) : '/'
+      url: path
     }
   }));
 });
