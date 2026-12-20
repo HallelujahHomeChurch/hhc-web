@@ -2402,7 +2402,7 @@ it('applies only the enabled event types and a per-person reminder without sendi
   vi.mocked(annualRequest).mockResolvedValueOnce({subjectId:id}).mockResolvedValueOnce({...source,guestEnabled:true});
   fireEvent.click(await screen.findByText('報名'));
   fireEvent.click(await screen.findByRole('button',{name:/新增家屬/}));
-  expect(screen.getByText('同行成人')).toBeVisible();
+  expect(screen.getByRole('button',{name:/同行成人/})).toBeVisible();
   expect(screen.getByRole('link',{name:'前往會員中心關聯家人'})).toHaveAttribute('rel','noopener noreferrer');
   expect(screen.getByRole('checkbox',{name:/我確認這位家屬/})).not.toBeChecked();
   expect(screen.queryByRole('button',{name:/^＋ 新增家屬$/})).toBeNull();
