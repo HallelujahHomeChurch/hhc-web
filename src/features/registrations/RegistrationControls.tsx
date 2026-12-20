@@ -21,7 +21,7 @@ export function RegistrationDate({labels, label, value, onChange, disabled, requ
 }) {
   if (useContext(RegistrationMasked)) return null;
   return (
-    <div className="group/date relative min-w-0 aria-invalid:[&_.hhc-date-picker__group]:border-red-600" aria-invalid={invalid}>
+    <div className="group/date relative min-w-0 aria-invalid:[&_.hhc-date-picker__group]:border-red-600" data-registration-invalid={invalid} aria-invalid={invalid}>
       <DatePicker quickNavigation label={label} value={value || null}
         isRequired={required} isDisabled={disabled}
         labels={{calendar: label, previous: labels.previousMonth, next: labels.nextMonth}}
@@ -39,14 +39,14 @@ export function RegistrationDate({labels, label, value, onChange, disabled, requ
 export function RegistrationGender({labels: t, value, onChange, disabled}: FieldProps) {
   if (useContext(RegistrationMasked)) return null;
   return (
-    <div aria-invalid={!value} className="min-w-0 aria-invalid:[&_button]:border-red-600">
-      <Select label={t.profileFields.gender} placeholder={t.chooseGender}
-        selectedKey={value ?? ''} onSelectionChange={onChange} isDisabled={disabled}
+    <div data-registration-invalid={!value} aria-invalid={!value} className="min-w-0 aria-invalid:[&_button]:border-red-600">
+      <Select label={t.profileFields.gender} placeholder="—"
+        selectedKey={!value ? 'unset' : value === 'male' || value === 'female' ? value : ''}
+        onSelectionChange={(id) => onChange(id === 'unset' ? '' : id)} isDisabled={disabled}
         items={[
+          {id: 'unset', label: t.unspecified},
           {id: 'male', label: t.male},
           {id: 'female', label: t.female},
-          {id: 'other', label: t.other},
-          {id: 'prefer_not_to_say', label: t.undisclosed},
         ]} />
     </div>
   );

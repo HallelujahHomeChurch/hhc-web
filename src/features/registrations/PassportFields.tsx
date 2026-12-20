@@ -1,6 +1,7 @@
+import {Field} from '@hallelujahhomechurch/ui';
 import {useContext, useEffect, useEffectEvent, useRef, useState} from 'react';
 import type {getMessages} from '@/i18n/messages';
-import {complete, passportIssue, passportKeys, self, validId, type Auth, type Passport} from './annual';
+import {complete, passportIssue, self, validId, type Auth, type Passport} from './annual';
 import {PassportCountrySelect} from './PassportCountrySelect';
 import {RegistrationDate, RegistrationMasked} from './RegistrationControls';
 import {PassportScan} from './PassportScan';
@@ -8,6 +9,14 @@ import type {Locale} from '@/i18n/locales';
 import {annualRequest} from './annualTransport';
 
 export type Labels = ReturnType<typeof getMessages>['registrations'];
+// Keep the typed punctuation and spacing while editing. Only the two API fields leave the form.
+function splitName(text: string) {
+  const parts = text.split(/[,，]/);
+  if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim())
+    return {passportFamilyName: text, passportGivenName: ''};
+  return {passportFamilyName: parts[0].trim(), passportGivenName: parts[1].trim()};
+}
+
 export function PassportFields({
   locale,
   labels: t,
@@ -26,9 +35,31 @@ export function PassportFields({
   change: (p: Passport) => void;
 }) {
   const masked = useContext(RegistrationMasked);
+  const [draft, setDraft] = useState('');
+  const parts = splitName(draft);
+  const {passportFamilyName: family, passportGivenName: given} = value;
+  const name = parts.passportFamilyName === family && parts.passportGivenName === given
+    ? draft : [family, given].filter(Boolean).join(', ');
+  const invalidName = passportIssue('passportFamilyName', family) || passportIssue('passportGivenName', given);
   return (
     <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-      {passportKeys.map((key) => key === 'nationality' || key === 'issuingCountry' ? !masked && (
+      <Field label={t.passportName} autoComplete="off" value={name} isDisabled={disabled}
+        isRequired={!optional} isInvalid={!optional && invalidName}
+        placeholder={saved ? '••••••' : 'LIN, YI-EN'}
+        description={name && invalidName ? t.passportNameHint : undefined}
+        onChange={(text) => {
+          setDraft(text);
+          change({...value, ...splitName(text)});
+        }} />
+      <Field label={t.passportNumber} autoComplete="off" value={value.passportNumber ?? ''}
+        isDisabled={disabled} isRequired={!optional}
+        isInvalid={!optional && passportIssue('passportNumber', value.passportNumber)}
+        placeholder={saved ? '••••••' : undefined}
+        onChange={(passportNumber) => change({...value, passportNumber})} />
+      <RegistrationDate labels={t} label={t.passportExpiry} value={value.passportExpiry} required={!optional}
+        invalid={!optional && passportIssue('passportExpiry', value.passportExpiry)} saved={saved} disabled={disabled}
+        onChange={(passportExpiry) => change({...value, passportExpiry})} />
+      {!masked && (['nationality', 'issuingCountry'] as const).map((key) => (
         <PassportCountrySelect
           key={key}
           locale={locale}
@@ -39,23 +70,6 @@ export function PassportFields({
           invalid={!optional && passportIssue(key, value[key])}
           onChange={(id) => change({...value, [key]: id})}
         />
-      ) : key === 'passportExpiry' ? (
-        <RegistrationDate key={key} labels={t} label={t[key]} value={value[key]} required={!optional}
-          invalid={!optional && passportIssue(key, value[key])} saved={saved} disabled={disabled}
-          onChange={(date) => change({...value, [key]: date})} />
-      ) : (
-        <label key={key} className="grid min-w-0 content-start gap-1 text-sm font-semibold text-muted">
-          {t[key]}
-          <input
-            className="aria-invalid:border-red-600 h-11 w-full min-w-0 rounded-xl border border-line bg-paper px-3 text-base font-normal text-ink"
-            required={!optional}
-            aria-invalid={!optional && passportIssue(key, value[key])}
-            placeholder={saved ? '••••••' : undefined}
-            autoComplete="off"
-            value={value[key] ?? ''}
-            onChange={(e) => change({...value, [key]: e.target.value})}
-          />
-        </label>
       ))}
     </div>
   );

@@ -47,11 +47,11 @@ export function PassportCountrySelect({locale, labels, label, value, saved, inva
   }
   const selected = rows.find((row) => row.id === value);
   const term = normalize(query);
-  const unset = {id: 'unset', label: t.unset};
+  const unset = {id: 'unset', label: labels.unspecified};
   const items = !open ? [selected ?? unset] : term
     ? rows.filter((row) => row.search.includes(term)) : [unset, ...rows];
   return (
-    <div tabIndex={-1} aria-invalid={invalid}
+    <div tabIndex={-1} data-registration-invalid={invalid} aria-invalid={invalid}
       className="grid min-w-0 content-start gap-1 wrap-anywhere aria-invalid:[&_button]:border-red-600">
       <SearchableSelect
         label={label}

@@ -79,12 +79,19 @@ export function AnnualRegistration({
   const focusAfterChange = useRef<number | null>(null);
   function focusPerson(id: number) {
     const section = form.current?.querySelector<HTMLElement>('[data-annual-person="' + id + '"]');
-    const target = section?.querySelector<HTMLElement>(
-      'input:invalid, select:invalid, [aria-invalid="true"], a[href]',
-    ) ?? section;
-    const control = target?.matches('[aria-invalid="true"]')
-      ? target.querySelector<HTMLElement>('[role="spinbutton"], button') : null;
-    (control ?? target)?.focus();
+    if (!section) return;
+    // Checking :invalid can dispatch validation events on the date picker's hidden input.
+    // Use the visible field's validation state and focus its first interactive control.
+    const fields = section.querySelectorAll<HTMLElement>('input, [data-registration-invalid], a[href]');
+    const target = Array.from(fields).find((field) => {
+      if (field instanceof HTMLInputElement) {
+        return !field.closest('[data-registration-invalid]') &&
+          (field.getAttribute('aria-invalid') === 'true' || !field.validity.valid);
+      }
+      return field.tagName === 'A' || field.dataset.registrationInvalid === 'true';
+    }) ?? section;
+    const control = target === section ? null : target.querySelector<HTMLElement>('[role="spinbutton"], button');
+    (control ?? target).focus();
     target?.scrollIntoView?.({block: 'center'});
   }
   function addPerson(p: Person) {
@@ -146,6 +153,10 @@ export function AnnualRegistration({
       if (!current || current === previous[key] || current === directory?.passport?.[key])
         suggested[key] = values?.[key];
     }
+    if (!suggested.passportFamilyName || !suggested.passportGivenName) {
+      delete suggested.passportFamilyName;
+      delete suggested.passportGivenName;
+    }
     recognized.current = suggested;
     setPhoto(image);
     setParty((current) =>
@@ -154,7 +165,10 @@ export function AnnualRegistration({
         const original = directory?.passport;
         const passport = {...(person.passport ?? original)};
         if (!image) {
+          const nameEdited = passport.passportFamilyName !== previous.passportFamilyName ||
+            passport.passportGivenName !== previous.passportGivenName;
           for (const key of Object.keys(previous) as (keyof Passport)[]) {
+            if (nameEdited && (key === 'passportFamilyName' || key === 'passportGivenName')) continue;
             if (passport[key] !== previous[key]) continue;
             if (original) passport[key] = original[key];
             else delete passport[key];
