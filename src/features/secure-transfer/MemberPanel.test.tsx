@@ -50,6 +50,23 @@ async function submitWith(error: Error, ttl = 600000) {
   return api;
 }
 
+it('shows days and a clock for long receipts, including the last day boundary', async () => {
+  const now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  try {
+    await submitWith(Error(), 7 * 86400000);
+    expect(await screen.findByText('7 days 00:00:00')).toBeVisible();
+    clock.mockReturnValue(now + 6 * 86400000);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.getByText('1 day 00:00:00')).toBeVisible();
+    clock.mockReturnValue(now + 6 * 86400000 + 1000);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.getByText('23:59:59')).toBeVisible();
+  } finally {
+    clock.mockRestore();
+  }
+});
+
 it.each([400,401,403,404,405,409,410,413,415,429])('allows fresh input after send rejection %i', async status => {
   const api = await submitWith(Object.assign(Error(), {status}));
   expect(await screen.findByText(/Message rejected/)).toBeVisible();

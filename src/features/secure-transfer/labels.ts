@@ -1,5 +1,9 @@
 import type {Locale} from '@/i18n/locales';
 
+export function formatDays(locale: Locale, days: number) {
+  return new Intl.NumberFormat(locale, {style:'unit', unit:'day', unitDisplay:'long'}).format(days);
+}
+
 type Copy = {
   title: string; intro: string; warning: string; unavailable: string;
   message: string; hint: string; duration: string; minutes: string; hours: string;
