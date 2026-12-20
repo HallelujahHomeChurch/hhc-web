@@ -2456,7 +2456,7 @@ it.each([true,false])('requires a separate spouse mandate regardless of reminder
   expect(vi.mocked(annualRequest).mock.calls.some(([q])=>q.action==='annual_guests')).toBe(false);
 });
 
-it('registers an adult spouse with refreshed policy and keeps the proxy mandate out of Operations',async()=>{
+it.each([true, false])('rechecks annual consent (%s) before registering an adult spouse and keeps the mandate out of Operations', async (annualConsent) => {
   const spouse=crypto.randomUUID();
   const types=[{typeId:'spouse',rule:'adultOnly',labels:{'zh-Hant':'配偶'},enabled:true,sortOrder:0,maxPerEntry:1,remindMembership:true}];
   const {review,submit}=start(undefined,undefined,undefined,event.form,{revision:crypto.randomUUID(),types});
@@ -2481,8 +2481,15 @@ it('registers an adult spouse with refreshed policy and keeps the proxy mandate 
   acknowledge();
   expect(screen.queryByRole('button',{name:'確認報名'})).toBeDisabled();
   fireEvent.click(screen.getByRole('checkbox',{name:/我確認配偶/}));
-  api.query.mockResolvedValue({rows:[{...event,annualConsent:true,guestPolicy:{revision,types}}]});
+  api.query.mockResolvedValue({rows:[{...event,annualConsent,guestPolicy:{revision,types}}]});
   fireEvent.click(screen.getByRole('button',{name:'確認報名'}));
+  if (!annualConsent) {
+    expect(await screen.findByText('同行名單有變動，請重新確認。')).toBeVisible();
+    expect(vi.mocked(annualRequest).mock.calls.some(([b]) => b.action === 'annual_guests')).toBe(false);
+    expect(review).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    return;
+  }
   await waitFor(()=>expect(submit).toHaveBeenCalledOnce(),{timeout:10000});
   const requests=vi.mocked(annualRequest).mock.calls.map(([b])=>b);
   expect(requests.find(b=>b.action==='annual_guests')).toMatchObject({policyRevision:revision,typeIds:['spouse']});
