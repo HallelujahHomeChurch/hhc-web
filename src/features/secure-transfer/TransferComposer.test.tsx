@@ -1,5 +1,6 @@
 import {fireEvent, render, screen} from '@testing-library/react';
 import {describe, expect, it, vi} from 'vitest';
+import {receipts} from './labels';
 import {TransferComposer} from './TransferComposer';
 
 function setup() {
@@ -13,6 +14,11 @@ function setup() {
 }
 
 describe('member transfer composition', () => {
+  it.each(['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'] as const)('describes the draft and count in %s', locale => {
+    render(<TransferComposer locale={locale} binding="session-a" busy={false} seal={vi.fn()}/>);
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription(receipts[locale].draftNotice + ' 0 / 4,000');
+  });
+
   it('requires an explicit duration, text and password, without a password switch', () => {
     const {seal, text, type, button} = setup();
     const password = screen.getByLabelText('解密密碼');

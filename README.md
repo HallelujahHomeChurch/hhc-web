@@ -586,7 +586,7 @@ Managed-member pages use the generated type from the official `@hallelujahhomech
 
 The manifest, lockfile and locale dependency fixture pin that published artifact. Consumer CI and render regressions must pass before merge; production release and authenticated organization-page acceptance remain separate. Old producers may continue omitting scoped email; the existing privacy guard remains authoritative for presentation. No local/file/branch dependency is a release input.
 
-## Secure transfer
+## Encrypted messages
 
 The optional member route is `/{locale}/secure`. It is disabled unless
 `NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK` contains the independently verified
@@ -594,7 +594,7 @@ The optional member route is `/{locale}/secure`. It is disabled unless
 variable `SECURE_TRANSFER_PUBLIC_JWK`. It must contain exactly kty, crv, x and y.
 An empty value keeps the member page disabled. Never place a private key here.
 Members choose a retention period and set a separate decryption password for
-every message. The browser sends a password-protected envelope and verifier
+every message. New drafts request reusable access at prepare time. Release Operations and the inbox before this form. Anonymous visitors receive only a login prompt. The browser sends a password-protected envelope and verifier
 without checking whether any staff device is online. Keep the password off
 this channel and use a strong, unique passphrase.
 The avatar entry requires a current Operations church membership. The server

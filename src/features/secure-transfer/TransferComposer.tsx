@@ -57,7 +57,7 @@ function Draft({locale, busy, seal}: Props) {
         <label className="font-semibold" htmlFor={id}>{copy.message} <span className="text-sm font-normal text-muted">{copy.required}</span></label>
         <span id={id+'-count'} className="text-sm text-muted">{count.toLocaleString(locale)} / 4,000</span>
       </div>
-      <p id={id+'-warning'} className="mt-1 text-sm text-muted">{copy.warning} {receipts[locale].draftNotice}</p>
+      <p id={id+'-warning'} className="mt-1 text-sm text-muted">{receipts[locale].draftNotice}</p>
       <textarea required id={id} className={field+' mt-3 block min-h-32 md:min-h-40'} disabled={busy}
         aria-describedby={id+'-warning '+id+'-count'} aria-invalid={count > 4000}
         value={text} onChange={event => setText(event.target.value)}
@@ -89,7 +89,7 @@ function Draft({locale, busy, seal}: Props) {
       </div>
     </div>
     <div className="flex flex-col items-center justify-between gap-4 border-t border-line pt-5 sm:flex-row">
-      <span className="flex items-center gap-2 text-sm text-muted"><ShieldCheck size={18} aria-hidden="true"/>{copy.once}</span>
+      <span className="flex items-center gap-2 text-sm text-muted"><ShieldCheck size={18} aria-hidden="true"/>{copy.retention}</span>
       <button type="submit" disabled={!valid} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary-solid px-6 font-semibold text-primary-foreground hover:bg-primary-solid-hover disabled:opacity-55 sm:w-auto">
         <Send size={18} aria-hidden="true"/>{busy ? copy.busy : copy.send}
       </button>

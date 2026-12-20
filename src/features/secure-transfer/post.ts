@@ -19,7 +19,9 @@ export function transferPost(token: () => string | null | Promise<string | null>
       method: 'POST', mode: 'same-origin', cache: 'no-store', redirect: 'error',
       credentials: 'omit', referrerPolicy: 'strict-origin',
       headers: {'Content-Type':'application/json', Authorization:'Bearer '+access},
-      body: JSON.stringify(body), signal: signal ? AbortSignal.any([signal, timeout]) : timeout
+      // Only new drafts opt in. The signed ticket fixes the policy for send.
+      body: JSON.stringify(path.endsWith('/prepare') ? {...body as object, reusable:true} : body),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout
     });
     if (!response.ok) throw Object.assign(new Error('Transfer failed'), {status:response.status});
     return response.status === 204 ? undefined : response.json();
