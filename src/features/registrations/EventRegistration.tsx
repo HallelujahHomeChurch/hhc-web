@@ -1,3 +1,4 @@
+import {EditScope, useEditor, useEditScope} from './RegistrationField';
 import type {Locale} from '@/i18n/locales';
 import {memberClient} from './memberClient';
 import {AnnualPeople, nameScope, type ParticipantNames} from './AnnualPeople';
@@ -40,6 +41,7 @@ export function EventRegistration({
   records,
   refresh,
 }: Props) {
+  const editor = useEditScope();
   const session = useAccountAuthorization();
   const title = useRef<HTMLHeadingElement>(null);
   const backLabel = fromMine ? t.party.back + ' · ' + t.mine : t.list;
@@ -74,6 +76,7 @@ export function EventRegistration({
       subjectId: p.subjectId,
       name: bySubject?.get(p.subjectId) ?? '',
       required: !!p.requiresCare,
+      stay: p.stay,
     }));
   const affected = (participants ?? []).filter((p) => p.state !== 'canceled' && p.state !== 'rejected');
   // Older windows have no per-person projection. For current windows a partial
@@ -89,6 +92,7 @@ export function EventRegistration({
         ])
       : undefined;
   const confirm = !!cancellation && cancellation === cancelVersion;
+  useEditor(confirm, busy, t.party.discard, () => confirmCancellation(undefined), false, editor);
   const [failed, setFailed] = useState(false);
   const request = useRef<AbortController | null>(null);
   const requestButton = useRef<HTMLButtonElement>(null);
@@ -144,11 +148,12 @@ export function EventRegistration({
       </main>
     );
   return (
+    <EditScope value={editor}>
     <main data-registration-page data-registration-management={saved || row.delegations?.length ? true : undefined} data-sentry-block data-sentry-mask className="shell max-w-3xl space-y-3 py-3 sm:space-y-5 sm:py-7 [overflow-wrap:anywhere]">
       <button
         className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary"
         disabled={busy}
-        onClick={append ? () => setAppend(false) : back}
+        onClick={append ? () => setAppend(false) : () => { if (editor.release()) back(); }}
       >
         <ArrowLeft size={18} aria-hidden="true" />
         {append ? t.party.back + ' · ' + t.manage : backLabel}
@@ -201,7 +206,7 @@ export function EventRegistration({
               <h2 className="font-bold text-ink">{saved.state === "pending" ? <><span>{t.registered}</span> · {t.pending}</> : t[saved.state]}</h2>
               <p className="text-sm text-muted">{t.number} · {saved.entryId.slice(0, 8).toUpperCase()}</p>
             </div>
-            {!fromMine && <button className="min-h-11 text-sm font-semibold text-primary" onClick={records}>
+            {!fromMine && <button className="min-h-11 text-sm font-semibold text-primary" onClick={() => { if (editor.release()) records(); }}>
               {t.mine}
             </button>}
           </div>
@@ -220,6 +225,7 @@ export function EventRegistration({
                 labels={t}
                 refresh={refresh}
                 onNames={setNames}
+                canCancelAll={!!cancellation && saved.state === "confirmed" && !failed}
                 onAppend={canApply(row) && row.form?.ID === annualForm && !stayPending &&
                   (saved.state === 'confirmed' || saved.state === 'pending')
                   ? () => { confirmCancellation(undefined); setAppend(true); } : undefined}
@@ -237,6 +243,7 @@ export function EventRegistration({
                 receipt={saved}
                 eventId={row.eventId}
                 multiple={activeParticipants.length > 1}
+                ownerName={bySubject?.get(activeParticipants.find(p => p.position === 1)?.subjectId ?? activeParticipants[0]?.subjectId)}
                 household={household}
                 refresh={refresh}
                 personalPending={!!personalPending}
@@ -292,7 +299,7 @@ export function EventRegistration({
                   className="min-h-11 w-full border-t border-line pt-3 text-left text-sm text-muted underline"
                   disabled={busy || !cancellation || confirm}
                   aria-expanded={confirm}
-                  onClick={() => confirmCancellation(cancellation)}
+                  onClick={() => { if (editor.release()) confirmCancellation(cancellation); }}
                 >
                   {(participants?.length ?? 0) > 1 ? t.party.cancelAll : t.requestCancel}
                 </button>
@@ -309,6 +316,8 @@ export function EventRegistration({
                         <p>
                           {affected.length} {t.party.count} · {t.party.follow}
                         </p>
+                        {affected.some(p => p.requiresCare && (p.state === 'active' || p.state === 'cancel_pending')) &&
+                          <p>{t.party.caregiverCancel}</p>}
                         <ul>
                           {affected.map((p) => (
                             <li key={p.subjectId}>
@@ -375,5 +384,6 @@ export function EventRegistration({
         <p role="status">{t.failed}</p>
       )}
     </main>
+    </EditScope>
   );
 }

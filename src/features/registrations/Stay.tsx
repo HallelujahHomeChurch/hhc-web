@@ -1,3 +1,4 @@
+import {RegistrationField,useEditor} from './RegistrationField';
 import {useEffect, useEffectEvent, useState, useRef, useId} from 'react';
 import type {
   createRegistrationWindowsClient,
@@ -31,7 +32,7 @@ export function initialStay(eventId: string): Selection {
   const code = location.hash.startsWith(prefix) && location.hash.slice(prefix.length);
   return code ? {choice: 'friends', code: code.slice(0, 17)} : {choice: 'office'};
 }
-export type Household = {subjectId: string; name: string; required: boolean}[];
+export type Household = {subjectId: string; name: string; required: boolean; stay?: Pick<RegistrationStayResult, "choice" | "groupId">}[];
 export function useStaySelection(
   api: Props['api'],
   eventId: string,
@@ -315,6 +316,7 @@ export function StayFields({
 export function StayRecord({
   receipt,
   multiple,
+  ownerName,
   household,
   blocked,
   personalPending = false,
@@ -324,6 +326,7 @@ export function StayRecord({
 }: Props & {
   receipt: RegistrationWindowReceipt;
   multiple: boolean;
+  ownerName?: string;
   household: Household;
   blocked: boolean;
   personalPending?: boolean;
@@ -449,7 +452,18 @@ export function StayRecord({
     setCurrent(undefined);
     retry((n) => n + 1);
   }
+  const editor = useEditor(editing,busy,t.discard,back);
+  const restoreFocus = useRef(false);
+  function leaveEditor() {
+    restoreFocus.current = editor.back();
+  }
+  useEffect(() => {
+    if (!restoreFocus.current || editing || !current) return;
+    restoreFocus.current = false;
+    editor.trigger.current?.focus();
+  }, [current, editing, editor.trigger]);
   function open(next?: Selection) {
+    if (!editor.start()) return;
     reading.current?.abort();
     setStatus('');
     reset();
@@ -458,19 +472,16 @@ export function StayRecord({
   }
   const invalid = current && 'invitationInvalid' in current && current.invitationInvalid === true;
   return (
-    <fieldset disabled={busy} className="min-w-0 rounded-xl border border-line p-4 space-y-2">
+    <fieldset disabled={busy} onChangeCapture={editor.change} className="min-w-0 rounded-xl border border-line p-4 space-y-2">
       {!current && !status && <p role="status">{labels.loading}</p>}
       {current && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-x-3">
-            <h3 className="font-semibold">{multiple ? t.sharedStay : t.stay} · {t[current.choice]}</h3>
-            {!current.familyLocked && !familyUI.locked && !current.locked && !blocked &&
-              !editing && !current.pending && !personalPending && (
-                <button className={action} type="button" aria-label={multiple ? t.wholeStay : t.update} onClick={() => open()}>
-                  {t.editStay}
-                </button>
-              )}
-          </div>
+          <RegistrationField label={multiple ? t.sharedStay : t.stay} name={ownerName}
+            action={t.edit} trigger={editor.trigger} expanded={editing}
+            open={!current.familyLocked && !familyUI.locked && !current.locked && !blocked &&
+              !current.pending && !personalPending ? () => editing ? leaveEditor() : open() : undefined}>
+            {t[current.choice]}
+          </RegistrationField>
           {current.groupId && <p className="text-sm text-muted">{groupSummary(t, current.groupId, current.people)}</p>}
           {current.awaitingHost && <p role="status">{invalid ? t.invitationInvalid : t.awaitingHost}</p>}
           {current.pending && (
@@ -491,6 +502,7 @@ export function StayRecord({
             <p>{t.locked}</p>
           ) : blocked ? null : editing ? (
             <>
+              <p className="font-semibold">{[ownerName, multiple ? t.sharedStay : t.stay].filter(Boolean).join(' · ')}</p>
               <StayFields
                 {...props}
                 value={selection}
@@ -499,12 +511,22 @@ export function StayRecord({
                 familyUI={familyUI}
                 confirmed={receipt.state === 'confirmed'}
               />
-              {multiple && selection.choice !== 'family' && <p className="text-sm text-muted">{t.sharedChange}</p>}
+              {multiple && selection.choice !== 'family' && (
+                <div className="text-sm text-muted">
+                  <p>{t.sharedChange}</p>
+                  <ul>{household.map(({subjectId,name,required,stay})=>(
+                    <li key={subjectId}>{name}
+                      {stay && ' · ' + t[stay.choice]}
+                      {required && ' · ' + t.childStay}
+                    </li>
+                  ))}</ul>
+                </div>
+              )}
               {current.groupId && current.choice === 'friends' && !unchanged && !invalid && (
                 <p className="text-sm text-muted">{t.moveWarning}</p>
               )}
               <div className="flex flex-wrap gap-x-5">
-                <button type="button" className={action} onClick={back}>
+                <button type="button" className={action} onClick={leaveEditor}>
                   {t.back}
                 </button>
                 <button
@@ -513,7 +535,7 @@ export function StayRecord({
                   disabled={unchanged || needsSelection || needsCode}
                   onClick={() => void submit('change')}
                 >
-                  {t.update}
+                  {t.requestStay}
                 </button>
               </div>
             </>
@@ -586,6 +608,7 @@ export function PersonalStay({
   const t = props.labels.party;
   return (
     <div className="space-y-2">
+      <p className="font-semibold">{name} · {t.individualStay}</p>
       <StayFields {...props} value={value} change={change} names={[name]} personal />
       <button
         type="button"
