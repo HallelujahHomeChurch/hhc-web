@@ -1,10 +1,35 @@
 import {accountSiteUrlForBrowser} from '@/lib/account-origin';
 import type {Labels} from './PassportFields';
+import type {Person} from './annual';
 
-export function GuestMembershipHint({labels:t}:{labels:Labels}) {
-  return <div className="col-span-full rounded-xl bg-primary-soft p-4 text-ink">
-    <p>{t.party.membership}</p>
-    <a href={accountSiteUrlForBrowser()+'/profile/member-details#family'} target="_blank" rel="noopener noreferrer"
-      className="inline-flex min-h-11 items-center font-semibold text-primary underline">{t.party.linkFamily}</a>
+type Props = {labels:Labels; person: Person; proceed:()=>void; remove:()=>void; disabled?:boolean};
+const action='inline-flex min-h-11 items-center font-semibold text-primary underline';
+export function GuestMembershipHint({labels:{party:t},person:p,proceed,remove,disabled}:Props) {
+  const spouse=p.typeId==='spouse';
+  const origin=accountSiteUrlForBrowser();
+  const entered=!!(p.firstTime || p.needs || p.passport || p.proxyConfirmed || p.ticket!=='pending' ||
+    Object.values(p.guest??{}).some(value=>!!value));
+  return <div className="col-span-full space-y-2 rounded-xl bg-primary-soft p-4 text-ink">
+    {spouse ? <>
+      <strong>{t.spouseQuestion}</strong>
+      <p>{t.spouseMember}</p>
+      <p>{t.spouseGuest}</p>
+    </> : <p>{t.membership}</p>}
+    <div className="flex flex-wrap items-center gap-x-4">
+      <a href={origin+'/profile/member-details#family'} target="_blank" rel="noopener noreferrer"
+        onClick={event=>{
+          if(disabled || (spouse && entered && !window.confirm(t.discardSpouse))) {
+            event.preventDefault();
+            return;
+          }
+          if(spouse) remove();
+        }} className={action}>{t.linkFamily}</a>
+      {spouse && !p.proceed && <button type="button" disabled={disabled} className="min-h-11 rounded-full bg-primary-solid px-4 font-semibold text-white" onClick={proceed}>{t.proceed}</button>}
+    </div>
+    <details>
+      <summary className="min-h-11 cursor-pointer py-3 font-semibold text-primary">{t.howToJoin}</summary>
+      <p>{t.joinDetails}</p>
+      <a className={action} href={origin+'/register'} target="_blank" rel="noopener noreferrer">{t.joinLink}</a>
+    </details>
   </div>;
 }
