@@ -95,6 +95,8 @@ const row = {
 };
 
 beforeEach(() => {
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
   history.replaceState(null, '', location.pathname);
   vi.clearAllMocks();
   api.owner = 'a';
@@ -1272,6 +1274,9 @@ it.each(['assigned', 'issued'])(
     );
     fireEvent.click(screen.getByText('取消此人報名'));
     expect(screen.getByText(/不會自動退票/)).toBeVisible();
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('保留報名'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(person).toHaveBeenCalledTimes(1);
   },
 );
 
@@ -2194,7 +2199,8 @@ it('restores the originating tab and link and separates cancellation from confir
   fireEvent.click(request);
   fireEvent.click(request);
   expect(api.cancel).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', {name:'返回'})).toHaveFocus();
+  expect(screen.getByRole('dialog')).toBeVisible();
+  expect(screen.getByRole('button', {name:'保留報名'})).toHaveFocus();
   fireEvent.keyDown(document.activeElement!, {key:'Escape'});
   expect(screen.getByText('申請取消報名')).toHaveFocus();
   fireEvent.click(screen.getByRole('button', {name:'返回 · 我的報名'}));
@@ -2642,4 +2648,20 @@ it('does not rebase a dirty registration draft onto a newer version after refres
   expect(screen.getByText('儲存變更')).toBeDisabled();
   fireEvent.submit(screen.getByText('儲存變更').closest('form')!);
   expect(annualRequest).not.toHaveBeenCalled();
+});
+it('warns the lead about room assignment and sends only the confirmed participant cancellation',async()=>{
+  const {person,participants}=participantFixture(['active','active'],{waiting:true});
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByRole('button',{name:'合成0'}));
+  const button=screen.getByRole('button',{name:'取消此人報名 · 合成0'});
+  fireEvent.click(button);
+  const dialog=within(screen.getByRole('dialog'));
+  expect(dialog.getByText(/原同住邀請失效/)).toBeVisible();
+  expect(dialog.getByText('保留報名')).toHaveFocus();
+  expect(person).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole('button',{name:'合成0 · 取消此人報名'}));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  expect(person).toHaveBeenCalledTimes(1);
+  expect(person.mock.calls[0][0].person).toEqual({action:'cancel',subjectId:participants[0].subjectId,revision:participants[0].revision});
+  expect(api.cancel).not.toHaveBeenCalled();
 });
