@@ -9,6 +9,17 @@ export const first = 'bedd2c71-49df-45bd-9ecf-c471d0bd5e58';
 export const flight = '0b362ae9-b152-4a93-ba38-569d04ce0dd6';
 export const office = 'b1d58d80-b1d7-4066-83e5-1f7d2d4d5500';
 export const independent = '6559dfe3-5a43-4388-8f73-c40530c110af';
+// Keep each Operations answer distinct. All three use the same non-delegated Account consent.
+export const independentFlights = {
+  independent,
+  overseas: 'e6ff075c-7b52-45d3-a4fd-1459ff25c19b',
+  specialCircumstances: 'b7cefa47-c9fd-4d30-85ca-60f2d6cc0c37',
+} as const;
+export const splitFlights = ['overseas', 'specialCircumstances'] as const;
+export type IndependentFlight = keyof typeof independentFlights;
+export function isIndependent(ticket: Person['ticket']): ticket is IndependentFlight {
+  return Object.hasOwn(independentFlights, ticket);
+}
 export type Auth = ReturnType<typeof useAccountAuthorization>;
 type Scope = Pick<
   RegistrationWindowMember,
@@ -41,7 +52,7 @@ export type Person = {
   guest?: Partial<Pick<Editable, 'familyName' | 'givenName' | 'birthDate' | 'gender' | 'mobile' | 'email'>>;
   needs?: string;
   firstTime?: string;
-  ticket: 'saved' | 'manual' | 'pending' | 'independent';
+  ticket: 'saved' | 'manual' | 'pending' | IndependentFlight;
   passport?: Passport;
 };
 export const person = (profile: Profile): Person => ({
@@ -241,10 +252,11 @@ export async function saveProfile(
 
 export function answers(p: Person) {
   if (!p.firstTime) throw Error();
-  const assisted = p.ticket !== 'independent';
+  const {ticket} = p;
+  const assisted = !isIndependent(ticket);
   const pairs = [
     [first, p.firstTime],
-    [flight, assisted ? office : independent],
+    [flight, assisted ? office : independentFlights[ticket]],
   ];
   // Selecting office booking supplies both conditional answers in this revision.
   // When passport details are ready, the inline notice also asks the applicant
@@ -275,8 +287,8 @@ export function approval({profile, ticket, passport, guest, needs}: Person) {
     ...(needs?.trim() ? {needs: needs.trim()} : {}),
     useContact: true,
     ...(kind !== 'self' ? {useApplicantContact: !guest?.mobile} : {}),
-    choice: ticket === 'manual' || ticket === 'saved' ? 'office' : ticket,
-    delegateToOffice: ticket !== 'independent',
+    choice: isIndependent(ticket) ? 'independent' : ticket === 'pending' ? 'pending' : 'office',
+    delegateToOffice: !isIndependent(ticket),
     ...(ticket === 'saved' ? {travelVersion} : ticket === 'manual' ? {passport} : {}),
   };
 }
