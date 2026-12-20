@@ -23,6 +23,10 @@ import {
   flight,
   office,
   independent,
+  independentFlights,
+  isIndependent,
+  splitFlights,
+  type IndependentFlight,
   person,
   passportEdit,
   profiles,
@@ -144,7 +148,7 @@ export function AnnualRegistration({
     setPhoto(image);
     setParty((current) =>
       current.map((person, i) => {
-        if (i !== 0 || person.ticket === 'independent') return person;
+        if (i !== 0 || isIndependent(person.ticket)) return person;
         const original = directory?.passport;
         const passport = {...(person.passport ?? original)};
         if (!image) {
@@ -168,6 +172,9 @@ export function AnnualRegistration({
   const questions = row.form?.Pages.flatMap((p) => p.Questions) ?? [];
   const initial = questions.find((q) => q.ID === first);
   const travel = questions.find((q) => q.ID === flight);
+  const options: readonly IndependentFlight[] = splitFlights.every((key) =>
+    travel?.Options?.some((o) => o.ID === independentFlights[key]),
+  ) ? splitFlights : ['independent'];
   const valid =
     enabled &&
     initial?.Options?.length === 2 &&
@@ -212,7 +219,7 @@ export function AnnualRegistration({
               ...person(profile),
               firstTime: p.firstTime,
               needs: data.needsEnabled ? p.needs : undefined,
-              ...(p.ticket === 'independent' ? {ticket: 'independent' as const} : {}),
+              ...(isIndependent(p.ticket) ? {ticket: p.ticket} : {}),
             },
           ];
         }
@@ -525,7 +532,10 @@ export function AnnualRegistration({
         if (append && index === 0) return null;
         const update = (patch: Partial<Person>) =>
           setParty((current) => current.map((v, i) => (i === index ? {...v, ...patch} : v)));
-        const assisted = p.ticket !== 'independent';
+        const assisted = !isIndependent(p.ticket);
+        // A same-version refresh can add the new options while a legacy answer is selected.
+        const visibleOptions = isIndependent(p.ticket) && !options.includes(p.ticket)
+          ? [...options, p.ticket] : options;
         const original = index === 0 ? directory.passport : undefined;
         const documentFields = p.passport ?? original;
         return (
@@ -570,7 +580,7 @@ export function AnnualRegistration({
             </fieldset>
             <fieldset>
               <legend className="pb-2 font-semibold">{travel?.Label}</legend>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className={visibleOptions.length === 2 ? 'grid gap-2 md:grid-cols-3' : 'grid gap-2 sm:grid-cols-2'}>
                 <label className={pill}>
                   <input
                     type="radio"
@@ -580,18 +590,20 @@ export function AnnualRegistration({
                   />
                   {t.assisted}
                 </label>
-                <label className={pill}>
-                  <input
-                    type="radio"
-                    name={'ticket-' + index}
-                    checked={!assisted}
-                    onChange={() => {
-                      if (index === 0) clearPhoto();
-                      update({ticket: 'independent', passport: undefined});
-                    }}
-                  />
-                  {t.independent}
-                </label>
+                {visibleOptions.map((ticket) => (
+                  <label key={ticket} className={pill}>
+                    <input
+                      type="radio"
+                      name={'ticket-' + index}
+                      checked={p.ticket === ticket}
+                      onChange={() => {
+                        if (index === 0) clearPhoto();
+                        update({ticket, passport: undefined});
+                      }}
+                    />
+                    {t[ticket]}
+                  </label>
+                ))}
               </div>
             </fieldset>
             {assisted && <p className="text-sm text-muted">{t.party.delegate}</p>}
