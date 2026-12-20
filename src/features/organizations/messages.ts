@@ -12,6 +12,7 @@ const organizationBaseMessages = {
 
 const organizationDetails = {
   'zh-Hant': {
+    unnamed: '未提供姓名', endTitle: '結束會籍', overLimit: '已超過上限',
     chooseUnit: '選擇要管理的單位。', manage: '管理',
     policyTitle: '可授予項目', admissionEntitlements: '加入時一併授權', admissionEntitlementsHint: '按下加入後，才會套用所選授權。', policyHelp: '未自訂的下級沿用上級；既有成員授權不會自動撤銷。', inheritPolicy: '沿用上級設定', video: '影音專區觀看', blocked: '此單位不可授予', effectivePolicy: '有效授予項目', noEntitlements: '目前沒有可授予項目。',
     type: '類型', all: '全部', responsibility: '負責人', unitKind: '單位種類', memberButton: '會員', unitButton: '單位', archiveFilter: '封存單位',
@@ -32,6 +33,7 @@ const organizationDetails = {
     sending: '正在送出…', view: '查看', moveTarget: '移動至', chooseTarget: '選擇目標單位',
   },
   'zh-Hans': {
+    unnamed: '未提供姓名', endTitle: '结束会籍', overLimit: '已超过上限',
     chooseUnit: '选择要管理的单位。', manage: '管理',
     policyTitle: '可授予项目', admissionEntitlements: '加入时一并授权', admissionEntitlementsHint: '点击加入后，才会应用所选授权。', policyHelp: '未自定义的下级沿用上级；现有成员授权不会自动撤销。', inheritPolicy: '沿用上级设置', video: '影音专区观看', blocked: '此单位不可授予', effectivePolicy: '有效授予项目', noEntitlements: '目前没有可授予项目。',
     type: '类型', all: '全部', responsibility: '负责人', unitKind: '单位种类', memberButton: '会员', unitButton: '单位', archiveFilter: '封存单位',
@@ -52,6 +54,7 @@ const organizationDetails = {
     sending: '正在提交…', view: '查看', moveTarget: '移动至', chooseTarget: '选择目标单位',
   },
   en: {
+    unnamed: 'Name unavailable', endTitle: 'End membership', overLimit: 'Limit exceeded',
     chooseUnit: 'Choose a unit to manage.', manage: 'Manage',
     policyTitle: 'Grantable access', admissionEntitlements: 'Grant access when adding', admissionEntitlementsHint: 'Selected access is applied only after adding the member.', policyHelp: 'Unconfigured children inherit their parent; existing member access is not automatically revoked.', inheritPolicy: 'Inherit from parent', video: 'Member videos', blocked: 'Not grantable by this unit', effectivePolicy: 'Effective grantable access', noEntitlements: 'No access can currently be granted.',
     type: 'Type', all: 'All', responsibility: 'Responsible person', unitKind: 'Unit kind', memberButton: 'Member', unitButton: 'Unit', archiveFilter: 'Archived units',
@@ -72,6 +75,7 @@ const organizationDetails = {
     sending: 'Submitting…', view: 'View', moveTarget: 'Move to', chooseTarget: 'Choose a target unit',
   },
   ja: {
+    unnamed: '氏名未登録', endTitle: '会員資格を終了', overLimit: '上限を超えています',
     chooseUnit: '管理する組織を選択してください。', manage: '管理',
     policyTitle: '付与できるアクセス', admissionEntitlements: '追加時に権限を付与', admissionEntitlementsHint: '会員を追加した後に、選択した権限が適用されます。', policyHelp: '未設定の下位組織は上位から継承します。既存のアクセスは自動解除されません。', inheritPolicy: '上位組織から継承', video: '会員向け動画', blocked: 'この組織から付与できません', effectivePolicy: '有効な付与範囲', noEntitlements: '現在付与できるアクセスはありません。',
     type: '種類', all: 'すべて', responsibility: '担当者', unitKind: '組織の種類', memberButton: '会員', unitButton: '組織', archiveFilter: 'アーカイブ済み組織',
@@ -92,6 +96,7 @@ const organizationDetails = {
     sending: '送信中…', view: '表示', moveTarget: '移動先', chooseTarget: '移動先の組織を選択',
   },
   ko: {
+    unnamed: '이름 미등록', endTitle: '회원 자격 종료', overLimit: '한도를 초과했습니다',
     chooseUnit: '관리할 조직을 선택하세요.', manage: '관리',
     policyTitle: '부여 가능한 접근 권한', admissionEntitlements: '회원 추가 시 권한 부여', admissionEntitlementsHint: '회원 추가 후 선택한 권한이 적용됩니다.', policyHelp: '설정하지 않은 하위 조직은 상위를 상속합니다. 기존 접근 권한은 자동 해제되지 않습니다.', inheritPolicy: '상위 설정 상속', video: '회원 영상', blocked: '이 조직에서는 부여할 수 없습니다', effectivePolicy: '유효한 부여 범위', noEntitlements: '현재 부여 가능한 권한이 없습니다.',
     type: '유형', all: '전체', responsibility: '담당자', unitKind: '조직 종류', memberButton: '회원', unitButton: '조직', archiveFilter: '보관된 조직',

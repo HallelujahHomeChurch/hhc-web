@@ -16,6 +16,8 @@ it('keeps member content behind the client access gate and removes it from searc
   const main=page.props.children[1];
   expect(main.type).toBe('main');
   const gate=main.props.children[1].props.children;
+  expect(main.props.children[0].props.compact).toBe(true);
+  expect(gate.props.embedded).toBe(true);
   expect(gate.type).toBe(BulletinAccessGate);
   expect(gate.props.loadingFallback).toBeDefined();
   expect(metadata.robots).toEqual({index: false, follow: false});

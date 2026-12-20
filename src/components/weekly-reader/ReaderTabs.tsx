@@ -39,7 +39,9 @@ export function ReaderTabs({documentNavigation, accountId, locale, current, titl
     window.addEventListener('resize', revealActive);
     return () => window.removeEventListener('resize', revealActive);
   }, [tabs, key]);
-  const home = `/${locale}/literature-ministry?mode=online`;
+  const offlineList = `/${locale}/literature-ministry/offline`;
+  const home = documentNavigation ? offlineList : `/${locale}/literature-ministry?mode=online`;
+  const homeLabel = documentNavigation ? m.offlineContent : m.home;
   async function navigate(href: string, next?: ReaderTab[]) {
     if (busy) return;
     const generation = navigationGeneration.current;
@@ -49,12 +51,12 @@ export function ReaderTabs({documentNavigation, accountId, locale, current, titl
       if (guard && !await guard()) return;
       if (generation !== navigationGeneration.current) return;
       if (next) {writeTabs(accountId, next); setTabs(next);}
-      if (documentNavigation || !navigator.onLine) window.location.assign(href);
+      if (documentNavigation || !navigator.onLine) window.location.assign(href === home ? offlineList : href);
       else startNavigation(() => router.push(href));
     } finally {if (generation === navigationGeneration.current) setBusyBinding(null);}
   }
   return <header ref={headerRef} className="reader-tabbar">
-    <IconButton variant="ghost" icon={<Home size={21} aria-hidden="true"/>} aria-label={m.home} title={m.home} data-reader-exit isDisabled={busy} onPress={() => void navigate(home)}/>
+    <IconButton variant="ghost" icon={<Home size={21} aria-hidden="true"/>} aria-label={homeLabel} title={homeLabel} data-reader-exit isDisabled={busy} onPress={() => void navigate(home)}/>
     <nav ref={tabList} className="reader-tabs" aria-label={m.openBulletins}>
       {tabs.map(tab => {
         const id = tabKey(tab), active = id === key;

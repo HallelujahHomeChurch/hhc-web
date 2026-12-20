@@ -55,6 +55,15 @@ export function MemberLegalSupplement({
   documentKey: 'privacy' | 'terms';
 }) {
   const subject = useAccountIdentity();
+  if (!subject) return null;
+  return <Supplement key={`${subject}:${locale}:${documentKey}`} subject={subject} locale={locale} documentKey={documentKey}/>;
+}
+
+function Supplement({subject, locale, documentKey}: {
+  subject: string;
+  locale: Locale;
+  documentKey: 'privacy' | 'terms';
+}) {
   const authorization = useBulletinAuthorization();
   const [result, setResult] = useState<{
     key: string;
@@ -64,7 +73,6 @@ export function MemberLegalSupplement({
   const [attempt, setAttempt] = useState(0);
   const key = `${subject}:${locale}:${attempt}`;
   useEffect(() => {
-    if (!subject) return;
     const controller = new AbortController();
     const client = createHhcWebClient({
       baseUrl: '/api',
@@ -112,13 +120,12 @@ export function MemberLegalSupplement({
       window.removeEventListener('focus', refresh);
     };
   }, []);
-  if (!subject) return null;
   const current = result?.key === key ? result : null;
   if (current?.failed)
     return (
       <div className="shell" role="alert">
         <p>{labels[locale].failed}</p>
-        <button onClick={() => setAttempt((value) => value + 1)}>
+        <button className="min-h-11" onClick={() => setAttempt((value) => value + 1)}>
           {labels[locale].retry}
         </button>
       </div>
@@ -127,11 +134,11 @@ export function MemberLegalSupplement({
   const content = current.snapshot.documents[documentKey].data;
   return (
     <>
-      <LegalDocument
+      <LegalDocument supplement
         content={{ ...content, heroSubtitle: content.heroSubtitle ?? '' }}
       />
       <div className="shell">
-        <a href={`${accountSiteUrlForBrowser()}/legal`}>
+        <a className="inline-flex min-h-11 items-center underline" href={`${accountSiteUrlForBrowser()}/legal`}>
           {labels[locale].review}
         </a>
       </div>

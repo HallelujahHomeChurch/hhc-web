@@ -271,6 +271,7 @@ it('renders server-redacted members without email cells or email fallback labels
  const table = await screen.findByRole('table')
  await within(table).findByText('Alice')
  expect(table.innerHTML).not.toContain('@example.test')
+ expect(within(table).getByText(messages.en.organizations.unnamed)).toBeVisible()
  expect(within(table).queryByRole('columnheader',{name:'Email'})).not.toBeInTheDocument()
  expect(within(table).getAllByRole('row')[1].children).toHaveLength(2)
 })
@@ -375,3 +376,35 @@ it('keeps the directory shell and never announces no results while a new search 
  const {act}=await import('@testing-library/react');await act(async()=>settle({items:[],page:1}));
  expect(await screen.findByText(messages.en.organizations.noResults)).toBeInTheDocument();
 });
+
+it('returns focus to the notification trigger after Escape', async () => {
+  operationsApi.getManagedUnit.mockResolvedValue({
+    unit: {id:'church',kind:'church',name:'Church',status:'active'},
+    breadcrumb: [], children: [], actions: {sendNotifications:true}
+  })
+  vi.mocked(useOrganizationApi).mockReturnValue({
+    operationsApi, unitNotificationsApi: {list:vi.fn().mockResolvedValue({items:[], page:1, perPage:10, total:0})}
+  } as never)
+  mount()
+  const notify = await screen.findByRole('button', {name:messages.en.site.notifications})
+  await userEvent.click(notify)
+  await userEvent.click(await screen.findByRole('textbox',{name:'Subject'}))
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  await waitFor(() => expect(notify).toHaveFocus())
+})
+
+it('removes privileges as soon as a unit refresh revokes them, before the roster returns', async () => {
+  const view = mount()
+  await userEvent.click(await screen.findByRole('button', {name:'Add member'}))
+  operationsApi.getManagedUnit.mockResolvedValue({
+    unit:{id:'church',kind:'small_group',name:'Group',status:'active'},
+    breadcrumb:[], children:[], actions:{}
+  })
+  operationsApi.listManagedMembers.mockReturnValueOnce(new Promise(() => {}))
+  view.rerender(<OrganizationUnitPage searchQuery="Alice" />)
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByRole('table')).toHaveAttribute('aria-busy','true')
+  expect(screen.queryByRole('columnheader',{name:'Email'})).toBeNull()
+  expect(document.body.innerHTML).not.toContain('alice@example.test')
+})

@@ -13,10 +13,12 @@ import {BroadcastCover} from './BroadcastWaitingPanel';
 import {broadcastLabels, broadcastPollDelay} from './broadcast';
 import styles from './MemberVideoZone.module.css';
 import {videoWatchPath} from './share';
+import {catalogLabels} from './catalog-labels';
 import {videoLabels} from './video-labels';
 
 export function UpcomingBroadcasts({
   mobileCard,
+  videosFilter,
   onSourceItems,
   onNavigate,
   active = true,
@@ -34,6 +36,7 @@ export function UpcomingBroadcasts({
   onPresenceChange,
 }: {
   mobileCard?:boolean;
+  videosFilter?: string;
   onSourceItems?: (items: import('./PlaybackProvider').SourceItem[]) => void;
   onNavigate?: (href: string) => void;
   active?: boolean;
@@ -77,6 +80,7 @@ export function UpcomingBroadcasts({
   const pages = useRef(1);
   const busy = useRef(false);
   const labels = broadcastLabels[locale];
+  const catalog = catalogLabels[locale];
   const resolvedChannelName = channelName ?? videoLabels(locale).channelName;
 
   useEffect(() => {
@@ -232,6 +236,12 @@ export function UpcomingBroadcasts({
           />
         );
       })}
+      {error && (
+        <p className="col-span-full px-3 text-center text-muted" role="status">
+          {cursor ? catalog.moreUpcoming : catalog.upcoming}
+          {videosFilter && (!loaded || cursor) ? ' ' + catalog.switchToVideos.replace('{videos}', videosFilter) : null}
+        </p>
+      )}
       {active && cursor ? (
         <div className="col-span-full">
           <LoadMoreTrigger

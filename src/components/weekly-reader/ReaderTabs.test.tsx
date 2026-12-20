@@ -13,7 +13,7 @@ beforeEach(() => {
   sessionStorage.clear();
   vi.useFakeTimers({toFake: ['requestAnimationFrame', 'cancelAnimationFrame']});
 });
-afterEach(() => {vi.useRealTimers(); vi.restoreAllMocks();});
+afterEach(() => {vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals();});
 function renderTabs(overrides: Partial<Parameters<typeof ReaderTabs>[0]> = {}) {
   render(<ReaderTabs {...props} {...overrides}/>);
   act(() => vi.advanceTimersToNextFrame());
@@ -109,11 +109,28 @@ it('uses the shared app document after confirming return to the online archive',
   await waitFor(() => expect(pushReader).toHaveBeenCalledWith('/en/literature-ministry?mode=online'));
 });
 
-it('keeps offline shell navigation eligible for service-worker document fallback', async () => {
+it.each(['home', 'last-tab'])('preserves the offline workspace when leaving via %s is cancelled', async kind => {
+  const beforeLeave = vi.fn().mockResolvedValue(false);
+  writeTabs('a', [first]);
+  renderTabs({documentNavigation: true, beforeLeave});
+  fireEvent.click(screen.getByRole('button', {name: /Close.*1739/}));
+  expect(beforeLeave).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', {name: kind === 'home' ? props.messages.offlineContent : /Close.*1740/}));
+  await act(async () => {});
+  expect(beforeLeave).toHaveBeenCalledOnce();
+  expect(readTabs('a')).toEqual([second]);
+  expect(pushReader).not.toHaveBeenCalled();
+});
+
+it.each(['home', 'last-tab'])('returns to the same-locale offline list via %s after confirmation', async kind => {
+  const assign = vi.fn();
   const allowed = vi.fn().mockResolvedValue(true);
-  renderTabs({documentNavigation:true, beforeLeave:allowed});
-  fireEvent.click(screen.getByRole('button',{name:props.messages.home}));
+  renderTabs({documentNavigation: true, beforeLeave: allowed});
+  vi.stubGlobal('window', Object.create(window, {location: {value: {assign}}}));
+  fireEvent.click(screen.getByRole('button', {name: kind === 'home' ? props.messages.offlineContent : /Close.*1740/}));
   await act(async () => {});
   expect(allowed).toHaveBeenCalledOnce();
+  expect(assign).toHaveBeenCalledExactlyOnceWith('/en/literature-ministry/offline');
+  expect(readTabs('a')).toEqual(kind === 'home' ? [second] : []);
   expect(pushReader).not.toHaveBeenCalled();
 });

@@ -796,3 +796,15 @@ it.each(['operations:secure-transfer:receive', 'operations:registrations:assigne
     expect(await screen.findByRole('menuitem', {name: labels.adminManagement})).toBeVisible();
   }
 );
+
+it('never stores an unsubscribe link in the OAuth return path', async () => {
+  const assign = vi.fn();
+  vi.stubGlobal('location', {...window.location, pathname: '/ja/newsletter/unsubscribe', search:'?token=fixture', hash:'', assign});
+  document.cookie = 'hhc_sso_hint=1; path=/';
+  render(<AccountControl client={anonymousClient()} labels={labels} />);
+  const signIn = await screen.findByRole('button', {name: labels.signIn});
+  expect(assign).not.toHaveBeenCalled();
+  await userEvent.click(signIn);
+  await waitFor(() => expect(assign).toHaveBeenCalledOnce());
+  expect(JSON.parse(sessionStorage.getItem('hhc:oauth:www-web') ?? '{}').returnTo).toBe('/ja');
+});

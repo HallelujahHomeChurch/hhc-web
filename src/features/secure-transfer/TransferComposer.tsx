@@ -4,7 +4,7 @@ import {flushSync} from 'react-dom';
 import {KeyRound, Send, ShieldCheck} from 'lucide-react';
 import {useEffect, useId, useState} from 'react';
 import type {Locale} from '@/i18n/locales';
-import {labels} from './labels';
+import {labels, receipts} from './labels';
 
 const durations = [300, 600, 1800, 3600, 10800, 86400] as const;
 type Seconds = typeof durations[number];
@@ -20,23 +20,9 @@ type Props = {
 
 export function TransferComposer(props: Props) {
   const copy = labels[props.locale];
-  return <div className="mx-auto max-w-[748px] py-6 md:py-10">
-    <div className="mb-5 flex items-center justify-between gap-4">
-      <div>
-        <h1 className="text-2xl font-bold tracking-wide md:text-[32px]">{copy.title}</h1>
-        <p className="mt-1 text-sm text-muted md:text-base">{copy.intro}</p>
-      </div>
-      <svg aria-hidden="true" viewBox="0 0 210 80" className="hidden w-44 shrink-0 md:block">
-        <path d="M4 63 Q59 78 81 45 C100 14 49 28 81 54 Q101 71 143 40" fill="none" stroke="currentColor" className="text-teal" strokeWidth="2" strokeDasharray="5 5"/>
-        <path d="M121 29L202 4 174 65 154 43 145 57 144 38Z" fill="#e78b75"/>
-        <path d="M121 29L202 4 144 38Z" fill="#f4b69a"/>
-        <path d="M144 38L202 4 154 43 145 57Z" fill="#ac4338"/>
-      </svg>
-    </div>
-    {props.ready && props.binding
-      ? <Draft key={props.binding + (props.passwordEnabled ? ':enabled' : ':disabled')} {...props}/>
-      : <p role="status">{copy.unavailable}</p>}
-  </div>;
+  return props.ready && props.binding
+    ? <Draft key={props.binding + (props.passwordEnabled ? ':enabled' : ':disabled')} {...props}/>
+    : <p role="status">{copy.unavailable}</p>;
 }
 
 const field = 'w-full rounded-xl border border-[var(--hhc-control-border)] bg-paper p-3 text-base focus-visible:outline-2 focus-visible:outline-teal';
@@ -76,7 +62,7 @@ function Draft({locale, busy, seal, passwordEnabled}: Props) {
         <label className="font-semibold" htmlFor={id}>{copy.message}</label>
         <span id={id+'-count'} className="text-sm text-muted">{count.toLocaleString(locale)} / 4,000</span>
       </div>
-      <p id={id+'-warning'} className="mt-1 text-sm text-muted">{copy.warning}</p>
+      <p id={id+'-warning'} className="mt-1 text-sm text-muted">{copy.warning} {receipts[locale].draftNotice}</p>
       <textarea id={id} className={field+' mt-3 block min-h-32 md:min-h-40'} disabled={busy}
         aria-describedby={id+'-warning '+id+'-count'} aria-invalid={count > 4000}
         value={text} onChange={event => setText(event.target.value)}

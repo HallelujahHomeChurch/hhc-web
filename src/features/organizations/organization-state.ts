@@ -5,6 +5,10 @@ import type { EntitlementCode } from './api'
 export const managedEntitlementCodes: EntitlementCode[] = ['bulletin.general.zh-Hant.access', 'bulletin.general.zh-Hans.access', 'bulletin.general.en.access', 'video.meeting-recordings.access']
 export const managedEntitlementLabels = ['繁體週報下載', '簡體週報下載', '英文週報下載']
 
+export function isForbidden(reason: unknown) {
+  return reason instanceof Error && 'status' in reason && reason.status === 403
+}
+
 export function useManagedMutation() {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<'forbidden' | 'conflict' | 'failed' | null>(null)

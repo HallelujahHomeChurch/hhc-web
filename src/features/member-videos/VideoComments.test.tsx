@@ -1,5 +1,6 @@
 import {createDiscussionSession,DiscussionSession} from './discussion-session';
 import {beforeEach,it,expect,vi} from 'vitest';
+import userEvent from '@testing-library/user-event';
 import {render,screen,fireEvent,waitFor,act,within} from '@testing-library/react';
 import {VideoComments} from './VideoComments';
 import type {createMemberVideoApi} from './api';
@@ -350,4 +351,49 @@ it('restores an unsent draft after mini only within the same account and recordi
    expect(screen.getByPlaceholderText('Add a comment')).toHaveValue('');
    next.unmount();
  }
+});
+
+it('leaves Escape to the IME and returns focus after dismissing a mobile panel', async () => {
+ mobile=true;
+ const api=fixture() as unknown as ReturnType<typeof createMemberVideoApi>;
+ render(<div data-video-watch><button>Play</button><div data-video-interactions>
+   <VideoComments api={api} id="r" locale="en" count={2} enabled onChanged={()=>{}} recommendations={<a href="#next">Next video</a>}/>
+ </div></div>);
+ const trigger=screen.getByRole('button',{name:/2 Comments/});
+ fireEvent.click(trigger);
+ await screen.findByText('Root',{selector:'p'});
+ const input=screen.getByPlaceholderText('Add a comment');
+ fireEvent.keyDown(input,{key:'Escape',isComposing:true});
+ expect(screen.getByRole('dialog')).toBeVisible();
+ fireEvent.keyDown(input,{key:'Escape'});
+ expect(screen.queryByRole('dialog')).toBeNull();
+ expect(trigger).toHaveFocus();
+});
+
+it('keeps reverse Tab out of covered recommendations while leaving the player available', async () => {
+ mobile=true;
+ // user-event's simulated tab order uses visibility and does not implement native inert.
+ const user=userEvent.setup();
+ const api=fixture() as unknown as ReturnType<typeof createMemberVideoApi>;
+ const view=render(<>
+  <style>{'[inert] {visibility:hidden}'}</style>
+  <div data-video-watch><button>Play</button><div data-video-interactions>
+   <div inert data-before>Disabled</div>
+   <VideoComments api={api} id="r" locale="en" count={2} enabled onChanged={()=>{}} recommendations={<a href="#next">Next video</a>}/>
+  </div></div>
+  <footer className="site-footer"><a href="#help">Help</a></footer>
+ </>);
+ const trigger=screen.getByRole('button',{name:/2 Comments/});
+ fireEvent.click(trigger);
+ await screen.findByText('Root',{selector:'p'});
+ expect(view.container.querySelector('footer')).toHaveAttribute('inert');
+ const panel=screen.getByRole('dialog');
+ for(let step=0;step<8 && panel.contains(document.activeElement);step++) await user.tab({shift:true});
+ expect(screen.getByRole('button',{name:'Play'})).toHaveFocus();
+ await user.tab();
+ expect(panel.contains(document.activeElement)).toBe(true);
+ await act(async()=>{mobile=false;resize();});
+ expect(view.container.querySelector('footer')).not.toHaveAttribute('inert');
+ expect(view.container.querySelector('[data-before]')).toHaveAttribute('inert');
+ expect(screen.getByRole('link',{name:'Next video'})).toBeVisible();
 });

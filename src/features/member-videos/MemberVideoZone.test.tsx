@@ -379,7 +379,8 @@ describe('member video gate', () => {
     render(<MemberVideoZone locale="en" messages={messages} hero={null} view="list"/>);
     await screen.findByRole('link',{name:'First'});
     fireEvent.click(screen.getByRole('button',{name:'Load more'}));
-    fireEvent.click(await screen.findByRole('button',{name:'Retry'}));
+    expect(await screen.findByText('Could not load more recordings.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:'Retry'}));
     await screen.findByRole('link',{name:'Second'});
     expect(screen.getByRole('link',{name:'First'})).toBeVisible();
     expect(videoApi.listPage.mock.calls[1][0].cursor).toBe('next');expect(videoApi.listPage.mock.calls[2][0].cursor).toBe('next');
@@ -957,7 +958,7 @@ it('does not declare empty results after initial live discovery fails',async()=>
  const view=render(<MemberVideoZone view="list" locale="en" messages={messages} hero={null}/>);
  await waitFor(()=>expect(videoApi.upcoming).toHaveBeenCalled());
  await act(async()=>fail(new Error('Live discovery unavailable')));
- expect(screen.getByText(messages.loadError)).toBeVisible();
+ expect(screen.getByText(/Live broadcasts are temporarily unavailable/)).toBeVisible();
  expect(screen.queryByText(messages.empty)).not.toBeInTheDocument();
  expect(view.container.querySelector('[data-loading-layout]')).toBeNull();
 });
@@ -1271,6 +1272,88 @@ it('merges new card progress on focus without replacing the existing card or pol
  expect(screen.getByRole('link',{name:'Focus progress'})).toBe(link);expect(videoApi.listPage).toHaveBeenCalledTimes(2);
 });
 
+it.each([403, 401])('drops denied recording pages on focus (%i) without restoring a late batch', async status => {
+  state.auth='authenticated';state.access='available';
+  const late = Promise.withResolvers<unknown>();
+  videoApi.liveList.mockResolvedValue([{id:'live',captureId:packageId,title:'Live now',liveState:'live'}]);
+  videoApi.upcoming.mockResolvedValue({items:[{recordingId:'scheduled',title:'Next meeting',view:'waiting',stateRevision:1,scheduledAt:'2026-10-20T00:00:00Z'}],nextCursor:null});
+  videoApi.listPage
+    .mockResolvedValueOnce({items:[{id:'one',title:'First recording'}],nextCursor:'older'})
+    .mockResolvedValueOnce({items:[{id:'two',title:'Older recording'}],nextCursor:'old-tail'})
+    .mockReturnValueOnce(late.promise)
+    .mockResolvedValueOnce({items:[{id:'partial',title:'Partial refresh'}],nextCursor:'refresh-page'})
+    .mockRejectedValueOnce(new HhcWebApiError(status,'denied','Denied'))
+    .mockResolvedValueOnce({items:[{id:'new',title:'New recording'}],nextCursor:'fresh'})
+    .mockResolvedValueOnce({items:[],nextCursor:null});
+  const view = render(<MemberVideoZone view="list" query="faith" locale="en" messages={messages} hero={null}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Load more'}));
+  await screen.findByRole('link',{name:'Older recording'});
+  fireEvent.click(screen.getByRole('button',{name:'Load more'}));
+  await act(async()=>{fireEvent(window,new Event('focus'));});
+  expect(videoApi.listPage.mock.calls[2][0].signal.aborted).toBe(true);
+  expect(screen.getByRole('alert')).toHaveTextContent('Recordings are temporarily unavailable.');
+  expect(view.container.querySelector('a[href$="/one"],a[href$="/two"],a[href$="/partial"]')).toBeNull();
+  expect(screen.queryByRole('button',{name:'Load more'})).toBeNull();
+  expect(screen.getByRole('link',{name:/^Live now/})).toBeVisible();
+  expect(screen.getByRole('link',{name:'Next meeting'})).toBeVisible();
+  if (status === 401) expect(replace).toHaveBeenCalledWith('/en');
+  else expect(replace).not.toHaveBeenCalled();
+  fireEvent(window,new Event('focus'));
+  expect(videoApi.listPage).toHaveBeenCalledTimes(5);
+  fireEvent.click(screen.getByRole('button',{name:'Retry'}));
+  await screen.findByRole('link',{name:'New recording'});
+  expect(videoApi.listPage.mock.calls[5][0]).toMatchObject({q:'faith'});
+  expect(videoApi.listPage.mock.calls[5][0].cursor).toBeUndefined();
+  await act(async()=>late.resolve({items:[{id:'late',title:'Late recording'}],nextCursor:'obsolete'}));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByText('Late recording')).toBeNull();
+  expect(screen.queryByText('Older recording')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Load more'}));
+  await waitFor(()=>expect(videoApi.listPage).toHaveBeenLastCalledWith(expect.objectContaining({cursor:'fresh'})));
+});
+
+it('retains the loaded page and cursor on a transient refresh error but clears them on denied pagination', async () => {
+  state.auth='authenticated';state.access='available';
+  videoApi.listPage
+    .mockResolvedValueOnce({items:[{id:'one',title:'First recording'}],nextCursor:'older'})
+    .mockRejectedValueOnce(new HhcWebApiError(503,'unavailable','Unavailable'))
+    .mockRejectedValueOnce(new HhcWebApiError(403,'forbidden','Denied'))
+    .mockResolvedValueOnce({items:[{id:'new',title:'New recording'}],nextCursor:null});
+  render(<MemberVideoZone view="list" locale="en" messages={messages} hero={null}/>);
+  const first = await screen.findByRole('link',{name:'First recording'});
+  await act(async()=>{fireEvent(document,new Event('visibilitychange'));});
+  expect(screen.getByRole('link',{name:'First recording'})).toBe(first);
+  expect(screen.queryByRole('alert')).toBeNull();
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Load more'}));});
+  expect(videoApi.listPage).toHaveBeenLastCalledWith(expect.objectContaining({cursor:'older'}));
+  expect(screen.queryByText('First recording')).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent('Recordings are temporarily unavailable.');
+  fireEvent.click(screen.getByRole('button',{name:'Retry'}));
+  expect(await screen.findByRole('link',{name:'New recording'})).toBeVisible();
+  expect(videoApi.listPage.mock.calls[3][0].cursor).toBeUndefined();
+});
+
+it('discards a delayed foreground refresh when the replacement page after a live event is denied', async () => {
+  vi.useFakeTimers();
+  state.auth='authenticated';state.access='available';
+  const late = Promise.withResolvers<unknown>();
+  videoApi.liveList.mockResolvedValueOnce([{id:'live',captureId:packageId,title:'Live now',liveState:'live'}]);
+  videoApi.listPage
+    .mockResolvedValueOnce({items:[{id:'one',title:'First recording'}],nextCursor:'older'})
+    .mockReturnValueOnce(late.promise)
+    .mockRejectedValueOnce(new HhcWebApiError(403,'forbidden','Denied'));
+  render(<MemberVideoZone view="list" locale="en" messages={messages} hero={null}/>);
+  await act(async()=>{});
+  expect(screen.getByRole('link',{name:'First recording'})).toBeVisible();
+  fireEvent(window,new Event('focus'));
+  await act(async()=>vi.advanceTimersByTimeAsync(30000));
+  await act(async()=>late.resolve({items:[{id:'late',title:'Late recording'}],nextCursor:'obsolete'}));
+  expect(screen.queryByText('First recording')).toBeNull();
+  expect(screen.queryByText('Late recording')).toBeNull();
+  expect(screen.queryByRole('button',{name:'Load more'})).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent('Recordings are temporarily unavailable.');
+});
+
 it('serializes a delayed focus refresh before load-more and keeps both pages',async()=>{
  state.auth='authenticated';state.access='available';const first={id:'r1',title:'Refresh first',packageId},second={id:'r2',title:'Refresh second',packageId};
  let finish!:(value:unknown)=>void;
@@ -1369,6 +1452,61 @@ it('reads the watch catalog once on entry and refreshes it on the next live poll
   expect(videoApi.list).toHaveBeenCalledTimes(2);
 });
 
+it('removes denied watch recommendations and player links while retaining authorized playback, live and upcoming', async () => {
+  vi.useFakeTimers();
+  state.auth='authenticated';state.access='available';
+  const recording = {id:'r1',title:'Current recording',packageId,uploadedAt:'2026-11-02T00:00:00Z'};
+  const newer = {id:'newer',title:'Newer recording',uploadedAt:'2026-11-03T00:00:00Z'};
+  const older = {id:'older',title:'Older recording',uploadedAt:'2026-11-01T00:00:00Z'};
+  videoApi.watch.mockResolvedValue({recordingId:'r1',view:'vod',recording});
+  videoApi.grant.mockResolvedValue({packageId,expiresAt:new Date(Date.now()+3600000).toISOString()});
+  videoApi.exchange.mockResolvedValue(playbackUrl);
+  videoApi.liveList.mockResolvedValue([{id:'live',captureId:packageId,title:'Live now',liveState:'live'}]);
+  videoApi.upcoming.mockResolvedValue({items:[{recordingId:'scheduled',title:'Next meeting',view:'waiting',stateRevision:1,scheduledAt:'2026-10-20T00:00:00Z'}],nextCursor:null});
+  videoApi.list.mockResolvedValueOnce([newer,recording,older])
+    .mockRejectedValueOnce(new HhcWebApiError(503,'unavailable','Unavailable'))
+    .mockRejectedValueOnce(new HhcWebApiError(403,'forbidden','Denied'))
+    .mockResolvedValueOnce([recording,older]);
+  const labels = {...messages,previousVideo:'Previous video',nextVideo:'Next video'};
+  const view = render(<MemberVideoZone locale="en" messages={labels} hero={null} recordingId="r1" view="watch"/>);
+  await act(async()=>{});
+  const player = screen.getByLabelText('Current recording',{selector:'video'});
+  expect(view.container.querySelector('a[aria-label="Previous video"]')).toHaveAttribute('href','/en/member-videos/newer');
+  expect(view.container.querySelector('a[aria-label="Next video"]')).toHaveAttribute('href','/en/member-videos/older');
+  await act(async()=>vi.advanceTimersByTimeAsync(30000));
+  expect(screen.getByRole('link',{name:'Older recording'})).toBeVisible();
+  await act(async()=>vi.advanceTimersByTimeAsync(30000));
+  expect(view.container.querySelector('a[href$="/newer"],a[href$="/older"]')).toBeNull();
+  expect(screen.getByRole('link',{name:/^Live now/})).toBeVisible();
+  expect(screen.getByRole('link',{name:'Next meeting'})).toBeVisible();
+  expect(screen.getByLabelText('Current recording',{selector:'video'})).toBe(player);
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Retry'}));});
+  expect(screen.getByRole('link',{name:'Older recording'})).toBeVisible();
+  expect(screen.queryByText('Newer recording')).toBeNull();
+  expect(videoApi.grant).toHaveBeenCalledOnce();
+  expect(replace).not.toHaveBeenCalled();
+});
+
+it('rejects a late initial watch catalog after a denied poll and recovers on the next successful poll', async () => {
+  vi.useFakeTimers();
+  state.auth='authenticated';state.access='available';
+  const initial = Promise.withResolvers<unknown>();
+  const recording = {id:'r1',title:'Current recording',packageId};
+  videoApi.watch.mockResolvedValue({recordingId:'r1',view:'vod',recording});
+  videoApi.list.mockReturnValueOnce(initial.promise)
+    .mockRejectedValueOnce(new HhcWebApiError(403,'forbidden','Denied'))
+    .mockResolvedValueOnce([recording,{id:'fresh',title:'Fresh recommendation'}]);
+  render(<MemberVideoZone locale="en" messages={messages} hero={null} recordingId="r1" view="watch"/>);
+  await act(async()=>{});
+  await act(async()=>vi.advanceTimersByTimeAsync(30000));
+  await act(async()=>initial.resolve([recording,{id:'stale',title:'Stale recommendation'}]));
+  expect(screen.queryByText('Stale recommendation')).toBeNull();
+  expect(screen.getByRole('button',{name:'Retry'})).toBeVisible();
+  await act(async()=>vi.advanceTimersByTimeAsync(30000));
+  expect(screen.getByRole('link',{name:'Fresh recommendation'})).toBeVisible();
+  expect(screen.queryByRole('button',{name:'Retry'})).toBeNull();
+});
+
 it('rechecks member access without reloading a shared video page', () => {
   state.auth = 'authenticated';
   state.access = 'unavailable';
@@ -1376,4 +1514,115 @@ it('rechecks member access without reloading a shared video page', () => {
   fireEvent.click(screen.getByRole('button', {name: messages.retry}));
   expect(retryAccess).toHaveBeenCalledOnce();
   expect(replace).not.toHaveBeenCalled();
+});
+
+it('offers the Videos filter only for usable recordings and retries upcoming alone', async () => {
+  state.auth='authenticated';state.access='available';
+  videoApi.upcoming.mockRejectedValueOnce(new HhcWebApiError(503,'unavailable','Unavailable'));
+  videoApi.listPage.mockResolvedValueOnce({items:[{id:'one',title:'First recording'}],nextCursor:'older'});
+  render(<MemberVideoZone view="list" query="faith" locale="en" messages={messages} hero={null}/>);
+  await act(async()=>{});
+  expect(screen.getByText(/Upcoming broadcasts.*Videos/)).toBeVisible();
+  expect(screen.queryByRole('link',{name:'First recording'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Videos'}));
+  expect(screen.getByRole('link',{name:'First recording'})).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'All'}));
+  fireEvent.click(screen.getByRole('button',{name:'Retry'}));
+  expect(await screen.findByRole('link',{name:'First recording'})).toBeVisible();
+  expect(videoApi.upcoming).toHaveBeenCalledTimes(2);
+  expect(videoApi.listPage).toHaveBeenCalledTimes(1);
+  expect(videoApi.liveList).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button',{name:'Load more'}));
+  await waitFor(()=>expect(videoApi.listPage).toHaveBeenLastCalledWith(expect.objectContaining({q:'faith',cursor:'older'})));
+});
+
+it('recovers a failed recording refresh when the live event ends before the initial page resolves', async () => {
+  vi.useFakeTimers();
+  state.auth='authenticated';state.access='available';
+  const original=Promise.withResolvers<unknown>();
+  videoApi.listPage.mockReturnValueOnce(original.promise).mockRejectedValueOnce(new Error('Unavailable'))
+    .mockResolvedValueOnce({items:[{id:'event',title:'Latest recording'}],nextCursor:null});
+  videoApi.liveList.mockResolvedValueOnce([{id:'event',captureId:packageId,title:'Live before',liveState:'live'}]);
+  const view=render(<MemberVideoZone view="list" query="faith" locale="en" messages={messages} hero={null}/>);
+  await act(async()=>{});
+  await act(async()=>vi.advanceTimersByTimeAsync(30000));
+  expect(view.container.querySelector('[data-loading-layout]')).toBeNull();
+  expect(screen.getByText(/Recordings are temporarily unavailable/)).toBeVisible();
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Retry'}));});
+  expect(videoApi.listPage).toHaveBeenCalledTimes(3);
+  expect(videoApi.listPage).toHaveBeenLastCalledWith(expect.objectContaining({q:'faith'}));
+  expect(videoApi.liveList).toHaveBeenCalledTimes(2);
+  await act(async()=>original.resolve({items:[{id:'stale',title:'Stale recording'}],nextCursor:null}));
+  expect(screen.getByRole('link',{name:'Latest recording'})).toBeVisible();
+  expect(screen.queryByText('Stale recording')).toBeNull();
+});
+
+it('does not advertise Videos when no recording is available', async () => {
+  state.auth='authenticated';state.access='available';
+  videoApi.upcoming.mockRejectedValueOnce(new Error('Offline'));
+  render(<MemberVideoZone view="list" locale="zh-Hant" messages={messages} hero={null}/>);
+  await act(async()=>{});
+  expect(screen.getByText('預告暫時無法載入。')).toBeVisible();
+  expect(screen.queryByText(/可切換/)).toBeNull();
+  expect(screen.getAllByRole('button',{name:'Retry'})).toHaveLength(1);
+});
+
+it('retries live independently without replacing the recording pages or cursor', async () => {
+  state.auth='authenticated';state.access='available';
+  videoApi.liveList.mockRejectedValueOnce(new Error('Offline'));
+  videoApi.listPage.mockResolvedValueOnce({items:[{id:'one',title:'First recording'}],nextCursor:'older'})
+    .mockResolvedValueOnce({items:[{id:'two',title:'Second recording'}],nextCursor:'more'});
+  render(<MemberVideoZone view="list" locale="en" query="faith" messages={messages} hero={null}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Load more'}));
+  await screen.findByRole('link',{name:'Second recording'});
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Retry'}));});
+  expect(screen.queryByText(/Live broadcasts are temporarily unavailable/)).toBeNull();
+  expect(videoApi.liveList).toHaveBeenCalledTimes(2);
+  expect(videoApi.listPage).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('link',{name:'Second recording'})).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'Load more'}));
+  await waitFor(()=>expect(videoApi.listPage).toHaveBeenLastCalledWith(expect.objectContaining({q:'faith',cursor:'more'})));
+});
+
+it('keeps the live card while retrying a failed recording page and removes duplicates on success', async () => {
+  state.auth='authenticated';state.access='available';
+  videoApi.liveList.mockResolvedValue([{id:'event',captureId:packageId,title:'Live now',liveState:'live'}]);
+  videoApi.listPage.mockRejectedValueOnce(new Error('Offline'))
+    .mockResolvedValueOnce({items:[{id:'event',title:'Duplicate recording'},{id:'one',title:'Other recording'}],nextCursor:null});
+  render(<MemberVideoZone view="list" locale="en" messages={messages} hero={null}/>);
+  const live=await screen.findByRole('link',{name:/^Live now/});
+  expect(screen.getByText('Recordings are temporarily unavailable.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'Retry'}));
+  expect(await screen.findByRole('link',{name:'Other recording'})).toBeVisible();
+  expect(screen.getByRole('link',{name:/^Live now/})).toBe(live);
+  expect(screen.queryByText('Duplicate recording')).toBeNull();
+  expect(videoApi.liveList).toHaveBeenCalledTimes(1);
+  expect(videoApi.upcoming).toHaveBeenCalledTimes(1);
+});
+
+it('withdraws copied VOD links from the mini player on library denial without interrupting playback', async () => {
+  const {usePersistentPlayback} = await import('./PlaybackProvider');
+  let controls!: ReturnType<typeof usePersistentPlayback>;
+  function Probe() { controls = usePersistentPlayback(); return null; }
+  state.auth = 'authenticated';
+  state.access = 'available';
+  videoApi.listPage.mockResolvedValueOnce({items: [
+    {id: 'r1', title: 'Selected recording', packageId},
+    {id: 'r2', title: 'Other recording', packageId}
+  ], nextCursor: null}).mockRejectedValueOnce(new HhcWebApiError(403, 'forbidden', 'Denied'));
+  const labels = {resume:'Resume',live:'Live',close:'Close',removeResume:'Dismiss',expand:'Expand',minimize:'Minimize',move:'Move',resize:'Resize'};
+  render(<PlaybackProvider locale="en" labels={labels}><Probe/><MemberVideoZone locale="en" messages={messages} hero={null} view="list"/></PlaybackProvider>);
+  const selected = await screen.findByRole('link', {name: 'Selected recording'});
+  fireEvent.click(selected);
+  await act(async () => {
+    controls?.start({key:'r1', href:selected.getAttribute('href')!, title:'Selected recording', player:<video aria-label="Active media"/>});
+    controls?.markStarted('r1');
+  });
+  const video = screen.getByLabelText('Active media');
+  fireEvent.click(screen.getByRole('button', {name:'Expand video list'}));
+  expect(screen.getAllByRole('link', {name:'Other recording'})).toHaveLength(2);
+  await act(async () => { fireEvent(window, new Event('focus')); });
+  expect(screen.queryByText('Other recording')).toBeNull();
+  expect(screen.queryByRole('navigation', {name:'Video list'})).toBeNull();
+  expect(screen.getByLabelText('Active media')).toBe(video);
 });

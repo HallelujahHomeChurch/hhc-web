@@ -10,10 +10,11 @@ const captureHandledError = vi.hoisted(() => vi.fn());
 const authorization = vi.hoisted(() => ({getAccessToken: vi.fn().mockResolvedValue('token'), refreshAfterUnauthorized: vi.fn()}));
 const bulletinAccess = vi.hoisted((): {status: 'available'; editions: Array<{series: 'general' | 'children'; locale: 'zh-Hant' | 'zh-Hans' | 'en'}>} => ({status: 'available', editions: [{series: 'general', locale: 'zh-Hant'}]}));
 const search = vi.hoisted(() => ({value: ''}));
+const account = vi.hoisted(() => ({id: 'member-a'}));
 const push = vi.hoisted(() => vi.fn());
 const replace = vi.hoisted(() => vi.fn());
 vi.mock('@/components/layout/AccountControl', () => ({
-  useAccountIdentity: () => null,
+  useAccountIdentity: () => account.id,
   useBulletinAccess: () => bulletinAccess,
   useBulletinAuthorization: () => authorization
 }));
@@ -46,6 +47,7 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.restoreAllMocks();
   search.value = '';
+  account.id = 'member-a';
   bulletinAccess.editions = [{series: 'general', locale: 'zh-Hant'}];
 });
 beforeEach(() => vi.stubEnv('NEXT_PUBLIC_WEEKLY_READER_ENABLED', 'true'));
@@ -299,6 +301,121 @@ function discoveryResponse(item: typeof bulletin,total=1,pdfPublished=true) {
   return Response.json({data:{items:[{issueId:item.issueId,issueDate:item.issueDate,issueNumber:item.issueNumber,series:item.series,contentLocale:item.locale,canonicalMetadata:{title:item.title,subtitle:item.subtitle,date:item.issueDate,issueNumber:item.issueNumber},pdfPublished,onlineRevision:pdfPublished?null:2}],total,offset:0,limit:12},meta:{},error:null});
 }
 
+describe('weekly revalidation', () => {
+  const pdf = {name: 'Download PDF: 繁中'};
+  function renderArchive() {
+    const archive = () => <WeeklyArchive locale="en" messages={messagesFor('en')}/>;
+    const view = render(archive());
+    return () => {
+      // AccountControl publishes a fresh editions array after visibility revalidation.
+      bulletinAccess.editions = [...bulletinAccess.editions];
+      view.rerender(archive());
+    };
+  }
+
+  it.each([
+    {latest: 403, history: 200},
+    {latest: 200, history: 403},
+    {latest: 403, history: 403},
+    {latest: 401, history: 401}
+  ])('removes only the denied issues and actions after latest $latest / history $history, then retries', async ({latest, history}) => {
+    let rechecking = false;
+    if (latest === 401) authorization.refreshAfterUnauthorized.mockResolvedValueOnce('renewed').mockResolvedValueOnce('renewed');
+    const fetcher = vi.fn(async (request: Request) => {
+      const isLatest = new URL(request.url).searchParams.get('limit') === '1';
+      const status = isLatest ? latest : history;
+      if (rechecking && status !== 200) return Response.json({}, {status});
+      return discoveryResponse({...bulletin, title: isLatest ? 'Latest title' : 'History title'}, 36);
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const revalidate = renderArchive();
+    expect(await screen.findAllByRole('button', pdf)).toHaveLength(2);
+    rechecking = true;
+    revalidate();
+    const denied = Number(latest !== 200) + Number(history !== 200);
+    await waitFor(() => expect(captureHandledError).toHaveBeenCalledTimes(denied));
+    expect(screen.queryAllByText('Latest title')).toHaveLength(Number(latest === 200));
+    expect(screen.queryAllByText('History title')).toHaveLength(Number(history === 200));
+    expect(screen.queryAllByRole('link', {name: 'Next'})).toHaveLength(Number(history === 200));
+    expect(screen.queryAllByRole('button', pdf)).toHaveLength(2 - denied);
+    expect(fetcher).toHaveBeenCalledTimes(latest === 401 ? 6 : 4);
+    rechecking = false;
+    const beforeRetry = fetcher.mock.calls.length;
+    await userEvent.click(screen.getAllByRole('button', {name: 'Retry'})[0]);
+    await waitFor(() => expect(screen.getAllByRole('button', pdf)).toHaveLength(2));
+    expect(fetcher).toHaveBeenCalledTimes(beforeRetry + denied);
+    expect(screen.queryByText('Unavailable')).not.toBeInTheDocument();
+  });
+
+  it.each(['latest', 'archive'])('retries only the denied %s and keeps the other online issue usable', async denied => {
+    search.value = 'mode=online';
+    const online = {name: 'Read online: 繁中'};
+    const source = (request: Request) => new URL(request.url).searchParams.get('limit') === '1' ? 'latest' : 'archive';
+    const success = (request: Request) => discoveryResponse({...bulletin, title: source(request)}, 36, false);
+    const fetcher = vi.fn(async (request: Request) => success(request));
+    vi.stubGlobal('fetch', fetcher);
+    const revalidate = renderArchive();
+    expect(await screen.findAllByRole('link', online)).toHaveLength(2);
+    fetcher.mockImplementation(async request => source(request) === denied ? Response.json({}, {status: 403}) : success(request));
+    revalidate();
+    const retry = await screen.findByRole('button', {name: 'Retry'});
+    const readyTitle = screen.getByText(denied === 'latest' ? 'archive' : 'latest');
+    const readyLink = screen.getByRole('link', online);
+    const next = denied === 'latest' ? screen.getByRole('link', {name: 'Next'}) : null;
+    const pending = Promise.withResolvers<Response>();
+    fetcher.mockClear().mockImplementation(async request => source(request) === denied ? pending.promise : Response.json({}, {status: 503}));
+    await userEvent.click(retry);
+    expect(readyTitle).toBeVisible();
+    expect(readyLink).toBeVisible();
+    if (next) expect(next).toBeVisible();
+    expect(fetcher.mock.calls.map(([request]) => source(request))).toEqual([denied]);
+    expect(document.querySelector(`[data-loading-layout="weekly-${denied}"]`)).toBeInTheDocument();
+    await act(async () => pending.resolve(success(fetcher.mock.calls[0][0])));
+    expect(screen.getAllByRole('link', online)).toHaveLength(2);
+    expect(screen.getByRole('link', {name: 'Next'})).toBeVisible();
+    expect(screen.queryByText('Unavailable')).not.toBeInTheDocument();
+  });
+
+  it('retains online actions on 503 but drops them on denial and ignores older successful responses', async () => {
+    search.value = 'mode=online';
+    const online = {name: 'Read online: 繁中'};
+    const late = [Promise.withResolvers<Response>(), Promise.withResolvers<Response>()];
+    const fetcher = vi.fn(async () => discoveryResponse(bulletin, 1, false));
+    vi.stubGlobal('fetch', fetcher);
+    const revalidate = renderArchive();
+    expect(await screen.findAllByRole('link', online)).toHaveLength(2);
+    fetcher.mockImplementation(async () => Response.json({}, {status: 503}));
+    revalidate();
+    await waitFor(() => expect(captureHandledError).toHaveBeenCalledTimes(2));
+    expect(screen.getAllByRole('link', online)).toHaveLength(2);
+    fetcher.mockImplementationOnce(() => late[0].promise).mockImplementationOnce(() => late[1].promise);
+    revalidate();
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(6));
+    fetcher.mockImplementation(async () => Response.json({}, {status: 403}));
+    revalidate();
+    await waitFor(() => expect(captureHandledError).toHaveBeenCalledTimes(4));
+    expect(screen.queryByRole('link', online)).not.toBeInTheDocument();
+    await act(async () => {
+      for (const request of late) request.resolve(discoveryResponse(bulletin, 1, false));
+    });
+    expect(screen.queryByText(bulletin.title)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', online)).not.toBeInTheDocument();
+  });
+
+  it('never reuses another account’s ready issues during a failed refresh', async () => {
+    const fetcher = vi.fn(async () => discoveryResponse(bulletin));
+    vi.stubGlobal('fetch', fetcher);
+    const revalidate = renderArchive();
+    expect(await screen.findAllByRole('button', pdf)).toHaveLength(2);
+    fetcher.mockImplementation(async () => Response.json({}, {status: 503}));
+    account.id = 'member-b';
+    revalidate();
+    expect(screen.queryByText(bulletin.title)).not.toBeInTheDocument();
+    await waitFor(() => expect(captureHandledError).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('button', pdf)).not.toBeInTheDocument();
+  });
+});
+
 it('settles the latest issue independently while the archive remains a skeleton',async()=>{
  let finish!:(value:Response)=>void;
  vi.stubGlobal('fetch',vi.fn((input:RequestInfo|URL)=>new URL((input as Request).url).searchParams.get('limit')==='1'?Promise.resolve(discoveryResponse(bulletin)):new Promise<Response>(resolve=>{finish=resolve})));
@@ -325,6 +442,18 @@ describe('weekly archive controls', () => {
   }
 
   const archive = () => <WeeklyArchive locale="en" messages={messagesFor('en')}/>;
+
+  it('opens an online issue from page three without replacing the year-filtered history entry', async () => {
+    search.value = 'series=general&page=3&mode=online&year=2026';
+    const fetcher = vi.fn<typeof fetch>(async () => discoveryResponse(bulletin, 48, false));
+    vi.stubGlobal('fetch', fetcher);
+    render(archive());
+    expect(screen.getByText('General bulletin')).toBeVisible();
+    const links = await screen.findAllByRole('link', {name: /Read online:/});
+    expect(links.at(-1)).toHaveAttribute('href', `/en/literature-ministry/${bulletin.issueNumber}/read/general/zh-Hant`);
+    expect(screen.getByRole('link', {name: 'Previous'})).toHaveAttribute('href', '/en/literature-ministry?series=general&page=2&mode=online&year=2026');
+    expect(replace).not.toHaveBeenCalled();
+  });
 
   it('keeps year and issue search in the listing and resets paging on a mode switch', async () => {
     const {fetchArchive, fetchLatest} = mockPages(0, [2026, 2025]);

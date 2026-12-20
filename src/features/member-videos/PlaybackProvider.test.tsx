@@ -257,3 +257,55 @@ it('keeps the edge handle across page changes and removes it with recording acce
     expect(screen.queryByRole('button',{name:'Restore'})).toBeNull();
   } finally {vi.unstubAllGlobals();}
 });
+
+it('removes denied recordings from current and pending sources without stopping an authorized player', async () => {
+  let controls!: ReturnType<typeof usePersistentPlayback>;
+  function Probe() {
+    const value = usePersistentPlayback();
+    useEffect(() => { controls = value; }, [value]);
+    return null;
+  }
+  render(<PlaybackProvider locale="en" labels={labels}><Probe/></PlaybackProvider>);
+  const source = {sourceHref: '/member-videos', items: [
+    {id: 'a', href: '/video/A', title: 'Recording A', fromRecordingList: true},
+    {id: 'b', href: '/video/B', title: 'Recording B', fromRecordingList: true},
+    {id: 'live', href: '/video/live', title: 'Live'},
+    {id: 'upcoming', href: '/video/upcoming', title: 'Upcoming'},
+  ]};
+  const start = (key: string) => {
+    controls?.start({key, href: '/video/' + key, title: 'Now playing', player});
+    controls?.markStarted(key);
+  };
+  const clearLibrary = vi.fn(), clearWatch = vi.fn();
+  const unsubscribe = controls?.recordingCatalog.subscribe(clearLibrary);
+  controls?.recordingCatalog.subscribe(clearWatch);
+  await act(async () => {
+    controls?.captureSource(source, '/video/A');
+    start('A');
+  });
+  const video = screen.getByLabelText('Current recording');
+  fireEvent.click(screen.getByRole('button', {name: 'Expand video list'}));
+  expect(screen.getByRole('link', {name: 'Recording B'})).toBeVisible();
+  await act(async () => {
+    controls?.captureSource(source, '/video/live');
+    controls?.recordingCatalog.deny();
+  });
+  expect(clearLibrary).toHaveBeenCalledOnce();
+  expect(clearWatch).toHaveBeenCalledOnce();
+  expect(screen.getByLabelText('Current recording')).toBe(video);
+  expect(screen.queryByText('Recording B')).toBeNull();
+  expect(screen.getByRole('link', {name: 'Live'})).toBeVisible();
+  await act(async () => start('live'));
+  fireEvent.click(screen.getByRole('button', {name: 'Expand video list'}));
+  expect(screen.getByRole('link', {name: 'Upcoming'})).toBeVisible();
+  expect(screen.queryByText('Recording B')).toBeNull();
+  unsubscribe?.();
+  await act(async () => {
+    controls?.captureSource(source, '/video/B');
+    controls?.recordingCatalog.deny();
+    start('B');
+  });
+  expect(clearLibrary).toHaveBeenCalledOnce();
+  expect(screen.queryByText('Recording B')).toBeNull();
+  expect(screen.queryByRole('button', {name: 'Expand video list'})).toBeNull();
+});

@@ -592,6 +592,7 @@
     "heroTitle": "About Us",
     "heroSubtitle": "Unity and mission",
     "historyIntro": "From the vision of family altars, the home church has walked step by step into mission, formation, and pastoral care. This timeline preserves key moments as a readable story of life passed on.",
+    "historyEmpty": "No history entries are available yet.",
     "historyLoadError": "Church history is temporarily unavailable",
     "vision": {
       "intro": "The home church vision begins with life multiplying through relationships: one to three, three to twelve, twelve to seventy, and then to the harvest God prepares. Church is not first a building; it is a people who carry witness, formation, and blessing wherever they go.",

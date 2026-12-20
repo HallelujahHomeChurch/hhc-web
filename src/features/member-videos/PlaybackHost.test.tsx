@@ -216,13 +216,13 @@ it('reveals mini actions for keyboard focus but clears pointer focus residue',()
 });
 
 
-it('reports compact layout from the same available rectangle and preserves media across rotation',async()=>{
+it.each([[390,1024],[767,768]])('reports compact layout from the available rectangle and preserves media across rotation (%i → %i)',async(narrow, wide)=>{
  const original=window.innerWidth,onCompactChange=vi.fn();
- Object.defineProperty(window,'innerWidth',{configurable:true,value:390});
+ Object.defineProperty(window,'innerWidth',{configurable:true,value:narrow});
  try{
   render(<PlaybackHost watchSlot={null} onCompactChange={onCompactChange}><video data-testid="layout-owner"/></PlaybackHost>);
   const video=screen.getByTestId('layout-owner');expect(onCompactChange).toHaveBeenLastCalledWith(true);
-  Object.defineProperty(window,'innerWidth',{configurable:true,value:1024});fireEvent(window,new Event('resize'));
+  Object.defineProperty(window,'innerWidth',{configurable:true,value:wide});fireEvent(window,new Event('resize'));
   await waitFor(()=>expect(onCompactChange).toHaveBeenLastCalledWith(false));expect(screen.getByTestId('layout-owner')).toBe(video);
  }finally{Object.defineProperty(window,'innerWidth',{configurable:true,value:original});}
 });

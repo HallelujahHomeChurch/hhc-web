@@ -16,7 +16,7 @@ export async function LegalPageShell({children, locale, pathname}: LegalPageShel
   return (
     <div className="legal-page-shell">
       <SiteHeader layout={layout} locale={locale} pathname={pathname} showNavigation={false} />
-      <main className="legal-page-main">{children}</main>
+      <main className="legal-page-main min-w-0 [overflow-wrap:anywhere]">{children}</main>
       <SiteFooter layout={layout} locale={locale} pathname={pathname} />
     </div>
   );

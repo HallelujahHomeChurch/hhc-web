@@ -108,3 +108,33 @@ it.each([false,true])('allows re-entry if token acquisition fails before dispatc
   expect(await screen.findByRole('textbox')).toHaveValue('');
   expect(api.send).toHaveBeenCalledOnce();
 });
+
+it('allows status but blocks revocation when a backgrounded pending receipt expires', async () => {
+  const api = await submitWith(Error())
+  api.status.mockResolvedValueOnce('pending')
+  fireEvent.click(await screen.findByText('Check status'))
+  const revoke = await screen.findByText('Revoke')
+  const future = Date.now() + 700000
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(future)
+  try {
+    fireEvent.click(revoke)
+    expect(api.revoke).not.toHaveBeenCalled()
+    fireEvent(document, new Event('visibilitychange'))
+    expect(screen.queryByText('Revoke')).toBeNull()
+    expect(screen.getByText('Check status')).toBeEnabled()
+    expect(api.send).toHaveBeenCalledOnce()
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+it('waits for fresh preparation after rechecking access without a receipt', async () => {
+  const api = {ready: vi.fn().mockResolvedValueOnce(true).mockImplementation(() => new Promise(() => {})), send:vi.fn(), status:vi.fn(), revoke:vi.fn()};
+  const view = render(<MemberPanel api={api} binding="one" locale="en"/>);
+  await screen.findByRole('textbox');
+  view.rerender(<MemberPanel checking api={api} binding="one" locale="en"/>);
+  view.rerender(<MemberPanel api={api} binding="one" locale="en"/>);
+  expect(api.ready).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(api.send).not.toHaveBeenCalled();
+});

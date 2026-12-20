@@ -355,3 +355,25 @@ it('does not let an old version write clear a newer pending write', async () => 
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(localStorage.getItem(`hhc:statement:${id}:dismissed-version`)).toBeNull();
 });
+
+it('allows leaving a pending dismissal without sending the preference twice', async () => {
+  auth.status = 'authenticated';
+  const id = '00000000-0000-4000-8000-' + String(++sequence).padStart(12, '0');
+  const pending = Promise.withResolvers<Response>();
+  const writes = vi.fn(() => pending.promise);
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async request => {
+    const req = request as Request;
+    if (req.method === 'PUT') return writes();
+    return Response.json({data:req.url.includes('/me/') ? {statementId:id,publishedVersion:7,dismissed:false} : payload(id)});
+  }));
+  mount();
+  await screen.findByRole('dialog');
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getAllByRole('button',{name:'關閉'})[1]);
+  await waitFor(() => expect(writes).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getAllByRole('button',{name:'關閉'})[0]);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await act(async () => {pending.resolve(Response.json({error:{code:'unavailable'}},{status:503}));});
+  expect(await screen.findByRole('status')).toHaveTextContent(labels.syncError);
+  expect(writes).toHaveBeenCalledOnce();
+});

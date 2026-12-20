@@ -14,6 +14,7 @@ vi.mock('./context', () => ({ useOrganizationApi: vi.fn(), useOrganizationMessag
 
 const api = { getManagedMember: vi.fn(), getManagedUnit: vi.fn(), removeManagedAffiliation: vi.fn(), applyManagedEntitlements: vi.fn() }
 beforeEach(() => {
+  routing.params = {unitId: 'unit', memberId: 'member'}
   vi.resetAllMocks()
   api.getManagedMember.mockResolvedValue({ memberId: 'member', displayName: 'Alice', email: 'a@example.test', affiliations: [{ id: 'aff', orgUnitId: 'unit', kind: 'family', name: 'Family', version: 2 }], entitlementCodes: [], actions: { manageMembers: true, manageEntitlements: true } })
   api.getManagedUnit.mockResolvedValue({ unit: { id: 'unit' }, breadcrumb: [], children: [], actions: {} })
@@ -77,6 +78,8 @@ it('does not render email or email fallback labels when member management action
  render(<OrganizationMemberPage />)
  await screen.findByText('Member videos')
  expect(document.body.innerHTML).not.toContain('hidden@example.test')
+ expect(screen.getByRole('heading', {level:1})).toHaveTextContent(messages.en.organizations.unnamed)
+ expect(screen.getByRole('navigation')).toHaveTextContent(messages.en.organizations.unnamed)
 })
 
 it('offers only the server-authorized Traditional bulletin and video grants', async () => {
@@ -181,3 +184,58 @@ it.each([403, 409, 412, 503])('stays on the member page when confirmed removal f
  expect(screen.getByRole('heading', {name: 'Alice', hidden: true})).toBeInTheDocument();
  expect(routing.push).not.toHaveBeenCalled();
 });
+
+it('clears private details if the read after an entitlement write is forbidden', async () => {
+  const code = 'bulletin.general.zh-Hant.access'
+  api.getManagedMember.mockResolvedValueOnce({
+    memberId: 'member', displayName: 'Alice', email: 'private@example.test',
+    entitlementCodes: [code], actions: {manageMembers: true, manageEntitlements: true},
+    affiliations: [{id:'aff', orgUnitId:'unit', version:2}]
+  }).mockRejectedValueOnce(new OperationsApiError(403, 'forbidden'))
+  render(<OrganizationMemberPage />)
+  await userEvent.click(await screen.findByRole('switch', {name:'繁體週報下載'}))
+  expect(await screen.findByRole('alert')).toHaveTextContent(messages.en.organizations.memberForbidden)
+  expect(document.body.innerHTML).not.toMatch(/private@example.test|Alice/)
+  expect(screen.queryByRole('switch')).toBeNull()
+  expect(screen.queryByRole('button')).toBeNull()
+  expect(screen.getByRole('link', {name:'Back'})).toHaveAttribute('href', '/en/organizations/unit')
+  expect(api.applyManagedEntitlements).toHaveBeenCalledOnce()
+})
+
+it.each([409, 412])('does not offer to end membership for an ordinary %i conflict', async status => {
+  api.removeManagedAffiliation.mockRejectedValueOnce(new OperationsApiError(status, 'conflict'))
+  render(<OrganizationMemberPage />)
+  await userEvent.click(await screen.findByRole('button', {name: 'Remove affiliation'}))
+  expect(await screen.findByRole('alert')).toHaveTextContent(messages.en.organizations.conflict)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(api.removeManagedAffiliation).toHaveBeenCalledExactlyOnceWith('unit', 'member', 'aff', 2, false, expect.any(String))
+})
+
+it('drops final-affiliation confirmation when the opened member changes', async () => {
+  api.removeManagedAffiliation.mockRejectedValueOnce(new OperationsApiError(409, 'last_binding_requires_membership_end'))
+  const view = render(<OrganizationMemberPage />)
+  await userEvent.click(await screen.findByRole('button', {name:'Remove affiliation'}))
+  expect(await screen.findByRole('dialog')).toHaveTextContent('Alice')
+  routing.params = {unitId:'unit', memberId:'second'}
+  api.getManagedMember.mockResolvedValue({
+    memberId:'second', displayName:'Bob', email:'bob@example.test', affiliations:[],
+    entitlementCodes:[], actions:{manageEntitlements:true}
+  })
+  view.rerender(<OrganizationMemberPage />)
+  await screen.findByRole('heading', {name:'Bob'})
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(document.body.innerHTML).not.toContain('Alice')
+  expect(api.removeManagedAffiliation).toHaveBeenCalledExactlyOnceWith('unit','member','aff',2,false,expect.any(String))
+})
+
+it('uses the original version when the final affiliation changed on the server', async () => {
+  api.removeManagedAffiliation.mockRejectedValueOnce(new OperationsApiError(409, 'last_binding_requires_membership_end'))
+    .mockRejectedValueOnce(new OperationsApiError(412, 'conflict'))
+  render(<OrganizationMemberPage />)
+  await userEvent.click(await screen.findByRole('button', {name:'Remove affiliation'}))
+  const dialog = await screen.findByRole('dialog')
+  await userEvent.click(within(dialog).getByRole('button', {name:'Remove affiliation'}))
+  expect(api.removeManagedAffiliation).toHaveBeenLastCalledWith('unit','member','aff',2,true,expect.any(String))
+  expect(within(dialog).getByRole('alert')).toHaveTextContent(messages.en.organizations.conflict)
+  expect(routing.push).not.toHaveBeenCalled()
+})
