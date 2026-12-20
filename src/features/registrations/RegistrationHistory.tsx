@@ -206,6 +206,7 @@ export default function RegistrationHistory({locale, windows, loading, empty, re
           typeof result.intakeEnabled !== 'boolean' ||
           result.rows.some(
             (row) =>
+              ('mode' in row && row.mode !== 'live') ||
               !['pending', 'confirmed', 'cancel_pending'].includes(row.state) ||
               !Number.isFinite(Date.parse(row.endsAt)) ||
               !Array.isArray(row.subjects) ||

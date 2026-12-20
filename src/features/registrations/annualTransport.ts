@@ -191,6 +191,7 @@ export async function annualRequest(
       body.purpose !== 'member_edit'
     )
       throw new AnnualTransportError();
+    if (body.action === 'general_review' && body.mode !== 'live') throw new AnnualTransportError();
     const photo = body.action === 'annual_authorize_photo';
     if ((photo || body.action === 'annual_authorize' || body.action === 'general_review') && body.dataUseConsent !== true)
       throw new AnnualTransportError();

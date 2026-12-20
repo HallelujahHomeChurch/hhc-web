@@ -14,7 +14,6 @@ vi.mock('@/components/layout/AccountControl', () => ({useAccountAuthorization: (
 
 const t = getMessages('zh-Hant').registrations;
 const id = () => crypto.randomUUID();
-const owner = id();
 const subjectId = id();
 const eventId = id();
 const eventVersion = id();
@@ -65,7 +64,7 @@ function setup(
       const body = await request.json();
       calls.push({path, body});
       if (path.endsWith('/review')) return Response.json({
-        mode: row.mode, operationId: scenario === 'changed' ? id() : body.operationId, state: 'pending',
+        mode: scenario === 'retired' ? 'trial' : row.mode, operationId: scenario === 'changed' ? id() : body.operationId, state: 'pending',
       });
       if (path.endsWith('/submit')) {
         if (scenario === 'lost' || scenario === 'unknown') throw Error();
@@ -75,7 +74,7 @@ function setup(
     },
   }).me;
   const refresh = vi.fn();
-  render(<EventRegistration locale="zh-Hant" labels={t} owner={owner} row={row} resume={0} api={api}
+  render(<EventRegistration locale="zh-Hant" labels={t} row={row} resume={0} api={api}
     refresh={refresh} records={vi.fn()} back={vi.fn()} />);
   return {calls, refresh};
 }
@@ -84,25 +83,26 @@ function send(name = t.party.dataConfirm) {
   fireEvent.click(screen.getByText(t.confirmRegistration));
 }
 
-it.each(['live', 'trial'] as const)('submits a general %s window only after opt-in and a matching review', async (mode) => {
-  const {calls, refresh} = setup(mode === 'trial' ? {mode, opensAt: '2099-01-01', phase: 'scheduled'} : {});
-  const name = mode === 'trial' ? t.party.trialConfirm : t.party.dataConfirm;
+it.each(['2020-01-01', '2099-01-01'])('uses full consent and live review for general admission with public opening %s', async (opensAt) => {
+  const {calls, refresh} = setup({opensAt});
+  const mode = 'live';
+  const name = t.party.dataConfirm;
   expect(screen.getByRole('checkbox', {name})).not.toBeChecked();
   fireEvent.click(screen.getByLabelText('用餐'));
   fireEvent.click(screen.getByLabelText('素食'));
   expect(screen.getByText(t.confirmRegistration)).toBeDisabled();
   expect(annualRequest).not.toHaveBeenCalled();
   send(name);
-  expect(await screen.findByText(mode === 'trial' ? t.trialSent : t.registered)).toBeVisible();
+  expect(await screen.findByText(t.registered)).toBeVisible();
   expect(refresh).toHaveBeenCalledTimes(1);
-  expect(vi.mocked(annualRequest).mock.calls.map(([body]) => body)).toEqual(mode === 'trial' ? [] : [
+  expect(vi.mocked(annualRequest).mock.calls.map(([body]) => body)).toEqual([
     {action: 'annual_self'},
     {...scopes, action: 'general_review', mode, dataUseConsent: true, subjectId, fields: ['name', 'phone']},
   ]);
   expect(calls.map((r) => r.path)).toEqual(['review', 'submit'].map((a) => '/api/operations/me/registrations/windows/' + a));
   expect(calls[1].body).toEqual(calls[0].body);
   expect(calls[0].body).toEqual({
-    mode, eventId, eventVersion, subjects: [mode === 'trial' ? owner : subjectId], operationId: expect.any(String),
+    mode, eventId, eventVersion, subjects: [subjectId], operationId: expect.any(String),
     application: {programRevision, surfaceRevision, common: [{question: attend, values: [yes]}],
       people: [[{question: food, values: [meal]}]]},
   });
@@ -129,15 +129,19 @@ it('stops on missing required profile fields', async () => {
   expect(calls).toHaveLength(0);
 });
 
-it.each(['changed', 'unknown'])('does not silently retry after a %s response', async (scenario) => {
+it.each(['changed', 'retired', 'unknown'])('does not silently retry after a %s response', async (scenario) => {
   const {calls} = setup({}, scenario);
   fireEvent.click(screen.getByLabelText('不參加'));
   send();
-  expect(await screen.findByRole('alert')).toHaveTextContent(scenario === 'changed' ? t.checkProfile : t.checkRecords);
-  expect(calls).toHaveLength(scenario === 'changed' ? 1 : 3);
+  expect(await screen.findByRole('alert')).toHaveTextContent(scenario === 'unknown' ? t.checkRecords : t.checkProfile);
+  expect(calls).toHaveLength(scenario === 'unknown' ? 3 : 1);
 });
 
 it.each([
+  {mode: 'trial' as const, phase: 'scheduled' as const},
+  {mode: 'trial' as const, phase: 'open' as const},
+  {mode: 'none' as const},
+  {phase: 'scheduled' as const},
   {annualConsent: true},
   {form: {...form, ID: annualForm}},
   {stayEnabled: true},

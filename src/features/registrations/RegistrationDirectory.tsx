@@ -18,6 +18,7 @@ import type {getMessages} from '@/i18n/messages';
 import type {Locale} from '@/i18n/locales';
 
 import {EventRegistration} from './EventRegistration';
+import {currentWindow, canApply} from './annual';
 import {publicClient} from './client';
 
 const RegistrationHistory = dynamic(() => import('./RegistrationHistory'));
@@ -120,7 +121,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
       if (member) {
         if (!api) throw Error();
         const {rows} = await api.query({}, signal);
-        return rows.map((row) => ({title: row.title, layout: row.layout, member: row}));
+        return rows.filter(currentWindow).map((row) => ({title: row.title, layout: row.layout, member: row}));
       }
       const {rows} = await publicClient()
         .list(signal)
@@ -171,7 +172,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
     : [];
   const windows = mine && Array.isArray(events) ? events.flatMap(({member}) => member ? [member] : []) : [];
   const active = selected && rows.find((e) => e.member?.eventId === selected)?.member;
-  if (active && owner && api) {
+  if (active && owner && api && (active.receipt || active.delegations?.length || canApply(active))) {
     return (
       <div hidden={masked}>
         <EventRegistration
@@ -179,7 +180,6 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
           locale={locale}
           resume={resume}
           row={active}
-          owner={owner}
           labels={t}
           api={api}
           refresh={refreshDirectory}
@@ -238,7 +238,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
           {rows.map(({member: row, title, layout}, i) => {
             const receipt = row?.receipt;
             const delegated = !!row?.delegations?.length;
-            const canRegister = row && row.mode !== 'none';
+            const canRegister = row && canApply(row);
             const startsLater = row?.phase === 'scheduled' && !canRegister;
             const schedule = layout.find((b) => b.Kind === 'schedule')?.Text;
             const location = layout.find((b) => b.Kind === 'location')?.Text;
