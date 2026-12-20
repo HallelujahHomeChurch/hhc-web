@@ -1,6 +1,6 @@
 import {Checkbox,Radio,Input} from '@hallelujahhomechurch/ui';
 import {RegistrationField,useEditor} from './RegistrationField';
-import {useEffect, useEffectEvent, useState, useRef, useId} from 'react';
+import {createContext, useContext, useEffect, useEffectEvent, useState, useRef, useId} from 'react';
 import type {
   createRegistrationWindowsClient,
   RegistrationStay,
@@ -29,11 +29,9 @@ function groupSummary(t: Labels['party'], id: string, count: number) {
   return t.groupRef + ' ' + id.slice(0, 8) + ' · ' + people;
 }
 
-export function initialStay(eventId: string): Selection {
-  const prefix = '#event-' + eventId + '/';
-  const code = location.hash.startsWith(prefix) && location.hash.slice(prefix.length);
-  return code ? {choice: 'friends', code: code.slice(0, 17)} : {choice: 'office'};
-}
+// An empty string opens manual entry after a reload. The invitation itself
+// lives only in the current event's draft, never in persistent storage.
+export const StayInvitationDraft = createContext<string | undefined>(undefined);
 export type Household = {subjectId: string; name: string; required: boolean; stay?: Pick<RegistrationStayResult, "choice" | "groupId">}[];
 export function useStaySelection(
   api: Props['api'],
@@ -43,10 +41,9 @@ export function useStaySelection(
   resume: number,
   current?: StayStatus,
 ) {
-  const [manual, changeStay] = useState<Selection | undefined>(() => {
-    const invite = initialStay(eventId);
-    return invite.code ? invite : undefined;
-  });
+  const code = useContext(StayInvitationDraft);
+  const [manual, changeStay] = useState<Selection | undefined>(() =>
+    code === undefined ? undefined : {choice: 'friends', code});
   const [overrides, setOverrides] = useState<Record<string, boolean>>({});
   const [attempt, retry] = useState(0);
   const key = [eventId, resume, attempt, current?.revision].join('/');
@@ -138,6 +135,7 @@ export function StayFields({
   change,
   names,
   familyUI,
+  currentGroup,
   personal = false,
   confirmed = false,
 }: {
@@ -145,22 +143,13 @@ export function StayFields({
   change: (v: Selection) => void;
   names: string[];
   familyUI?: ReturnType<typeof useStaySelection>['familyUI'];
+  currentGroup?: string;
   personal?: boolean;
   confirmed?: boolean;
 } & Props) {
   const t = labels.party;
   const radioName = useId();
   const selected = value.create ? 'create' : value.code !== undefined ? 'haveCode' : value.keepGroup ? undefined : 'later';
-  useEffect(() => {
-    // Keep the fragment through sign-in. Once a member sees the invitation,
-    // retain the code only in the draft until they explicitly preview it.
-    if (
-      (familyUI?.locked && initialStay(eventId).code) ||
-      (value.code && initialStay(eventId).code === value.code)
-    ) {
-      history.replaceState(history.state, '', '#event-' + eventId);
-    }
-  }, [eventId, value.code, familyUI?.locked]);
   const [preview, setPreview] = useState<{groupId: string; people: number}>();
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -218,7 +207,7 @@ export function StayFields({
               <Radio
                 name={radioName}
                 checked={!familyUI?.loading && value.choice === choice}
-                onChange={() => update({choice})}
+                onChange={() => update({choice, keepGroup: choice === 'friends' && !!currentGroup})}
               />
               {t[choice]}
             </label>
@@ -251,6 +240,20 @@ export function StayFields({
       )}
       {value.choice === 'friends' && (
         <div className="space-y-3 border-s-2 border-line ps-3 sm:ps-4">
+          {currentGroup && (
+            <label className="flex min-h-11 items-center gap-2">
+              <Radio name={radioName + '-friends'} checked={!!value.keepGroup}
+                onChange={() => update({choice: 'friends', keepGroup: true})} />
+              <span>{labels.retainStay} · <bdi className="whitespace-nowrap font-mono">{currentGroup.slice(0, 8)}</bdi></span>
+            </label>
+          )}
+          {personal && currentGroup && (
+            <label className="flex min-h-11 items-center gap-2">
+              <Radio name={radioName + '-friends'} checked={!value.keepGroup}
+                onChange={() => update({choice:'friends',code:''})} />
+              {labels.switchStay}
+            </label>
+          )}
           {!personal && (
             <>
               <p className="text-sm text-muted">{t.friendsHint}</p>
@@ -273,7 +276,7 @@ export function StayFields({
               {value.create && <p className="text-sm text-muted">{confirmed ? t.createAfterApproval : t.createHint}</p>}
             </>
           )}
-          {(personal || value.code !== undefined) && (
+          {((personal && !value.keepGroup) || value.code !== undefined) && (
             <>
               <div className="flex min-w-0 flex-wrap items-end gap-x-4 gap-y-1">
                 <label className="min-w-0">
@@ -339,7 +342,8 @@ export function StayRecord({
   const {api, eventId, labels} = props;
   const {entryId} = receipt;
   const t = labels.party;
-  const [edit, setEdit] = useState(() => !!initialStay(eventId).code);
+  const invitation = useContext(StayInvitationDraft);
+  const [edit, setEdit] = useState(invitation !== undefined);
   const [current, setCurrent] = useState<StayStatus>();
   const until = stayDeadlineOf(current) ?? stayChangeUntil;
   const closed = useStayDeadline(until);
@@ -487,7 +491,7 @@ export function StayRecord({
           {current.awaitingHost && <p role="status">{invalid ? t.invitationInvalid : t.awaitingHost}</p>}
           {current.pending && (
             <p role="status">
-              {t.stayPending} · {t[current.pending.choice]}
+              {t.stayPending} · {t[current.pending.choice]}{current.pending.groupId && ' · ' + current.pending.groupId.slice(0, 8)}
               {'invitationInvalid' in current.pending && current.pending.invitationInvalid === true && (
                 <span className="block">{t.pendingInvalid}</span>
               )}
@@ -504,7 +508,7 @@ export function StayRecord({
           ) : blocked ? null : editing ? (
             <>
               <p className="font-semibold">{[ownerName, multiple ? t.sharedStay : t.stay].filter(Boolean).join(' · ')}</p>
-              <StayFields
+              <StayFields currentGroup={current.choice === 'friends' ? current.groupId : undefined}
                 {...props}
                 value={selection}
                 change={change}

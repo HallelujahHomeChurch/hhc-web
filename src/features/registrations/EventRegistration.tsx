@@ -5,7 +5,7 @@ import {EditScope, useEditor, useEditScope} from './RegistrationField';
 import type {Locale} from '@/i18n/locales';
 import {memberClient} from './memberClient';
 import {AnnualPeople, nameScope, type ParticipantNames} from './AnnualPeople';
-import {StayRecord} from './Stay';
+import {StayRecord, StayInvitationDraft} from './Stay';
 import {FamilyGroup} from './FamilyGroup';
 import {AnnualRegistration} from './AnnualRegistration';
 import {stayDeadlineOf} from './stayDeadline';
@@ -13,7 +13,7 @@ import {annualForm, currentWindow, canApply} from './annual';
 import {GeneralRegistration} from './GeneralRegistration';
 import {PassportFollowUp} from './PassportFields';
 import {useAccountAuthorization} from '@/components/layout/AccountControl';
-import {useState, useEffect, useRef, useMemo} from 'react';
+import {useState, useEffect, useLayoutEffect, useRef, useMemo, useImperativeHandle, type Ref} from 'react';
 import {ArrowLeft, CalendarDays, MapPin} from 'lucide-react';
 import type {
   createRegistrationWindowsClient,
@@ -23,7 +23,9 @@ import type {
 } from '@hallelujahhomechurch/operations-client';
 import type {getMessages} from '@/i18n/messages';
 
+export type InvitationGuard = {returnHash: string; release: () => boolean};
 type Props = {
+  invitationGuard?: Ref<InvitationGuard>;
   locale: Locale;
   resume: number;
   row: RegistrationWindowMember;
@@ -35,6 +37,7 @@ type Props = {
   refresh: () => void;
 };
 export function EventRegistration({
+  invitationGuard,
   locale,
   resume,
   row,
@@ -67,6 +70,29 @@ export function EventRegistration({
   const split = 'splitAuthority' in row && row.splitAuthority === true;
   const participants = row.participants;
   const saved = row.receipt ?? receipt;
+  const eventHash = '#event-' + row.eventId;
+  const inviteHash = eventHash + '/stay';
+  const [invitation] = useState(() => {
+    if (!location.hash.startsWith(eventHash + '/')) return undefined;
+    // This reserved fragment is not a code. It keeps a reload, long
+    // background pause or event revision change on the invitation screen.
+    if (location.hash === inviteHash) return '';
+    return location.hash.slice(eventHash.length + 1).slice(0, 17);
+  });
+  const [fromInvitation, setFromInvitation] = useState(invitation !== undefined);
+  useLayoutEffect(() => {
+    if (fromInvitation && location.hash !== inviteHash)
+      history.replaceState(history.state, '', inviteHash);
+  }, [fromInvitation, inviteHash]);
+  function openRegistration() {
+    if (!editor.release()) return;
+    history.replaceState(history.state, '', eventHash);
+    setFromInvitation(false);
+  }
+  useImperativeHandle(invitationGuard, () => ({
+    returnHash: fromInvitation ? inviteHash : eventHash,
+    release: () => !busy && (append || (!saved && !fromInvitation) ? window.confirm(t.party.discard) : editor.release()),
+  }));
   const compact = !append && (!!row.delegations?.length ||
     (!!saved && (row.form?.ID === annualForm || !!participants?.length)));
   const facts = row.layout.filter((b) => b.Kind === 'schedule' || b.Kind === 'location');
@@ -170,6 +196,7 @@ export function EventRegistration({
     );
   return (
     <EditScope value={editor}>
+    <StayInvitationDraft value={fromInvitation || !saved ? invitation : undefined}>
     <main data-registration-page data-registration-management={saved || row.delegations?.length ? true : undefined} data-sentry-block data-sentry-mask className="shell max-w-3xl space-y-3 py-3 sm:space-y-5 sm:py-7 [overflow-wrap:anywhere]">
       <button
         className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary"
@@ -194,7 +221,7 @@ export function EventRegistration({
           </details>
         )}
       </header>
-      {row.delegations?.map((p) => (
+      {!fromInvitation && row.delegations?.map((p) => (
         <AnnualPeople
           locale={locale}
           resume={resume}
@@ -226,6 +253,7 @@ export function EventRegistration({
             <>
               <AnnualPeople
                 locale={locale}
+                invitationOnly={fromInvitation}
                 key={saved.entryId}
                 resume={resume}
                 row={row}
@@ -276,7 +304,10 @@ export function EventRegistration({
                 labels={t}
               />
             )}
-          {saved.mode === 'live' && !split && saved.state === 'confirmed' && (
+          {fromInvitation && (
+            <Button variant="outline" onPress={openRegistration}>{t.openReceipt}</Button>
+          )}
+          {!fromInvitation && saved.mode === 'live' && !split && saved.state === 'confirmed' && (
             <FamilyGroup
               key={resume}
               eventId={row.eventId}
@@ -286,7 +317,7 @@ export function EventRegistration({
               labels={t}
             />
           )}
-          {saved.mode === 'live' && !participants?.length && row.ticketFollowUp && (
+          {!fromInvitation && saved.mode === 'live' && !participants?.length && row.ticketFollowUp && (
             <PassportFollowUp
               locale={locale}
               resume={resume}
@@ -296,7 +327,7 @@ export function EventRegistration({
               labels={t}
             />
           )}
-          {saved.mode === 'live' &&
+          {!fromInvitation && saved.mode === 'live' &&
             !participants?.length &&
             row.dependentTicketSubjects?.map((id) => (
               <PassportFollowUp
@@ -310,7 +341,7 @@ export function EventRegistration({
                 labels={t}
               />
             ))}
-          {saved.mode === 'live' &&
+          {!fromInvitation && saved.mode === 'live' &&
             !split &&
             saved.state === 'confirmed' &&
             (failed ? (
@@ -358,6 +389,12 @@ export function EventRegistration({
               </>
             ))}
         </div>
+      ) : fromInvitation ? (
+        <section className="space-y-3 rounded-xl border border-line bg-paper p-4">
+          <h2 className="text-lg font-bold">{t.invitationTitle}</h2>
+          {canApply(row) && <p>{t.invitationStartHint}</p>}
+          <Button onPress={openRegistration}>{canApply(row) ? t.startInvitationRegistration : t.openReceipt}</Button>
+        </section>
       ) : canApply(row) && row.form?.ID === annualForm ? (
         <AnnualRegistration
           key={row.mode + (append ? saved?.entryId : '')}
@@ -398,6 +435,7 @@ export function EventRegistration({
         <p role="status">{t.failed}</p>
       )}
     </main>
+    </StayInvitationDraft>
     </EditScope>
   );
 }

@@ -1,5 +1,5 @@
 import {Button} from '@hallelujahhomechurch/ui';
-import {useContext, useEffect, useState, useCallback, useLayoutEffect} from 'react';
+import {useContext, useEffect, useState, useCallback, useLayoutEffect, useRef} from 'react';
 import {guestPolicy, possibleGuests} from './GuestPolicy';
 import {EditScope} from './RegistrationField';
 import type {
@@ -29,6 +29,7 @@ export type AnnualPeopleProps = {
   api: ReturnType<typeof createRegistrationWindowsClient>['me'];
   refresh: () => void;
   delegated?: boolean;
+  invitationOnly?: boolean;
   canCancelAll?: boolean;
   household?: Household;
   stayStatus?: RegistrationStayResult;
@@ -81,6 +82,8 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   );
   const waiting = pendingTasks.length;
   const [savedPerson, showSaved] = useState<string>();
+  const savedNotice = useRef<HTMLParagraphElement>(null);
+  const announceUpdate = useRef(false);
   const [attempt, retry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -123,8 +126,17 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     });
     return () => controller.abort();
   }, [auth, keys, activeKeys, eventId, entryId, attempt, resume, permissions]);
-  const loading =
-    reloading || !people || lastScope !== permissions || Object.values(ticketStates).includes('loading');
+  const masked = reloading || !people || lastScope !== permissions;
+  const loading = masked || members.some((p) => ticketStates[p.subjectId] === 'loading');
+  // Keep a single applicant's controls still while their own status arrives.
+  // A slow family lookup must not block the other cards.
+  const hideCards = masked || (members.length === 1 && loading);
+  useLayoutEffect(() => {
+    if (hideCards || !savedPerson || !announceUpdate.current || !savedNotice.current || document.hidden) return;
+    announceUpdate.current = false;
+    savedNotice.current.focus({preventScroll: true});
+    savedNotice.current.scrollIntoView?.({block: 'start'});
+  }, [hideCards, savedPerson]);
   // Report a usable list only once the passport rows have their final layout.
   // A failed status has its own retry row and must not block the other actions.
   useLayoutEffect(() => {
@@ -152,7 +164,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         </button>
       </p>
     );
-  const placeholder = loading && (
+  const placeholder = hideCards && (
     <div role="status" aria-label={t.party.members} className="space-y-3">
       <p className="flex min-h-11 items-center gap-2">
         <strong className="text-lg">{t.party.members}</strong>
@@ -173,11 +185,13 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     </div>
   );
   if (!people) return placeholder;
+  if (props.invitationOnly) return placeholder;
   const cards = (
-    <div className="space-y-3" hidden={loading}>
+    <div className="space-y-3" hidden={hideCards}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 aria-live="polite" className="font-bold text-lg">
           {props.delegated ? t.party.delegatedRecords : t.party.members} ·{' '}
+          {props.delegated && <span className="text-sm">{entryId.slice(0, 8).toUpperCase()} · </span>}
           {members.filter((p) => p.state !== 'canceled' && p.state !== 'rejected').length} {t.party.count}
           {waiting > 0 && (
             <span className="ml-2 text-sm font-normal text-muted">
@@ -202,32 +216,48 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         )}
       </div>
       {savedPerson && (
-        <p role="status">
+        <p ref={savedNotice} tabIndex={-1} role="status" className="scroll-mt-28 rounded-xl bg-primary-soft px-4 py-3 font-bold text-primary">
           <span>{t.originalEntry}</span> · {people.find((p) => p.subjectId === savedPerson)?.name}
         </p>
       )}
-      {waiting > 1 && (
-        <details className="rounded-xl bg-primary-soft px-3">
-          <summary className="cursor-pointer py-3 text-sm font-semibold">
-            {t.pendingJump} · {waiting} {t.party.count}
-          </summary>
-          {pendingTasks.map((p) => (
-            <button
-              key={p.subjectId}
-              type="button"
-              className="min-h-11 block font-semibold text-primary"
-              onClick={() => {
-                if (scope?.release() === false) return;
-                const card = document.getElementById('person-' + entryId + '-' + p.subjectId);
-                card?.querySelector<HTMLButtonElement>('[data-person-toggle][aria-expanded=false]')?.click();
-                card?.focus();
-                card?.scrollIntoView?.({block: 'center'});
-              }}
-            >
-              {people.find((x) => x.subjectId === p.subjectId)?.name} · {t.pendingJump} →
-            </button>
-          ))}
-        </details>
+      {waiting > 0 && (
+        <nav aria-label={t.pendingJump} className="divide-y divide-line rounded-xl border border-line bg-primary-soft px-3">
+          {pendingTasks.flatMap((p) => {
+            const actions: [string, string][] = [];
+            if (pendingContacts.has(p.subjectId)) actions.push(['emergency', t.emergency.title]);
+            if (p.contactPending) actions.push(['contact', t.party.pendingContact]);
+            if (tasks.includes(p)) {
+              const state = ticketStates[p.subjectId];
+              if (['missing', 'returned', 'confirm'].includes(state))
+                actions.push(['ticket', state === 'confirm' ? t.reviewPassport :
+                  state === 'returned' ? t.party.returned : t.passportTitle + ' · ' + t.party.missingDocument]);
+            }
+            return actions.map(([target, label]) => (
+              <button
+                key={p.subjectId + target}
+                type="button"
+                className="flex min-h-12 w-full items-center justify-between gap-2 py-2 text-start font-semibold text-primary"
+                onClick={() => {
+                  if (scope?.release() === false) return;
+                  const card = document.getElementById('person-' + entryId + '-' + p.subjectId);
+                  if (!card) return;
+                  card.querySelector<HTMLButtonElement>('[data-person-toggle][aria-expanded=false]')?.click();
+                  requestAnimationFrame(() => {
+                    const task = card.querySelector<HTMLElement>('[data-task-' + target + ']');
+                    const control = target === 'ticket' ? task?.querySelector('button') : task;
+                    const focus = control ?? card;
+                    focus.focus();
+                    focus.scrollIntoView?.({block: 'center'});
+                    if (target === 'emergency') control?.click();
+                  });
+                }}
+              >
+                <span>{people.find((x) => x.subjectId === p.subjectId)?.name} · {label}</span>
+                <span aria-hidden="true">→</span>
+              </button>
+            ));
+          })}
+        </nav>
       )}
       {members.map((member) => {
         const person = people.find((p) => p.subjectId === member.subjectId);
@@ -256,6 +286,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
             {...props}
             reloadBasic={(saved) => {
               setReloading(true);
+              announceUpdate.current = !!saved;
               showSaved(saved ? member.subjectId : undefined);
               retry((n) => n + 1);
             }}

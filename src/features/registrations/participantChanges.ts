@@ -54,6 +54,7 @@ export function officeBooking(member: Person) {
 export type Snapshot = {
   basic?: Omit<Editable, 'email'> & {needs: string};
   registrationEmail?: string;
+  registrationContactSource?: 'participant' | 'applicant';
   basicVersion?: string;
   basicUntil?: string;
   basicUpdated?: string;
@@ -85,7 +86,9 @@ export type Draft = {
 
 // Each owner validates its own version. A network failure can follow a committed
 // write, so the caller must refresh before resending any part of the draft.
+export type SaveSection = 'basic' | 'emergency' | 'ticket' | 'first' | 'flight' | 'stay';
 export async function saveParticipant({
+  report,
   member,
   draft,
   api,
@@ -103,6 +106,7 @@ export async function saveParticipant({
   shared,
   stayStatus,
 }: {
+  report?: (section: SaveSection, saved: boolean) => void;
   member: Person;
   draft: Draft;
   api: MemberApi;
@@ -136,6 +140,7 @@ export async function saveParticipant({
     const {familyName, givenName, mobile, birthDate, gender} = asProfile(draft.basic);
     requireActive();
     try {
+      report?.('basic', false);
       const result = (await annualRequest(
         {
           ...common,
@@ -147,6 +152,7 @@ export async function saveParticipant({
         signal,
       )) as {saved: boolean};
       if (!result.saved) throw Error();
+      report?.('basic', true);
     } catch (e) {
       if ((e as {status?: number}).status === 400) return 'invalidBasic';
       throw e;
@@ -154,6 +160,7 @@ export async function saveParticipant({
   }
   if (contact) {
     requireActive();
+    report?.('emergency', false);
     const result = (await annualRequest(
       {
         ...common,
@@ -165,16 +172,23 @@ export async function saveParticipant({
       signal,
     )) as {saved: boolean};
     if (!result.saved) throw Error();
+    report?.('emergency', true);
   }
   if (ticket) {
     requireActive();
+    report?.('ticket', false);
     if (!(await ticket.submit())) throw Error();
+    report?.('ticket', true);
   }
   let rev = revision;
+  if (ticket && (firstChanged || (room && !shared))) {
+    rev = await nextRevision(revision, original, true);
+  }
   const agent = agentVersion ? {agentVersion} : {};
   if (firstChanged) {
     if (!validId(rev)) throw Error();
     requireActive();
+    report?.('first', false);
     await api.person(
       {
         entryId,
@@ -183,11 +197,12 @@ export async function saveParticipant({
       },
       signal,
     );
+    report?.('first', true);
     if (flightChanged || (room && !shared)) rev = await nextRevision(rev, original);
   }
   // A write rotates the person revision. Never continue across an entry,
   // mandate, lodging or flight change made by another editor.
-  async function nextRevision(previous: string, expected?: Flight) {
+  async function nextRevision(previous: string | undefined, expected?: Flight, afterTicket = false) {
     const fresh = (await api.query({}, signal)).rows.find((r) => r.eventId === eventId);
     const next = delegated
       ? fresh?.delegations?.find((p) => p.entryId === entryId && p.subjectId === subjectId)
@@ -198,9 +213,10 @@ export async function saveParticipant({
       !next ||
       next.agentVersion !== agentVersion ||
       next.state !== state ||
-      next.firstTime !== draft.firstTime ||
+      next.firstTime !== (afterTicket ? member.firstTime : draft.firstTime) ||
+      (afterTicket && (next.returned || next.bookingState !== member.bookingState)) ||
       !validId(next.revision) ||
-      next.revision === previous ||
+      (!afterTicket && next.revision === previous) ||
       next.pendingStay ||
       next.ticketChange === 'pending' ||
       currentFlight(next) !== expected ||
@@ -215,6 +231,7 @@ export async function saveParticipant({
     if (!validId(rev)) throw Error();
     requireActive();
     const submit = api.person as MemberApi['person'] & ChangeFlight;
+    report?.('flight', false);
     await submit(
       {
         eventId,
@@ -230,12 +247,14 @@ export async function saveParticipant({
       },
       signal,
     );
+    report?.('flight', true);
     if (room) rev = await nextRevision(rev, target);
   }
   if (room) {
     requireActive();
     if (shared) {
       if (!stayStatus || stayStatus.revision !== draft.roomVersion) throw Error();
+      report?.('stay', false);
       const result = await api.stay(
         {eventId, entryId, stay: {action: 'change', revision: stayStatus.revision, ...stayRequest(room)}},
         signal,
@@ -243,6 +262,7 @@ export async function saveParticipant({
       if (!validId(result.revision) || result.revision === stayStatus.revision) throw Error();
     } else {
       if (!validId(rev) || room.choice === 'family') throw Error();
+      report?.('stay', false);
       await api.person(
         {
           eventId,
@@ -252,6 +272,7 @@ export async function saveParticipant({
         signal,
       );
     }
+    report?.('stay', true);
   }
   return 'saved';
 }

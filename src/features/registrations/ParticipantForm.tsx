@@ -41,7 +41,7 @@ function Choices({question, compact = false}: {question: Question; compact?: boo
   );
 }
 
-// Signup and receipts use the same field order. Identity and travel capabilities
+// Receipts may promote the applicant's passport. Identity and travel capabilities
 // come from different services, so callers supply their authorized sections.
 export function ParticipantForm({
   labels: t,
@@ -55,6 +55,7 @@ export function ParticipantForm({
   stay,
   needs,
   passport,
+  passportFirst = false,
 }: {
   labels: Labels;
   identity: ReactNode;
@@ -66,10 +67,12 @@ export function ParticipantForm({
   travel?: ReactNode;
   stay?: ReactNode;
   passport?: ReactNode;
+  passportFirst?: boolean;
   needs?: {name: string; value: string; disabled: boolean; change: (text: string) => void};
 }) {
   return (
     <div data-participant-form className="min-w-0 space-y-5 wrap-anywhere">
+      {passportFirst && !identityOnly && passport}
       {!collapsed && identity}
       {!collapsed && !identityOnly && emergency && (
         <div className="border-t border-line pt-4">
@@ -104,7 +107,7 @@ export function ParticipantForm({
           )}
         </section>
       )}
-      {!identityOnly && passport}
+      {!passportFirst && !identityOnly && passport}
     </div>
   );
 }
