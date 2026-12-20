@@ -11,8 +11,8 @@ import {
   useState,
 } from 'react';
 import type {getMessages} from '@/i18n/messages';
-import {complete, passportIssue, passportKeys, self, validId, type Auth, type Passport} from './annual';
-import {PassportCountrySelect} from './PassportCountrySelect';
+import {complete, passportIssue, passportKeys, samePassport, self, validId, type Auth, type Passport} from './annual';
+import {PassportCountrySelect, passportCountryName} from './PassportCountrySelect';
 import {RegistrationDate, RegistrationMasked} from './RegistrationControls';
 import {PassportScan} from './PassportScan';
 import type {Locale} from '@/i18n/locales';
@@ -87,7 +87,6 @@ export function PassportFields({
 
 type Status = {
   canConfirmPassport?: boolean;
-  passport?: Passport;
   agentVersion?: string;
   returnId?: string;
   until?: string;
@@ -118,8 +117,62 @@ function reviewable(passport?: Passport): passport is Required<Passport> {
   );
 }
 
+type CurrentStatus = Status & {subjectId: string};
+type DocumentView = {status: CurrentStatus; passport?: Required<Passport>; restricted?: boolean};
+
+// The status request authorizes actions. This independent, read-only request
+// must match the exact registration before any field becomes visible or editable.
+function useDocumentView(status: CurrentStatus | undefined, eventId: string, auth: Auth) {
+  const [view, setView] = useState<DocumentView>();
+  if (view && view.status !== status) setView(undefined);
+  useEffect(() => {
+    if (!status) return;
+    const {subjectId, entryId, revision, state} = status;
+    const controller = new AbortController();
+    const {signal} = controller;
+    async function load(status: CurrentStatus) {
+      const result = await annualRequest(
+        {action: 'annual_ticket_status', eventId, entryId, subjectId, viewPassport: true},
+        auth, signal,
+      ) as {eventId: string; entryId: string; subjectId: string; revision: string; state: string; passport?: Passport};
+      if (result.eventId !== eventId || result.entryId !== entryId || result.subjectId !== subjectId ||
+          result.revision !== revision || result.state !== state || !reviewable(result.passport))
+        throw Error();
+      if (!signal.aborted) setView({status, passport: result.passport});
+    }
+    load(status).catch((error) => {
+      if (!signal.aborted) setView({status, restricted: error?.status === 403});
+    });
+    return () => controller.abort();
+  }, [status, eventId, auth]);
+  return status && view?.status === status ? view : undefined;
+}
+
+function PassportValues({value, labels: t, locale}: {value: Required<Passport>; labels: Labels; locale: Locale}) {
+  return (
+    <dl className="divide-y divide-line wrap-anywhere">
+      {passportKeys.map((key) => (
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 py-2" key={key}>
+          <dt className="text-muted">
+            {key === 'passportFamilyName' ? t.passportSurname : key === 'passportGivenName' ? t.passportGiven : t[key]}
+          </dt>
+          <dd className="min-w-0 font-semibold" dir="auto">
+            {key === 'nationality' || key === 'issuingCountry'
+              ? passportCountryName(locale, t, value[key])
+              : value[key]}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export type TicketDraft = {passport?: Passport; useSaved?: boolean; confirmed?: boolean; version?: string};
-export type TicketSave = {submit: () => Promise<boolean | undefined>; ready: boolean};
+export type TicketSave = {
+  submit: () => Promise<boolean | undefined>;
+  ready: boolean;
+  focusConfirmation?: () => boolean;
+};
 type Props = {
   card?: {
     editing: boolean;
@@ -146,7 +199,7 @@ type Props = {
   labels: Labels;
 };
 export function PassportFollowUp(props: Props) {
-  return <Ticket key={[props.eventId, props.entryId, props.dependent].join('/')} {...props} />;
+  return <Ticket key={[props.eventId, props.entryId, props.personId, props.dependent].join('/')} {...props} />;
 }
 
 function Ticket({
@@ -166,7 +219,7 @@ function Ticket({
   labels: t,
 }: Props) {
   const masked = useContext(RegistrationMasked);
-  const [current, setCurrent] = useState<Status & {subjectId: string}>();
+  const [current, setCurrent] = useState<CurrentStatus>();
   const [picking, setPicking] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [manual, setManual] = useState<Passport>();
@@ -205,18 +258,9 @@ function Ticket({
       setEditing(false);
       setFilling(false);
       setReviewing(false);
-      setCurrent((value) => value && {...value, passport: undefined});
     },
     !!manual && Object.values(manual).some(Boolean),
   );
-  const previewCard = !!card?.editing && current?.state === 'review' && !!current.canConfirmPassport;
-  // Only entering a reviewable self record needs another read. A rejected
-  // preview must not generate a loop of automatic fallback requests.
-  const [previewSession, setPreviewSession] = useState(false);
-  if (!card?.editing && previewSession) setPreviewSession(false);
-  if (previewCard && !previewSession) setPreviewSession(true);
-
-  const previewRequested = useEffectEvent(() => reviewing || previewCard);
   const cardBusy = card?.onBusy;
   useLayoutEffect(() => {
     cardBusy?.(picking || scanning);
@@ -243,6 +287,8 @@ function Ticket({
       current &&
       (current.subjectId !== subjectId ||
         current.revision !== info.revision ||
+        current.state !== info.state ||
+        current.canConfirmPassport !== info.canConfirmPassport ||
         current.agentVersion !== info.agentVersion ||
         current.returnId !== info.returnId ||
         current.travelVersion !== info.travelVersion)
@@ -250,10 +296,10 @@ function Ticket({
       setManual(undefined);
       setEditing(false);
       setFilling(false);
+      setReviewing(false);
       showRechecked(true);
       setUpdated(false);
     }
-    if (!info.passport) setReviewing(false);
     setBusy(false);
     setFailed(false);
     setExpired(!!info.until && !(Date.parse(info.until) > Date.now()));
@@ -267,21 +313,12 @@ function Ticket({
     async function load() {
       const subjectId = dependent ?? (await self(auth, signal));
       const query = {action: 'annual_ticket_status', subjectId, eventId, entryId};
-      const requested = !dependent && previewRequested();
-      let preview = requested;
-      const info = (await annualRequest(
-        preview ? {...query, includePassport: true} : query,
-        auth,
-        signal,
-      ).catch((error) => {
-        // Older services reject the additional read field. Never replay a write.
-        signal.throwIfAborted();
-        if (!preview || error?.status !== 400) throw error;
-        preview = false;
-        return annualRequest(query, auth, signal);
-      })) as Status;
+      if (personId && subjectId !== personId) throw Error();
+      const info = (await annualRequest(query, auth, signal)) as Status;
       if (
         info.entryId !== entryId ||
+        (!dependent && (info.agentVersion || info.participant)) ||
+        (info.returnId && info.state !== 'returned') ||
         !validId(info.revision) ||
         !['missing', 'returned', 'review', 'ready'].includes(info.state) ||
         (info.state === 'returned' && !validId(info.returnId)) ||
@@ -289,15 +326,7 @@ function Ticket({
       )
         throw Error();
       const canConfirmPassport = !dependent && allowsConfirmation(info);
-      const passport =
-        preview && canConfirmPassport && info.state === 'review' && reviewable(info.passport)
-          ? info.passport
-          : undefined;
-      // A legacy or incomplete preview must leave manual correction available.
-      const reviewUnavailable = requested && info.state === 'review' && !passport;
-      if (!signal.aborted && reviewUnavailable) showRechecked(true);
-      if (!signal.aborted)
-        accept({...info, canConfirmPassport: canConfirmPassport && !reviewUnavailable, passport}, subjectId);
+      if (!signal.aborted) accept({...info, canConfirmPassport}, subjectId);
     }
     load().catch(() => {
       if (!signal.aborted) {
@@ -315,15 +344,22 @@ function Ticket({
       pending.current?.abort();
       pending.current = null;
     };
-  }, [dependent, eventId, entryId, auth, attempt, resume, rebook, masked, previewSession]);
+  }, [dependent, eventId, entryId, auth, attempt, resume, rebook, masked, personId]);
+  const hidden = masked || resume !== lastResume;
+  const existing = !dependent && (current?.state === 'ready' || current?.state === 'review');
+  const view = useDocumentView(!hidden && !summary && existing ? current : undefined, eventId, auth);
+  const passport = view?.passport;
+  const canChange = !existing || !!passport;
   const version =
-    current && [current.revision, current.agentVersion, current.returnId, current.travelVersion].join('/');
+    current && [current.revision, current.agentVersion, current.returnId, current.travelVersion, current.state, current.canConfirmPassport].join('/');
   const stale = !!card?.draft.version && card.draft.version !== version;
+  const confirmation = useRef<HTMLInputElement>(null);
   const correction = card?.draft.passport;
-  const needsConfirmation = current?.canConfirmPassport && (correction || current.passport);
+  const needsConfirmation = current?.canConfirmPassport && (correction || (current.state === 'review' && passport));
   useImperativeHandle(card?.saveRef, () => ({
     ready:
       !!current &&
+      canChange &&
       !busy &&
       !scanning &&
       !picking &&
@@ -336,7 +372,17 @@ function Ticket({
         ? complete(correction)
         : card?.draft.useSaved
           ? !!current.travelVersion
-          : !!current.passport),
+          : !!passport && current.state === 'review' && !!current.canConfirmPassport),
+    focusConfirmation() {
+      const field = confirmation.current;
+      if (!field || field.checked || hidden || stale || expired) return false;
+      requestAnimationFrame(() => {
+        if (confirmation.current !== field || field.checked || document.hidden) return;
+        field.focus({preventScroll: true});
+        field.scrollIntoView?.({block: 'center'});
+      });
+      return true;
+    },
     submit: () => save(!correction && !card?.draft.useSaved, correction),
   }));
   async function save(confirmExisting = false, manualValue = manual) {
@@ -349,17 +395,21 @@ function Ticket({
       expired ||
       resume !== lastResume ||
       !current ||
+      !canChange ||
+      stale ||
+      (card && needsConfirmation && !card.draft.confirmed) ||
       pending.current ||
       (current.until && !(Date.parse(current.until) > Date.now()))
     )
       return;
     const {subjectId, revision, travelVersion, canConfirmPassport} = current;
     if (confirmExisting) {
-      if (editing || !canConfirmPassport || current.state !== 'review' || !reviewable(current.passport))
+      if (editing || !canConfirmPassport || current.state !== 'review' || !reviewable(passport))
         return;
     } else {
       if (current.state !== 'missing' && current.state !== 'returned' && !editing && !card?.editing) return;
-      if (manual ? !complete(manual) : !validId(travelVersion)) return;
+      if (manual ? !complete(manual) || samePassport(manual, passport)
+        : !validId(travelVersion) || (current.state !== 'missing' && current.state !== 'returned')) return;
     }
     const confirmManual = !!manual && canConfirmPassport && !confirmExisting;
     const controller = new AbortController();
@@ -400,11 +450,8 @@ function Ticket({
           ...result,
           subjectId,
           participant: current.participant,
-          passport: undefined,
           canConfirmPassport: canConfirmPassport && allowsConfirmation(result),
         });
-        // A saved-version amendment has not shown its actual document yet.
-        if (canConfirmPassport && !manual && !confirmExisting) retry((n) => n + 1);
         setEditing(false);
         setFilling(false);
         setReviewing(false);
@@ -448,10 +495,6 @@ function Ticket({
       </div>
     );
   if (!current) return <p role="status">{t.loading}</p>;
-  // Keep the file input mounted while the camera takes over. Remove the
-  // document preview until the resumed session revalidates this revision.
-  const hidden = masked || resume !== lastResume;
-  const passport = hidden || !reviewing ? undefined : current.passport;
   const missing = current.state === 'missing' || current.state === 'returned';
   const returned = current.state === 'returned' && !awaitingPassport;
   const review = current.state === 'review' && current.canConfirmPassport;
@@ -463,17 +506,17 @@ function Ticket({
     setUpdated(false);
     showRechecked(false);
     if (missing) setFilling(true);
-    else if (review) {
-      setReviewing(true);
-      setBusy(true);
-      retry((n) => n + 1);
-    } else {
-      setEditing(true);
-      setManual({});
-    }
+    else if (review) setReviewing(true);
+    else setEditing(true);
   }
   if (summary && !missing && !review && !show && !updated && !rechecked) return null;
   const confirmManual = manual && current.canConfirmPassport;
+  function changeDocument(next: Passport) {
+    if (hidden || !canChange || stale || expired) return;
+    const changed = !samePassport(next, passport);
+    if (card) card.change(changed ? {version, passport: next} : {});
+    else setManual(changed ? next : undefined);
+  }
 
   return (
     <section
@@ -496,7 +539,7 @@ function Ticket({
           expanded={show}
           open={expired || card ? undefined : open}
           primary={missing}
-          disabled={busy}
+          disabled={busy || !canChange}
           trigger={editor.trigger}
         >
           <p role="status">
@@ -517,9 +560,10 @@ function Ticket({
             </p>
           )}
         </RegistrationField>
-        {card && !expired && !card.editing && (missing || review) && (
+        {card && !expired && !card.editing && (missing || review || existing) && (
           <Button
             className="w-full"
+            isDisabled={!summary && !canChange}
             onPress={card.open}
             aria-label={[action, subject, t.passportTitle].filter(Boolean).join(' · ')}
           >
@@ -527,15 +571,34 @@ function Ticket({
           </Button>
         )}
       </div>
+      {existing && !summary && !hidden && !passport && (
+        view ? (
+          <div role="alert">
+            {view.restricted ? t.passportRestricted : t.passportUnavailable}{' '}
+            <button type="button" className="min-h-11 font-semibold text-primary underline"
+              onClick={() => {
+                setCurrent(undefined);
+                retry((n) => n + 1);
+              }}>
+              {t.retry}
+            </button>
+          </div>
+        ) : <p role="status">{t.loading}</p>
+      )}
+      {passport && ((!card?.editing && !editing) || expired || stale) && (
+        <PassportValues value={passport} labels={t} locale={locale} />
+      )}
+      {expired && <p className="text-sm text-muted">{t.passportClosed}</p>}
+      {dependent && !missing && !summary && <p className="text-sm text-muted">{t.familyPassportPrivate}</p>}
       {card?.editing && !expired && (
         <div className="space-y-3">
           {stale && <p role="alert">{t.party.reconnect}</p>}
-          <strong>
-            {subject} · {missing ? (returned ? t.party.returned : t.updatePassport) : t.amendPassport}
-          </strong>
-          {previewCard && !current.passport ? (
-            <p role="status">{t.loading}</p>
-          ) : (
+          {canChange && !stale && (
+            <strong>
+              {subject} · {missing ? (returned ? t.party.returned : t.updatePassport) : t.amendPassport}
+            </strong>
+          )}
+          {!stale && (
             <>
               {missing && current.travelVersion && (
                 <label className="flex min-h-11 items-center gap-2">
@@ -551,29 +614,31 @@ function Ticket({
                   <PassportScan
                     key={version}
                     locale={locale}
-                    value={correction ?? current.passport}
+                    value={correction ?? passport}
+                    replaceable={passport}
+                    hidden={!canChange || hidden}
+                    labels={t}
                     local={t.party}
                     onPicking={setPicking}
                     onBusy={setScanning}
-                    onFields={(fields) =>
-                      card.change({version, passport: {...(correction ?? current.passport), ...fields}})
-                    }
+                    onFields={(fields) => changeDocument({...(correction ?? passport), ...fields})}
                   />
-                  <PassportFields
-                    disabled={card.busy || busy || stale}
-                    locale={locale}
-                    labels={t}
-                    value={correction ?? current.passport ?? {}}
-                    optional={!correction}
-                    change={(passport) =>
-                      card.change(Object.values(passport).some((v) => v.trim()) ? {passport, version} : {})
-                    }
-                  />
+                  {canChange && !hidden && (
+                    <PassportFields
+                      disabled={card.busy || busy || stale}
+                      locale={locale}
+                      labels={t}
+                      value={correction ?? passport ?? {}}
+                      optional={!correction}
+                      change={changeDocument}
+                    />
+                  )}
                   {correction && <p className="text-sm text-muted">{t.verifyPassport}</p>}
                   {correction && !complete(correction) && <p role="alert">{t.party.incomplete}</p>}
-                  {needsConfirmation && (
-                    <label className="flex min-h-11 items-center gap-2">
+                  {needsConfirmation && canChange && (
+                    <label className="flex min-h-11 items-center gap-2 rounded-lg focus-within:outline-2 focus-within:outline-primary">
                       <Checkbox
+                        ref={confirmation}
                         checked={!!card.draft.confirmed}
                         onChange={(e) => card.change({...card.draft, version, confirmed: e.target.checked})}
                       />
@@ -596,27 +661,8 @@ function Ticket({
           {t.party.back}
         </button>
       )}
-      {!expired && reviewing && !passport && <p role="status">{t.loading}</p>}
-      {!expired && passport && (
+      {!expired && reviewing && passport && (
         <>
-          <p className="font-semibold">
-            {subject && subject + ' · '}
-            {t.reviewPassport}
-          </p>
-          <dl className="grid w-full gap-3 wrap-anywhere sm:grid-cols-2">
-            <div>
-              <dt className="text-sm text-muted">{t.passportName}</dt>
-              <dd>
-                {passport.passportFamilyName}, {passport.passportGivenName}
-              </dd>
-            </div>
-            {(['passportNumber', 'passportExpiry', 'nationality', 'issuingCountry'] as const).map((key) => (
-              <div key={key}>
-                <dt className="text-sm text-muted">{t[key]}</dt>
-                <dd>{passport[key]}</dd>
-              </div>
-            ))}
-          </dl>
           <p className="w-full">{t.confirmPassportHint}</p>
           <button
             type="button"
@@ -633,9 +679,7 @@ function Ticket({
             aria-label={[t.party.edit, subject, t.passportTitle].filter(Boolean).join(' · ')}
             onClick={() => {
               setReviewing(false);
-              setCurrent({...current, passport: undefined});
               setEditing(true);
-              setManual({});
             }}
           >
             {t.party.edit}
@@ -654,36 +698,41 @@ function Ticket({
               {subject && subject + ' · '}
               {editing ? t.amendPassport : returned ? t.party.returned : t.updatePassport}
             </legend>
-            {!manual && current.travelVersion && <p>{t.savedPassport}</p>}
+            {!manual && missing && current.travelVersion && <p>{t.savedPassport}</p>}
             <PassportScan
               key={[current.revision, current.agentVersion, current.returnId, current.travelVersion].join(
                 '/',
               )}
               locale={locale}
-              value={manual}
+              value={manual ?? passport}
+              replaceable={passport}
+              hidden={!canChange || hidden}
+              labels={t}
               local={t.party}
               onPicking={setPicking}
               onBusy={setScanning}
-              onFields={(fields) => setManual((previous) => ({...previous, ...fields}))}
+              onFields={(fields) => changeDocument({...(manual ?? passport), ...fields})}
             />
-            <PassportFields
-              disabled={busy}
-              locale={locale}
-              labels={t}
-              value={manual ?? {}}
-              optional={!manual && !!current.travelVersion}
-              change={(value) => setManual(Object.values(value).some((v) => v.trim()) ? value : undefined)}
-            />
+            {canChange && !hidden && (
+              <PassportFields
+                disabled={busy}
+                locale={locale}
+                labels={t}
+                value={manual ?? passport ?? {}}
+                optional={!manual && !!current.travelVersion}
+                change={changeDocument}
+              />
+            )}
             {manual && !complete(manual) && <p role="alert">{t.party.incomplete.split(/[。.!]/)[0]}</p>}
             {confirmManual && <p className="w-full">{t.confirmPassportHint}</p>}
             <button
               className="min-h-12 rounded-full bg-primary-solid px-4 text-primary-foreground disabled:opacity-50"
-              disabled={picking || scanning || (manual ? !complete(manual) : !current.travelVersion)}
+              disabled={!canChange || picking || scanning || (manual ? !complete(manual) : !missing || !current.travelVersion)}
             >
               {name && !onTicket && name + ' · '}
               {confirmManual
                 ? t.confirmPassport
-                : manual || !current.travelVersion
+                : manual || !missing || !current.travelVersion
                   ? t.verifyPassport
                   : t.usePassport + ' · ' + t.assisted}
             </button>

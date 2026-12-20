@@ -19,7 +19,7 @@ import type {getMessages} from '@/i18n/messages';
 import type {Locale} from '@/i18n/locales';
 
 import {RegistrationMasked} from './RegistrationControls';
-import {EventRegistration} from './EventRegistration';
+import {EventRegistration, type InvitationGuard} from './EventRegistration';
 import {annualForm, currentWindow, canApply} from './annual';
 import {publicClient} from './client';
 
@@ -56,7 +56,8 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   const member = !!owner;
   const [availability, setAvailability] = useState<'ready' | 'checking' | 'failed'>('ready');
   const generation = useRef(0);
-  const [expiredGeneration, discardDraft] = useState(0);
+  const [detailGeneration, discardDraft] = useState(0);
+  const invitationGuard = useRef<InvitationGuard>(null);
   const [resume, setResume] = useState(0);
   const hiddenSince = useRef(0);
   const [pageResume, setPageResume] = useState(0);
@@ -101,8 +102,19 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   useEffect(() => {
     const sync = () => {
       const hash = window.location.hash;
+      const eventId = member && hash.startsWith('#event-') ? hash.slice(7).split('/')[0] : undefined;
+      const editor = invitationGuard.current;
+      // A same-tab invitation can change only the fragment. Reinitialize the
+      // detail without putting its code in keys, history state or storage.
+      if (eventId && hash.length > ('#event-' + eventId + '/').length && editor) {
+        if (!editor.release()) {
+          window.history.replaceState(window.history.state, '', editor.returnHash);
+          return;
+        }
+        discardDraft((n) => n + 1);
+      }
       setMine(member && hash === '#mine');
-      select(member && hash.startsWith('#event-') ? hash.slice(7).split('/')[0] : undefined);
+      select(eventId);
     };
     sync();
     window.addEventListener('hashchange', sync);
@@ -253,7 +265,8 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
           e.stopPropagation();
         } : undefined}>
           <EventRegistration
-            key={[active.eventId, active.eventVersion, active.programRevision, active.surfaceRevision, expiredGeneration].join('/')}
+            key={[active.eventId, active.eventVersion, active.programRevision, active.surfaceRevision, detailGeneration].join('/')}
+            invitationGuard={invitationGuard}
             locale={locale}
             resume={active.form && active.form.ID !== annualForm ? pageResume : resume}
             row={active}

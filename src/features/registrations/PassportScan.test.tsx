@@ -162,6 +162,58 @@ const saved = {
   passportFamilyName: 'MEMBER', passportGivenName: 'ORIGINAL', passportNumber: 'SAVED1',
   passportExpiry: '2030-02-12', nationality: 'DE', issuingCountry: 'DE',
 };
+const scanned = {
+  passportFamilyName: sample.family, passportGivenName: sample.given, passportNumber: sample.number,
+  passportExpiry: sample.expiry, nationality: sample.nationality, issuingCountry: sample.issuer,
+};
+it('requires explicit approval to replace an existing document and preserves edited fields', async () => {
+  const labels = getMessages('en').registrations;
+  const onFields = vi.fn();
+  const base = {locale: props.locale, labels, local: labels.party, replaceable: saved,
+    onBusy: props.onBusy, onPicking: props.onPicking, onFields};
+  const {rerender} = render(<PassportScan {...base} value={saved} />);
+  choose();
+  await screen.findByText(labels.scanCompare);
+  expect(onFields).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText(labels.skipScan));
+  expect(onFields).not.toHaveBeenCalled();
+  choose();
+  await screen.findByText(labels.scanCompare);
+  rerender(<PassportScan {...base} value={{...saved, passportNumber: 'KEPT', issuingCountry: ''}} />);
+  expect(screen.queryByText(labels.applyScan)).toBeNull();
+  choose();
+  fireEvent.click(await screen.findByText(labels.applyScan));
+  expect(onFields).toHaveBeenCalledOnce();
+  expect(onFields.mock.calls[0][0]).not.toHaveProperty('passportNumber');
+  expect(onFields.mock.calls[0][0]).not.toHaveProperty('issuingCountry');
+  expect(onFields.mock.calls[0][0]).toMatchObject({passportExpiry: sample.expiry, nationality: 'TW'});
+});
+
+it('waits for the revalidated original before processing a photo returned by a mobile camera', async () => {
+  const labels = getMessages('en').registrations;
+  const onFields = vi.fn();
+  const base = {locale: props.locale, labels, local: labels.party,
+    onBusy: props.onBusy, onPicking: props.onPicking, onFields};
+  const {rerender} = render(<PassportScan {...base} hidden />);
+  choose();
+  expect(preparePassportPhoto).not.toHaveBeenCalled();
+  rerender(<PassportScan {...base} value={saved} replaceable={saved} />);
+  expect(await screen.findByText(labels.scanCompare)).toBeVisible();
+  expect(onFields).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText(labels.applyScan));
+  expect(onFields).toHaveBeenCalledWith(scanned);
+});
+
+it('does not mark unchanged scan results as applied', async () => {
+  const labels = getMessages('en').registrations;
+  const onFields = vi.fn();
+  render(<PassportScan locale="en" labels={labels} local={labels.party} replaceable={scanned}
+    value={scanned} onBusy={props.onBusy} onPicking={props.onPicking} onFields={onFields} />);
+  choose();
+  expect(await screen.findByText(labels.scanUnchanged)).toBeVisible();
+  expect(onFields).not.toHaveBeenCalled();
+});
+
 function SavedPassportForm() {
   const [doc, setDoc] = useState<Passport>(saved);
   return (

@@ -18,8 +18,9 @@ const passport = {
 const labels = getMessages('zh-Hant').registrations;
 const eventId = crypto.randomUUID(), entryId = crypto.randomUUID(), subjectId = crypto.randomUUID();
 const revision = crypto.randomUUID(), travelVersion = crypto.randomUUID();
-const status = {entryId, revision, state: 'review', passport, canConfirmPassport: true, until: '2099-01-01'};
+const status = {entryId, revision, state: 'review', canConfirmPassport: true, until: '2099-01-01'};
 const scope = {eventId, entryId, subjectId};
+const documentView = {...scope, state: status.state, revision, passport};
 const props = {
   eventId, entryId, labels, locale: 'zh-Hant' as const,
   auth: {getAccessToken: vi.fn(), refreshAfterUnauthorized: vi.fn()},
@@ -31,7 +32,7 @@ beforeEach(() => {
   request.mockReset();
   request.mockImplementation(async (body) => {
     if (body.action === 'annual_self') return {subjectId};
-    if (body.action === 'annual_ticket_status') return status;
+    if (body.action === 'annual_ticket_status') return body.viewPassport ? documentView : status;
     throw Error();
   });
 });
@@ -39,42 +40,45 @@ beforeEach(() => {
 it('displays the current document and confirms the same revision once without resending any fields', async () => {
   let finish!: (result: unknown) => void;
   request.mockImplementationOnce(async () => ({subjectId})).mockResolvedValueOnce(status)
-    .mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(status)
-    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }));
+    .mockResolvedValueOnce(documentView)
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    .mockResolvedValueOnce({...documentView, state: 'ready'});
   const onTicket = vi.fn();
   render(<PassportFollowUp {...props} onTicket={onTicket} />);
+  await screen.findByText(passport.passportNumber);
   fireEvent.click(await screen.findByText('核對'));
   const button = await screen.findByRole('button', {name: confirm});
-  expect(request.mock.calls[3][0]).toEqual({action: 'annual_ticket_status', ...scope, includePassport: true});
-  for (const value of Object.values(passport)) expect(document.body).toHaveTextContent(value);
+  expect(request.mock.calls[2][0]).toEqual({action: 'annual_ticket_status', ...scope, viewPassport: true});
+  for (const value of ['TEST', 'SAMPLE', 'SYNTHETIC', '2099-03-05', '日本', labels.passportCountry.taiwan]) expect(document.body).toHaveTextContent(value);
   expect(screen.getByText(/不會直接購票/)).toBeVisible();
   fireEvent.click(button);
   fireEvent.click(button);
-  expect(request).toHaveBeenCalledTimes(5);
-  expect(request.mock.calls[4][0]).toEqual({
+  expect(request).toHaveBeenCalledTimes(4);
+  expect(request.mock.calls[3][0]).toEqual({
     action: 'annual_ticket_confirm', ...scope, revision, delegateToOffice: true, passportConfirmed: true,
   });
   expect(screen.queryByText(labels.readyPassport)).toBeNull();
   await act(async () => finish({entryId, revision, state: 'ready'}));
   expect(screen.getByText(labels.readyPassport)).toBeVisible();
   expect(onTicket).toHaveBeenLastCalledWith(subjectId, 'ready');
-  expect(document.body).not.toHaveTextContent(passport.passportNumber);
+  expect(await screen.findByText(passport.passportNumber)).toBeVisible();
+  expect(request.mock.calls[4][0]).toEqual({action: 'annual_ticket_status', ...scope, viewPassport: true});
 });
 
 it('never displays another revision as confirmed and discards hidden data until the next valid status', async () => {
-  const other = {...status, revision: crypto.randomUUID(), passport: {...passport, passportNumber: 'FRESH'}};
+  const other = {...documentView, revision: crypto.randomUUID(), passport: {...passport, passportNumber: 'FRESH'}};
   request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(status)
-    .mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(status)
+    .mockResolvedValueOnce(documentView)
     .mockResolvedValueOnce({entryId, revision: other.revision, state: 'ready'})
-    .mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(other).mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(other);
+    .mockResolvedValueOnce({subjectId}).mockResolvedValueOnce({...status, revision: other.revision}).mockResolvedValueOnce(other);
   const view = (masked: boolean, resume: number) => (
     <RegistrationMasked value={masked}><PassportFollowUp {...props} resume={resume}/></RegistrationMasked>
   );
   const {rerender} = render(view(false, 0));
+  await screen.findByText(passport.passportNumber);
   fireEvent.click(await screen.findByText('核對'));
   fireEvent.click(await screen.findByText(confirm));
   await screen.findByText(labels.party.reconnect);
-  fireEvent.click(await screen.findByText('核對'));
   expect(await screen.findByText('FRESH')).toBeVisible();
   expect(screen.queryByText(labels.readyPassport)).toBeNull();
   rerender(view(true, 0));
@@ -89,36 +93,44 @@ it.each([
   {passport: {...passport, passportExpiry: '2020-01-01'}},
   {passport: {...passport, passportNumber: 100}},
   {passport: {...passport, unknown: 'extra'}},
-  {agentVersion: crypto.randomUUID()},
-  {canConfirmPassport: false},
-  {returnId: crypto.randomUUID()},
-  {participant: '家人'},
-  {until: '2000-01-01'},
+  {eventId: crypto.randomUUID()},
+  {subjectId: crypto.randomUUID()},
+  {entryId: crypto.randomUUID()},
+  {revision: crypto.randomUUID()},
   {state: 'ready'},
-])('does not offer confirmation with malformed, expired or ineligible data (%#)', async (change) => {
-  request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce({...status, ...change});
+])('blocks mismatched or malformed document views (%#)', async (change) => {
+  request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(status)
+    .mockResolvedValueOnce({...documentView, ...change});
   render(<PassportFollowUp {...props} />);
-  await waitFor(() => expect(screen.queryByText(labels.loading)).toBeNull());
-  expect(screen.queryByText(confirm)).toBeNull();
+  await screen.findByText(labels.passportUnavailable);
+  expect(screen.getByText(labels.reviewPassport)).toBeVisible();
+  expect(screen.getByText('核對')).toBeDisabled();
   expect(document.body).not.toHaveTextContent(passport.passportNumber);
-  expect(screen.queryByText(labels.failed)).toBeNull();
+  expect(screen.queryByLabelText(labels.passportNumber)).toBeNull();
 });
 
-it('only falls back for unsupported read parameters and keeps the original manual action on old servers', async () => {
-  request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(status)
-    .mockResolvedValueOnce({subjectId}).mockRejectedValueOnce({status: 400})
-    .mockResolvedValueOnce({entryId, revision, state: 'missing'})
-    .mockResolvedValueOnce({entryId, revision: crypto.randomUUID(), state: 'review'});
+it.each([{agentVersion: crypto.randomUUID()}, {participant: '家人'}, {returnId: crypto.randomUUID()}])(
+  'does not request a document for an inconsistent status (%#)', async (change) => {
+    request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce({...status, ...change});
+    render(<PassportFollowUp {...props} />);
+    await screen.findByText(labels.retry);
+    expect(request).toHaveBeenCalledTimes(2);
+  },
+);
+
+it.each([400, 403, 503])('keeps the status and retries a failed view only on request (%s)', async (code) => {
+  request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(status).mockRejectedValueOnce({status: code});
   render(<PassportFollowUp {...props} />);
-  fireEvent.click(await screen.findByText('核對'));
-  fireEvent.click(await screen.findByText('補填'));
-  fireEvent.click(await screen.findByText('scan'));
-  expect(request.mock.calls[4][0]).toEqual({action: 'annual_ticket_status', ...scope});
-  fireEvent.click(screen.getByText(labels.verifyPassport));
-  expect(await screen.findByText(labels.originalEntry)).toBeVisible();
-  expect(request.mock.calls.at(-1)![0]).toEqual({
-    ...scope, action: 'annual_ticket_manual', revision, delegateToOffice: true, passport,
-  });
+  await screen.findByText(code === 403 ? labels.passportRestricted : labels.passportUnavailable);
+  expect(screen.getByText(labels.reviewPassport)).toBeVisible();
+  expect(screen.queryByLabelText(labels.passportNumber)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(3);
+  fireEvent.click(screen.getByText(labels.retry));
+  expect(await screen.findByText(passport.passportNumber)).toBeVisible();
+  expect(request.mock.calls.map(([body]) => body.action)).toEqual([
+    'annual_self', 'annual_ticket_status', 'annual_ticket_status',
+    'annual_self', 'annual_ticket_status', 'annual_ticket_status',
+  ]);
 });
 
 it('does not retry a denied status query with a different shape', async () => {
@@ -137,7 +149,7 @@ it('confirms all six visible manual fields with the same submit and accepts only
   expect(screen.getByLabelText(labels.passportNumber)).toHaveValue(passport.passportNumber);
   fireEvent.click(screen.getByText(confirm));
   expect(await screen.findByText(labels.readyPassport)).toBeVisible();
-  expect(request.mock.calls.at(-1)![0]).toEqual({
+  expect(request.mock.calls[2][0]).toEqual({
     ...scope, action: 'annual_ticket_manual', revision, delegateToOffice: true, passport, passportConfirmed: true,
   });
 });
@@ -192,47 +204,116 @@ it('keeps the camera input mounted while a tab switch triggers a new status chec
 it('ignores a confirmation response after leaving and rechecks the latest document', async () => {
   let finish!: (result: unknown) => void;
   request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(status)
-    .mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(status)
+    .mockResolvedValueOnce(documentView)
     .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
     .mockResolvedValueOnce({subjectId})
-    .mockResolvedValueOnce({...status, revision: crypto.randomUUID(), passport: {...passport, passportNumber: 'SAMPLE2'}});
+    .mockResolvedValueOnce({...status, revision: travelVersion})
+    .mockResolvedValueOnce({...documentView, revision: travelVersion, passport: {...passport, passportNumber: 'SAMPLE2'}});
   const view = (masked: boolean, resume: number) => (
     <RegistrationMasked value={masked}><PassportFollowUp {...props} resume={resume}/></RegistrationMasked>
   );
   const {rerender} = render(view(false, 0));
+  await screen.findByText(passport.passportNumber);
   fireEvent.click(await screen.findByText('核對'));
   fireEvent.click(await screen.findByText(confirm));
   rerender(view(true, 0));
-  expect(request.mock.calls[4][2].aborted).toBe(true);
+  expect(request.mock.calls[3][2].aborted).toBe(true);
   rerender(view(false, 1));
   await screen.findByText('SAMPLE2');
   await act(async () => finish({entryId, revision, state: 'ready'}));
   expect(screen.queryByText(labels.readyPassport)).toBeNull();
-  expect(screen.getByText(confirm)).toBeEnabled();
+  expect(screen.queryByText(confirm)).toBeNull();
   expect(screen.getByText('SAMPLE2')).toBeVisible();
 });
 
-it('reads only status until self review is requested', async () => {
-  render(<PassportFollowUp {...props} name="測試" />);
-  const review = await screen.findByRole('button',{name:'核對 · 測試 · 護照'});
+it('does not load a document on a collapsed card, releases it when closed, and reads again on expand', async () => {
+  const {rerender} = render(<PassportFollowUp {...props} summary name="測試" />);
+  await screen.findByRole('button', {name:'核對 · 測試 · 護照'});
   expect(request.mock.calls[1][0]).toEqual({action:'annual_ticket_status', ...scope});
+  expect(request).toHaveBeenCalledTimes(2);
+  rerender(<PassportFollowUp {...props} />);
+  await screen.findByText(passport.passportNumber);
+  rerender(<PassportFollowUp {...props} summary />);
   expect(document.body).not.toHaveTextContent(passport.passportNumber);
-  fireEvent.click(review);
-  await screen.findByText(confirm);
-  expect(request.mock.calls[3][0]).toEqual({action:'annual_ticket_status', ...scope, includePassport:true});
-  fireEvent.click(screen.getByText(labels.party.back));
+  rerender(<PassportFollowUp {...props} />);
   expect(document.body).not.toHaveTextContent(passport.passportNumber);
+  await screen.findByText(passport.passportNumber);
   expect(request).toHaveBeenCalledTimes(4);
 });
 
-it.each(['malformed','unsupported'])('offers manual correction after a %s review preview', async mode=>{
-  request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(status).mockResolvedValueOnce({subjectId});
-  if (mode==='unsupported') request.mockRejectedValueOnce({status:400}).mockResolvedValueOnce(status);
-  else request.mockResolvedValueOnce({...status,passport:{...passport,issuingCountry:''}});
+it.each(['ready','review'])('prefills the original document for a legacy %s correction without granting confirmation', async state => {
+  const corrected = {...passport, passportNumber: 'CHANGED'};
+  request.mockResolvedValueOnce({subjectId})
+    .mockResolvedValueOnce({...status, state, canConfirmPassport: false})
+    .mockResolvedValueOnce({...documentView, state})
+    .mockResolvedValueOnce({entryId, state: 'review', revision: travelVersion})
+    .mockResolvedValueOnce({...documentView, revision: travelVersion, passport: corrected});
   render(<PassportFollowUp {...props} />);
-  fireEvent.click(await screen.findByText('核對'));
-  fireEvent.click(await screen.findByText('更正'));
-  expect(screen.getByLabelText(labels.passportNumber)).toHaveValue('');
-  expect(screen.queryByText(confirm)).toBeNull();
-  expect(request.mock.calls.every(([q])=>q.action==='annual_self'||q.action==='annual_ticket_status')).toBe(true);
+  await screen.findByText(passport.passportNumber);
+  fireEvent.click(screen.getByText(labels.party.edit));
+  expect(screen.getByLabelText(labels.passportSurname)).toHaveValue('TEST');
+  expect(screen.getByLabelText(labels.passportGiven)).toHaveValue('SAMPLE');
+  const number = screen.getByLabelText(labels.passportNumber);
+  expect(number).toHaveValue(passport.passportNumber);
+  const submit = screen.getByText(labels.verifyPassport);
+  expect(submit).toBeDisabled();
+  fireEvent.change(number, {target: {value: 'CHANGED'}});
+  expect(submit).toBeEnabled();
+  fireEvent.change(number, {target: {value: passport.passportNumber}});
+  expect(submit).toBeDisabled();
+  fireEvent.change(number, {target: {value: 'CHANGED'}});
+  fireEvent.click(submit);
+  expect(await screen.findByText('CHANGED')).toBeVisible();
+  expect(request.mock.calls[3][0]).toEqual({...scope, action:'annual_ticket_manual',
+    revision, delegateToOffice:true, passport: corrected});
+  expect(request.mock.calls[4][0]).toEqual({...scope, action:'annual_ticket_status', viewPassport:true});
+});
+
+it('shows the original when a correction deadline expired, without any write action', async () => {
+  request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce({...status, until:'2000-01-01'});
+  render(<PassportFollowUp {...props} />);
+  await screen.findByText(passport.passportNumber);
+  expect(screen.getByText(labels.passportClosed)).toBeVisible();
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+it('keeps a successful update when reading the new document fails, and retries reads only', async () => {
+  const ready = {...status, state: 'ready', revision: travelVersion};
+  const next = {...documentView, state: 'ready', revision: travelVersion,
+    passport: {...passport, passportNumber: 'UPDATED'}};
+  request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(status).mockResolvedValueOnce(documentView)
+    .mockResolvedValueOnce(ready).mockRejectedValueOnce({status: 503})
+    .mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(ready).mockResolvedValueOnce(next);
+  render(<PassportFollowUp {...props} />);
+  await screen.findByText(passport.passportNumber);
+  fireEvent.click(screen.getByText(labels.party.check));
+  fireEvent.click(screen.getByText(labels.party.edit));
+  fireEvent.change(screen.getByLabelText(labels.passportNumber), {target: {value: 'UPDATED'}});
+  fireEvent.click(screen.getByText(confirm));
+  expect(await screen.findByText(labels.passportUnavailable)).toBeVisible();
+  expect(screen.getByText(labels.originalEntry)).toBeVisible();
+  expect(screen.getByText(labels.readyPassport)).toBeVisible();
+  expect(screen.getByText(labels.party.edit)).toBeDisabled();
+  expect(document.body).not.toHaveTextContent(passport.passportNumber);
+  expect(screen.queryByLabelText(labels.passportNumber)).toBeNull();
+  fireEvent.click(screen.getByText(labels.retry));
+  expect(await screen.findByText('UPDATED')).toBeVisible();
+  expect(request.mock.calls.filter(([body]) => body.action === 'annual_ticket_manual')).toHaveLength(1);
+});
+
+it('cancels stale reads when moving to another registration', async () => {
+  const changedId = crypto.randomUUID();
+  const read = Promise.withResolvers<unknown>();
+  request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(status)
+    .mockImplementationOnce(() => read.promise)
+    .mockResolvedValueOnce({subjectId}).mockResolvedValueOnce({...status, entryId: changedId})
+    .mockResolvedValueOnce({...documentView, entryId: changedId, passport: {...passport, passportNumber:'NEXT'}});
+  const {rerender} = render(<PassportFollowUp {...props} />);
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+  rerender(<PassportFollowUp {...props} entryId={changedId} />);
+  expect(request.mock.calls[2][2].aborted).toBe(true);
+  await screen.findByText('NEXT');
+  await act(async () => read.resolve(documentView));
+  expect(screen.getByText('NEXT')).toBeVisible();
+  expect(document.body).not.toHaveTextContent(passport.passportNumber);
 });

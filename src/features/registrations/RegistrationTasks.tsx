@@ -31,7 +31,8 @@ export function RegistrationTasks({
     }
   }
   const scope = JSON.stringify([...tickets]);
-  const [result, setResult] = useState<{scope: string; ids: string[]}>();
+  const [result, setResult] = useState<{scope: string; ids: string[]; incomplete: boolean}>();
+  const [attempt, retry] = useState(0);
   // Only read status. Never request a document or cache a person's fields here.
   useEffect(() => {
     const pairs = JSON.parse(scope) as [string, string][];
@@ -40,42 +41,71 @@ export function RegistrationTasks({
     const {signal} = controller;
     async function load() {
       const ids: string[] = [];
+      let incomplete = false;
       for (const [subjectId, entryId] of pairs) {
         if (signal.aborted || document.hidden) return;
-        const r = (await annualRequest(
-          {action: 'annual_ticket_status', eventId, entryId, subjectId},
-          auth,
-          signal,
-        )) as {
-          entryId: string;
-          state: string;
-          revision: string;
-          canConfirmPassport?: boolean;
-          until?: string;
-        };
-        if (r.entryId !== entryId || !validId(r.revision)) return;
-        if (
-          (!r.until || Date.parse(r.until) > Date.now()) &&
-          (r.state === 'missing' || r.state === 'returned' || (r.state === 'review' && r.canConfirmPassport))
-        )
-          ids.push(subjectId);
+        try {
+          const r = (await annualRequest(
+            {action: 'annual_ticket_status', eventId, entryId, subjectId},
+            auth,
+            signal,
+          )) as {
+            entryId: string;
+            state: string;
+            revision: string;
+            canConfirmPassport?: boolean;
+            until?: string;
+          };
+          if (
+            r.entryId !== entryId ||
+            !validId(r.revision) ||
+            !['missing', 'returned', 'ready', 'review'].includes(r.state) ||
+            (r.until && !Number.isFinite(Date.parse(r.until)))
+          )
+            throw Error();
+          if (
+            (!r.until || Date.parse(r.until) > Date.now()) &&
+            (r.state === 'missing' ||
+              r.state === 'returned' ||
+              (r.state === 'review' && r.canConfirmPassport))
+          )
+            ids.push(subjectId);
+        } catch (e) {
+          if (signal.aborted) return;
+          incomplete = true;
+          if ((e as {status?: number})?.status === 429) break;
+        }
       }
-      if (!signal.aborted) setResult({scope, ids});
+      if (!signal.aborted) setResult({scope, ids, incomplete});
     }
     const timer = setTimeout(() => {
-      void load().catch(() => {
-        if (!signal.aborted) setResult(undefined);
-      });
+      void load();
     }, 500);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [auth, eventId, scope]);
+  }, [auth, eventId, scope, attempt]);
   if (result?.scope === scope) for (const id of result.ids) pending.add(id);
-  return pending.size ? (
-    <p className="font-semibold text-amber-800 dark:text-amber-300">
-      {t.travelActionNeeded} · {pending.size} {t.party.count}
-    </p>
-  ) : null;
+  return (
+    <>
+      {pending.size > 0 && (
+        <p className="font-semibold text-amber-800 dark:text-amber-300">
+          {t.travelActionNeeded} · {pending.size} {t.party.count}
+        </p>
+      )}
+      {result?.scope === scope && result.incomplete && (
+        <p className="text-sm" role="status">
+          {t.taskIssue} ·{' '}
+          <button
+            type="button"
+            className="min-h-11 font-semibold text-primary underline"
+            onClick={() => retry((n) => n + 1)}
+          >
+            {t.retry}
+          </button>
+        </p>
+      )}
+    </>
+  );
 }

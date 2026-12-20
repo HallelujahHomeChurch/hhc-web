@@ -28,6 +28,12 @@ function countries(locale: Locale, taiwan: string) {
 // Share only the public country list across participants, never their choices or searches.
 const lists = new Map<Locale, ReturnType<typeof countries>>();
 
+export function passportCountryName(locale: Locale, labels: Labels, value: string) {
+  if (value === 'TW') return labels.passportCountry.taiwan;
+  if (!/^[A-Z]{2}$/.test(value)) return value;
+  return new Intl.DisplayNames([locale], {type: 'region'}).of(value) ?? value;
+}
+
 export function PassportCountrySelect({locale, labels, label, value, disabled, invalid, onChange}: {
   locale: Locale;
   labels: Labels;

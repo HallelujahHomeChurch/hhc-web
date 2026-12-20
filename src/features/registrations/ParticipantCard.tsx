@@ -21,8 +21,17 @@ import {
   type Flight,
   type Person,
   type Snapshot,
+  type SaveSection,
   type Draft,
 } from './participantChanges';
+function originalFields(source: Snapshot) {
+  if (!source.basic) return;
+  const fields = asInput({...source.basic, email: source.registrationEmail ?? ''});
+  if (fields.familyName.trim() && fields.givenName.trim()) return fields;
+  // A single legacy name is not evidence about its individual components.
+  return {...fields, familyName: '', givenName: ''};
+}
+
 type PersonAction = 'cancel' | 'reapply';
 function ticketLabel(member: Person, t: Labels) {
   const key = currentFlight(member);
@@ -70,6 +79,8 @@ export function ParticipantCard({
   const [draft, setDraft] = useState<Draft>();
   const [scanBusy, setScanBusy] = useState(false);
   const ticketSave = useRef<TicketSave>(null);
+  const [progress, setProgress] = useState<Partial<Record<SaveSection, boolean>>>({});
+  const [submittedSections, setSubmittedSections] = useState<[SaveSection, string, boolean][]>([]);
   const [saveError, setSaveError] = useState('');
   const editing = !!draft;
   const [confirm, setConfirm] = useState<PersonAction>();
@@ -192,7 +203,7 @@ export function ParticipantCard({
             : '';
   const passportSection = useRef<HTMLDivElement>(null);
   const editButton = useRef<HTMLDivElement>(null);
-  const [expanded, expand] = useState(members[0]?.subjectId === subjectId);
+  const [expanded, expand] = useState(!delegated && (person.kind === 'self' || members.length === 1));
   const sharedAllowed = !!(
     isFirst &&
     !delegated &&
@@ -233,25 +244,27 @@ export function ParticipantCard({
   const canContact = active && person.canEditEmergency;
   const showPassport =
     active &&
-    !hasPending &&
     officeBooking(member) &&
     member.ticketChange !== 'pending' &&
     (delegated ||
       (row.ticketFollowUp && person.kind === 'self') ||
       row.dependentTicketSubjects?.includes(subjectId));
   const basicClosed = useStayDeadline(person.basicUntil);
-  const canBasic = !!person.basicVersion && !basicClosed;
+  const fullName = person.basic && (!person.basic.familyName.trim() || !person.basic.givenName.trim())
+    ? person.name : undefined;
+  const lockedName = !!fullName && person.identityLocked;
+  const canBasic = !!person.basicVersion && !basicClosed && !lockedName;
   const canEdit =
     canBasic || canContact || canFlight || canFirst || personalAllowed || sharedAllowed || showPassport;
   const profile =
-    draft?.basic ?? (person.basic && asInput({...person.basic, email: person.registrationEmail ?? ''}));
+    draft?.basic ?? originalFields(person);
   const target = draft?.target ?? original;
   const flightChanged = !!target && target !== original;
   const firstChanged = editing && draft.firstTime !== member.firstTime;
   const basicChanged = !!(
     draft?.basic &&
     draft.source.basic &&
-    (changed({...draft.source.basic, email: ''}, asProfile(draft.basic)) ||
+    (changed(asProfile(originalFields(draft.source)!), asProfile(draft.basic)) ||
       draft.needs !== draft.source.basic.needs)
   );
   const contactChanged =
@@ -332,7 +345,7 @@ export function ParticipantCard({
     setDraft({
       source: person,
       revision,
-      basic: person.basic && asInput({...person.basic, email: person.registrationEmail ?? ''}),
+      basic: originalFields(person),
       needs: person.basic?.needs ?? person.needs ?? '',
       contact: person.emergencyContact,
       firstTime: member.firstTime,
@@ -345,7 +358,8 @@ export function ParticipantCard({
     });
   }
   function patch(value: Partial<Draft>) {
-    if (saveError !== t.partialSave) setSaveError('');
+    if (saveError === t.partialSave || busy) return;
+    setSaveError('');
     setDraft((current) => current && {...current, ...value});
   }
   async function save() {
@@ -359,14 +373,21 @@ export function ParticipantCard({
     }
     const contact = emergencyValue(draft.contact);
     if (contactChanged && !contact) {
+      const section = editButton.current?.closest('fieldset')?.querySelector<HTMLElement>('[data-emergency]');
+      const input = section?.querySelector<HTMLInputElement>('input[aria-invalid=true]') ??
+        Array.from(section?.querySelectorAll<HTMLInputElement>('input') ?? []).find((field) => !field.value.trim());
+      input?.focus();
+      (input ?? section)?.scrollIntoView?.({block: 'center'});
       setSaveError(t.emergency.hint);
       return;
     }
     const ticket = ticketChanged ? ticketSave.current : undefined;
     if (ticketChanged && !ticket?.ready) {
-      setSaveError(t.confirmPassportHint);
+      setSaveError(ticket?.focusConfirmation?.() ? t.confirmPassportHint : t.party.reconnect);
       return;
     }
+    setSubmittedSections(changedSections.filter(([, , changed]) => changed));
+    setProgress({});
     const controller = new AbortController();
     const {signal} = controller;
     pending.current = controller;
@@ -375,6 +396,9 @@ export function ParticipantCard({
 
     try {
       const result = await saveParticipant({
+        report: (section, saved) => {
+          if (!signal.aborted) setProgress((last) => ({...last, [section]: saved}));
+        },
         member,
         draft,
         api,
@@ -399,7 +423,7 @@ export function ParticipantCard({
       if (!signal.aborted) {
         close();
         reloadBasic(true);
-        if (firstChanged || flightChanged || stayChanged) refresh();
+        if (firstChanged || flightChanged || stayChanged || ticketChanged) refresh();
       }
     } catch {
       if (!signal.aborted) setSaveError(t.partialSave);
@@ -408,6 +432,14 @@ export function ParticipantCard({
       if (!signal.aborted) setBusy(false);
     }
   }
+  const changedSections: [SaveSection, string, boolean][] = [
+    ['basic', basicChanged && draft?.needs !== draft?.source.basic?.needs ? t.basicTitle + ' / ' + t.party.needs : t.basicTitle, basicChanged],
+    ['emergency', t.emergency.title, contactChanged],
+    ['ticket', t.passportTitle, ticketChanged],
+    ['first', t.party.first, firstChanged],
+    ['flight', t.party.flight, flightChanged],
+    ['stay', t.party.stay, stayChanged],
+  ];
   const snapshot = savedType(member);
   const identity = delegated
     ? undefined
@@ -426,7 +458,7 @@ export function ParticipantCard({
       className="scroll-mt-24 min-w-0 space-y-4 rounded-2xl border border-line bg-paper p-4 sm:p-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {members.length > 1 ? (
+        {delegated || members.length > 1 ? (
           <button
             type="button"
             className="min-h-11 flex items-center gap-2 text-left text-primary"
@@ -463,15 +495,17 @@ export function ParticipantCard({
       {!editing && canContact && !person.emergencyContact && (
         <Button
           variant="soft"
+          data-task-emergency=""
           aria-label={[t.party.fill, person.name, t.emergency.title].join(' · ')}
           onPress={() => open('emergency')}
         >
           {t.party.fill} · {t.emergency.title}
         </Button>
       )}
-      <div className={expanded ? 'border-t border-line pt-4' : ''}>
+      <fieldset disabled={saveError === t.partialSave} className={expanded ? 'border-t border-line pt-4' : ''}>
         <ParticipantForm
           collapsed={!expanded}
+          passportFirst={!delegated && person.kind === 'self'}
           labels={t}
           identity={
             profile && (
@@ -479,14 +513,22 @@ export function ParticipantCard({
                 <ApplicantFields
                   labels={t}
                   eventOnly
+                  originalGender={person.basic?.gender}
+                  originalFullName={fullName}
                   verifiedEmail={!!profile.email}
                   value={profile}
                   disabled={!editing || busy || !canBasic}
                   identityLocked={person.identityLocked}
                   change={(basic) => patch({basic})}
                 />
-                {!canBasic && <p className="text-sm text-muted">{t.expiredBasic}</p>}
-                {person.identityLocked && <p className="text-sm text-muted">{t.ticketLocked}</p>}
+                {!profile.email && <p className="text-sm text-muted">{t.noContactEmail}</p>}
+                {person.registrationContactSource && (
+                  <p className="text-sm text-muted">
+                    {person.registrationContactSource === 'applicant' ? t.applicantSource : t.participantSource}
+                  </p>
+                )}
+                {!canBasic && !lockedName && <p className="text-sm text-muted">{t.expiredBasic}</p>}
+                {person.identityLocked && !lockedName && <p className="text-sm text-muted">{t.ticketLocked}</p>}
                 {editing && <p className="text-sm text-muted">{t.savedOnly}</p>}
               </div>
             )
@@ -526,6 +568,10 @@ export function ParticipantCard({
           }}
           travel={
             <>
+              {active && !flightChanged && member.ticketChange !== 'pending' &&
+                (original === 'overseas' || original === 'specialCircumstances' || String(member.choice) === 'contact') &&
+                <p className="text-sm text-muted">{t.checkWithOffice}</p>}
+              {heldRoom && active && <p className="text-sm text-muted">{t.stayReviewHold}</p>}
               {member.bookingState && <p>{t.party[member.bookingState]}</p>}
               {member.ticketChange === 'pending' && (
                 <p role="status">
@@ -571,7 +617,8 @@ export function ParticipantCard({
                       names={[]}
                       personal={!shared}
                       confirmed={confirmed}
-                      value={room ?? {choice: member.stay.choice}}
+                      currentGroup={shared ? stayStatus?.groupId : member.stay.groupId}
+                      value={room ?? {choice: member.stay.choice, keepGroup: member.stay.choice === 'friends' && !!member.stay.groupId}}
                       change={(next) => {
                         if (shared) changeStay(next);
                         patch({room: next, touchedStay: true, shared});
@@ -612,7 +659,7 @@ export function ParticipantCard({
                 )}
                 {pendingStay && (
                   <p role="status">
-                    {t.party.stayPending} · {t.party[pendingStay.choice]}
+                    {t.party.stayPending} · {t.party[pendingStay.choice]}{pendingStay.groupId && ' · ' + pendingStay.groupId.slice(0, 8)}
                   </p>
                 )}
                 {familyLocked && (delegated || ('splitAuthority' in row && row.splitAuthority === true)) && (
@@ -640,7 +687,7 @@ export function ParticipantCard({
           }
           passport={
             showPassport && (
-              <div ref={passportSection} hidden={flightChanged} className="scroll-mt-24">
+              <div data-task-ticket="" ref={passportSection} hidden={flightChanged} className="scroll-mt-24">
                 <PassportFollowUp
                   card={{
                     editing: editing && !flightChanged,
@@ -669,10 +716,10 @@ export function ParticipantCard({
             )
           }
         />
-      </div>
+      </fieldset>
       {!expanded && pendingStay && (
         <p role="status">
-          {t.party.stayPending} · {t.party[pendingStay.choice]}
+          {t.party.stayPending} · {t.party[pendingStay.choice]}{pendingStay.groupId && ' · ' + pendingStay.groupId.slice(0, 8)}
         </p>
       )}
       <div hidden={!expanded} className="space-y-2">
@@ -680,7 +727,7 @@ export function ParticipantCard({
           <p>
             {t.party.pendingContact}{' '}
             {!editing && (
-              <button type="button" className={button} onClick={() => void run('contact')}>
+              <button type="button" data-task-contact="" className={button} onClick={() => void run('contact')}>
                 {t.party.confirmContact}
               </button>
             )}
@@ -723,7 +770,7 @@ export function ParticipantCard({
         </p>
       )}
       {editing && (
-        <div className="sticky bottom-0 z-10 space-y-2 border-t border-line bg-paper py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="sticky bottom-[var(--site-bottom-inset,0px)] z-10 space-y-2 border-t border-line bg-paper py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           {conflictingRequests && <p role="alert">{t.separateRequests}</p>}
           {flightChanged && ticketChanged && (
             <div role="alert">
@@ -741,7 +788,21 @@ export function ParticipantCard({
           )}
           {(stale || saveError) && (
             <div role="alert">
-              {stale ? t.party.reconnect : saveError}
+              <span>{stale ? t.party.reconnect : saveError}</span>
+              {saveError === t.partialSave && (
+                <ul className="max-h-[22dvh] overflow-auto py-1 text-sm">
+                  {submittedSections.map(([key, label]) => (
+                    <li className="flex flex-wrap justify-between gap-x-2" key={key}>
+                      {label}
+                      <strong>
+                        {progress[key] === true ? t.savedSections :
+                          progress[key] === false ? t.unknownSections : t.unsentSections}
+                      </strong>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {(stale || saveError === t.partialSave || saveError === t.party.reconnect) && (
               <button
                 type="button"
                 className={button}
@@ -754,6 +815,7 @@ export function ParticipantCard({
               >
                 {t.retry}
               </button>
+              )}
             </div>
           )}
           <div className="grid grid-cols-2 gap-3">

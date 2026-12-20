@@ -131,7 +131,7 @@ export function AnnualRegistration({
   );
   const [fields, setFields] = useState<Editable>();
   const [error, setError] = useState<
-    'groupChanged' | 'profile' | 'submit' | 'staleProfile' | 'profileSaved' | 'noUpdate' | 'checkProfile'
+    'groupChanged' | 'profile' | 'submit' | 'checkParty' | 'staleProfile' | 'profileSaved' | 'noUpdate' | 'checkProfile'
   >();
   const [notice, setNotice] = useState('');
   const edits = fields && asProfile(fields);
@@ -492,13 +492,16 @@ export function AnnualRegistration({
           const found = rows.find(
             (r) => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion && r.receipt?.mode === 'live',
           );
-          if (
-            found?.receipt &&
-            !signal.aborted &&
-            (!append ||
-              (found.receipt.entryId === append && found.participants?.some((p) => p.subjectId === added)))
-          ) {
-            done(found.receipt, added);
+          if (signal.aborted) return;
+          if (found?.receipt) {
+            // A receipt has no operation id. Another tab could have registered
+            // the same applicant with a different party or different answers.
+            if (append && added && found.receipt.entryId === append &&
+                ['pending', 'confirmed'].includes(found.receipt.state) &&
+                found.participants?.some((p) => p.subjectId === added &&
+                  (p.state === 'active' || p.state === 'append_pending')))
+              done(found.receipt, added);
+            else setError('checkParty');
             return;
           }
         } catch {
@@ -523,10 +526,10 @@ export function AnnualRegistration({
     }
   }
   if (!valid) return <p role="alert">{t.failed}</p>;
-  if (error === 'submit')
+  if (error === 'submit' || error === 'checkParty')
     return (
       <div role="alert">
-        {t.checkRecords}{' '}
+        {error === 'checkParty' ? t.checkParty : t.checkRecords}{' '}
         <button className={link} onClick={records}>
           {t.mine}
         </button>
@@ -612,7 +615,7 @@ export function AnnualRegistration({
         <nav aria-label={t.applicant} className="flex flex-wrap gap-2">
           {party.map((p, i) => (
             <button type="button" key={p.profile.subjectId} className={pill} onClick={() => focusPerson(i)}>
-              {nameOf(p, i)} · {isMissing(p, i) ? t.missingAnswer : t.personComplete}
+              {nameOf(p, i)} · {isMissing(p, i) ? t.missingAnswer : p.ticket === 'pending' ? t.passportLater : t.personComplete}
             </button>
           ))}
         </nav>
@@ -627,6 +630,7 @@ export function AnnualRegistration({
           isIndependent(p.ticket) && !options.includes(p.ticket) ? [...options, p.ticket] : options;
         const original = index === 0 ? directory.passport : undefined;
         const documentFields = p.passport ?? original;
+        const savedWithoutValues = p.ticket === 'saved' && !documentFields;
         return (
           <fieldset
             disabled={busy}
@@ -646,6 +650,7 @@ export function AnnualRegistration({
                       labels={t}
                       verifiedEmail={verifiedEmail}
                       value={fields}
+                      originalGender={directory.editable.gender}
                       change={setFields}
                     />
                   )}
@@ -742,7 +747,19 @@ export function AnnualRegistration({
                     {original && p.ticket === 'saved' && sync && (
                       <p className="text-sm text-muted">{t.passportPrefilled}</p>
                     )}
-                    <PassportFields
+                    {p.ticket === 'pending' && documentFields && Object.values(documentFields).some(Boolean) && (
+                      <p role="alert" className="rounded-lg border border-amber-500 bg-amber-500/10 p-3">
+                        {t.passportNotUsed}
+                      </p>
+                    )}
+                    {savedWithoutValues ? (
+                      <>
+                        <p className="text-sm text-muted">{index === 0 ? t.savedPassportPrivate : t.familyPassportPrivate}</p>
+                        <button type="button" className={link} onClick={() => update({ticket: 'manual', passport: {}})}>
+                          {t.amendPassport}
+                        </button>
+                      </>
+                    ) : <PassportFields
                       disabled={busy}
                       locale={locale}
                       labels={t}
@@ -753,7 +770,7 @@ export function AnnualRegistration({
                           passportEdit(passport, original, !!p.profile.travelVersion, index === 0 && !!photo),
                         )
                       }
-                    />
+                    />}
                     {index === 0 && sync?.photoUpload && (
                       <PassportScan
                         key={scanKey}
@@ -770,6 +787,7 @@ export function AnnualRegistration({
                       <PassportScan
                         key={category(p)}
                         local={t.party}
+                        labels={t}
                         locale={locale}
                         value={p.passport}
                         onPicking={(busy) => guestBusy('pick-' + p.profile.subjectId, busy)}

@@ -680,3 +680,18 @@ re-read the same entry before using a rotated revision for a flight or stay.
 A pending booking can block a subsequent room change. After an uncertain
 write, display a warning and re-read the registration before retrying. Never
 replay the entire draft automatically. Test with synthetic multi-person data.
+
+Deploy the Account annual self-view contract first. Only the applicant viewing
+their own registration requests the six fields with viewPassport over the
+existing encrypted channel. Require matching event, entry, subject, revision
+and status. Keep household and directory reads status-only. Never substitute
+a profile document or an empty edit form after an unsuccessful read.
+The participant card shows this registration's copy before the other fields.
+A manual change back to the same values does not submit a passport update.
+
+Opening a roommate invitation keeps the recipient on a separate screen until
+they explicitly open their registration or start a new one. The reserved /stay
+fragment contains no code. On reload it retains that mode, not the invitation
+secret. Reopen the original invitation to recover an unsubmitted code.
+After a partial save the submitted sections stay frozen until the record is
+read again. Distinguish acknowledged, uncertain and unsent changes.
