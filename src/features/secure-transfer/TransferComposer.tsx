@@ -4,9 +4,9 @@ import {flushSync} from 'react-dom';
 import {KeyRound, Send, ShieldCheck} from 'lucide-react';
 import {useEffect, useId, useState} from 'react';
 import type {Locale} from '@/i18n/locales';
-import {labels, receipts} from './labels';
+import {formatDays, labels, receipts} from './labels';
 
-const durations = [300, 600, 1800, 3600, 10800, 86400] as const;
+const durations = [1800, 3600, 10800, 86400, 259200, 604800] as const;
 type Seconds = typeof durations[number];
 type Props = {
   locale: Locale;
@@ -69,7 +69,7 @@ function Draft({locale, busy, seal}: Props) {
         {durations.map(value => <label key={value} className="relative cursor-pointer">
           <input type="radio" required value={value} className="peer sr-only" name={id+'-ttl'} checked={seconds === value} onChange={() => setSeconds(value)}/>
           <span className="grid min-h-11 place-items-center rounded-lg border border-[var(--hhc-control-border)] text-sm peer-checked:border-primary-solid peer-checked:bg-primary-soft peer-checked:font-bold peer-checked:text-primary-solid peer-focus-visible:outline-2 peer-focus-visible:outline-teal">
-            {value < 3600 ? value/60 + copy.minutes : value/3600 + copy.hours}
+            {value > 86400 ? formatDays(locale, value/86400) : value < 3600 ? value/60 + copy.minutes : value/3600 + copy.hours}
           </span>
         </label>)}
       </div>

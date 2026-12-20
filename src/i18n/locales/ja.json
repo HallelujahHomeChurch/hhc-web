@@ -1,5 +1,7 @@
 {
   "registrations": {
+    "stayCutoff": "同室希望の変更期限（台湾時間）{time}",
+    "stayClosed": "変更は締め切りました。事務所にご相談ください。",
     "publicEmpty": "現在、公開中のイベントはありません。ログインすると会員向けのイベントを確認できます。",
     "missingAnswer": "未入力",
     "needsHint": "食事や移動に関するご要望など",

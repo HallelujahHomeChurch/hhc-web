@@ -20,18 +20,22 @@ describe('member transfer composition', () => {
     expect(password).toBeRequired();
     expect(password).toHaveAttribute('type','password');
     expect(screen.queryByRole('switch')).toBeNull();
-    expect(screen.getAllByRole('radio')).toHaveLength(6);
+    const choices = screen.getAllByRole('radio');
+    expect(choices.map(radio => radio.getAttribute('value'))).toEqual(['1800','3600','10800','86400','259200','604800']);
+    ['30 分鐘','1 小時','3 小時','24 小時','3 天','7 天'].forEach((label, i) => {
+      expect(choices[i]).toHaveAccessibleName(label);
+    });
     expect(screen.queryByRole('radio',{checked:true})).toBeNull();
     type(' 合成測試 ');
     fireEvent.change(password, {target:{value:' synthetic passphrase '}});
     expect(button).toBeDisabled();
     fireEvent.submit(text.closest('form')!);
     expect(seal).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByLabelText('10 分鐘'));
+    fireEvent.click(screen.getByLabelText('7 天'));
     expect(button).toBeEnabled();
-    expect(Array.from(new FormData(text.closest('form')!).values())).toEqual(['600']);
+    expect(Array.from(new FormData(text.closest('form')!).values())).toEqual(['604800']);
     fireEvent.click(button);
-    expect(seal).toHaveBeenCalledExactlyOnceWith({text:' 合成測試 ',seconds:600,password:' synthetic passphrase '});
+    expect(seal).toHaveBeenCalledExactlyOnceWith({text:' 合成測試 ',seconds:604800,password:' synthetic passphrase '});
     expect(text).toHaveValue('');
     expect(password).toHaveValue('');
   });
@@ -57,7 +61,7 @@ describe('member transfer composition', () => {
     const {view, props, type, text, button, seal} = setup();
     const password = screen.getByLabelText('解密密碼');
     type('fixture');
-    fireEvent.click(screen.getByLabelText('10 分鐘'));
+    fireEvent.click(screen.getByLabelText('3 天'));
     fireEvent.change(password, {target:{value:'test'}});
     view.rerender(<TransferComposer {...props} busy/>);
     expect(button).toBeDisabled();

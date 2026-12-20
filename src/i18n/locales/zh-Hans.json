@@ -1,5 +1,7 @@
 {
   "registrations": {
+    "stayCutoff": "同房需求修改截止（台湾时间）{time}",
+    "stayClosed": "同房需求修改已截止。如需协助，请联系办公室。",
     "publicEmpty": "目前没有公开活动，登录后可查看会员可报名的活动。",
     "missingAnswer": "尚未填写",
     "needsHint": "例如饮食或行动协助需求",
