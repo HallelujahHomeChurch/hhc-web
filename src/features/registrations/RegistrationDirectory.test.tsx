@@ -2122,8 +2122,8 @@ it.each(['correct', 'revert', 'independent', 'photo-remove'])(
     expect(vi.mocked(annualRequest).mock.calls[1][0]).toMatchObject({includePassport: true});
     expectDate('護照效期', '2035-03-11');
     for (const v of ['EXAMPLE','SAMPLE', 'DEMO321']) expect(screen.getByDisplayValue(v)).toBeVisible();
-    expect(screen.getByRole('button', {name: /國籍.*臺灣/})).toBeVisible();
-    expect(screen.getByRole('button', {name: /核發國.*臺灣/})).toBeVisible();
+    expect(screen.getByRole('button', {name: /國籍.*中華民國/})).toBeVisible();
+    expect(screen.getByRole('button', {name: /核發國.*中華民國/})).toBeVisible();
     const needs = screen.getByLabelText(/測試 會員 特殊需求/);
     expect(needs.tagName).toBe('TEXTAREA');
     expect(needs).toHaveAttribute('rows', '4');
@@ -3130,8 +3130,8 @@ it.each(['review', 'ready'])('shows the %s self passport in the card and require
   expect(save).toBeDisabled();
   if (initialState === 'ready') {
     expectDate('護照效期', examplePassport.passportExpiry);
-    expect(screen.getByRole('button', {name: /國籍.*臺灣/})).toBeVisible();
-    expect(screen.getByRole('button', {name: /核發國.*臺灣/})).toBeVisible();
+    expect(screen.getByRole('button', {name: /國籍.*中華民國/})).toBeVisible();
+    expect(screen.getByRole('button', {name: /核發國.*中華民國/})).toBeVisible();
     const number = screen.getByLabelText('護照號碼');
     fireEvent.change(number, {target: {value: 'CHANGED'}});
     const confirm = screen.getByLabelText('護照資料正確，確認訂票資料');
