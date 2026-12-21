@@ -384,6 +384,20 @@ describe('AccountControl', () => {
     expect(screen.queryByRole('menuitem', {name: labels.adminManagement})).not.toBeInTheDocument();
   });
 
+  it('masks transfers from focus until the same member is confirmed again', async () => {
+    const client = sessionClient([]);
+    const second = Promise.withResolvers<AccountSession>();
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(managedAccessSnapshot)));
+    function Access() { return <p>{useTransferAccess()}</p>; }
+    render(<AccountControlProvider client={client} labels={labels}><Access /></AccountControlProvider>);
+    await screen.findByText('allowed');
+    vi.mocked(client.getSession).mockReturnValueOnce(second.promise);
+    fireEvent(window, new Event('focus'));
+    expect(screen.getByText('loading')).toBeVisible();
+    await act(async () => second.resolve(await client.getSession()));
+    await screen.findByText('allowed');
+  });
+
   it('drops transfer eligibility when membership is no longer confirmed', async () => {
     const fetcher = vi.fn(async () => Response.json({...managedAccessSnapshot, responsibilities:[]}));
     vi.stubGlobal('fetch', fetcher);

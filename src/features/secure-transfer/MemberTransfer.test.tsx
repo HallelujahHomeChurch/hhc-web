@@ -100,3 +100,22 @@ it('distinguishes sign-in and membership errors and resumes without receiver set
   expect(await screen.findByRole('textbox')).toHaveValue('');
   expect(screen.getByRole('heading',{level:1})).toHaveTextContent('Encrypted messages');
 });
+
+it.each(['anonymous', 'denied', 'unavailable', 'other'])('discards a masked draft on %s', async reason => {
+  const view = render(<MemberTransfer locale="en"/>);
+  fireEvent.change(screen.getByRole('textbox'), {target:{value:'private fixture'}});
+  fireEvent.change(screen.getByLabelText('Password'), {target:{value:'synthetic'}});
+  state.access = 'loading';
+  view.rerender(<MemberTransfer locale="en"/>);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  if (reason === 'anonymous') state.auth = reason;
+  else if (reason === 'other') state.owner = 'second';
+  else state.access = reason;
+  view.rerender(<MemberTransfer locale="en"/>);
+  state.auth = 'authenticated';
+  state.access = 'allowed';
+  view.rerender(<MemberTransfer locale="en"/>);
+  expect(screen.getByRole('textbox')).toHaveValue('');
+  expect(screen.getByLabelText('Password')).toHaveValue('');
+  expect(state.api.send).not.toHaveBeenCalled();
+});

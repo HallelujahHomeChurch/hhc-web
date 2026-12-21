@@ -42,8 +42,7 @@ describe('member transfer composition', () => {
     expect(Array.from(new FormData(text.closest('form')!).values())).toEqual(['604800']);
     fireEvent.click(button);
     expect(seal).toHaveBeenCalledExactlyOnceWith({text:' 合成測試 ',seconds:604800,password:' synthetic passphrase '});
-    expect(text).toHaveValue('');
-    expect(password).toHaveValue('');
+    expect(seal).toHaveBeenCalledOnce();
   });
 
   it('rejects missing, whitespace-only or oversized values even on native submit', () => {
@@ -86,18 +85,27 @@ describe('member transfer composition', () => {
   });
 });
 
-it('clears both private fields when the tab is hidden', () => {
-  const {type, text, button, seal} = setup();
+it.each([1000,60000])('masks fields while hidden and enforces the background deadline after %i ms', elapsed => {
+  const {type, seal} = setup();
   type('synthetic private fixture');
+  fireEvent.click(screen.getByLabelText('3 天'));
   fireEvent.change(screen.getByLabelText('解密密碼'), {target:{value:'synthetic passphrase'}});
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  const now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
   try {
     fireEvent(document, new Event('visibilitychange'));
-    expect(text).toHaveValue('');
-    expect(screen.getByLabelText('解密密碼')).toHaveValue('');
-    expect(button).toBeDisabled();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByLabelText('解密密碼')).toBeNull();
+    clock.mockReturnValue(now + elapsed);
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.getByRole('textbox')).toHaveValue(elapsed < 60000 ? 'synthetic private fixture' : '');
+    expect(screen.getByLabelText('解密密碼')).toHaveValue(elapsed < 60000 ? 'synthetic passphrase' : '');
+    expect(screen.getByLabelText('3 天')).toHaveProperty('checked',elapsed < 60000);
     expect(seal).not.toHaveBeenCalled();
   } finally {
     hidden.mockRestore();
+    clock.mockRestore();
   }
 });

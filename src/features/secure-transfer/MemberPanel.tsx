@@ -17,6 +17,7 @@ export function MemberPanel({api, binding, locale, checking = false}: {checking?
   const [receipt, setReceipt] = useState<Receipt>();
   const [failure, setFailure] = useState<'failed'|'notSent'|'rejected'|'sender_limit'|'site_limit'>();
   const [busy, setBusy] = useState(false);
+  const [draftVersion, setDraftVersion] = useState(0);
   const current = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => current.current?.abort(), [api]);
 
@@ -27,33 +28,39 @@ export function MemberPanel({api, binding, locale, checking = false}: {checking?
   }
 
   async function submit(draft:Parameters<Api['send']>[0]) {
-    if (busy || document.hidden) return;
+    if (busy || checking || document.hidden) return;
     const request = new AbortController();
     current.current = request;
-    const cancel = () => { request.abort(); setBusy(false); setFailure('failed'); };
+    let prepared:Receipt | undefined;
+    const cancel = () => {
+      request.abort();
+      setBusy(false);
+      if (prepared) setReceipt(prepared);
+      else setFailure('failed');
+    };
     const hide = () => { if (document.hidden) cancel(); };
     window.addEventListener('pagehide', cancel);
     document.addEventListener('visibilitychange', hide);
     setBusy(true);
-    let prepared:Receipt | undefined;
     try {
       const state = await api.send(draft, (id, expiresAt) => {
         if (request.signal.aborted) return;
         prepared = {id, expiresAt, state:'unknown'};
-        setReceipt(prepared);
       }, request.signal);
       if (!request.signal.aborted && prepared) setReceipt({...prepared, state});
     } catch (error) {
       if (request.signal.aborted) return;
+      if (error instanceof Error && 'status' in error && (error.status === 401 || error.status === 403)) {
+        setDraftVersion(value => value + 1);
+      }
       if (!prepared) setFailure('failed');
       // These outcomes apply only to send. A failed lookup proves nothing.
       else if (error instanceof SendNotStarted || (error instanceof Error
         && 'status' in error && typeof error.status === 'number'
         && [400,401,403,404,405,409,410,413,415,429].includes(error.status))) {
-        setReceipt(undefined);
         const reason = 'reason' in error ? error.reason : undefined;
         setFailure(reason === 'sender_limit' || reason === 'site_limit' ? reason : error instanceof SendNotStarted ? 'notSent' : 'rejected');
-      }
+      } else setReceipt(prepared);
     } finally {
       window.removeEventListener('pagehide', cancel);
       document.removeEventListener('visibilitychange', hide);
@@ -78,10 +85,11 @@ export function MemberPanel({api, binding, locale, checking = false}: {checking?
     }
   }
 
-  if (checking) return <p role="status">{copy.checking}</p>;
   return <>
-    {content()}
-    {api.sent && <SentList read={api.sent} locale={locale} revoke={api.revoke} onRemoved={retry} revision={receipt?.state === 'pending' ? receipt.id : undefined}/>}
+    {!receipt && <TransferComposer key={draftVersion} masked={checking || !!failure || busy}
+      locale={locale} busy={busy} binding={binding} seal={submit}/>}
+    {checking ? <p role="status">{copy.checking}</p> : content()}
+    {!checking && api.sent && <SentList read={api.sent} locale={locale} revoke={api.revoke} onRemoved={retry} revision={receipt?.state === 'pending' ? receipt.id : undefined}/>}
   </>;
 
   function content() {
@@ -106,7 +114,7 @@ export function MemberPanel({api, binding, locale, checking = false}: {checking?
       <p role="status">{failure === 'sender_limit' || failure === 'site_limit' ? sentLabels[locale][failure] : copy[failure]}</p>
       <button className={button} onClick={retry}>{copy.retry}</button>
     </>;
-    return <TransferComposer locale={locale} busy={busy} binding={binding} seal={submit}/>;
+    return busy ? <p role="status">{copy.loading}</p> : null;
   }
 }
 
