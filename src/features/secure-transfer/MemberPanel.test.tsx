@@ -15,9 +15,11 @@ it('checks an ambiguous write by its original id and never resends', async () =>
   fireEvent.click(screen.getAllByRole('radio')[1]);
   fireEvent.change(screen.getByLabelText('Password'), {target:{value:'fixture passphrase'}});
   fireEvent.click(screen.getByText('Send securely'));
+  expect(screen.queryByText('Message sent')).toBeNull();
   fireEvent.click(await screen.findByText('Check status'));
   fireEvent.click(await screen.findByText('Revoke'));
   expect(await screen.findByText('Revoked')).toBeInTheDocument();
+  expect(screen.getByText('Message revoked')).toBeVisible();
   expect(api.send).toHaveBeenCalledOnce();
   expect(api.status.mock.calls[0][0]).toBe('one');
   expect(api.revoke.mock.calls[0][0]).toBe('one');
@@ -196,6 +198,7 @@ it('supports successive sends, a new device, and revoking only the selected mess
     fireEvent.change(screen.getByLabelText('解密密碼'),{target:{value:'synthetic password'}});
     fireEvent.click(screen.getByText('安全傳送'));
     await screen.findByRole('article',{name:'#'+i+'ABCDEF0'});
+    expect(screen.getAllByText('訊息已傳送')).toHaveLength(1);
     fireEvent.click(screen.getByText('傳送另一則'));
   }
   first.unmount();
@@ -211,4 +214,53 @@ it('supports successive sends, a new device, and revoking only the selected mess
   expect(api.revoke).toHaveBeenCalledExactlyOnceWith(target,expect.any(AbortSignal));
   expect(screen.getByRole('article',{name:'#1ABCDEF0'})).toBeVisible();
   expect(screen.queryByRole('article',{name:'#2ABCDEF0'})).toBeNull();
+});
+
+it.each(['revoked','unknown'])('shows progress until revocation is confirmed and handles %s', async result => {
+  const pending = Promise.withResolvers<'revoked'>();
+  const row = {id:'1abcdef0-0000-4000-8000-000000000000',sentAt:Date.now(),expiresAt:Date.now()+60000,reusable:true};
+  const api = {send:vi.fn(),status:vi.fn(),sent:vi.fn().mockResolvedValue([row]),revoke:vi.fn(()=>pending.promise)};
+  render(<MemberPanel api={api} binding="one" locale="en"/>);
+  fireEvent.click(await screen.findByText('Revoke'));
+  fireEvent.click(screen.getByText('Confirm revocation'));
+  const waiting = screen.getByRole('button',{name:'Revoking…'});
+  expect(waiting).toBeDisabled();
+  fireEvent.click(waiting);
+  expect(api.revoke).toHaveBeenCalledOnce();
+  expect(screen.queryByText('Message revoked')).toBeNull();
+  if (result === 'revoked') {
+    api.sent.mockResolvedValue([]);
+    pending.resolve('revoked');
+    expect(await screen.findByText('Message revoked')).toBeVisible();
+    expect(screen.queryByRole('article')).toBeNull();
+  } else {
+    pending.reject(Error());
+    expect(await screen.findByText(/Revocation not confirmed/)).toBeVisible();
+    expect(screen.queryByText('Message revoked')).toBeNull();
+    expect(screen.getByRole('article')).toBeVisible();
+  }
+});
+
+it('shows send progress, then a toast and list progress until refreshed', async () => {
+  const response = Promise.withResolvers<'pending'>();
+  const rows = Promise.withResolvers<[]>();
+  const api = {
+    send:vi.fn(async (_, prepared) => { prepared('one',Date.now()+60000); return response.promise; }),
+    status:vi.fn(), revoke:vi.fn(), sent:vi.fn().mockResolvedValueOnce([]).mockReturnValue(rows.promise)
+  };
+  render(<MemberPanel api={api} binding="one" locale="en"/>);
+  await screen.findByText('No active messages.');
+  fireEvent.change(screen.getByRole('textbox'),{target:{value:'test'}});
+  fireEvent.click(screen.getAllByRole('radio')[1]);
+  fireEvent.change(screen.getByLabelText('Password'),{target:{value:'fixture'}});
+  fireEvent.click(screen.getByText('Send securely'));
+  expect(screen.getByText('Sending…')).toBeVisible();
+  expect(screen.queryByText('Message sent')).toBeNull();
+  response.resolve('pending');
+  expect(await screen.findByText('Message sent')).toBeVisible();
+  expect(screen.queryByText('No active messages.')).toBeNull();
+  expect(screen.getByRole('button',{name:'Refresh'})).toBeDisabled();
+  rows.resolve([]);
+  await screen.findByText('No active messages.');
+  expect(screen.getByRole('button',{name:'Refresh'})).toBeEnabled();
 });

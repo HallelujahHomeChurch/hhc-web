@@ -603,7 +603,11 @@ status checks after an uncertain submission. Active messages can be listed and r
 
 The form keeps draft text, duration and password only in component memory.
 A foreground focus check keeps the same member’s editor mounted and editable,
-but blocks submission and sent-list actions. Returning from the background
+but blocks network submission and sent-list actions. A valid submit during
+this check locks the fields and waits up to 15 seconds for the same member.
+Only an uninterrupted confirmation dispatches the send once. Cancellation,
+timeout, hiding the page or losing access drops the intent. Success toasts
+require an explicit pending send or revoked response. Returning from the background
 masks the fields until membership is confirmed again. A background
 interval of 60 seconds clears them, as do pagehide, sign-out, account changes,
 loss of access and successful or uncertain sends. A definite pre-send failure or
