@@ -221,7 +221,7 @@
     "nextMonth": "Next month",
     "unspecified": "Not provided",
     "passportCountry": {
-      "taiwan": "Republic of China (Taiwan)",
+      "taiwan": "Republic of China",
       "choose": "Select a country",
       "empty": "No matching countries."
     },
