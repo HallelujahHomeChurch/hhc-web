@@ -53,7 +53,6 @@ export function RegistrationTasks({
             entryId: string;
             state: string;
             revision: string;
-            canConfirmPassport?: boolean;
             until?: string;
           };
           if (
@@ -65,9 +64,7 @@ export function RegistrationTasks({
             throw Error();
           if (
             (!r.until || Date.parse(r.until) > Date.now()) &&
-            (r.state === 'missing' ||
-              r.state === 'returned' ||
-              (r.state === 'review' && r.canConfirmPassport))
+            (r.state === 'missing' || r.state === 'returned')
           )
             ids.push(subjectId);
         } catch (e) {

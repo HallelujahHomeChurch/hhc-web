@@ -922,12 +922,8 @@ export function AnnualRegistration({
             : append
               ? t.party.append
               : dirty || syncTravel
-                ? confirmPassport
-                  ? t.confirmPassportAndSync
-                  : t.syncAndRegister
-                : confirmPassport
-                  ? t.confirmPassportAndRegister
-                  : t.confirmRegistration}
+                ? t.syncAndRegister
+                : t.confirmRegistration}
         </Button>
       )}
     </form>
