@@ -56,6 +56,8 @@ export type Snapshot = {
   basic?: Omit<Editable, 'email'> & {needs: string};
   registrationEmail?: string;
   registrationContactSource?: 'participant' | 'applicant';
+  activityVersion?: string;
+  activityUntil?: string;
   basicVersion?: string;
   basicUntil?: string;
   basicUpdated?: string;
@@ -140,7 +142,9 @@ export async function saveParticipant({
   const common = {eventId, entryId, subjectId: actor, participantId: subjectId};
   if (basicChanged && draft.basic) {
     const correction = basicChange(draft.source, draft.basic, draft.needs);
-    if (!correction || !validId(draft.source.basicVersion)) throw Error();
+    const version=correction?.contactOnly && correction.basic.mobile===undefined && correction.basic.needs!==undefined
+      ? draft.source.activityVersion ?? draft.source.basicVersion : draft.source.basicVersion;
+    if (!correction || !validId(version)) throw Error();
     requireActive();
     try {
       report?.('basic', false);
@@ -148,7 +152,7 @@ export async function saveParticipant({
         {
           ...common,
           action: 'annual_basic_update',
-          basicVersion: draft.source.basicVersion,
+          basicVersion: version,
           ...correction,
         },
         auth,

@@ -1,5 +1,6 @@
 {
   "registrations": {
+    "annualDates": {"apply": "選んだ人に適用", "title": "締切（台湾時間）", "registration": "新規申込み", "tickets": "航空券・基本情報・パスポート", "survey": "宿泊・アンケート", "applyEmergency": "緊急連絡先が未入力の家族に私の連絡先を適用"},
     "useSingleName": "姓と名に分けられない名前を使用する",
     "singleName": "氏名（分けずに入力）",
     "internationalPhone": {"internationalHint": "別の国番号を選ぶ場合は、先に + と国番号を削除してください。", "countryCode": "国番号", "noCountries": "該当する国・地域がありません", "hint": "国番号を選んで国内番号を入力するか、+ で始まる番号を貼り付けてください。", "preview": "確認用の番号", "region": "国番号を選択してください", "invalid": "国番号と電話番号を確認してください", "extension": "内線番号を削除してください", "required": "電話番号を入力してください", "locale": "ja"},

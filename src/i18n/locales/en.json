@@ -1,5 +1,6 @@
 {
   "registrations": {
+    "annualDates": {"apply": "Apply to selected people", "title": "Deadlines (Taiwan time)", "registration": "New registrations", "tickets": "Flights, basic details and passports", "survey": "Lodging and event questions", "applyEmergency": "Use my emergency contact for members who have none"},
     "useSingleName": "My name is not divided into family and given names",
     "singleName": "Full name",
     "internationalPhone": {"internationalHint": "To change the calling code, remove the + and country prefix first.", "countryCode": "Calling code", "noCountries": "No matching countries or regions", "hint": "Select a calling code and enter a local number, or paste the full number starting with +.", "preview": "Check number", "region": "Choose a calling code", "invalid": "Check the calling code and number", "extension": "Remove the extension", "required": "Enter a phone number", "locale": "en"},

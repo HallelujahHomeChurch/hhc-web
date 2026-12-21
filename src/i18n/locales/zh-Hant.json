@@ -1,5 +1,6 @@
 {
   "registrations": {
+    "annualDates": {"apply": "確認套用", "title": "截止時間（台灣時間）", "registration": "新增報名", "tickets": "訂票、基本資料與護照", "survey": "住宿與活動資料", "applyEmergency": "套用我的緊急聯絡人至其他未填成員"},
     "useSingleName": "我的姓名不分姓氏與名字",
     "singleName": "完整姓名",
     "internationalPhone": {"internationalHint": "完整號碼會決定國碼。要另選國碼，請先移除 + 和國碼。", "countryCode": "國碼", "noCountries": "找不到符合的國家或地區", "hint": "選擇國碼後輸入當地號碼，或直接貼上含 + 的完整號碼。", "preview": "確認號碼", "region": "請選擇國碼", "invalid": "請檢查國碼與電話號碼", "extension": "請移除分機號碼", "required": "請輸入電話號碼", "locale": "zh-Hant"},

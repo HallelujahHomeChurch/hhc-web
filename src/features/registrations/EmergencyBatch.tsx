@@ -1,0 +1,64 @@
+import {Button, Checkbox} from '@hallelujahhomechurch/ui';
+import {useEffect, useRef, useState} from 'react';
+import type {EmergencyContact} from './EmergencyFields';
+import type {Labels} from './PassportFields';
+import {useEditor} from './RegistrationField';
+
+export function emptyContact(value?:EmergencyContact) {
+  return !value?.name && !value?.phone && !value?.draft?.raw;
+}
+
+type Recipient={id:string;name:string};
+export function EmergencyBatch({source,targets,labels:t,apply,refresh,disabled}:{
+  source:EmergencyContact;
+  targets:Recipient[];
+  labels:Labels;
+  apply:(ids:string[],signal:AbortSignal,report:(id:string,saved:boolean)=>void)=>Promise<void>;
+  refresh?:()=>void;
+  disabled?:boolean;
+}) {
+  const [chosen,setChosen]=useState<string[]>([]);
+  const [open,toggle]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [failed,setFailed]=useState(false);
+  const [status,report]=useState<Record<string,boolean>>({});
+  const request=useRef<AbortController|null>(null);
+  useEffect(()=>()=>request.current?.abort(),[]);
+  const editor=useEditor(open&&!!refresh,busy,t.party.discard,()=>{toggle(false);setChosen([]);});
+  const selected=targets.filter(p=>chosen.includes(p.id));
+  async function save(){
+    if(!selected.length || request.current||document.hidden)return;
+    const task=new AbortController();
+    request.current=task;
+    setBusy(true);
+    report({});
+    try {
+      await apply(selected.map(p=>p.id),task.signal,(id,saved)=>report(previous=>({...previous,[id]:saved})));
+      if(!task.signal.aborted){
+        toggle(false);
+        setChosen([]);
+        refresh?.();
+      }
+    }catch{
+      if(!task.signal.aborted)setFailed(true);
+    }finally{
+      request.current=null;
+      if(!task.signal.aborted)setBusy(false);
+    }
+  }
+  if(failed)return <div role="alert">{t.partialSave}
+    <ul>{selected.map(p=><li key={p.id}>{p.name} · {status[p.id]===true?t.savedSections:status[p.id]===false?t.unknownSections:t.unsentSections}</li>)}</ul> <button type="button" className="min-h-11 underline" onClick={()=>{setFailed(false);toggle(false);setChosen([]);refresh?.();}}>{t.retry}</button></div>;
+  if(!targets.length)return null;
+  return <div className="space-y-2">
+    <button ref={editor.trigger} type="button" disabled={disabled||busy} className="min-h-11 font-semibold text-primary" aria-expanded={open}
+      onClick={()=>{if(open){toggle(false);setChosen([]);}else if(!refresh||editor.start())toggle(true);}}>{t.annualDates.applyEmergency}</button>
+    {open&&<fieldset disabled={busy||disabled} className="min-w-0 rounded-xl border border-line bg-paper p-3">
+      <legend className="px-1 font-semibold">{source.name} · {source.phone}</legend>
+      {targets.map((p,i)=><label key={p.id} className="flex min-h-11 items-center gap-3">
+        <Checkbox checked={chosen.includes(p.id)} onChange={e=>setChosen(e.target.checked?[...chosen,p.id]:chosen.filter(id=>id!==p.id))}/>
+        {i+1}. {p.name}
+      </label>)}
+      <Button isDisabled={!selected.length||busy} onPress={()=>void save()}>{t.annualDates.apply} · {selected.length}</Button>
+    </fieldset>}
+  </div>;
+}

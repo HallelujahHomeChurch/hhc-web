@@ -1,11 +1,13 @@
 import {Button, Checkbox} from '@hallelujahhomechurch/ui';
+import {EmergencyBatch,emptyContact} from './EmergencyBatch';
 import {emergencyValue} from './EmergencyFields';
 import {awaitingChoice,canRefresh,guestPolicy,possibleGuests,category,adult,guestLabel} from "./GuestPolicy";
 import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
 import {Check} from 'lucide-react';
-import {participantCardClass, ParticipantForm} from './ParticipantForm';
+import {useStayDeadline} from './stayDeadline';
+import {Choices, NeedsField, participantCardClass, ParticipantForm} from './ParticipantForm';
 import {GuestFields, guestName, newGuest} from './GuestFields';
 import {useStaySelection, StayFields, stayRequest} from './Stay';
 import {useEffect, useEffectEvent, useRef, useState} from 'react';
@@ -100,7 +102,7 @@ export function AnnualRegistration({
           (field.getAttribute('aria-invalid') === 'true' || !field.validity.valid);
       }
       return field.tagName === 'A' || field.dataset.registrationInvalid === 'true';
-    }) ?? section;
+    }) ?? ((!party[id]?.firstTime && form.current?.querySelector<HTMLInputElement>('[data-survey-person="'+id+'"] input')) || section);
     const control = target === section ? null : target.querySelector<HTMLElement>('[role="spinbutton"], button');
     (control ?? target).focus();
     target?.scrollIntoView?.({block: 'center'});
@@ -113,9 +115,10 @@ export function AnnualRegistration({
     focusAfterChange.current = index + 1 < party.length ? index : index - 1;
     setParty(party.filter((_, i) => i !== index));
   }
+  const focusChangedPerson=useEffectEvent(focusPerson);
   useEffect(() => {
     if (focusAfterChange.current === null) return;
-    focusPerson(focusAfterChange.current);
+    focusChangedPerson(focusAfterChange.current);
     focusAfterChange.current = null;
   }, [party.length]);
   const {stay, changeStay, needsSelection, familyUI} = useStaySelection(
@@ -301,7 +304,8 @@ export function AnnualRegistration({
     !p.firstTime ||
     (p.ticket === 'manual' && !complete(p.passport));
   const missingPerson = party.findIndex(isMissing);
-  const ready =
+  const intakeClosed=useStayDeadline(row.closesAt);
+  const ready = (!intakeClosed || row.mode!=='live') &&
     dataUseConsent &&
     !picking &&
     !scanning &&
@@ -611,6 +615,11 @@ export function AnnualRegistration({
           )}
         </div>
       )}
+      {!append&&party.length>1&&party[0]?.emergencyContact&&emergencyValue(party[0].emergencyContact)&&
+        <EmergencyBatch source={emergencyValue(party[0].emergencyContact)!} labels={t} disabled={busy}
+          targets={party.flatMap((p,i)=>i&&emptyContact(p.emergencyContact)?[{id:p.profile.subjectId,name:nameOf(p,i)}]:[])}
+          apply={async ids=>setParty(current=>current.map(p=>ids.includes(p.profile.subjectId)&&emptyContact(p.emergencyContact)
+            ?{...p,emergencyContact:emergencyValue(current[0].emergencyContact)}:p))}/>}
       {!append && party.length > 1 && (
         <nav aria-label={t.applicant} className="flex flex-wrap gap-2">
           {party.map((p, i) => (
@@ -682,12 +691,6 @@ export function AnnualRegistration({
                 value: p.emergencyContact,
                 change: (emergencyContact) => update({emergencyContact}),
               }}
-              first={{
-                title: initial?.Label ?? t.party.first,
-                items: (initial?.Options ?? []).map((o) => ({id: o.ID, label: o.Label})),
-                value: p.firstTime,
-                change: (firstTime) => update({firstTime}),
-              }}
               flight={{
                 title: travel?.Label ?? t.party.flight,
                 items: [
@@ -704,16 +707,6 @@ export function AnnualRegistration({
                 },
               }}
               travel={assisted && <p className="text-sm text-muted">{t.party.delegate}</p>}
-              needs={
-                directory.needsEnabled
-                  ? {
-                      name: nameOf(p, index),
-                      value: p.needs ?? '',
-                      disabled: busy,
-                      change: (needs) => update({needs}),
-                    }
-                  : undefined
-              }
               stay={
                 index === 0 &&
                 showStay && (
@@ -875,6 +868,27 @@ export function AnnualRegistration({
             )
           )}
         </>
+      )}
+      {intakeClosed && row.mode==='live' && <p role="status">{t.closed}</p>}
+      {(!append||party.length>1)&&(
+        <section data-annual-survey className={participantCardClass}>
+          <h2 className="text-xl font-bold">{t.activityDetails}</h2>
+          {party.map((p,index)=>{
+            if((append&&index===0)||(index>0&&awaitingChoice(p,policy.types)))return null;
+            const update=(patch:Partial<Person>)=>setParty(current=>current.map((v,i)=>i===index?{...v,...patch}:v));
+            const name=nameOf(p,index);
+            return <fieldset key={p.profile.subjectId} data-survey-person={index} disabled={busy} className="min-w-0 space-y-3 border-t border-line pt-4">
+              <legend className="pe-3 font-bold">{name}</legend>
+              <Choices compact question={{
+                title: initial?.Label ?? t.party.first,
+                items: (initial?.Options ?? []).map((o) => ({id: o.ID, label: o.Label})),
+                value: p.firstTime,
+                change: (firstTime) => update({firstTime}),
+              }} />
+              {directory.needsEnabled&&<NeedsField labels={t} needs={{name,value:p.needs??'',disabled:busy,change:needs=>update({needs})}}/>}
+            </fieldset>;
+          })}
+        </section>
       )}
       {!append && row.stayEnabled && locked && <p>{t.party.locked}</p>}
       {(!append || party.length > 1) && (

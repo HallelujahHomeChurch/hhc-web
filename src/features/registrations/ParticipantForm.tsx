@@ -69,18 +69,15 @@ export function ParticipantForm({
   identity,
   identityOnly = false,
   emergency,
-  first,
   flight,
   travel,
   stay,
-  needs,
   passport,
 }: {
   labels: Labels;
   identity: ReactNode;
   identityOnly?: boolean;
   emergency?: Omit<ComponentProps<typeof EmergencyFields>, 'labels'>;
-  first: Question;
   flight: Question;
   travel?: ReactNode;
   stay?: ReactNode;
@@ -96,13 +93,7 @@ export function ParticipantForm({
           <EmergencyFields labels={t} {...emergency} />
         </section>
       )}
-      activity={!identityOnly && (
-        <section className="space-y-4 border-t border-line pt-4">
-          <h4 className="text-lg font-bold">{t.activityDetails}</h4>
-          <Choices question={first} compact />
-          {needs && <NeedsField labels={t} needs={needs} />}
-        </section>
-      )}
+      activity={null}
       flight={!identityOnly && (
         <section className="space-y-3 border-t border-line pt-4">
           <Choices question={flight} />

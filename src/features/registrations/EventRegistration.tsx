@@ -16,6 +16,7 @@ import {GeneralRegistration} from './GeneralRegistration';
 import {PassportFollowUp} from './PassportFields';
 import {useAccountAuthorization} from '@/components/layout/AccountControl';
 import {useContext, useState, useEffect, useLayoutEffect, useRef, useMemo, useImperativeHandle, type Ref} from 'react';
+import {AnnualDates, SurveyTarget} from './AnnualDates';
 import {ArrowLeft, CalendarDays, MapPin} from 'lucide-react';
 import type {
   createRegistrationWindowsClient,
@@ -62,6 +63,7 @@ export function EventRegistration({
   const auth = useMemo(() => ({...session, registration: {expire: () => expire(true)}}), [session]);
   const [receipt, setReceipt] = useState<RegistrationWindowReceipt>();
   const [busy, setBusy] = useState(false);
+  const [survey,setSurvey] = useState<HTMLDivElement|null>(null);
   const [append, setAppend] = useState(false);
   useEffect(() => {
     if (!append && !receipt) return;
@@ -211,6 +213,7 @@ export function EventRegistration({
   return (
     <EditScope value={editor}>
     <StayInvitationDraft value={fromInvitation || !saved ? invitation : undefined}>
+    <SurveyTarget value={survey}>
     <main data-registration-page data-registration-management={saved || row.delegations?.length ? true : undefined} data-sentry-block data-sentry-mask className="shell max-w-3xl space-y-3 py-3 sm:space-y-5 sm:py-7 [overflow-wrap:anywhere]">
       <button
         className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary"
@@ -224,6 +227,7 @@ export function EventRegistration({
       <header className={compact ? 'text-sm sm:text-base' : 'space-y-1.5 text-sm sm:space-y-3 sm:text-base'}>
         <h1 ref={title} tabIndex={-1} className="text-2xl font-bold text-ink sm:text-3xl">{row.title}</h1>
         {eventFacts}
+        {<AnnualDates row={row} labels={t} locale={locale}/> }
         {notes.length > 0 && (
           <details>
             <summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">{t.eventDetails}</summary>
@@ -450,7 +454,14 @@ export function EventRegistration({
       ) : row.delegations?.length ? null : (
         <p role="status">{t.failed}</p>
       )}
+      {(saved || !!row.delegations?.length) && !fromInvitation && !append && !added && (
+        <section data-annual-survey className="space-y-3 rounded-2xl border border-line bg-paper p-4 sm:p-6 [&:not(:has([data-section=activity]))]:hidden">
+          <h2 className="text-xl font-bold">{t.activityDetails}</h2>
+          <div ref={setSurvey} className="space-y-4"/>
+        </section>
+      )}
     </main>
+    </SurveyTarget>
     </StayInvitationDraft>
     </EditScope>
   );

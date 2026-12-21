@@ -1,3 +1,4 @@
+import {EmergencyBatch} from './EmergencyBatch';
 import {Button} from '@hallelujahhomechurch/ui';
 import {useContext, useEffect, useState, useCallback, useLayoutEffect, useRef} from 'react';
 import {guestPolicy, possibleGuests} from './GuestPolicy';
@@ -28,6 +29,7 @@ export type AnnualPeopleProps = {
   labels: Labels;
   api: ReturnType<typeof createRegistrationWindowsClient>['me'];
   refresh: () => void;
+  masked?: boolean;
   delegated?: boolean;
   invitationOnly?: boolean;
   canCancelAll?: boolean;
@@ -152,7 +154,9 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   useLayoutEffect(() => {
     if (hideCards || !savedPerson || !announceUpdate.current || !savedNotice.current || document.hidden) return;
     announceUpdate.current = false;
-    const area = document.getElementById('person-' + entryId + '-' + savedPerson)
+    const focused=document.activeElement;
+    if(focused&&focused!==document.body&&!document.getElementById('person-'+entryId+'-'+savedPerson)?.contains(focused)&&!document.getElementById('survey-'+entryId+'-'+savedPerson)?.contains(focused))return;
+    const area = document.getElementById((savedSection==='activity'?'survey-':'person-') + entryId + '-' + savedPerson)
       ?.querySelector<HTMLElement>(`[data-section="${savedSection}"]`);
     const target = area ?? savedNotice.current;
     target.focus({preventScroll: true});
@@ -207,6 +211,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   );
   if (!people) return placeholder;
   if (props.invitationOnly) return placeholder;
+  const source=people.find(p=>p.kind==='self')?.emergencyContact;
   const cards = (
     <div className="space-y-3" hidden={hideCards}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -236,6 +241,19 @@ export function AnnualPeople(props: AnnualPeopleProps) {
           </Button>
         )}
       </div>
+      {source && !props.delegated && pendingContacts.size>0 &&
+        <EmergencyBatch labels={t} source={source} key={permissions+attempt}
+          targets={people.filter(p=>pendingContacts.has(p.subjectId)&&members.some(m=>m.subjectId===p.subjectId&&m.state==='active')).map(p=>({id:p.subjectId,name:p.name}))}
+          apply={async (ids,signal,report)=>{
+            const subjectId=await self(auth,signal);
+            for(const participantId of ids){
+              if(document.hidden||signal.aborted)throw Error();
+              report(participantId,false);
+              const result=await annualRequest({action:'annual_emergency_update',subjectId,eventId,entryId,participantId,emergencyContact:source},auth,signal) as {saved:boolean};
+              if(!result.saved)throw Error();
+              report(participantId,true);
+            }
+          }} refresh={()=>{setReloading(true);retry(n=>n+1);}}/>}
       {savedPerson && (
         <p ref={savedNotice} tabIndex={-1} role="status" className="scroll-mt-28 rounded-xl bg-primary-soft px-4 py-3 font-bold text-primary">
           <span>{t.originalEntry}</span> · {people.find((p) => p.subjectId === savedPerson)?.name}
@@ -291,12 +309,15 @@ export function AnnualPeople(props: AnnualPeopleProps) {
               member.stay?.choice,
             ].join('/')}
             {...props}
+            masked={hideCards}
             registerTask={(handler) => tasksByPerson.register(member.subjectId, handler)}
             restore={savedPerson === member.subjectId ? savedSection : undefined}
             reloadBasic={(saved, section) => {
               setSavedSection(section);
               setReloading(true);
-              announceUpdate.current = !!saved;
+              const before=document.activeElement;
+              announceUpdate.current = !!saved && (!before || before===document.body ||
+                ['person-','survey-'].some(prefix=>document.getElementById(prefix+entryId+'-'+member.subjectId)?.contains(before)));
               showSaved(saved ? member.subjectId : undefined);
               retry((n) => n + 1);
             }}

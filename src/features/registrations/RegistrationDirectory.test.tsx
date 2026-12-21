@@ -1173,7 +1173,7 @@ it.each([false, true])('appends a dependent on the original entry after a lost r
   expect(screen.queryByText(/合成本人/)).toBeNull();
   expect(screen.queryByText('＋ 新增家人')).toBeNull();
   await act(async () => refreshed.resolve());
-  expect(await screen.findByText(/合成追加/)).toBeVisible();
+  expect(await screen.findByRole('button', {name:'合成追加'})).toBeVisible();
   for (const name of ['合成追加']) fireEvent.click(screen.getByRole('button',{name}));
   expect(submit).toHaveBeenCalledOnce();
   expect(review.mock.calls[0][0]).toMatchObject({entryId, subjects: [id, guest]});
@@ -1420,7 +1420,7 @@ it.each(['assigned', 'issued'])(
 
 function participantFixture(
   states: string[],
-  options: {care?: boolean; canceled?: boolean; partial?: boolean; waiting?: boolean; direct?: boolean} = {},
+  options: {care?: boolean; canceled?: boolean; partial?: boolean; waiting?: boolean; direct?: boolean; closedSurveyFixture?: {basicUntil:string; activityUntil:string}} = {},
 ) {
   const entryId = crypto.randomUUID();
   const entryVersion = crypto.randomUUID();
@@ -1443,7 +1443,7 @@ function participantFixture(
     submittedAt: new Date().toISOString(),
   };
   api.query.mockResolvedValue({
-    rows: [{...event, mode: 'live', phase: 'open', receipt, participants, directPartyCancellation: options.direct, stayEnabled: options.waiting}],
+    rows: [{...event, mode: 'live', phase: 'open', receipt, participants, directPartyCancellation: options.direct, stayEnabled: options.waiting, ...(options.closedSurveyFixture && {phase:'closed',stayLocked:true,...options.closedSurveyFixture})}],
   });
   const person = vi.fn().mockResolvedValue(receipt);
   const stay = vi.fn().mockResolvedValue({
@@ -1477,7 +1477,7 @@ it('blocks cancellation when the fallback list lacks a pending person', async ()
   const options = {partial: true};
   participantFixture(['active', 'append_pending'], options);
   fireEvent.click(await screen.findByText('管理'));
-  await screen.findByText('合成0');
+  await screen.findByText('合成0', {selector: '[data-person-toggle] span, h3'});
   expect(screen.getByText('申請取消整筆報名')).toBeDisabled();
   fireEvent.click(screen.getByText('申請取消整筆報名'));
   expect(screen.queryByText('確認申請取消整筆報名')).toBeNull();
@@ -1498,7 +1498,7 @@ it('names every affected person, including pending changes, before cancelling an
     'rejected',
   ]);
   fireEvent.click(await screen.findByText('管理'));
-  await screen.findByText('合成0');
+  await screen.findByText('合成0', {selector: '[data-person-toggle] span, h3'});
   fireEvent.click(screen.getByText('申請取消整筆報名'));
   const list = screen.getByRole('list');
   expect(list).toHaveTextContent(/合成0.*合成1.*合成2.*已出票.*合成3/);
@@ -1696,7 +1696,7 @@ it.each(['inherited', 'locked'] as const)(
     expect(
       await screen.findByText(mode === 'locked' ? /由合成發起人.*已鎖定/ : /由合成發起人.*請聯絡合成發起人/),
     ).toBeVisible();
-    await screen.findByText('合成0');
+    await screen.findByText('合成0', {selector: '[data-person-toggle] span, h3'});
     for(const input of screen.getAllByLabelText('與家人同住')) expect(input).toBeDisabled();
     for (const name of ['合成1','合成2']) fireEvent.click(await screen.findByRole('button',{name}));
     expect(screen.queryByRole('button',{name:/申請變更.*住宿安排/})).toBeNull();
@@ -2492,7 +2492,7 @@ it('accepts immediate cancellation and reloads the annual receipt', async () => 
   const {entryId} = participantFixture(['active']);
   api.cancel.mockResolvedValue({entryId, state: 'canceled'});
   fireEvent.click(await screen.findByText('管理'));
-  await screen.findByText('合成0');
+  await screen.findByText('合成0', {selector: '[data-person-toggle] span, h3'});
   fireEvent.click(screen.getByText('申請取消報名'));
   const before = api.query.mock.calls.length;
   fireEvent.click(screen.getByText('確認申請取消整筆報名'));
@@ -2573,7 +2573,7 @@ it('opens a family summary and returns focus without a write', async () => {
   expect(toggle).toHaveAttribute('aria-expanded','false');
   fireEvent.click(toggle);
   fireEvent.click(await screen.findByRole('button',{name:'更正 · 合成1 · 活動資料'}));
-  expect(within(toggle.closest('fieldset')!).getByLabelText('是')).toBeEnabled();
+  expect(within(screen.getByRole('region',{name:'合成1 · 活動資料'})).getByLabelText('是')).toBeEnabled();
   expect(screen.queryByRole('button',{name:'編輯 · 合成1'})).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'取消'}));
   await waitFor(()=>expect(screen.getByRole('button',{name:'更正 · 合成1 · 活動資料'})).toHaveFocus());
@@ -3051,7 +3051,7 @@ it.each(['approved', 'pending', 'otherEntry'])(
     expect(screen.queryByLabelText(overseasLabel)).toBeNull();
     fireEvent.click(screen.getByText('儲存'));
     if (state !== 'otherEntry') {
-      await screen.findByText('否', {selector:'dd'});
+      await waitFor(()=>expect(within(screen.getByRole('region',{name:'合成0 · 活動資料'})).getByText('否', {selector:'dd'})).toBeVisible());
       fireEvent.click(await screen.findByRole('button', {name: '申請變更 · 合成0 · 機票安排'}));
       fireEvent.click(screen.getByLabelText(overseasLabel));
       fireEvent.click(screen.getByText('送出申請'));
@@ -3387,7 +3387,7 @@ it.each([true, false])('never falls back to reading full records from an invitat
   expect(requests.mock.calls.some(([b]) => b.action === 'annual_people' && !b.namesOnly)).toBe(false);
   expect(api.query.mock.calls.some(([b]) => b.annualSettlement)).toBe(false);
   fireEvent.click(screen.getByText('查看完整報名資料'));
-  expect(await screen.findByText('合成會員')).toBeVisible();
+  expect(await screen.findByText('合成會員',{selector:'h3, [data-person-toggle] span'})).toBeVisible();
 });
 
 it('shows single name only on capable servers and rechecks the saved name before authorizing', async () => {
@@ -3464,7 +3464,7 @@ it.each([
 it('uses the final review decision even when the party was eligible for immediate cancellation', async () => {
   const {entryId, participants} = participantFixture(['active'], {direct:true});
   fireEvent.click(await screen.findByText('管理'));
-  await screen.findByText('合成0');
+  await screen.findByText('合成0', {selector: '[data-person-toggle] span, h3'});
   fireEvent.click(screen.getByText('取消報名'));
   api.query.mockResolvedValue({rows:[{...event, mode:'live', phase:'open', participants, receipt:{
     entryId, entryVersion:crypto.randomUUID(), mode:'live', state:'cancel_pending', submittedAt:new Date().toISOString(),
@@ -3492,4 +3492,54 @@ it('keeps the party locked across a lost response and reloads the individual wit
   expect(screen.queryByText('取消整筆報名')).toBeNull();
   expect(person).toHaveBeenCalledTimes(1);
   expect(api.cancel).not.toHaveBeenCalled();
+});
+
+it('keeps survey answers in the bottom section after ticket closing and room lock', async () => {
+  const activityVersion = crypto.randomUUID();
+  const activityUntil = new Date(Date.now()+86400000).toISOString();
+  const basicUntil = new Date(Date.now()-3600000).toISOString();
+  const {participants, person} = participantFixture(['active'],{closedSurveyFixture:{basicUntil,activityUntil}});
+  const subjectId = participants[0].subjectId;
+  const change = vi.fn();
+  vi.mocked(annualRequest).mockImplementation(async b=>{
+    if(b.action==='annual_self')return {subjectId:id};
+    if(b.action==='annual_people')return {people:[{subjectId,kind:'self',name:'測試甲',basicUntil,activityVersion,activityUntil,
+      basic:{familyName:'測',givenName:'試甲',mobile:'+886912345678',gender:'female',birthDate:'1990-01-01',needs:'素食'}}]};
+    if(b.action==='annual_basic_update'){change(b);return {saved:true};}
+    throw Error();
+  });
+  fireEvent.click(await screen.findByText('管理'));
+  const edit=await screen.findByRole('button',{name:'更正 · 測試甲 · 活動資料'});
+  expect(edit.closest('[data-annual-survey]')).not.toBeNull();
+  expect(screen.queryByRole('button',{name:'更正 · 測試甲 · 基本資料'})).toBeNull();
+  fireEvent.click(edit);
+  fireEvent.change(screen.getByLabelText(/測試甲 特殊需求/),{target:{value:'無麩質'}});
+  fireEvent.click(screen.getByLabelText('否'));
+  fireEvent.click(screen.getByRole('button',{name:'儲存'}));
+  await waitFor(()=>expect(change).toHaveBeenCalledOnce());
+  expect(change.mock.calls[0][0]).toMatchObject({basicVersion:activityVersion,contactOnly:true,basic:{needs:'無麩質'}});
+  expect(person.mock.calls[0][0].person).toMatchObject({action:'correct',firstTime:false,subjectId});
+});
+
+it('reports each emergency update and never resends after an ambiguous result',async()=>{
+  participantFixture(['active','active','active','active']);
+  const sent=vi.fn();
+  vi.mocked(annualRequest).mockImplementation(async b=>{
+    if(b.action==='annual_self')return {subjectId:id};
+    if(b.action==='annual_people')return {people:(b.subjects as string[]).map((subjectId,i)=>({
+      subjectId,kind:i?'child':'self',name:'姓名'+i,canEditEmergency:true,
+      ...(!i&&{emergencyContact:{name:'測試',phone:'+886912345678'}})
+    }))};
+    sent(b);
+    if(sent.mock.calls.length===2)throw Error('unknown');
+    return {saved:true};
+  });
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByRole('button',{name:/套用我的緊急聯絡人/}));
+  for(const name of ['姓名1','姓名2','姓名3'])fireEvent.click(screen.getByRole('checkbox',{name:new RegExp(name)}));
+  fireEvent.click(screen.getByRole('button',{name:'確認套用 · 3'}));
+  expect(await screen.findByText('姓名1 · 已儲存')).toBeVisible();
+  expect(screen.getByText('姓名2 · 結果待確認')).toBeVisible();
+  expect(screen.getByText('姓名3 · 尚未送出')).toBeVisible();
+  expect(sent).toHaveBeenCalledTimes(2);
 });

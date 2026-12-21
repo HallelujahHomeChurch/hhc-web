@@ -1,3 +1,5 @@
+import {SurveyTarget,type AnnualWindow} from './AnnualDates';
+import {createPortal} from 'react-dom';
 import {CancellationContext, resultMessage, unresolved} from './cancellation';
 import {Button, Checkbox, Radio} from '@hallelujahhomechurch/ui';
 import {useState, useEffect, useRef, useContext, useLayoutEffect, type ReactNode} from 'react';
@@ -58,6 +60,7 @@ export function ParticipantCard({
   childNames,
   canCancelAll,
   reloadBasic,
+  masked,
   registerTask,
   restore,
   onTicket,
@@ -155,6 +158,7 @@ export function ParticipantCard({
       }
     }
   }
+  const surveyName=members.length>1?person.name+' · '+(member.position ?? members.indexOf(member)+1):person.name;
   const active = state === 'active';
   const caregiver = members.find((p) => p.position === 1);
   const needsCaregiver =
@@ -212,6 +216,8 @@ export function ParticipantCard({
           : row.receipt && !delegated
             ? t[row.receipt.state]
             : '';
+  const survey=useContext(SurveyTarget);
+  const surveyRef=useRef<HTMLFieldSetElement>(null);
   const cardRef = useRef<HTMLFieldSetElement>(null);
   const section = draft?.section;
   const passportEdit = section === 'passport';
@@ -248,8 +254,11 @@ export function ParticipantCard({
     resume,
     stayStatus,
   );
-  const canFirst =
-    validId(revision) && !heldRoom && row.phase === 'open' && (active || state === 'append_pending');
+  const surveyUntil=person.activityUntil ?? (row as AnnualWindow).activityUntil;
+  const surveyClosed=useStayDeadline(surveyUntil);
+  const flightClosed=useStayDeadline(person.basicUntil ?? (row as AnnualWindow).basicUntil);
+  const canFirst = validId(revision) && (surveyUntil ? !surveyClosed :
+    !heldRoom && row.phase === 'open') && (active || state === 'append_pending');
   const canFlight =
     validId(revision) &&
     canCancel &&
@@ -265,6 +274,8 @@ export function ParticipantCard({
       row.dependentTicketSubjects?.includes(subjectId));
   const basicClosed = useStayDeadline(person.basicUntil);
   const canBasic = active && !delegated && !!person.basic && validId(person.basicVersion) && !basicClosed;
+  const canNeeds=active&&!delegated&&!!person.basic&&!surveyClosed&&
+    (surveyUntil?validId(person.activityVersion):canBasic);
   const basicSection = useRef<HTMLDivElement>(null);
   const profile = draft?.basic ?? originalFields(person);
   const target = draft?.target ?? original;
@@ -294,14 +305,15 @@ export function ParticipantCard({
   const stale =
     editing &&
     (draft.revision !== revision ||
-      draft.source.basicVersion !== person.basicVersion ||
+      (activityEdit ? draft.source.activityVersion !== person.activityVersion :
+        draft.source.basicVersion !== person.basicVersion) ||
       draft.source.emergencyVersion !== person.emergencyVersion ||
       draft.source.identityLocked !== person.identityLocked ||
       draft.source.canEditEmergency !== person.canEditEmergency ||
       (stayChanged &&
         ((shared && draft.roomVersion !== stayStatus?.revision) ||
           !(shared ? sharedAllowed : personalAllowed))) ||
-      (basicChanged && !canBasic) ||
+      (basicChanged && !(activityEdit ? canNeeds : canBasic)) ||
       (firstChanged && !canFirst) ||
       (flightChanged && !canFlight));
 
@@ -312,7 +324,7 @@ export function ParticipantCard({
     saveError === t.partialSave ||
     (ticketChanged &&
       (!showPassport || flightChanged || (!!draft?.ticket.passport && !complete(draft.ticket.passport)))) ||
-    (flightChanged && target === 'assisted' && (member.canDelegateFlight === false || !draft?.delegate)) ||
+    (flightChanged && target === 'assisted' && ((flightClosed || member.canDelegateFlight === false) || !draft?.delegate)) ||
     (stayChanged &&
       ((shared && (needsSelection || familyUI.locked)) ||
         (room?.choice === 'friends' && (!shared || room.code !== undefined) && !room.checked)));
@@ -341,7 +353,7 @@ export function ParticipantCard({
   }
   function focusSection(key: ReceiptSection | 'contact', edit = false) {
     requestAnimationFrame(() => {
-      const area = cardRef.current?.querySelector<HTMLElement>(`[data-section="${key}"]`);
+      const area = (key==='activity' ? surveyRef.current : cardRef.current)?.querySelector<HTMLElement>(`[data-section="${key}"]`);
       if (!area || document.hidden) return;
       const control =
         edit && key !== 'passport' && key !== 'contact'
@@ -525,7 +537,7 @@ export function ParticipantCard({
           onPress={() => {
             if (editor.back())
               requestAnimationFrame(() =>
-                cardRef.current
+                (section==='activity'?surveyRef.current:cardRef.current)
                   ?.querySelector<HTMLButtonElement>(`[data-section="${section}"] [data-section-action]`)
                   ?.focus(),
               );
@@ -555,7 +567,7 @@ export function ParticipantCard({
       >
         {key !== 'passport' && (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-lg font-bold">{title}</h4>
+            <h4 className="text-lg font-bold">{key==='activity'? <>{surveyName} <span className="font-normal text-sm text-muted">· {entryId.slice(0,8).toUpperCase()}</span></> : title}</h4>
             {current ? (
               <strong className="text-primary">{t.editingCard}</strong>
             ) : (
@@ -564,7 +576,7 @@ export function ParticipantCard({
                   type="button"
                   data-section-action
                   className="min-h-11 min-w-12 font-semibold text-primary"
-                  aria-label={[action, person.name, title].join(' · ')}
+                  aria-label={[action, person.name, title].join(' · ')} aria-description={entryId.slice(0,8).toUpperCase()+' · '+(member.position ?? members.indexOf(member)+1)}
                   onClick={() => open(key)}
                 >
                   {action}
@@ -699,11 +711,12 @@ export function ParticipantCard({
               <p>{t.emergency.waiting}</p>
             ),
           )}
-        activity={expanded &&
-          area(
+        activity={survey && !masked && createPortal(
+          <fieldset ref={surveyRef} disabled={busy} id={'survey-'+entryId+'-'+subjectId} className="min-w-0">
+          {area(
             'activity',
             t.activityDetails,
-            canFirst || canBasic ? t.party.edit : undefined,
+            canFirst || canNeeds ? t.party.edit : undefined,
             <>
               {activityEdit && canFirst ? (
                 <Choices
@@ -726,8 +739,8 @@ export function ParticipantCard({
                   }
                 />
               )}
-              {!canFirst && canBasic && <p className="text-sm text-muted">{t.needsOnly}</p>}
-              {activityEdit && canBasic ? (
+              {!canFirst && canNeeds && <p className="text-sm text-muted">{t.needsOnly}</p>}
+              {activityEdit && canNeeds ? (
                 <NeedsField
                   labels={t}
                   needs={{
@@ -743,7 +756,7 @@ export function ParticipantCard({
                 )
               )}
             </>,
-          )}
+          )}</fieldset>,survey)}
         flight={expanded &&
           area(
             'flight',
@@ -761,7 +774,7 @@ export function ParticipantCard({
                       ...options.map((id) => ({
                         id,
                         label: t[id],
-                        disabled: id === 'assisted' && original !== id && member.canDelegateFlight === false,
+                        disabled: id === 'assisted' && original !== id && (flightClosed || member.canDelegateFlight === false),
                       })),
                     ],
                     change: (id) =>
