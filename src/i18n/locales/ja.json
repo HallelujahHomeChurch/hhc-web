@@ -1,12 +1,15 @@
 {
   "registrations": {
+    "useSingleName": "姓と名に分けられない名前を使用する",
+    "singleName": "氏名（分けずに入力）",
+    "internationalPhone": {"internationalHint": "別の国番号を選ぶ場合は、先に + と国番号を削除してください。", "countryCode": "国番号", "noCountries": "該当する国・地域がありません", "hint": "国番号を選んで国内番号を入力するか、+ で始まる番号を貼り付けてください。", "preview": "確認用の番号", "region": "国番号を選択してください", "invalid": "国番号と電話番号を確認してください", "extension": "内線番号を削除してください", "required": "電話番号を入力してください", "locale": "ja"},
     "stayCutoff": "同室希望の変更期限（台湾時間）{time}",
     "stayClosed": "変更は締め切りました。事務所にご相談ください。",
     "publicEmpty": "現在、公開中のイベントはありません。ログインすると会員向けのイベントを確認できます。",
     "missingAnswer": "未入力",
     "needsHint": "食事や移動に関するご要望など",
     "passportPrefilled": "会員情報から旅券情報を読み込みました。変更は申込時に会員情報にも反映されます。",
-    "emergency": {"title": "緊急連絡先", "name": "連絡先氏名", "phone": "連絡先電話番号", "notice": "両方とも必須です。今回の年会の緊急時にのみ使用し、会員情報には反映されません。", "hint": "台湾では市外局番、海外では + と国番号を含む電話番号（7～15 桁）を入力してください。", "waiting": "が未入力", "save": "保存"},
+    "emergency": {"title": "緊急連絡先", "name": "連絡先氏名", "phone": "連絡先電話番号", "notice": "両方とも必須です。今回の年会の緊急時にのみ使用し、会員情報には反映されません。", "hint": "国番号を選んで国内番号を入力するか、+ で始まる番号を貼り付けてください。", "waiting": "が未入力", "save": "保存"},
     "personComplete": "入力済み",
     "completeFirst": "入力してください",
     "party": {
@@ -155,7 +158,7 @@
     "female": "女性",
     "chooseGender": "選択",
     "syncAndRegister": "会員情報を更新して申し込む",
-    "invalidMobile": "台湾の携帯番号または国番号付きの番号を入力してください",
+    "invalidMobile": "国番号と電話番号を確認してください",
     "staleProfile": "会員情報が更新されました。再度ご確認ください。",
     "profileSaved": "会員情報を更新しました。申込は未完了です。",
     "checkProfile": "会員情報をご確認ください。まだ送信していません。",

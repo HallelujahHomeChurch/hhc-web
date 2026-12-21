@@ -23,7 +23,7 @@ export function BasicDetails({
   labels: t, person, editing, disabled, allowed, closed, delegated, onEdit, basic, needs, change,
 }: Props) {
   const readOnly = !editing || disabled || !allowed;
-  const fullName = person.basic && (!person.basic.familyName.trim() || !person.basic.givenName.trim())
+  const fullName = person.basic && !person.basic.singleName && (!person.basic.familyName.trim() || !person.basic.givenName.trim())
     ? person.name : undefined;
   const reason = person.identityLockReason;
   const lock = reason === 'downloaded' ? t.basicDownloaded : reason === 'booked' ? t.basicBooked : t.ticketLocked;
@@ -42,7 +42,7 @@ export function BasicDetails({
         <p className="text-sm text-muted">{t.basicScope}</p>
       )}
       <ApplicantFields
-        labels={t} eventOnly originalGender={person.basic?.gender} originalFullName={fullName}
+        labels={t} singleNameEnabled={person.singleNameEnabled} eventOnly originalGender={person.basic?.gender} originalFullName={fullName}
         verifiedEmail={!!basic.email} value={basic} disabled={readOnly}
         identityLocked={person.identityLocked} change={(basic) => change({basic})}
       />

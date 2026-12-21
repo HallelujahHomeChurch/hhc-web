@@ -1,12 +1,15 @@
 {
   "registrations": {
+    "useSingleName": "我的姓名不分姓氏與名字",
+    "singleName": "完整姓名",
+    "internationalPhone": {"internationalHint": "完整號碼會決定國碼。要另選國碼，請先移除 + 和國碼。", "countryCode": "國碼", "noCountries": "找不到符合的國家或地區", "hint": "選擇國碼後輸入當地號碼，或直接貼上含 + 的完整號碼。", "preview": "確認號碼", "region": "請選擇國碼", "invalid": "請檢查國碼與電話號碼", "extension": "請移除分機號碼", "required": "請輸入電話號碼", "locale": "zh-Hant"},
     "stayCutoff": "同房需求修改截止（台灣時間）{time}",
     "stayClosed": "同房需求修改已截止。如需協助，請洽辦公室。",
     "publicEmpty": "目前沒有公開活動，登入後可查看會員可報名的活動。",
     "missingAnswer": "尚未填寫",
     "needsHint": "例如飲食或行動協助需求",
     "passportPrefilled": "已帶入會員護照，修改後會在報名時同步更新。",
-    "emergency": {"title": "緊急聯絡人", "name": "聯絡人姓名", "phone": "聯絡人電話", "notice": "兩欄皆必填，僅供本次年會緊急聯絡，不會同步至會員資料。", "hint": "台灣電話請含區碼，海外電話請含國碼及完整號碼（共 7–15 位數）。", "waiting": "待補資料", "save": "儲存"},
+    "emergency": {"title": "緊急聯絡人", "name": "聯絡人姓名", "phone": "聯絡人電話", "notice": "兩欄皆必填，僅供本次年會緊急聯絡，不會同步至會員資料。", "hint": "選擇國碼後輸入當地號碼，或直接貼上含 + 的完整號碼。", "waiting": "待補資料", "save": "儲存"},
     "personComplete": "已完成",
     "completeFirst": "請先填寫",
     "party": {
@@ -155,7 +158,7 @@
     "female": "女",
     "chooseGender": "請選擇",
     "syncAndRegister": "更新會員資料並報名",
-    "invalidMobile": "請輸入台灣手機號碼或含國碼的號碼",
+    "invalidMobile": "請檢查國碼與電話號碼",
     "staleProfile": "會員資料已變更，請重新核對。",
     "profileSaved": "會員資料已更新，報名尚未完成。",
     "checkProfile": "請檢查會員資料，尚未送出報名。",
