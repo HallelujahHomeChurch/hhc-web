@@ -304,6 +304,7 @@
     "keepRegistration": "保留报名",
     "editingCard": "编辑中",
     "activityDetails": "活动资料",
+    "passportSingleNameHint": "若护照上只有单名，请联系教会办公室协助处理。请勿虚填姓氏或将同一个名字填入两栏。",
     "passportSurname": "护照英文姓",
     "passportGiven": "护照英文名",
     "partialSave": "未完成全部更改。请刷新并核对已保存的资料。",

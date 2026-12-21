@@ -304,6 +304,7 @@
     "keepRegistration": "保留報名",
     "editingCard": "編輯中",
     "activityDetails": "活動資料",
+    "passportSingleNameHint": "若護照上只有單名，請聯絡教會辦公室協助處理。請勿虛填姓氏或將同一個名字填入兩欄。",
     "passportSurname": "護照英文姓",
     "passportGiven": "護照英文名",
     "partialSave": "未完成全部變更。請重新整理並核對已儲存的資料。",

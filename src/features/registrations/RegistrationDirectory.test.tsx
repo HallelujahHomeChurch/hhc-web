@@ -3414,3 +3414,39 @@ it('shows single name only on capable servers and rechecks the saved name before
   expect(submit).toHaveBeenCalledOnce();
   expect(JSON.stringify([review.mock.calls,submit.mock.calls])).not.toContain('One Name');
 });
+
+it.each([
+  ['02-2345-6789', '', '02-2345-6789'],
+  ['+81 90 1234 5678', '', '+81 90 1234 5678'],
+  ['+886912345678', '+81 90 1234 5678', '+819012345678'],
+  ['+819012345678', '+39 02 3661 8300', '+390236618300'],
+])('saves emergency edits on a reopened entry without blur (%s to %s)', async (original, input, expected) => {
+  const {participants, entryId} = participantFixture(['active']);
+  const participantId = participants[0].subjectId;
+  const emergencyVersion = crypto.randomUUID();
+  const sent = vi.fn();
+  vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId: id};
+    if (body.action === 'annual_people') return {people: [{
+      subjectId: participantId, kind: 'self', name: '小文', canEditEmergency: true,
+      emergencyVersion, emergencyContact: {name: '原名', phone: original},
+    }]};
+    sent(body);
+    return {saved: true};
+  });
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByRole('button', {name: '編輯 · 小文'}));
+  fireEvent.change(screen.getByLabelText('聯絡人姓名'), {target: {value: ' 新名 '}});
+  if (input) {
+    const phone = screen.getByLabelText('聯絡人電話');
+    phone.focus();
+    fireEvent.change(phone, {target: {value: input}});
+    expect(phone).toHaveFocus();
+  }
+  fireEvent.click(screen.getByText('儲存變更'));
+  await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+  expect(sent.mock.calls[0][0]).toMatchObject({
+    action: 'annual_emergency_update', entryId, participantId, emergencyVersion,
+  });
+  expect(sent.mock.calls[0][0].emergencyContact).toEqual({name: '新名', phone: expected});
+});

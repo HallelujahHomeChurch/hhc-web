@@ -38,6 +38,7 @@ export function PassportFields({
   const masked = useContext(RegistrationMasked);
   return (
     <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+      {!disabled && <p className="text-sm text-muted sm:col-span-2">{t.passportSingleNameHint}</p>}
       {(['passportFamilyName', 'passportGivenName'] as const).map((key) => (
         <Field
           key={key}

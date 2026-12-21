@@ -304,6 +304,7 @@
     "keepRegistration": "Keep registration",
     "editingCard": "Editing",
     "activityDetails": "Event details",
+    "passportSingleNameHint": "If your passport lists only one name, contact the church office for help. Do not invent a surname or enter the same name in both fields.",
     "passportSurname": "Passport surname",
     "passportGiven": "Passport given names",
     "partialSave": "Some changes may not have been saved. Refresh and check your registration.",

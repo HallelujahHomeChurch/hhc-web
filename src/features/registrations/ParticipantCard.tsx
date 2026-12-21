@@ -367,7 +367,7 @@ export function ParticipantCard({
         return;
       }
     }
-    const contact = emergencyValue(draft.contact);
+    const contact = emergencyValue(draft.contact, draft.source.emergencyContact?.phone);
     if (contactChanged && !contact) {
       const section = editButton.current?.closest('fieldset')?.querySelector<HTMLElement>('[data-emergency]');
       const input = section?.querySelector<HTMLInputElement>('input[aria-invalid=true]') ??

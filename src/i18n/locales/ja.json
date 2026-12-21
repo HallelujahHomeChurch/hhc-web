@@ -304,6 +304,7 @@
     "keepRegistration": "申込を維持",
     "editingCard": "編集中",
     "activityDetails": "イベント情報",
+    "passportSingleNameHint": "パスポートに姓か名のどちらか一方しか記載されていない場合は、教会事務局にご相談ください。架空の姓を入力したり、両方の欄に同じ名前を入力したりしないでください。",
     "passportSurname": "パスポートの姓（英字）",
     "passportGiven": "パスポートの名（英字）",
     "partialSave": "保存されていない変更がある可能性があります。再読み込みして確認してください。",

@@ -9,8 +9,11 @@ function validName(name: string) {
   return !!name.trim() && Array.from(name.trim()).length <= 128 && !/\p{Cc}/u.test(name);
 }
 
-export function emergencyValue(contact?: EmergencyContact) {
+export function emergencyValue(contact?: EmergencyContact, originalPhone?: string) {
   if (!contact || !validName(contact.name)) return;
+  if (!contact.draft && originalPhone?.trim() && contact.phone === originalPhone) {
+    return {name: contact.name.trim(), phone: originalPhone};
+  }
   const result = resolvePhone(contact.draft ?? {raw: contact.phone, region: null}, {use:'annualEmergency', required:true});
   const phone = result.ok && result.value;
   if (phone) return {name: contact.name.trim(), phone};
