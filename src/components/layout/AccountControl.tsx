@@ -77,7 +77,7 @@ type AccountControlContextValue = {
   auth: AccountAuthState;
   navigation: NavigationPresentation;
   canOpenAdmin: boolean;
-  transferAccess: OrganizationsAccess;
+  transferAccess: OrganizationsAccess | 'refreshing';
   organizationsAccess: OrganizationsAccess;
   retryOperationsAccess: () => void;
   bulletinAccess: BulletinAccess;
@@ -248,6 +248,12 @@ export function AccountControlProvider({
     const visible = () => {
       if (document.visibilityState === 'visible') retryOperationsAccess();
     };
+    // Only a continuously visible editor can stay open through a focus check.
+    const conceal = () => setMember(undefined);
+    const visibility = () => {
+      if (document.hidden) conceal();
+      else visible();
+    };
     const restored = (event: PageTransitionEvent) => {
       if (event.persisted) signInPending.current = false;
       visible();
@@ -258,12 +264,14 @@ export function AccountControlProvider({
     window.addEventListener('online', online);
     window.addEventListener('focus', visible);
     window.addEventListener('pageshow', restored);
-    document.addEventListener('visibilitychange', visible);
+    window.addEventListener('pagehide', conceal);
+    document.addEventListener('visibilitychange', visibility);
     return () => {
       window.removeEventListener('online', online);
       window.removeEventListener('focus', visible);
       window.removeEventListener('pageshow', restored);
-      document.removeEventListener('visibilitychange', visible);
+      window.removeEventListener('pagehide', conceal);
+      document.removeEventListener('visibilitychange', visibility);
     };
   }, [auth, retryOperationsAccess]);
   const sessionRetryUsed = useRef(false);
@@ -327,6 +335,7 @@ export function AccountControlProvider({
       const subject = next.status === 'authenticated' ? next.session.user.id : null;
       if (owner && next.status === 'unavailable') setGeneration(value => value + 1);
       if (owner !== subject) {
+        setMember(undefined);
         signInPending.current = false;
         logoutPending.current = null;
         setFeedback(null);
@@ -384,7 +393,8 @@ export function AccountControlProvider({
         const adminAccess = validAdminGrants
           ? resolveAdminAccess([], {status: 'available', snapshot})
           : null;
-        setMember({auth, access: isNonEmptyString(snapshot.churchMembership?.membershipId) ? 'allowed' : 'denied'});
+        const eligible = isNonEmptyString(snapshot.churchMembership?.membershipId);
+        if (!eligible || !document.hidden) setMember({auth, access: eligible ? 'allowed' : 'denied'});
         setScopedAdminAccessFor(adminAccess?.status === 'available' && adminAccess.destinations.length ? auth : null);
         setManagedProjection({subject: auth.session.user.id, status: canReadOrganizations ? 'allowed' : 'denied'});
         setBulletinProjection({
@@ -503,6 +513,14 @@ export function AccountControlProvider({
     }
   }, [authRuntime, labels.unsyncedWarning, readerAccountId]);
 
+  function transferAccess(): OrganizationsAccess | 'refreshing' {
+    if (auth.status !== 'authenticated' || auth.session.permissionAvailability.status !== 'available') return 'unavailable';
+    if (member?.auth === auth && revalidatingAccessFor !== auth) return member.access;
+    if (member?.access === 'allowed' && member.auth.status === 'authenticated'
+      && member.auth.session.user.id === auth.session.user.id) return 'refreshing';
+    return 'loading';
+  }
+
   const blocked = feedback === 'signOutBlocked';
   const loggingOut = blocked || feedback === 'signOutError';
   return (
@@ -511,8 +529,7 @@ export function AccountControlProvider({
       auth,
       navigation,
       canOpenAdmin,
-      transferAccess: auth.status !== 'authenticated' || auth.session.permissionAvailability.status !== 'available'
-        ? 'unavailable' : revalidatingAccessFor !== auth && member?.auth === auth ? member.access : 'loading',
+      transferAccess: transferAccess(),
       organizationsAccess,
       retryOperationsAccess,
       bulletinAccess,

@@ -384,7 +384,7 @@ describe('AccountControl', () => {
     expect(screen.queryByRole('menuitem', {name: labels.adminManagement})).not.toBeInTheDocument();
   });
 
-  it('masks transfers from focus until the same member is confirmed again', async () => {
+  it('distinguishes foreground rechecks from a return after hiding the page', async () => {
     const client = sessionClient([]);
     const second = Promise.withResolvers<AccountSession>();
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(managedAccessSnapshot)));
@@ -393,8 +393,15 @@ describe('AccountControl', () => {
     await screen.findByText('allowed');
     vi.mocked(client.getSession).mockReturnValueOnce(second.promise);
     fireEvent(window, new Event('focus'));
-    expect(screen.getByText('loading')).toBeVisible();
+    expect(screen.getByText('refreshing')).toBeVisible();
     await act(async () => second.resolve(await client.getSession()));
+    await screen.findByText('allowed');
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.getByText('loading')).toBeVisible();
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.getByText('loading')).toBeVisible();
     await screen.findByText('allowed');
   });
 

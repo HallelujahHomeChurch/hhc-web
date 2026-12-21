@@ -119,3 +119,38 @@ it.each(['anonymous', 'denied', 'unavailable', 'other'])('discards a masked draf
   expect(screen.getByLabelText('Password')).toHaveValue('');
   expect(state.api.send).not.toHaveBeenCalled();
 });
+
+it('keeps the editor and selection intact through a foreground check and blocks submit until confirmed', async () => {
+  const view = render(<MemberTransfer locale="en"/>);
+  const text = screen.getByRole('textbox') as HTMLTextAreaElement;
+  const password = screen.getByLabelText('Password');
+  const heading = screen.getByRole('heading', {level:1});
+  const send = screen.getByText('Send securely');
+  fireEvent.change(text, {target:{value:'fixture'}});
+  fireEvent.change(password, {target:{value:'synthetic'}});
+  fireEvent.click(screen.getAllByRole('radio')[0]);
+  expect(send).toBeEnabled();
+  text.focus();
+  text.setSelectionRange(2,4);
+  state.access = 'refreshing';
+  view.rerender(<MemberTransfer locale="en"/>);
+  expect(screen.getByRole('heading', {level:1})).toBe(heading);
+  expect(screen.getByRole('textbox')).toBe(text);
+  expect(text).toHaveFocus();
+  expect([text.selectionStart,text.selectionEnd]).toEqual([2,4]);
+  expect(screen.queryByText(receipts.en.checking)).toBeNull();
+  expect(send).toBeDisabled();
+  fireEvent.change(text, {target:{value:'edited'}});
+  fireEvent.click(screen.getAllByRole('radio')[1]);
+  fireEvent.submit(text.form!);
+  expect(state.api.send).not.toHaveBeenCalled();
+  state.access = 'allowed';
+  view.rerender(<MemberTransfer locale="en"/>);
+  expect(screen.getByRole('textbox')).toBe(text);
+  expect(screen.getByLabelText('Password')).toBe(password);
+  expect(send).toBeEnabled();
+  fireEvent.click(send);
+  await screen.findByText(receipts.en.unknown);
+  expect(state.api.send).toHaveBeenCalledExactlyOnceWith(
+    {text:'edited', password:'synthetic',seconds:3600},expect.any(Function),expect.any(AbortSignal));
+});
