@@ -1,3 +1,4 @@
+import {familyIssue} from './household';
 import {DraftNotice,useProtectedDraft} from './ProtectedDraft';
 import {SurveyTarget,type AnnualWindow} from './AnnualDates';
 import {createPortal} from 'react-dom';
@@ -73,7 +74,7 @@ export function ParticipantCard({
   childNames: string[];
   person: Snapshot;
   member: Person;
-  onTicket: (id: string, state: string) => void;
+  onTicket: (id: string, state: string, until?: string) => void;
 }) {
   const {eventId} = row;
   const {subjectId, state, revision, agentVersion} = member;
@@ -88,6 +89,7 @@ export function ParticipantCard({
   const ticketSave = useRef<TicketSave>(null);
   const [progress, setProgress] = useState<Partial<Record<SaveSection, boolean>>>({});
   const [submittedSections, setSubmittedSections] = useState<[SaveSection, string, boolean][]>([]);
+  const [saveIssue,setSaveIssue]=useState<ReturnType<typeof familyIssue>>();
   const [saveError, setSaveError] = useState('');
   const editing = !!draft;
   const [confirmation, setConfirm] = useState<{action: PersonAction; version: string}>();
@@ -538,8 +540,8 @@ export function ParticipantCard({
         reloadBasic(true, section);
         if (firstChanged || flightChanged || stayChanged || ticketChanged) refresh();
       }
-    } catch {
-      if (!signal.aborted) setSaveError(t.partialSave);
+    } catch (error) {
+      if (!signal.aborted){setSaveIssue(peer?familyIssue(error):undefined);setSaveError(t.partialSave);}
     } finally {
       pending.current = null;
       if (!signal.aborted) setBusy(false);
@@ -560,6 +562,7 @@ export function ParticipantCard({
       {(stale || saveError) && (
         <div role="alert">
           <span>{stale ? t.party.reconnect : saveError}</span>
+          {saveError===t.partialSave&&saveIssue&&saveIssue!=='unavailable'&&<p>{t.co[saveIssue]}</p>}
           {saveError === t.partialSave && (
             <ul className="max-h-[22dvh] overflow-auto py-1 text-sm">
               {submittedSections.map(([key, label]) => (

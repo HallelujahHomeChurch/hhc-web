@@ -2,7 +2,7 @@ import {RegistrationMasked} from './RegistrationControls';
 import {useContext,useEffect,useMemo,useState} from 'react';
 import {AnnualPeople,type AnnualPeopleProps} from './AnnualPeople';
 import {peerClient,type SharedOrder} from './peer';
-import type {FamilyAccess} from './household';
+import {familyIssue,type FamilyAccess} from './household';
 
 type Props=Pick<AnnualPeopleProps,'locale'|'api'|'labels'|'auth'|'row'|'resume'> & {family:FamilyAccess};
 
@@ -12,16 +12,16 @@ function SharedEntry({scopeId,entryId,surveyOrder,row,auth,family,labels:t,...pr
   const [order,setOrder]=useState<SharedOrder & {generation:FamilyAccess['data']}>();
   const masked=useContext(RegistrationMasked);
   const generation=family.data;
-  const [failed,setFailed]=useState(false);
+  const [failed,setFailed]=useState<ReturnType<typeof familyIssue>>();
   useEffect(()=>{
     if(!generation||masked)return;
     const controller=new AbortController();
     peer.read(controller.signal).then(v=>{
-      if(!controller.signal.aborted){setFailed(false);setOrder({...v,generation});}
-    }).catch(()=>{if(!controller.signal.aborted)setFailed(true);});
+      if(!controller.signal.aborted){setFailed(undefined);setOrder({...v,generation});}
+    }).catch(error=>{if(!controller.signal.aborted)setFailed(familyIssue(error));});
     return ()=>controller.abort();
   },[peer,generation,masked]);
-  if(failed)return <p role="alert">{t.co.incomplete} <button type="button" className="min-h-11 text-primary" onClick={family.refresh}>{t.retry}</button></p>;
+  if(failed)return <p role="alert">{t.co[failed]} <button type="button" className="min-h-11 text-primary" onClick={family.refresh}>{t.retry}</button></p>;
   if(!order)return <p role="status">{t.loading}</p>;
   const target={...row,receipt:order.receipt,participants:order.participants,
     dependentTicketSubjects:undefined,ticketFollowUp:false,delegations:undefined,splitAuthority:false};

@@ -3545,7 +3545,7 @@ it('reports each emergency update and never resends after an ambiguous result',a
 });
 
 const sharedDates={annualHousehold:true,basicUntil:'2099-01-31T16:00:00Z',activityUntil:'2099-03-31T16:00:00Z'};
-function familyFixture(existing=false,match=false){
+function familyFixture(existing=false,match=false,unsupported=false,failure=0){
   const scopeId=crypto.randomUUID();
   const member={scopeId,state:'pending',direction:'received',relationship:'grandson',name:'測試家人',memberCount:2,linkResult:'pending',expiresAt:'2098-12-20T16:00:00Z'};
   const calls:Record<string,unknown>[]=[];
@@ -3566,9 +3566,9 @@ function familyFixture(existing=false,match=false){
     if(b.action!=='annual_household')throw Error('unexpected');
     const command=b.command as Record<string,unknown>;
     calls.push(command);
-    if(command.task==='list')return {items:decided?(match?[{...member,state:'ready'}]:[]):[member],linked:[{linkId:crypto.randomUUID(),displayName:'已連結'}],open:!existing,registered:existing,supported:existing};
+    if(command.task==='list')return {items:decided?(match?[{...member,state:'ready'}]:[]):[member],linked:[{linkId:crypto.randomUUID(),displayName:'已連結'}],open:!existing,registered:existing,supported:existing&&!unsupported};
     if(command.task==='search')return {matches:[{token:crypto.randomUUID(),nickname:'搜尋對象',maskedEmail:'s***@e***'}]};
-    if(command.task==='accept'){decided=true;if(match)return {state:'ready',checkGuests:true};}
+    if(command.task==='accept'){if(failure)throw {status:failure};decided=true;if(match)return {state:'ready',checkGuests:true};}
     return {state:'ready'};
   });
   const page=render(directory());
@@ -3877,4 +3877,70 @@ it('bypasses an agent-only task when jumping to the next household passport',asy
   fireEvent.click(await within(overview).findByRole('button',{name:'前往處理'}));
   expect(await screen.findByText('local scan')).toBeTruthy();
   await waitFor(()=>expect(document.activeElement?.closest('[data-section="passport"]')).toBeTruthy());
+});
+
+
+it('blocks both invitation paths when the original receipt has split authority',async()=>{
+  const {calls}=familyFixture(true,false,true);
+  fireEvent.click(await screen.findByText('管理'));
+  await screen.findByText(getMessages('zh-Hant').registrations.co.incomplete);
+  fireEvent.click(await screen.findByText('＋ 新增家人'));
+  expect(screen.getByText('邀請其他會員')).toBeDisabled();
+  fireEvent.click(screen.getByText('已綁定會員或已儲存家人'));
+  expect(screen.queryByText('已連結')).toBeNull();
+  expect(calls.every(q=>q.task==='list')).toBe(true);
+});
+
+it.each([[403,'access'],[410,'late'],[412,'conflict'],[503,'unknown']] as const)('reports %s and checks the invitation without silently repeating acceptance',async(status,issue)=>{
+  const {calls}=familyFixture(true,false,false,status);
+  const labels=getMessages('zh-Hant').registrations;
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByText('接受並沿用原報名'));
+  expect(await screen.findByText(issue==='unknown'?labels.unknownSections:labels.co[issue])).toBeVisible();
+  await waitFor(()=>expect(calls.filter(q=>q.task==='list').length).toBeGreaterThan(1));
+  expect(calls.filter(q=>q.task==='accept')).toHaveLength(1);
+});
+
+it('retains invitation scope and operation during a failed Send and checks delivery before another attempt',async()=>{
+  const {calls}=familyFixture();
+  const transport=vi.mocked(annualRequest);
+  const prior=transport.getMockImplementation()!;
+  transport.mockImplementation(async(b,...rest)=>{
+    const cmd=b.command as Record<string,unknown>|undefined;
+    if(cmd?.task==='invite'&&!calls.some(c=>c.task==='invite')){
+      calls.push(cmd);
+      throw {status:503};
+    }
+    return prior(b,...rest);
+  });
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByText('＋ 新增家人'));
+  fireEvent.click(await screen.findByText('邀請其他會員'));
+  fireEvent.change(screen.getByLabelText('搜尋暱稱或信箱'),{target:{value:'搜尋'}});
+  fireEvent.click(screen.getByRole('button',{name:'搜尋'}));
+  fireEvent.click(await screen.findByText(/搜尋對象 · s\*\*\*/));
+  fireEvent.change(screen.getByLabelText('對方是我的'),{target:{value:'spouse'}});
+  fireEvent.click(screen.getByRole('checkbox',{name:'同時建立會員家庭關係'}));
+  fireEvent.click(screen.getByRole('button',{name:'送出邀請'}));
+  await waitFor(()=>expect(calls.filter(c=>c.task==='list').length).toBeGreaterThan(1));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'送出邀請'})).toBeEnabled());
+  expect(screen.getByLabelText('對方是我的')).toHaveValue('spouse');
+  expect(screen.getByRole('checkbox',{name:'同時建立會員家庭關係'})).toBeChecked();
+  fireEvent.click(screen.getByRole('button',{name:'送出邀請'}));
+  await waitFor(()=>expect(calls.filter(c=>c.task==='invite')).toHaveLength(2));
+  const [first,second]=calls.filter(c=>c.task==='invite');
+  expect(second).toEqual(first);
+  expect(second).toMatchObject({operationId:expect.any(String),permanent:true,consent:true});
+});
+
+it('prevents adding while unable to determine the membership of an existing receipt', async()=>{
+  sharedFixture(1,3);
+  const transport=vi.mocked(annualRequest);
+  const prior=transport.getMockImplementation()!;
+  transport.mockImplementation(async(b,...rest)=>{
+    if((b.command as {task?:string}|undefined)?.task==='list')throw {status:503};
+    return prior(b,...rest);
+  });
+  fireEvent.click(await screen.findByText('管理'));
+  expect(await screen.findByRole('button',{name:'＋ 新增家人'})).toBeDisabled();
 });

@@ -1,6 +1,6 @@
 import {DraftNotice,useProtectedDraft} from './ProtectedDraft';
 import {AddFamily} from './FamilyInvites';
-import {sameInvite,familyRequest,type FamilyAccess} from './household';
+import {mayAppend,sameInvite,familyRequest,type FamilyAccess} from './household';
 import {Button, Checkbox} from '@hallelujahhomechurch/ui';
 import {EmergencyBatch,emptyContact} from './EmergencyBatch';
 import {emergencyValue} from './EmergencyFields';
@@ -361,7 +361,7 @@ export function AnnualRegistration({
       return true;
     },
   });
-  const ready = (!family.enabled||append||(!family.data?.registered&&!family.confirmAgain))&&!family.pending&&(!intakeClosed || row.mode!=='live') &&
+  const ready = (!family.enabled||(append?mayAppend(family.data):(!family.data?.registered&&!family.confirmAgain)))&&!family.pending&&(!intakeClosed || row.mode!=='live') &&
     dataUseConsent &&
     !picking &&
     !scanning &&
@@ -393,6 +393,14 @@ export function AnnualRegistration({
     let authorizedTravel = false;
     setNotice('');
     try {
+      if(append&&family.enabled){
+        const updated=await familyRequest<import('./household').FamilyData>(auth,family.scope,'list',{},signal).catch(()=>undefined);
+        if(!mayAppend(updated)){
+          family.refresh();
+          setNotice(!updated?t.co.unavailable:!updated.open?t.co.late:t.co.stopHelp);
+          return;
+        }
+      }
       const names=new Set<string>();
       for(const p of party.slice(1)){
         if(!p.guest?.birthDate||adult(p.guest.birthDate)||!guestName(p))continue;

@@ -86,8 +86,12 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const [people, setPeople] = useState<Snapshot[]>();
   const [failed, setFailed] = useState(false);
   const [ticketStates, setTicketStates] = useState<Record<string, string>>({});
+  const [ticketEnds, setTicketEnds] = useState<Record<string,string|undefined>>({});
   const onTicket = useCallback(
-    (subjectId: string, state: string) => setTicketStates((old) => ({...old, [subjectId]: state})),
+    (subjectId: string, state: string, until?:string) => {
+      setTicketStates((old) => ({...old, [subjectId]: state}));
+      setTicketEnds(old=>old[subjectId]===until?old:{...old,[subjectId]:until});
+    },
     [],
   );
   const scope = useContext(EditScope);
@@ -105,6 +109,12 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const surveyUntil=(props.row as AnnualWindow).activityUntil;
   const surveyClosed=useStayDeadline(surveyUntil);
   const surveyDue=(p:Person)=>!!surveyUntil&&!surveyClosed&&p.firstTime===undefined&&validId(p.revision);
+  function taskDeadline(p:Person,task:Task) {
+    const until=task==='emergency'?props.row.endsAt:task==='activity'?surveyUntil:
+      task==='ticket'?ticketEnds[p.subjectId]??(props.row as AnnualWindow).basicUntil:undefined;
+    const stamp=Date.parse(until??'');
+    return Number.isFinite(stamp)?stamp:Infinity;
+  }
   const pendingTasks = members.filter(
     (p) =>
       p.state === 'active' &&
@@ -123,11 +133,15 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         actions.push(['ticket', state === 'returned' ? t.party.returned : t.passportTitle + ' · ' + t.party.missingDocument]);
     }
     if(surveyDue(p))actions.push(['activity',t.party.first]);
-    return actions;
+    return actions.sort(([a],[b])=>taskDeadline(p,a)-taskDeadline(p,b));
   }
+  const firstDeadline=(p:Person)=>taskDeadline(p,tasksFor(p)[0][0]);
+  pendingTasks.sort((a,b)=>firstDeadline(a)-firstDeadline(b));
   const firstTask=pendingTasks[0];
+  const nextAt=firstTask&&firstDeadline(firstTask);
+  const deadline=Number.isFinite(nextAt)?t.deadline+' '+new Date(nextAt-1).toLocaleString(props.locale,{timeZone:'Asia/Taipei',hourCycle:'h23'})+' (UTC+8)':'';
   const next=firstTask && people?.find(p=>p.subjectId===firstTask.subjectId)?.name;
-  const nextLabel=next&&next+' · '+tasksFor(firstTask)[0][1];
+  const nextLabel=next&&[next,tasksFor(firstTask)[0][1],deadline].filter(Boolean).join(' · ');
   const [savedPerson, showSaved] = useState<string>();
   const [tasksByPerson] = useState(createTaskRegistry);
   const [savedSection, setSavedSection] = useState<ReceiptSection>();
@@ -183,7 +197,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const loading = masked || members.some((p) => ticketStates[p.subjectId] === 'loading');
   useReportCounts(entryId, !loading && !failed && !props.delegated && !namesOnly, {
     total: members.filter(p => p.state !== 'canceled' && p.state !== 'rejected').length,
-    waiting, nextLabel,
+    waiting, nextAt, nextLabel,
     uncertain: members.some(p => (p.contactPending && !canConfirm(p)) || ticketStates[p.subjectId] === 'failed' || !people?.some(person => person.subjectId === p.subjectId)),
   });
   // Keep a single applicant's controls still while their own status arrives.
@@ -299,7 +313,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       )}
       {waiting > 0 && (
         <details open={!props.compactFamily || undefined}>
-        <summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">{t.actionNeeded} · {waiting} {t.party.count}</summary>
+        <summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">{t.actionNeeded} · {waiting} {t.party.count}{!props.compactFamily&&deadline&&' · '+deadline}</summary>
         <nav id={props.delegated ? undefined : 'waiting-'+entryId} aria-label={t.pendingJump} className="divide-y divide-line rounded-xl border border-line bg-primary-soft px-3">
           {pendingTasks.flatMap((p) => {
             const actions=tasksFor(p);

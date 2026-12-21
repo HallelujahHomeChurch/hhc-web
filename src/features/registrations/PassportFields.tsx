@@ -193,7 +193,7 @@ type Props = {
   name?: string;
   summary?: boolean;
   personId?: string;
-  onTicket?: (subjectId: string, state: string) => void;
+  onTicket?: (subjectId: string, state: string, until?: string) => void;
   eventId: string;
   entryId: string;
   peer?: import('./peer').Peer;
@@ -281,7 +281,7 @@ function Ticket({
         : expired && (current.state === 'missing' || current.state === 'returned')
           ? 'closed'
           : current.state;
-    onTicket(id, state);
+    onTicket(id, state, current?.until);
     return () => onTicket(id, 'unmounted');
   }, [current, failed, expired, onTicket, personId, resume, lastResume]);
   const peerName=peer?name:undefined;
