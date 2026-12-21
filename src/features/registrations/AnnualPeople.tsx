@@ -85,6 +85,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const savedNotice = useRef<HTMLParagraphElement>(null);
   const announceUpdate = useRef(false);
   const [attempt, retry] = useState(0);
+  const namesOnly = props.invitationOnly;
   useEffect(() => {
     const controller = new AbortController();
     const {signal} = controller;
@@ -92,7 +93,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       const subjectId = await self(auth, signal);
       async function read(subjects: string[]) {
         const {people} = (await annualRequest(
-          {action: 'annual_people', subjectId, eventId, entryId, subjects},
+          {action: 'annual_people', subjectId, eventId, entryId, subjects, ...(namesOnly && {namesOnly: true})},
           auth,
           signal,
         )) as {people: Snapshot[]};
@@ -125,7 +126,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       }
     });
     return () => controller.abort();
-  }, [auth, keys, activeKeys, eventId, entryId, attempt, resume, permissions]);
+  }, [auth, keys, activeKeys, eventId, entryId, attempt, resume, permissions, namesOnly]);
   const masked = reloading || !people || lastScope !== permissions;
   const loading = masked || members.some((p) => ticketStates[p.subjectId] === 'loading');
   // Keep a single applicant's controls still while their own status arrives.

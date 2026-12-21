@@ -4,6 +4,7 @@ import {CancellationDialog,dangerButton} from './CancellationDialog';
 import {EditScope, useEditor, useEditScope} from './RegistrationField';
 import type {Locale} from '@/i18n/locales';
 import {memberClient} from './memberClient';
+import {LegacyBasic} from './LegacyBasic';
 import {AnnualPeople, nameScope, type ParticipantNames} from './AnnualPeople';
 import {StayRecord, StayInvitationDraft} from './Stay';
 import {FamilyGroup} from './FamilyGroup';
@@ -117,6 +118,8 @@ export function EventRegistration({
   const [stayStatus, setStayStatus] = useState<RegistrationStayResult>();
   const personalPending = participants?.some((p) => p.pendingStay);
   const stayPending = personalPending || !!stayStatus?.pending;
+  const usesStay = saved?.mode === 'live' && (saved.state === 'confirmed' || saved.state === 'pending') &&
+    row.stayEnabled && !split && !!participants?.length;
   const activeParticipants = participants?.filter((p) => p.state === 'active') ?? [];
   const household = activeParticipants
     .filter((p) => p.position !== 1)
@@ -244,17 +247,17 @@ export function EventRegistration({
               <p className="text-sm text-muted">{t.number} · {saved.entryId.slice(0, 8).toUpperCase()}</p>
             </div>
           </div>
-          {!added && saved.mode === 'live' && (saved.state === 'confirmed' || saved.state === 'pending') &&
+          {!fromInvitation && !added && saved.mode === 'live' && (saved.state === 'confirmed' || saved.state === 'pending') &&
             row.form?.ID !== annualForm && 'studioEnabled' in row && row.studioEnabled === true &&
             <Supplement key={[row.eventId, saved.entryId, saved.entryVersion, resume].join('/')}
               api={api} locale={locale} labels={t} eventId={row.eventId} entryId={saved.entryId}
               name={position => bySubject?.get(participants?.find(p => p.position === position)?.subjectId ?? '')} />}
-          {!added && saved.mode === 'live' && !!participants?.length && (
+          {!added && saved.mode === 'live' && !!participants?.length && (!fromInvitation || usesStay) && (
             <>
               <AnnualPeople
                 locale={locale}
                 invitationOnly={fromInvitation}
-                key={saved.entryId}
+                key={saved.entryId + (fromInvitation ? '/stay' : '')}
                 resume={resume}
                 row={row}
                 members={participants}
@@ -282,12 +285,8 @@ export function EventRegistration({
           <button className="min-h-11 underline" onClick={refresh}>{t.retry}</button>
         </p>
       ) : saved && !append ? (
-        <div hidden={!!participants?.length && !bySubject} className="space-y-4">
-          {saved.mode === 'live' &&
-            (saved.state === 'confirmed' || saved.state === 'pending') &&
-            row.stayEnabled &&
-            !split &&
-            !!participants?.length && (
+        <div hidden={!fromInvitation && !!participants?.length && !bySubject} className="space-y-4">
+          {usesStay && (!fromInvitation || bySubject) && (
               <StayRecord integrated={activeParticipants.some(p=>p.position===1 && !!p.stay)}
                 key={[resume, saved.entryId, saved.entryVersion, row.stayLocked].join('/')}
                 stayChangeUntil={stayDeadlineOf(row)}
@@ -316,6 +315,11 @@ export function EventRegistration({
               auth={auth}
               labels={t}
             />
+          )}
+          {!fromInvitation && saved.mode === 'live' && !participants?.length &&
+            (saved.state === 'confirmed' || saved.state === 'pending') &&
+            (row.form?.ID === annualForm || row.ticketFollowUp || !!row.dependentTicketSubjects?.length || 'annualConsent' in row && row.annualConsent === true) && (
+              <LegacyBasic key={saved.entryId} auth={auth} eventId={row.eventId} entryId={saved.entryId} labels={t}/>
           )}
           {!fromInvitation && saved.mode === 'live' && !participants?.length && row.ticketFollowUp && (
             <PassportFollowUp
