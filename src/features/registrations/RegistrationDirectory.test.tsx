@@ -3661,7 +3661,7 @@ function sharedFixture(ownSize=1,others=3,passport=false,stayPending=false,unava
     throw Error();
   });
   const page=render(directory());
-  return {page,entryId,scopeId,child,apiChange,calls,revision,append:()=>participants.push(person(others)),stop:()=>{active=false;}};
+  return {page,entryId,scopeId,child,apiChange,calls,revision,participants,append:()=>participants.push(person(others)),stop:()=>{active=false;}};
 }
 
 it.each([[1,3],[2,2],[3,1]])('handles %i + %i across two original receipts and refreshes after append and revocation',async(a,b)=>{
@@ -3669,10 +3669,12 @@ it.each([[1,3],[2,2],[3,1]])('handles %i + %i across two original receipts and r
   fireEvent.click(await screen.findByText('管理'));
   const cards=()=>document.querySelectorAll('fieldset[id^="person-"]');
   await waitFor(()=>expect(cards()).toHaveLength(4));
+  expect(await screen.findByText(/全家報名進度 · 4/)).toBeTruthy();
   append();
   const retry=getMessages('zh-Hant').registrations.retry;
   fireEvent.click(within(screen.getByRole('region',{name:'家庭共同管理'})).getByText(retry));
   await waitFor(()=>expect(cards()).toHaveLength(5));
+  expect(await screen.findByText(/全家報名進度 · 5/)).toBeTruthy();
   expect(calls.filter(q=>q.task==='read').every(q=>q.entryId===entryId)).toBe(true);
   stop();
   const hidden=vi.spyOn(document,'hidden','get');
@@ -3683,6 +3685,7 @@ it.each([[1,3],[2,2],[3,1]])('handles %i + %i across two original receipts and r
     fireEvent(document,new Event('visibilitychange'));
     await waitFor(()=>expect(calls.filter(q=>q.task==='list').length).toBeGreaterThan(2));
     await waitFor(()=>expect(cards()).toHaveLength(a));
+    expect(screen.queryByText(/全家報名進度/)).toBeNull();
     expect(screen.queryByText(/另一組/)).toBeNull();
   }finally{hidden.mockRestore();}
 });
@@ -3860,4 +3863,15 @@ it('restores a peer passport draft only to the same subject and drops it on disc
     await waitFor(()=>expect(requests.some(c=>c.task==='draftDrop')).toBe(true));
     expect(sessionStorage.length).toBe(0);
   }finally{confirm.mockRestore();sessionStorage.clear();}
+});
+
+
+it('bypasses an agent-only task when jumping to the next household passport',async()=>{
+  const {participants}=sharedFixture(2,2,true);
+  Object.assign(participants[0],{contactPending:true});
+  fireEvent.click(await screen.findByText('管理'));
+  const overview=await screen.findByRole('region',{name:'全家報名進度'});
+  fireEvent.click(await within(overview).findByRole('button',{name:'前往處理'}));
+  expect(await screen.findByText('local scan')).toBeTruthy();
+  await waitFor(()=>expect(document.activeElement?.closest('[data-section="passport"]')).toBeTruthy());
 });

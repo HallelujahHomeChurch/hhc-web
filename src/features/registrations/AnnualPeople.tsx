@@ -1,3 +1,4 @@
+import {useReportCounts} from './FamilyProgress';
 import {RegistrationMasked} from './RegistrationControls';
 import {EmergencyBatch} from './EmergencyBatch';
 import {Button} from '@hallelujahhomechurch/ui';
@@ -9,7 +10,7 @@ import type {
   RegistrationStayResult,
   createRegistrationWindowsClient,
 } from '@hallelujahhomechurch/operations-client';
-import {self, type Auth} from './annual';
+import {validId, self, type Auth} from './annual';
 import {annualRequest} from './annualTransport';
 import type {Household} from './Stay';
 import type {Labels} from './PassportFields';
@@ -96,11 +97,12 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       p.ticketChange !== 'pending' &&
       ['missing', 'returned', 'closed', 'failed'].includes(ticketStates[p.subjectId]),
   );
+  const canConfirm = (p: Person) => !peer && p.contactPending && validId(p.agentVersion);
   const pendingTasks = members.filter(
     (p) =>
       p.state === 'active' &&
       (pendingContacts.has(p.subjectId) ||
-        p.contactPending ||
+        canConfirm(p) ||
         (tasks.includes(p) && ['missing', 'returned'].includes(ticketStates[p.subjectId]))),
   );
   const waiting = pendingTasks.length;
@@ -157,6 +159,11 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   }, [auth, peer, peerOrder, props.masked, keys, activeKeys, eventId, entryId, attempt, props.namesAttempt, resume, permissions, namesOnly]);
   const masked = props.masked || checkedOrder!==peerOrder || reloading || !people || lastScope !== permissions;
   const loading = masked || members.some((p) => ticketStates[p.subjectId] === 'loading');
+  useReportCounts(entryId, !loading && !failed && !props.delegated && !namesOnly, {
+    total: members.filter(p => p.state !== 'canceled' && p.state !== 'rejected').length,
+    waiting,
+    uncertain: members.some(p => (p.contactPending && !canConfirm(p)) || ticketStates[p.subjectId] === 'failed' || !people?.some(person => person.subjectId === p.subjectId)),
+  });
   // Keep a single applicant's controls still while their own status arrives.
   // A slow family lookup must not block the other cards.
   const hideCards = masked || (members.length === 1 && loading);
@@ -269,11 +276,11 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         </p>
       )}
       {waiting > 0 && (
-        <nav aria-label={t.pendingJump} className="divide-y divide-line rounded-xl border border-line bg-primary-soft px-3">
+        <nav id={props.delegated ? undefined : 'waiting-'+entryId} aria-label={t.pendingJump} className="divide-y divide-line rounded-xl border border-line bg-primary-soft px-3">
           {pendingTasks.flatMap((p) => {
             const actions: [Task, string][] = [];
             if (pendingContacts.has(p.subjectId)) actions.push(['emergency', t.party.fill + ' · ' + t.emergency.title]);
-            if (p.contactPending) actions.push(['contact', t.party.pendingContact]);
+            if (canConfirm(p)) actions.push(['contact', t.party.pendingContact]);
             if (tasks.includes(p)) {
               const state = ticketStates[p.subjectId];
               if (['missing', 'returned'].includes(state))

@@ -53,6 +53,7 @@
       "history": "Past invitations",
       "unavailable": "Family access could not be verified. Please retry.",
       "noSaved": "No saved family members available",
+      "progress": "Family registration progress",
       "groupSize": "Members in this group",
       "until": "Reply by",
       "inviteOnly": "Registration is closed. Only registered members can join this group.",

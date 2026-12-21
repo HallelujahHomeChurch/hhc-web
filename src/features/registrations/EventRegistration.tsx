@@ -1,3 +1,4 @@
+import {FamilyProgress, FamilyReports, useFamilyReports} from './FamilyProgress';
 import {SharedEntries} from './SharedEntries';
 import {CancellationContext, noActivePeople, unresolved} from './cancellation';
 import {Button} from '@hallelujahhomechurch/ui';
@@ -66,6 +67,7 @@ export function EventRegistration({
   const auth = useMemo(() => ({...session, registration: {expire: () => expire(true)}}), [session]);
   const [receipt, setReceipt] = useState<RegistrationWindowReceipt>();
   const [busy, setBusy] = useState(false);
+  const [reports, report] = useFamilyReports();
   const [survey,setSurvey] = useState<HTMLDivElement|null>(null);
   const [appendMode,setAppendMode]=useState<'manual'|'saved'>();
   const [append, setAppend] = useState(false);
@@ -219,6 +221,7 @@ export function EventRegistration({
   return (
     <EditScope value={editor}>
     <StayInvitationDraft value={fromInvitation || !saved ? invitation : undefined}>
+    <FamilyReports value={report}>
     <SurveyTarget value={survey}>
     <main data-registration-page data-registration-management={saved || row.delegations?.length ? true : undefined} data-sentry-block data-sentry-mask className="shell max-w-3xl space-y-3 py-3 sm:space-y-5 sm:py-7 [overflow-wrap:anywhere]">
       <button
@@ -245,6 +248,7 @@ export function EventRegistration({
           </details>
         )}
       </header>
+      {saved&&!append&&!added&&<FamilyProgress family={family} entry={saved.entryId} reports={reports} labels={t} busy={busy}/>}
       {!append&&<FamilyInvites busy={busy} family={family} labels={t} locale={locale}/>}
       {family.enabled&&saved&&!append&&!added&&<AddFamily family={family} labels={t} canAdd={canAppend} disabled={busy}
         onAppend={canAppend?mode=>{if(editor.release()){setAppendMode(mode);confirmCancellation(undefined);setNames(undefined);setAppend(true);}}:undefined}/>}
@@ -474,6 +478,7 @@ export function EventRegistration({
       )}
     </main>
     </SurveyTarget>
+    </FamilyReports>
     </StayInvitationDraft>
     </EditScope>
   );

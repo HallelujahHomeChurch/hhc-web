@@ -128,7 +128,8 @@ export function FamilyInvites({family,labels:t,locale,busy}:Props&{locale:Locale
     return <li key={scopeId} className="space-y-1 py-2">
       <p className="font-semibold">{item.name&&item.name+' · '}{incoming?c.received:term}</p>
       {direction!=='review'&&item.relationship&&<p>{direction==='received'?c.as:c.relation} · {c.relationship.split(/[,、]/)[relationships.indexOf(item.relationship)]}</p>}
-      {item.memberCount&&!current&&<p>{c.groupSize} · {item.memberCount}</p>}
+      {item.memberCount&&(!current||state==='active')&&<p>{c.groupSize} · {item.memberCount}</p>}
+      {state==='active'&&!!item.scope?.length&&<p className="text-sm">{item.scope.join(' · ')}</p>}
       {(incoming||state==='review')&&<p className="text-sm">{c.scope}</p>}
       {!past.includes(state)&&!current&&<p className="text-sm text-muted">{c.until} · {new Date(item.expiresAt).toLocaleString(locale,{timeZone:'Asia/Taipei'})} (UTC+8)</p>}
       {linkResult==='pending'&&!past.includes(state)&&<p>{c.permanent}</p>}
@@ -153,7 +154,7 @@ export function FamilyInvites({family,labels:t,locale,busy}:Props&{locale:Locale
     {family.uncertain&&<p role="alert">{c.separate} <button type="button" disabled={busy} className={link} onClick={()=>{family.refresh();family.setUncertain(false);}}>{t.retry}</button></p>}
     {(family.failed||family.unknown)&&<p role="alert">{family.unknown?t.unknownSections:c.unavailable}{' '}
       <button type="button" className={link} disabled={busy||family.pending} onClick={()=>{family.ack();family.refresh();}}>{t.retry}</button></p>}
-    {(items.length>0||history.length>0)&&<section aria-label={c.manage} className="rounded-xl bg-primary-soft px-4 py-2">
+    {(items.length>0||history.length>0)&&<section aria-label={c.manage} className="border-b border-line pb-2">
       <div className="flex flex-wrap items-center justify-between gap-x-3"><h2 className="font-bold text-lg">{c.manage}</h2>
         <button type="button" disabled={busy||family.pending} className={link} onClick={family.refresh}>{t.retry}</button></div>
       <ul className="divide-y divide-line">{items.map(display)}</ul>
