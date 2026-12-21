@@ -577,6 +577,16 @@ function Ticket({
               )}
               {!card.draft.useSaved && (
                 <>
+                  {canChange && !hidden && (
+                    <PassportFields
+                      disabled={card.busy || busy || stale}
+                      locale={locale}
+                      labels={t}
+                      value={correction ?? passport ?? {}}
+                      optional={!correction}
+                      change={changeDocument}
+                    />
+                  )}
                   <PassportScan
                     key={version}
                     locale={locale}
@@ -589,16 +599,6 @@ function Ticket({
                     onBusy={setScanning}
                     onFields={(fields) => changeDocument({...(correction ?? passport), ...fields})}
                   />
-                  {canChange && !hidden && (
-                    <PassportFields
-                      disabled={card.busy || busy || stale}
-                      locale={locale}
-                      labels={t}
-                      value={correction ?? passport ?? {}}
-                      optional={!correction}
-                      change={changeDocument}
-                    />
-                  )}
                   {correction && <p className="text-sm text-muted">{t.passportSaveHint}</p>}
                   {correction && !complete(correction) && <p role="alert">{t.party.incomplete}</p>}
                 </>

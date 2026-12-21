@@ -22,20 +22,16 @@ export function emergencyValue(contact?: EmergencyContact, originalPhone?: strin
 export function EmergencyFields({
   labels: t,
   disabled,
-  inline = false,
   value = {name: '', phone: ''},
   change,
 }: {
   labels: Labels;
   disabled?: boolean;
-  inline?: boolean;
   value?: EmergencyContact;
   change: (contact: EmergencyContact) => void;
 }) {
   return (
-    <fieldset data-emergency disabled={disabled} className="scroll-mt-24 min-w-0 space-y-2">
-      <legend className={inline ? 'sr-only' : 'font-bold text-lg'}>{t.emergency.title}</legend>
-      {!inline && !disabled && <p className="text-sm text-muted">{t.emergency.notice}</p>}
+    <fieldset data-emergency aria-label={t.emergency.title} disabled={disabled} className="scroll-mt-24 min-w-0">
       <div className="grid min-w-0 items-start gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <label className="grid min-w-0 content-start gap-1.5 text-sm font-semibold text-muted">
           {t.emergency.name}

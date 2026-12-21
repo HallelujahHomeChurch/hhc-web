@@ -24,7 +24,6 @@ export const newGuest = (types = guestPolicy({}).types): Person => {
 };
 export const guestName = (p: Person) =>
   p.profile.name || p.guest?.singleName || [p.guest?.familyName, p.guest?.givenName].filter(Boolean).join(' ');
-const control = 'block h-11 w-full min-w-0 rounded-xl border border-line bg-paper px-3 text-base text-ink';
 export function GuestFields({
   singleNameEnabled, types = guestPolicy({}).types, locale = "zh-Hant", disabled,
   value: p, remove,
@@ -42,7 +41,7 @@ export function GuestFields({
   const missing = p.profile.missingFields;
   const set = (field: string, value: string) => change({guest: {...p.guest, [field]: value}});
   return (
-    <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 text-sm text-muted">
+    <div className="grid min-w-0 grid-cols-2 items-start gap-3 sm:gap-4">
       {p.local && !masked && (
         <Select className="col-span-full" label={t.party.guest} selectedKey={category(p)} isDisabled={disabled}
           items={types.map(tpe=>({id:tpe.typeId,label:guestLabel(tpe,locale,tpe.typeId==='elder'?t.party.elder:t.party.child)}))}
@@ -52,7 +51,7 @@ export function GuestFields({
           }} />
       )}
       {!masked && selected?.remindMembership && <GuestMembershipHint labels={t} disabled={disabled} person={p} remove={remove} proceed={()=>change({proceed:true})} />}
-      {!selected && <p role="alert">{t.party.unavailable}</p>}
+      {!selected && <p className="col-span-full" role="alert">{t.party.unavailable}</p>}
       {!awaitingChoice(p,types) && <>
       {(p.local || missing?.includes('name')) && (
         <NameFields labels={t} enabled={singleNameEnabled} disabled={disabled} value={p.guest ?? {}}
@@ -65,13 +64,17 @@ export function GuestFields({
           }} />
       )}
       {(p.local || missing?.includes('birthday')) && (
-        <RegistrationDate labels={t} label={t.profileFields.birthday} value={p.guest?.birthDate}
-          disabled={disabled} onChange={(date) => set('birthDate', date)} />
+        <div className="col-span-full min-w-0 min-[390px]:col-span-1">
+          <RegistrationDate labels={t} label={t.profileFields.birthday} value={p.guest?.birthDate}
+            disabled={disabled} onChange={(date) => set('birthDate', date)} />
+        </div>
       )}
       {(p.local || missing?.includes('gender')) && (
-        <RegistrationGender labels={t} value={p.guest?.gender} disabled={disabled} onChange={(id) => set('gender', id)} />
+        <div className="col-span-full min-w-0 min-[390px]:col-span-1">
+          <RegistrationGender labels={t} value={p.guest?.gender} disabled={disabled} onChange={(id) => set('gender', id)} />
+        </div>
       )}
-      <label className="col-span-full flex min-h-11 gap-2 items-center">
+      <label className="col-span-full flex min-h-11 gap-2 items-center text-sm text-muted">
         <Checkbox
           checked={p.guest?.mobile !== undefined}
           onChange={(e) => {
@@ -90,15 +93,16 @@ export function GuestFields({
       </label>
       {p.guest?.mobile !== undefined && (
         <>
-          <RegistrationPhone labels={t} disabled={disabled} value={p.guest.mobile} draft={p.guestPhone}
-            change={(guestPhone, mobile) => change({guestPhone, guest: {...p.guest, mobile}})} />
-          <label>
+          <div className="col-span-full">
+            <RegistrationPhone labels={t} disabled={disabled} value={p.guest.mobile} draft={p.guestPhone}
+              change={(guestPhone, mobile) => change({guestPhone, guest: {...p.guest, mobile}})} />
+          </div>
+          <label className="col-span-full grid min-w-0 content-start gap-1.5 text-sm font-semibold text-muted">
             {t.party.contact}
             <Input
               type="email"
               required
               autoComplete="off"
-              className={control}
               value={p.guest.email}
               onChange={(e) => set('email', e.target.value)}
             />
@@ -106,7 +110,7 @@ export function GuestFields({
         </>
       )}
       {p.profile.kind === 'eventGuest' && <>
-        {selected?.rule==='adultOnly' && p.guest?.birthDate && !adult(p.guest.birthDate) && <p role="alert">{t.party.adultOnly}</p>}
+        {selected?.rule==='adultOnly' && p.guest?.birthDate && !adult(p.guest.birthDate) && <p className="col-span-full" role="alert">{t.party.adultOnly}</p>}
         <label className="col-span-full flex min-h-11 items-center gap-2 text-ink">
           <Checkbox required checked={!!p.proxyConfirmed} onChange={e=>change({proxyConfirmed:e.target.checked})}/>
           {p.typeId==='spouse' ? t.party.spouseConsent : t.party.proxyConsent}

@@ -41,6 +41,29 @@ export function Choices({question, compact = false}: {question: Question; compac
   );
 }
 
+export const participantCardClass = 'min-w-0 space-y-4 rounded-2xl border border-line bg-paper p-4 sm:p-6';
+
+// Keep visual, keyboard and screen-reader order identical for signup and corrections.
+export function ParticipantSections({basic, emergency, activity, flight, passport, stay}: {
+  basic: ReactNode;
+  emergency: ReactNode;
+  activity: ReactNode;
+  flight: ReactNode;
+  passport: ReactNode;
+  stay: ReactNode;
+}) {
+  return (
+    <div data-participant-form className="min-w-0 space-y-5 wrap-anywhere">
+      {basic}
+      {emergency}
+      {activity}
+      {flight}
+      {passport}
+      {stay}
+    </div>
+  );
+}
+
 export function ParticipantForm({
   labels: t,
   identity,
@@ -65,29 +88,30 @@ export function ParticipantForm({
   needs?: {name: string; value: string; disabled: boolean; change: (text: string) => void};
 }) {
   return (
-    <div data-participant-form className="min-w-0 space-y-5 wrap-anywhere">
-      {identity}
-      {!identityOnly && emergency && (
-        <div className="border-t border-line pt-4">
+    <ParticipantSections
+      basic={identity}
+      emergency={!identityOnly && emergency && (
+        <section className="space-y-3 border-t border-line pt-4">
+          <h4 className="text-lg font-bold">{t.emergency.title}</h4>
           <EmergencyFields labels={t} {...emergency} />
-        </div>
+        </section>
       )}
-      {!identityOnly && (
+      activity={!identityOnly && (
         <section className="space-y-4 border-t border-line pt-4">
           <h4 className="text-lg font-bold">{t.activityDetails}</h4>
           <Choices question={first} compact />
           {needs && <NeedsField labels={t} needs={needs} />}
         </section>
       )}
-      {!identityOnly && (
+      flight={!identityOnly && (
         <section className="space-y-3 border-t border-line pt-4">
           <Choices question={flight} />
           {travel}
         </section>
       )}
-      {!identityOnly && passport}
-      {!identityOnly && stay}
-    </div>
+      passport={!identityOnly && passport}
+      stay={!identityOnly && stay}
+    />
   );
 }
 
