@@ -6,7 +6,7 @@ import {Input} from '@hallelujahhomechurch/ui';
 import type {Editable} from './annual';
 import type {Labels} from './PassportFields';
 
-const label = 'grid min-w-0 content-start gap-1 text-sm font-semibold text-muted';
+const label = 'grid min-w-0 content-start gap-1.5 text-sm font-semibold text-muted';
 const profileKeys = ['familyName', 'givenName', 'mobile', 'gender', 'birthDate'] as const;
 export function asInput(profile: Editable): Editable {
   return {...profile};
@@ -54,8 +54,8 @@ export function ApplicantFields({
 }: Props) {
   const set = (key: (typeof profileKeys)[number], text: string) => change({...value, [key]: text});
   return (
-    <fieldset className="grid min-w-0 grid-cols-2 gap-3 sm:gap-4">
-      <legend className="pb-3 text-lg font-bold">{eventOnly ? t.basicTitle : t.applicant}</legend>
+    <fieldset className="grid min-w-0 grid-cols-2 items-start gap-3 sm:gap-4">
+      <legend className={eventOnly ? 'sr-only' : 'pb-3 text-lg font-bold'}>{eventOnly ? t.basicTitle : t.applicant}</legend>
       {originalFullName && (
         <div className="col-span-full">
           <p className="font-semibold">{t.profileFields.name} · {originalFullName}</p>

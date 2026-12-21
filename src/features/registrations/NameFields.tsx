@@ -25,7 +25,7 @@ export function NameFields({labels: t, value, enabled, disabled, legacy, change}
       </label>
     )}
     {keys.map(key => (
-      <label key={key} className={'grid min-w-0 content-start gap-1 text-sm font-semibold text-muted' + (single ? ' col-span-full' : '')}>
+      <label key={key} className={'grid min-w-0 content-start gap-1.5 text-sm font-semibold text-muted' + (single ? ' col-span-full' : '')}>
         {t[key]}
         <Input required={required} disabled={disabled || (single && !enabled)}
           maxLength={128} aria-invalid={required && !value[key]?.trim()}

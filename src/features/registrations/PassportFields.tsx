@@ -37,8 +37,7 @@ export function PassportFields({
 }) {
   const masked = useContext(RegistrationMasked);
   return (
-    <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-      {!disabled && <p className="text-sm text-muted sm:col-span-2">{t.passportSingleNameHint}</p>}
+    <div className="grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 sm:gap-4">
       {(['passportFamilyName', 'passportGivenName'] as const).map((key) => (
         <Field
           key={key}
@@ -70,18 +69,21 @@ export function PassportFields({
         onChange={(passportExpiry) => change({...value, passportExpiry})}
       />
       {!masked &&
-        (['nationality', 'issuingCountry'] as const).map((key) => (
-          <PassportCountrySelect
-            key={key}
-            locale={locale}
-            labels={t}
-            label={t[key]}
-            value={value[key]}
-            disabled={disabled}
-            invalid={!optional && passportIssue(key, value[key])}
-            onChange={(id) => change({...value, [key]: id})}
-          />
-        ))}
+        <div className="col-span-full grid min-w-0 gap-3 min-[390px]:grid-cols-2 sm:gap-4">
+          {(['nationality', 'issuingCountry'] as const).map((key) => (
+            <PassportCountrySelect
+              key={key}
+              locale={locale}
+              labels={t}
+              label={t[key]}
+              value={value[key]}
+              disabled={disabled}
+              invalid={!optional && passportIssue(key, value[key])}
+              onChange={(id) => change({...value, [key]: id})}
+            />
+          ))}
+        </div>}
+      {!disabled && <p className="col-span-full text-sm text-muted">{t.passportSingleNameHint}</p>}
     </div>
   );
 }
@@ -487,7 +489,7 @@ function Ticket({
       data-sentry-block
       data-sentry-mask
       className={
-        onTicket ? 'space-y-2 border-t border-line py-2' : 'space-y-3 rounded-xl border border-line p-4'
+        card ? 'space-y-3' : onTicket ? 'space-y-2 border-t border-line py-2' : 'space-y-3 rounded-xl border border-line p-4'
       }
     >
       {!onTicket && current.participant && <h3 className="font-semibold">{current.participant}</h3>}
@@ -496,6 +498,7 @@ function Ticket({
       {card && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-lg font-bold">{t.passportTitle}</h4>
+          {card.editing && <strong className="text-primary">{t.editingCard}</strong>}
           {!expired && !card.editing && (missing || existing) && (
             <button type="button" data-section-action
               className="min-h-11 min-w-12 font-semibold text-primary disabled:opacity-50"
@@ -506,7 +509,7 @@ function Ticket({
           )}
         </div>
       )}
-      <div className={card && missing ? 'rounded-xl border border-amber-500 bg-amber-500/10 p-3' : ''}>
+      <div className={card?.editing && existing ? 'sr-only' : card && missing ? 'rounded-xl border border-amber-500 bg-amber-500/10 p-3' : ''}>
         <RegistrationField
           label={card ? '' : t.passportTitle}
           action={action}
@@ -526,7 +529,7 @@ function Ticket({
                   : t.party.missingDocument
               : t.passportProvided}
           </p>
-          {current.until && !expired && (
+          {current.until && !expired && !card?.editing && (
             <p className="text-sm text-muted">
               {missing ? t.due : t.party.editUntil} ·{' '}
               {new Date(current.until).toLocaleString(locale, {timeZone: 'Asia/Taipei'})}
@@ -557,7 +560,7 @@ function Ticket({
         <div className="space-y-3">
           {stale && <p role="alert">{t.party.reconnect}</p>}
           {canChange && !stale && (
-            <strong>
+            <strong className="sr-only">
               {subject} · {missing ? (returned ? t.party.returned : t.updatePassport) : t.amendPassport}
             </strong>
           )}

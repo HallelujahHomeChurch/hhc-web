@@ -24,9 +24,8 @@ export type Selection = RegistrationStay & {checked?: boolean; keepGroup?: boole
 const action = 'min-h-11 font-semibold text-primary underline disabled:opacity-50';
 const validCode = /^[A-Z2-7]{16}$/;
 
-function groupSummary(t: Labels['party'], id: string, count: number) {
-  const people = count ? t.approvedPeople.replace('{count}', String(count)) : t.noApproved;
-  return t.groupRef + ' ' + id.slice(0, 8) + ' · ' + people;
+function groupSummary(t: Labels['party'], count: number) {
+  return t.stayGroupSize.replace('{count}', String(count));
 }
 
 // An empty string opens manual entry after a reload. The invitation itself
@@ -244,7 +243,7 @@ export function StayFields({
             <label className="flex min-h-11 items-center gap-2">
               <Radio name={radioName + '-friends'} checked={!!value.keepGroup}
                 onChange={() => update({choice: 'friends', keepGroup: true})} />
-              <span>{labels.retainStay} · <bdi className="whitespace-nowrap font-mono">{currentGroup.slice(0, 8)}</bdi></span>
+              <span>{labels.retainStay}</span>
             </label>
           )}
           {personal && currentGroup && (
@@ -302,7 +301,7 @@ export function StayFields({
               </div>
               {error && <p role="alert">{t.invalid}</p>}
               {preview && value.checked ? (
-                <p role="status">{groupSummary(t, preview.groupId, preview.people)} · {personal || confirmed ? t.requestHint : t.joinHint}</p>
+                <p role="status">{groupSummary(t, preview.people)} · {personal || confirmed ? t.requestHint : t.joinHint}</p>
               ) : <p className="text-sm text-muted">{t.joinFirst}</p>}
             </>
           )}
@@ -476,22 +475,27 @@ export function StayRecord({
   }
   const invalid = current && 'invitationInvalid' in current && current.invitationInvalid === true;
   return (
-    <fieldset disabled={busy} onChangeCapture={editor.change} className="min-w-0 rounded-xl border border-line p-4 space-y-2">
+    <fieldset disabled={busy} onChangeCapture={editor.change} className="min-w-0 w-full space-y-3 rounded-2xl border border-line bg-paper p-4 sm:p-6">
+      {integrated && <h3 className="text-lg font-bold">{multiple ? t.sharedStay : t.stay}</h3>}
       {!current && !status && <p role="status">{labels.loading}</p>}
       {until && <p role="status" className="text-sm text-muted">{closed ? labels.stayClosed : labels.stayCutoff.replace('{time}', new Date(until).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}))}</p>}
       {current && (
         <>
-          <RegistrationField label={multiple ? t.sharedStay : t.stay} name={ownerName}
-            action={t.edit} trigger={editor.trigger} expanded={editing}
-            open={!integrated && !current.familyLocked && !familyUI.locked && !current.locked && !blocked &&
-              !current.pending && !personalPending ? () => editing ? leaveEditor() : open() : undefined}>
-            {t[current.choice]}
-          </RegistrationField>
-          {current.groupId && <p className="text-sm text-muted">{groupSummary(t, current.groupId, current.people)}</p>}
+          {integrated ? (
+            <p>{t[current.choice]}</p>
+          ) : (
+            <RegistrationField label={multiple ? t.sharedStay : t.stay} name={ownerName}
+              action={t.edit} trigger={editor.trigger} expanded={editing}
+              open={!current.familyLocked && !familyUI.locked && !current.locked && !blocked &&
+                !current.pending && !personalPending ? () => editing ? leaveEditor() : open() : undefined}>
+              {t[current.choice]}
+            </RegistrationField>
+          )}
+          {current.groupId && <p className="text-sm text-muted">{groupSummary(t, current.people)}</p>}
           {current.awaitingHost && <p role="status">{invalid ? t.invitationInvalid : t.awaitingHost}</p>}
           {current.pending && (
             <p role="status">
-              {t.stayPending} · {t[current.pending.choice]}{current.pending.groupId && ' · ' + current.pending.groupId.slice(0, 8)}
+              {t.stayPending} · {t[current.pending.choice]}
               {'invitationInvalid' in current.pending && current.pending.invitationInvalid === true && (
                 <span className="block">{t.pendingInvalid}</span>
               )}

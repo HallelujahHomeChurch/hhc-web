@@ -787,3 +787,34 @@ html:has(.site-top-chrome) {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* Keep dialling code and local number together, including inside a split row. */
+[data-registration-page] .hhc-phone {
+  grid-template-columns: min(46%, 10rem) minmax(0, 1fr);
+  column-gap: .5rem;
+  align-items: end;
+}
+[data-registration-page] .hhc-phone .hhc-searchable-select__trigger {
+  min-width: 0;
+  padding-inline: .5rem;
+  gap: .25rem;
+}
+[data-registration-page] .hhc-phone__description:empty,
+[data-registration-page] [data-international="false"] .hhc-phone__description:has(bdi) {
+  display: none;
+}
+
+[data-registration-page] .hhc-phone .hhc-searchable-select__trigger > span {
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+[data-registration-page] :is([data-section="basic"], [data-section="passport"], [data-emergency])
+  :is(.hhc-field__label, .react-aria-Label, .hhc-select > span:first-child) {
+  font-size: .875rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+  color: var(--hhc-text-muted);
+}
+[data-registration-page] :is([data-section="basic"], [data-section="passport"], [data-section="emergency"]) .hhc-button {
+  min-height: 44px;
+}

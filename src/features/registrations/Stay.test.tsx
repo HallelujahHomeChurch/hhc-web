@@ -45,6 +45,14 @@ function setup(state = current) {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('shows the roommate group size without exposing a group ID or implying room approval', async () => {
+  setup({...current, people: 1});
+  expect(await screen.findByText('同房組目前有 1 人')).toBeVisible();
+  expect(screen.queryByText(new RegExp(groupId.slice(0, 8)))).toBeNull();
+  expect(screen.queryByText(/已核准 1 人/)).toBeNull();
+  expect(screen.getByText(code)).toBeVisible();
+});
+
 it('reads the existing code after remount and copies code and URL without rotating', async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal('navigator', {...navigator, clipboard: {writeText}});
