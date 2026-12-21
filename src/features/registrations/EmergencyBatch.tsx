@@ -24,7 +24,7 @@ export function EmergencyBatch({source,targets,labels:t,apply,refresh,disabled}:
   const [status,report]=useState<Record<string,boolean>>({});
   const request=useRef<AbortController|null>(null);
   useEffect(()=>()=>request.current?.abort(),[]);
-  const editor=useEditor(open&&!!refresh,busy,t.party.discard,()=>{toggle(false);setChosen([]);});
+  const {trigger,start}=useEditor(open&&!!refresh,busy,t.party.discard,()=>{toggle(false);setChosen([]);});
   const selected=targets.filter(p=>chosen.includes(p.id));
   async function save(){
     if(!selected.length || request.current||document.hidden)return;
@@ -50,8 +50,8 @@ export function EmergencyBatch({source,targets,labels:t,apply,refresh,disabled}:
     <ul>{selected.map(p=><li key={p.id}>{p.name} · {status[p.id]===true?t.savedSections:status[p.id]===false?t.unknownSections:t.unsentSections}</li>)}</ul> <button type="button" className="min-h-11 underline" onClick={()=>{setFailed(false);toggle(false);setChosen([]);refresh?.();}}>{t.retry}</button></div>;
   if(!targets.length)return null;
   return <div className="space-y-2">
-    <button ref={editor.trigger} type="button" disabled={disabled||busy} className="min-h-11 font-semibold text-primary" aria-expanded={open}
-      onClick={()=>{if(open){toggle(false);setChosen([]);}else if(!refresh||editor.start())toggle(true);}}>{t.annualDates.applyEmergency}</button>
+    <button ref={trigger} type="button" disabled={disabled||busy} className="min-h-11 font-semibold text-primary" aria-expanded={open}
+      onClick={()=>{if(open){toggle(false);setChosen([]);}else if(!refresh||start())toggle(true);}}>{t.annualDates.applyEmergency}</button>
     {open&&<fieldset disabled={busy||disabled} className="min-w-0 rounded-xl border border-line bg-paper p-3">
       <legend className="px-1 font-semibold">{source.name} · {source.phone}</legend>
       {targets.map((p,i)=><label key={p.id} className="flex min-h-11 items-center gap-3">

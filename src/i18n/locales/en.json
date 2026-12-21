@@ -1,5 +1,18 @@
 {
   "registrations": {
+    "drafts": {
+      "offered": "This tab has an unfinished draft. Check it within 20 minutes.",
+      "reading": "Checking this registration and access…",
+      "changed": "Details, permissions or a deadline changed. This draft cannot be restored.",
+      "error": "Unable to check now. The draft reference is retained.",
+      "saved": "Draft encrypted for 20 minutes. Photos and consent are excluded.",
+      "saving": "Saving draft…",
+      "unsaved": "Draft save unconfirmed. Keep this page open.",
+      "expired": "Draft expired. Check the details on this page.",
+      "resume": "Check and resume",
+      "discard": "Discard draft",
+      "replace": "Replace current input with the draft?"
+    },
     "co": {
       "saved": "Linked members or saved family",
       "invite": "Invite another member",

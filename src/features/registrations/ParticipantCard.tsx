@@ -1,3 +1,4 @@
+import {DraftNotice,useProtectedDraft} from './ProtectedDraft';
 import {SurveyTarget,type AnnualWindow} from './AnnualDates';
 import {createPortal} from 'react-dom';
 import {CancellationContext, resultMessage, unresolved} from './cancellation';
@@ -349,7 +350,45 @@ export function ParticipantCard({
     (stayChanged &&
       ((shared && (needsSelection || familyUI.locked)) ||
         (room?.choice === 'friends' && (!shared || room.code !== undefined) && !room.checked)));
+  type SavedEdit={section:ReceiptSection;values:Partial<Omit<Draft,'source'|'delegate'|'revision'|'roomVersion'>>};
+  const recovery=useProtectedDraft<SavedEdit>({
+    auth,target:{eventId,eventVersion:row.eventVersion,scopeId:peer?.scopeId,entryId,subjectId,kind:'person'},
+    enabled:active&&!delegated&&!agentVersion&&!!(row as AnnualWindow).activityUntil,
+    paused:masked||busy||scanBusy||stale||saveError===t.partialSave,
+    version:[row.receipt?.entryVersion,revision,state,member.returnId,member.bookingState,member.ticketChange,
+      person.basicVersion,person.activityVersion,person.emergencyVersion,person.identityLocked,person.canEditEmergency,
+      person.peerTicket?.revision,person.peerTicket?.returnId,stayStatus?.revision,row.stayLocked],
+    values:dirty&&draft&&(!passportEdit||draft.ticket.passport)&&(!stayEdit||room?.choice!=='friends')?{section:draft.section,values:{
+      ...(section==='basic'?{basic:draft.basic}:{}),
+      ...(activityEdit?{needs:draft.needs,firstTime:draft.firstTime}:{}),
+      ...(section==='emergency'?{contact:draft.contact}:{}),
+      ...(passportEdit&&draft.ticket.passport?{ticket:draft.ticket}:{}),
+      ...(section==='flight'?{target:draft.target}:{}),
+      ...(stayEdit&&room&&room.choice!=='friends'?{room:{choice:room.choice,familySubjects:room.familySubjects},shared,touchedStay:true}:{}),
+    }}:undefined,
+    restore({section:key,values}){
+      if(!values||!Object.keys(values).length||editing||confirmation)return null;
+      const allowed={basic:canBasic,emergency:canContact,passport:showPassport,flight:canFlight,activity:canFirst||canNeeds,stay:values.shared?sharedAllowed:personalAllowed};
+      if(!Object.hasOwn(allowed,key)||!allowed[key])return false;
+      if(!open(key))return null;
+      setDraft(before=>before&&before.section===key?{
+        ...before,
+        ...(key==='basic'&&values.basic?{basic:{...values.basic,email:person.registrationEmail??''}}:{}),
+        ...(key==='emergency'?{contact:values.contact}:{}),
+        ...(key==='activity'?{needs:values.needs??'',firstTime:values.firstTime??before.firstTime}:{}),
+        ...(key==='passport'?{ticket:{passport:values.ticket?.passport,version:values.ticket?.version}}:{}),
+        ...(key==='flight'?{target:values.target}:{}),
+        ...(key==='stay'&&values.room?{touchedStay:true,room:values.room,shared:!!values.shared}:{}),
+      }:before);
+      if(key==='stay'&&values.shared&&values.room){
+        changeStay(values.room);
+        if(values.room.choice==='family')for(const p of familyUI.relatives)familyUI.toggle(p.subjectId,!!values.room.familySubjects?.includes(p.subjectId));
+      }
+      return true;
+    },
+  });
   function close() {
+    if(editing&&!recovery.offered)recovery.discard();
     setConfirm(undefined);
     setDraft(undefined);
     setSaveError('');
@@ -409,6 +448,7 @@ export function ParticipantCard({
       shared: sharedAllowed && !personalAllowed,
       touchedStay: false,
     });
+    return true;
   }
   useLayoutEffect(() =>
     registerTask((task) => {
@@ -599,7 +639,7 @@ export function ParticipantCard({
                   type="button"
                   data-section-action
                   className="min-h-11 min-w-12 font-semibold text-primary"
-                  aria-label={[action, person.name, title].join(' · ')} aria-description={entryId.slice(0,8).toUpperCase()+' · '+(member.position ?? members.indexOf(member)+1)}
+                  aria-label={[action, person.name, title].join(' · ')} aria-describedby={'position-'+entryId+'-'+subjectId}
                   onClick={() => open(key)}
                 >
                   {action}
@@ -654,6 +694,8 @@ export function ParticipantCard({
         {outcome && outcome.phase !== 'unknown' && <p role="status" data-sentry-mask>{person.name} · {resultMessage(outcome, t)}</p>}
         {status && <span className="rounded-full bg-primary-soft px-2 py-1 text-sm">{status}</span>}
       </div>
+      <span className="sr-only" id={'position-'+entryId+'-'+subjectId}>{entryId.slice(0,8).toUpperCase()+' · '+(member.position ?? members.indexOf(member)+1)}</span>
+      <DraftNotice draft={recovery} labels={t}/>
       <ParticipantSections
         basic={expanded &&
           (profile || delegated) &&

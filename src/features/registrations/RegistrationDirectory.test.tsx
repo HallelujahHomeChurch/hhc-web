@@ -3571,8 +3571,8 @@ function familyFixture(existing=false,match=false){
     if(command.task==='accept'){decided=true;if(match)return {state:'ready',checkGuests:true};}
     return {state:'ready'};
   });
-  render(directory());
-  return {scopeId,calls,review,submit,entryId};
+  const page=render(directory());
+  return {page,scopeId,calls,review,submit,entryId};
 }
 
 it('uses a single consent after registration succeeds, without reserving an invited place',async()=>{
@@ -3660,8 +3660,8 @@ function sharedFixture(ownSize=1,others=3,passport=false,stayPending=false,unava
     if(cmd.task==='passport')return {entryId,revision:crypto.randomUUID(),state:'review'};
     throw Error();
   });
-  render(directory());
-  return {entryId,scopeId,child,apiChange,calls,revision,append:()=>participants.push(person(others)),stop:()=>{active=false;}};
+  const page=render(directory());
+  return {page,entryId,scopeId,child,apiChange,calls,revision,append:()=>participants.push(person(others)),stop:()=>{active=false;}};
 }
 
 it.each([[1,3],[2,2],[3,1]])('handles %i + %i across two original receipts and refreshes after append and revocation',async(a,b)=>{
@@ -3780,4 +3780,84 @@ it('keeps the affected invitation pending for human review without silently join
   expect(alert.closest('li')).toHaveTextContent(/測試家人/);
   expect(screen.queryByText('停止共管')).toBeNull();
   expect(submit).not.toHaveBeenCalled();
+});
+
+function protectedStore(){
+  const responses=new Map<string,Record<string,unknown>>();
+  let error=0;
+  const transport=vi.mocked(annualRequest);
+  const prior=transport.getMockImplementation()!;
+  const requests:Record<string,unknown>[]=[];
+  transport.mockImplementation(async(b,...rest)=>{
+    const cmd=b.command as Record<string,unknown>|undefined;
+    if(b.action!=='annual_household'||!cmd||!String(cmd.task).startsWith('draft'))return prior(b,...rest);
+    requests.push(cmd);
+    const op=String(cmd.operationId);
+    const expiresAt=new Date(Date.now()+1200000).toISOString();
+    if(cmd.task==='draftSave'){responses.set(op,cmd);return {expiresAt};}
+    if(cmd.task==='draftDrop'){responses.delete(op);return {removed:true};}
+    if(error)throw {status:error};
+    const saved=responses.get(op);
+    if(!saved||saved.stamp!==cmd.stamp)throw {status:412};
+    return {expiresAt,values:saved.data};
+  });
+  return {requests,fail:(status:number)=>{error=status;}};
+}
+
+it('keeps only an opaque pointer, rechecks the signup draft and requires fresh consent after reload',async()=>{
+  sessionStorage.clear();
+  const {page,submit}=familyFixture();
+  const {requests,fail}=protectedStore();
+  const d=getMessages('zh-Hant').registrations.drafts;
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByLabelText('是'));
+  acknowledge();
+  await screen.findByText(d.saved,{},{timeout:3200});
+  const save=requests.find(c=>c.task==='draftSave')!;
+  expect(JSON.stringify(save.data)).not.toMatch(/dataUseConsent|photo|imageBase64|proxyConfirmed/);
+  expect(JSON.stringify(sessionStorage)).not.toMatch(/合成|測試|8869000|example.invalid/);
+  expect(Object.entries(sessionStorage)).toEqual([[expect.stringMatching(/^annual\.v1\.[a-f0-9]{64}$/),save.operationId]]);
+  page.unmount();
+  history.replaceState(null,'',location.pathname);
+  const next=render(directory());
+  fireEvent.click(await screen.findByText('報名'));
+  fail(503);
+  fireEvent.click(await screen.findByText(d.resume));
+  expect(await screen.findByText(d.error)).toBeVisible();
+  expect(screen.getByLabelText('是')).not.toBeChecked();
+  fail(0);
+  fireEvent.click(screen.getByText(d.resume));
+  await waitFor(()=>expect(screen.getByLabelText('是')).toBeChecked());
+  expect(screen.getByRole('checkbox',{name:/我已閱讀並同意/})).not.toBeChecked();
+  expect(screen.getByLabelText('聯絡人姓名')).toHaveValue('合成聯絡人0');
+  expect(submit).not.toHaveBeenCalled();
+  expect(requests.filter(c=>c.task==='draftLoad').every(c=>c.operationId===save.operationId)).toBe(true);
+  next.unmount();
+  sessionStorage.clear();
+});
+
+it('restores a peer passport draft only to the same subject and drops it on discard',async()=>{
+  sessionStorage.clear();
+  const {page,child,scopeId,entryId}=sharedFixture(1,2,true);
+  const {requests}=protectedStore();
+  const d=getMessages('zh-Hant').registrations.drafts;
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByText('另一組1',{selector:'[data-person-toggle] span'}));
+  fireEvent.click(await screen.findByText('補填'));
+  fireEvent.click(screen.getByText('local scan'));
+  await screen.findByText(d.saved,{},{timeout:3200});
+  expect(requests.find(c=>c.task==='draftSave')).toMatchObject({scopeId,entryId,subjectId:child.subjectId});
+  expect(JSON.stringify(sessionStorage)).not.toContain('SYNTH');
+  page.unmount();
+  history.replaceState(null,'',location.pathname);
+  render(directory());
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByText(d.resume));
+  expect(await screen.findByLabelText('護照號碼')).toHaveValue('SYNTH');
+  const confirm=vi.spyOn(window,'confirm').mockReturnValue(true);
+  try{
+    fireEvent.click(screen.getByText(getMessages('zh-Hant').registrations.cancelSection));
+    await waitFor(()=>expect(requests.some(c=>c.task==='draftDrop')).toBe(true));
+    expect(sessionStorage.length).toBe(0);
+  }finally{confirm.mockRestore();sessionStorage.clear();}
 });

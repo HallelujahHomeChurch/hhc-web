@@ -1,3 +1,4 @@
+import {DraftNotice,useProtectedDraft} from './ProtectedDraft';
 import {AddFamily} from './FamilyInvites';
 import {sameInvite,familyRequest,type FamilyAccess} from './household';
 import {Button, Checkbox} from '@hallelujahhomechurch/ui';
@@ -11,7 +12,7 @@ import {Check} from 'lucide-react';
 import {useStayDeadline} from './stayDeadline';
 import {Choices, NeedsField, participantCardClass, ParticipantForm} from './ParticipantForm';
 import {GuestFields, guestName, newGuest} from './GuestFields';
-import {useStaySelection, StayFields, stayRequest} from './Stay';
+import {useStaySelection, StayFields, stayRequest, type Selection} from './Stay';
 import {useEffect, useEffectEvent, useRef, useState} from 'react';
 import type {
   createRegistrationWindowsClient,
@@ -19,7 +20,7 @@ import type {
   RegistrationWindowReceipt,
 } from '@hallelujahhomechurch/operations-client';
 import {
-  answers,
+  answers,validId,
   canApply,
   currentWindow,
   allocateGuests,
@@ -311,6 +312,54 @@ export function AnnualRegistration({
     (p.ticket === 'manual' && !complete(p.passport));
   const missingPerson = party.findIndex(isMissing);
   const intakeClosed=useStayDeadline(row.closesAt);
+  const rechecking = resume !== verifiedResume || attempt !== checkedAttempt;
+  const started=!!(dirty||party.length>1||(!append&&applicant&&(
+    applicant.firstTime||applicant.needs||applicant.emergencyContact||applicant.passport||
+    applicant.ticket!==person(applicant.profile).ticket)));
+  // Resolve every saved subject against the new directory. Do not restore
+  // consent, a passport image, saved credentials or an invitation code.
+  const inputs=party.map(({profile,local,typeId,guest,guestPhone,needs,firstTime,emergencyContact,ticket,passport})=>({
+    subjectId:profile.subjectId,local,typeId,guest,guestPhone,needs,firstTime,emergencyContact,ticket,passport,
+  }));
+  type SavedSignup={inputs:typeof inputs;fields?:Editable;stay?:Selection};
+  const recovery=useProtectedDraft<SavedSignup>({
+    auth,target:{eventId,eventVersion,entryId:append,subjectId:append?applicant?.profile.subjectId:undefined,kind:append?'append':'signup'},
+    enabled:family.enabled&&valid&&!!directory&&!!applicant,
+    paused:busy||rechecking||!!error||intakeClosed||picking||scanning||!!guestScans.length,
+    version:[programRevision,surfaceRevision,row.receipt?.entryVersion,row.closesAt,policy.revision,locked,
+      directory?.family.map(f=>[f.subjectId,f.basicVersion,f.additionalVersion,f.travelVersion,f.kind,f.missingFields]),
+      sync?.version,sync?.photoVersion,directory?.guestEnabled,directory?.needsEnabled,directory?.singleNameEnabled],
+    values:started?{inputs,fields:dirty?fields:undefined,stay:showStay&&stay.choice!=='friends'?{choice:stay.choice,familySubjects:stay.familySubjects}:undefined}:undefined,
+    restore(value){
+      if(!directory||!Array.isArray(value.inputs)||!value.inputs.length||value.inputs.length>(append?2:100)||
+        value.inputs[0].subjectId!==directory.family[0].subjectId||value.inputs[0].local||
+        new Set(value.inputs.map(p=>p.subjectId)).size!==value.inputs.length)return false;
+      const next:Person[]=[];
+      for(const saved of value.inputs){
+        const {subjectId,local,...edits}=saved;
+        const type=policy.types.find(t=>t.typeId===saved.typeId);
+        if(!validId(subjectId)||(local&&(!type||!directory.guestEnabled)))return false;
+        const profile=local&&type?{...newGuest([type]).profile,subjectId}:directory.family.find(f=>f.subjectId===subjectId);
+        if(!profile||(!directory.needsEnabled&&edits.needs)||!['manual','saved','pending','independent',...options].includes(edits.ticket))return false;
+        next.push({...edits,profile,local});
+      }
+      if(!canRefresh(policy.types,policy.types,next,row.participants??[]))return false;
+      if(started&&!window.confirm(t.drafts.replace))return null;
+      clearPhoto();
+      consent(false);
+      family.select(undefined);
+      setFields(!append&&value.fields?{...value.fields,email:directory.editable.email}:asInput(directory.editable));
+      setParty(next);
+      if(!familyUI.locked&&value.stay&&value.stay.choice!=='friends'){
+        changeStay({choice:value.stay.choice});
+        if(value.stay.choice==='family'){
+          const ids=value.stay.familySubjects??[];
+          for(const id of new Set([...familyUI.relatives.map(p=>p.subjectId),...next.slice(1).map(p=>p.profile.subjectId)]))familyUI.toggle(id,ids.includes(id));
+        }
+      }
+      return true;
+    },
+  });
   const ready = (!family.enabled||append||(!family.data?.registered&&!family.confirmAgain))&&!family.pending&&(!intakeClosed || row.mode!=='live') &&
     dataUseConsent &&
     !picking &&
@@ -513,7 +562,7 @@ export function AnnualRegistration({
         }catch{family.setUncertain(true);family.refresh();}
         family.select(undefined);
       }
-      if (!signal.aborted) done(receipt, added);
+      if (!signal.aborted) {recovery.discard();done(receipt, added);}
     } catch (cause) {
       if (signal.aborted) return;
       const failure = cause as {status?: number; saved?: boolean};
@@ -541,7 +590,7 @@ export function AnnualRegistration({
                 ['pending', 'confirmed'].includes(found.receipt.state) &&
                 found.participants?.some((p) => p.subjectId === added &&
                   (p.state === 'active' || p.state === 'append_pending')))
-              done(found.receipt, added);
+              {recovery.discard();done(found.receipt, added);}
             else setError('checkParty');
             return;
           }
@@ -593,7 +642,6 @@ export function AnnualRegistration({
       </div>
     );
   if (!party.length || !directory) return <p role="status">{t.loading}</p>;
-  const rechecking = resume !== verifiedResume || attempt !== checkedAttempt;
   const nameOf = (p: Person, index: number) =>
     index === 0 ? fields?.singleName || [fields?.familyName, fields?.givenName].filter(Boolean).join(' ') || t.applicant
       : guestName(p) || t.party.familyMember + ' ' + index;
@@ -639,6 +687,7 @@ export function AnnualRegistration({
         void submit();
       }}
     >
+      <DraftNotice draft={recovery} labels={t}/>
       {family.enabled&&!append&&party.length<100&&<AddFamily family={family} labels={t} canAdd={!intakeClosed} saved={available.length?familyOptions:undefined}
         manual={canAdd?()=>addPerson(newGuest(choices)):undefined} disabled={busy}/>}
       {family.chosen&&!append&&<div className="rounded-xl bg-primary-soft p-3">
