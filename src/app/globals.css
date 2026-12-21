@@ -808,7 +808,7 @@ html:has(.site-top-chrome) {
   font-size: .875rem;
   overflow-wrap: anywhere;
 }
-[data-registration-page] :is([data-section="basic"], [data-section="passport"], [data-emergency])
+[data-registration-page] [data-participant-form]
   :is(.hhc-field__label, .react-aria-Label, .hhc-select > span:first-child) {
   font-size: .875rem;
   line-height: 1.25rem;

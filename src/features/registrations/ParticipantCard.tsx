@@ -4,7 +4,7 @@ import {useState, useEffect, useRef, useContext, useLayoutEffect, type ReactNode
 import type {AnnualPeopleProps} from './AnnualPeople';
 import {originalFields, basicChange, basicIssue} from './basicChange';
 import {ReceiptBasic, Value} from './ReceiptFields';
-import {Choices, NeedsField} from './ParticipantForm';
+import {Choices, NeedsField, participantCardClass, ParticipantSections} from './ParticipantForm';
 import {EmergencyFields, emergencyValue} from './EmergencyFields';
 import {CancellationDialog, dangerButton} from './CancellationDialog';
 import {savedType, guestLabel} from './GuestPolicy';
@@ -551,7 +551,7 @@ export function ParticipantCard({
         data-section={key}
         tabIndex={-1}
         aria-label={person.name + ' · ' + title}
-        className="min-w-0 scroll-mt-24 space-y-3 border-t border-line pt-3 wrap-anywhere"
+        className="min-w-0 scroll-mt-24 space-y-3 border-t border-line pt-4 wrap-anywhere"
       >
         {key !== 'passport' && (
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -596,7 +596,7 @@ export function ParticipantCard({
       id={'person-' + entryId + '-' + subjectId}
       tabIndex={-1}
       disabled={busy}
-      className="scroll-mt-24 min-w-0 space-y-4 rounded-2xl border border-line bg-paper p-4 sm:p-6"
+      className={'scroll-mt-24 ' + participantCardClass}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         {delegated || members.length > 1 ? (
@@ -619,8 +619,8 @@ export function ParticipantCard({
         {outcome && outcome.phase !== 'unknown' && <p role="status" data-sentry-mask>{person.name} · {resultMessage(outcome, t)}</p>}
         {status && <span className="rounded-full bg-primary-soft px-2 py-1 text-sm">{status}</span>}
       </div>
-      <div data-participant-form className="min-w-0 space-y-4">
-        {expanded &&
+      <ParticipantSections
+        basic={expanded &&
           (profile || delegated) &&
           area(
             'basic',
@@ -678,37 +678,7 @@ export function ParticipantCard({
               )}
             </div>,
           )}
-        {showPassport &&
-          area(
-            'passport',
-            t.passportTitle,
-            undefined,
-            <PassportFollowUp
-              card={{
-                editing: passportEdit,
-                open: () => open('passport'),
-                draft: draft?.ticket ?? {},
-                change: (ticket) => patch({ticket}),
-                saveRef: ticketSave,
-                busy,
-                onBusy: setScanBusy,
-              }}
-              personId={subjectId}
-              name={person.name}
-              summary={!expanded}
-              awaitingPassport={member.awaitingPassport}
-              locale={locale}
-              resume={resume}
-              onTicket={onTicket}
-              rebook={member.rebook}
-              dependent={person.kind === 'self' ? undefined : subjectId}
-              eventId={eventId}
-              entryId={entryId}
-              auth={auth}
-              labels={t}
-            />,
-          )}
-        {expanded &&
+        emergency={expanded &&
           (canContact || person.emergencyContact) &&
           area(
             'emergency',
@@ -716,7 +686,6 @@ export function ParticipantCard({
             canContact ? (person.emergencyContact ? t.party.edit : t.party.fill) : undefined,
             section === 'emergency' && canContact ? (
               <EmergencyFields
-                inline
                 labels={t}
                 value={draft?.contact ?? person.emergencyContact}
                 change={(contact) => patch({contact})}
@@ -730,7 +699,7 @@ export function ParticipantCard({
               <p>{t.emergency.waiting}</p>
             ),
           )}
-        {expanded &&
+        activity={expanded &&
           area(
             'activity',
             t.activityDetails,
@@ -775,7 +744,7 @@ export function ParticipantCard({
               )}
             </>,
           )}
-        {expanded &&
+        flight={expanded &&
           area(
             'flight',
             t.party.flight,
@@ -832,7 +801,37 @@ export function ParticipantCard({
               </>
             </>,
           )}
-        {expanded &&
+        passport={showPassport &&
+          area(
+            'passport',
+            t.passportTitle,
+            undefined,
+            <PassportFollowUp
+              card={{
+                editing: passportEdit,
+                open: () => open('passport'),
+                draft: draft?.ticket ?? {},
+                change: (ticket) => patch({ticket}),
+                saveRef: ticketSave,
+                busy,
+                onBusy: setScanBusy,
+              }}
+              personId={subjectId}
+              name={person.name}
+              summary={!expanded}
+              awaitingPassport={member.awaitingPassport}
+              locale={locale}
+              resume={resume}
+              onTicket={onTicket}
+              rebook={member.rebook}
+              dependent={person.kind === 'self' ? undefined : subjectId}
+              eventId={eventId}
+              entryId={entryId}
+              auth={auth}
+              labels={t}
+            />,
+          )}
+        stay={expanded &&
           member.stay &&
           area(
             'stay',
@@ -920,7 +919,7 @@ export function ParticipantCard({
               {member.requiresCare && <p>{t.party.childStay}</p>}
             </section>,
           )}
-      </div>
+      />
       {!expanded && pendingStay && (
         <p role="status">
           {t.party.stayPending} · {t.party[pendingStay.choice]}

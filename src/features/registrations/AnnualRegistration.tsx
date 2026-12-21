@@ -5,7 +5,7 @@ import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
 import {Check} from 'lucide-react';
-import {ParticipantForm} from './ParticipantForm';
+import {participantCardClass, ParticipantForm} from './ParticipantForm';
 import {GuestFields, guestName, newGuest} from './GuestFields';
 import {useStaySelection, StayFields, stayRequest} from './Stay';
 import {useEffect, useEffectEvent, useRef, useState} from 'react';
@@ -637,7 +637,7 @@ export function AnnualRegistration({
             key={p.profile.subjectId}
             data-annual-person={index}
             tabIndex={-1}
-            className="min-w-0 space-y-3 rounded-2xl border border-line bg-paper px-4 py-4 sm:space-y-4 sm:px-7 sm:py-6"
+            className={participantCardClass}
           >
             <ParticipantForm
               identityOnly={index > 0 && awaitingChoice(p, policy.types)}
@@ -657,7 +657,7 @@ export function AnnualRegistration({
                   )}
                   {index > 0 && (
                     <div className="flex items-center justify-between gap-3">
-                      <strong>{p.profile.name}</strong>
+                      <h3 className="min-w-0 text-lg font-bold wrap-anywhere">{nameOf(p, index)}</h3>
                       <button type="button" className={link} onClick={() => removePerson(index)}>
                         {t.removePerson}
                       </button>
@@ -732,7 +732,7 @@ export function AnnualRegistration({
                 assisted && (
                   <fieldset className="min-w-0 space-y-3 border-t border-line pt-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <strong>{t.passportTitle}</strong>
+                      <h4 className="text-lg font-bold">{t.passportTitle}</h4>
                       {p.ticket === 'saved' ? (
                         <span className="inline-flex items-center gap-1 text-sm text-muted">
                           <Check size={16} aria-hidden="true" />

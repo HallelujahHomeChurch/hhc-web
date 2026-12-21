@@ -1992,6 +1992,7 @@ it('shows the early applicant, special needs, dependent options and linked famil
   expect(screen.getByRole('button',{name:'合成孩子'})).toBeVisible();
   expect(screen.getByRole('button',{name:'合成長輩'})).toBeVisible();
   fireEvent.click(screen.getByRole('button',{name:/新增家屬/}));
+  expect(screen.getByRole('heading', {name: '家人 1'})).toBeVisible();
   const kind = screen.getByRole('button', {name: /新增家屬.*孩子|孩子.*新增家屬/});
   await userEvent.click(kind);
   expect(await screen.findByRole('option', {name: '孩子'})).toBeVisible();
@@ -2679,6 +2680,7 @@ it('requires a valid emergency contact before each participant’s first attenda
   fireEvent.click(await screen.findByText('報名'));
   const name = await screen.findByLabelText('聯絡人姓名');
   expect(name).toBeRequired();
+  expect(screen.queryByText(/兩欄皆必填|選擇國碼後輸入/)).toBeNull();
   const phone = screen.getByLabelText('聯絡人電話');
   expect(phone).toBeRequired();
   expect(phone.compareDocumentPosition(screen.getByLabelText('是')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -3127,6 +3129,8 @@ it.each(['review', 'ready'])('opens the %s self passport directly and saves the 
   fireEvent.click(await screen.findByText('管理'));
   const edit = await screen.findByRole('button', {name: '更正 · 小文 · 護照'});
   expect(await screen.findByText(examplePassport.passportNumber)).toBeVisible();
+  const flightHeading = screen.getByRole('heading', {name: '機票安排'});
+  expect(flightHeading.compareDocumentPosition(edit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   for (const value of ['EXAMPLE', 'SAMPLE', '2035-03-11']) expect(screen.getByText(value)).toBeVisible();
   expect(screen.getAllByText('中華民國')).toHaveLength(2);
   expect(calls.mock.calls.filter(([b]) => b.viewPassport)).toHaveLength(1);
