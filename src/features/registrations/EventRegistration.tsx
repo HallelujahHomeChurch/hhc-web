@@ -1,3 +1,4 @@
+import {SharedEntries} from './SharedEntries';
 import {CancellationContext, noActivePeople, unresolved} from './cancellation';
 import {Button} from '@hallelujahhomechurch/ui';
 import {Supplement} from './Supplement';
@@ -302,6 +303,8 @@ export function EventRegistration({
           )}
         </section>
       )}
+      {family.enabled&&saved&&!added&&!append&&<SharedEntries family={family} labels={t} row={row}
+        auth={auth} api={api} resume={resume} locale={locale}/>}
       {/* Query in parallel, revealing the actions once all member rows settle. */}
       {added ? (
         <p role="status">

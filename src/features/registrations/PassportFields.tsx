@@ -88,7 +88,7 @@ export function PassportFields({
   );
 }
 
-type Status = {
+export type Status = {
   canConfirmPassport?: boolean;
   agentVersion?: string;
   returnId?: string;
@@ -196,6 +196,9 @@ type Props = {
   onTicket?: (subjectId: string, state: string) => void;
   eventId: string;
   entryId: string;
+  peer?: import('./peer').Peer;
+  peerTicket?: Status;
+  refreshPeer?: ()=>void;
   dependent?: string;
   auth: Auth;
   labels: Labels;
@@ -216,6 +219,7 @@ function Ticket({
   personId,
   eventId,
   entryId,
+  peer,peerTicket,refreshPeer,
   dependent,
   auth,
   labels: t,
@@ -311,7 +315,10 @@ function Ticket({
       const subjectId = dependent ?? (await self(auth, signal));
       const query = {action: 'annual_ticket_status', subjectId, eventId, entryId};
       if (personId && subjectId !== personId) throw Error();
-      const info = (await annualRequest(query, auth, signal)) as Status;
+      if(peer&&(!peerTicket||!dependent))throw Error();
+      const fresh=peer&&attempt>0?(await peer.people([subjectId],signal))[0].peerTicket:peerTicket;
+      if(peer&&!fresh)throw Error();
+      const info = peer ? {...fresh!,participant:name} : (await annualRequest(query, auth, signal)) as Status;
       if (
         info.entryId !== entryId ||
         (!dependent && (info.agentVersion || info.participant)) ||
@@ -337,10 +344,13 @@ function Ticket({
     });
     return () => {
       controller.abort();
-      pending.current?.abort();
-      pending.current = null;
+      if(!peer){
+        pending.current?.abort();
+        pending.current = null;
+      }
     };
-  }, [dependent, eventId, entryId, auth, attempt, resume, rebook, masked, personId]);
+  }, [peer, peerTicket, name, dependent, eventId, entryId, auth, attempt, resume, rebook, masked, personId]);
+  useEffect(()=>()=>{pending.current?.abort();pending.current=null;},[peer]);
   const hidden = masked || resume !== lastResume;
   const existing = !dependent && (current?.state === 'ready' || current?.state === 'review');
   const view = useDocumentView(!hidden && !summary && existing ? current : undefined, eventId, auth);
@@ -390,7 +400,8 @@ function Ticket({
     pending.current = controller;
     setBusy(true);
     try {
-      const result = (await annualRequest(
+      if(peer&&(!manual||!dependent||travelVersion))throw Error();
+      const result = peer ? await peer.passport(subjectId,{revision,returnId:current.returnId,passport:manual},controller.signal) : (await annualRequest(
         {
           eventId,
           entryId,
@@ -450,6 +461,7 @@ function Ticket({
           type="button"
           className="min-h-11 text-primary underline"
           onClick={() => {
+            if(peer)refreshPeer?.();
             setManual(undefined);
             setEditing(false);
             setFilling(false);

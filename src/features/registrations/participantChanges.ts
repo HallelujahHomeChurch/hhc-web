@@ -52,6 +52,7 @@ export function officeBooking(member: Person) {
   return member.choice === 'office' || member.choice === 'pending';
 }
 export type Snapshot = {
+  peerTicket?: import('./PassportFields').Status;
   singleNameEnabled?: boolean;
   basic?: Omit<Editable, 'email'> & {needs: string};
   registrationEmail?: string;
@@ -92,6 +93,7 @@ export type Draft = {
 // write, so the caller must refresh before resending any part of the draft.
 export type SaveSection = 'basic' | 'emergency' | 'ticket' | 'first' | 'flight' | 'stay';
 export async function saveParticipant({
+  peer,
   report,
   member,
   draft,
@@ -110,6 +112,7 @@ export async function saveParticipant({
   shared,
   stayStatus,
 }: {
+  peer?: import('./peer').Peer;
   report?: (section: SaveSection, saved: boolean) => void;
   member: Person;
   draft: Draft;
@@ -138,7 +141,9 @@ export async function saveParticipant({
   };
   requireActive();
   if (room) stayRequest(room);
-  const actor = basicChanged || contact ? await self(auth, signal) : undefined;
+  if (peer && (shared || agentVersion || delegated)) throw Error();
+  const change = peer ? peer.change : api.person;
+  const actor = !peer && (basicChanged || contact) ? await self(auth, signal) : undefined;
   const common = {eventId, entryId, subjectId: actor, participantId: subjectId};
   if (basicChanged && draft.basic) {
     const correction = basicChange(draft.source, draft.basic, draft.needs);
@@ -148,7 +153,7 @@ export async function saveParticipant({
     requireActive();
     try {
       report?.('basic', false);
-      const result = (await annualRequest(
+      const result = peer ? await peer.update('basic',subjectId,{previous:version,[correction.contactOnly?'contact':'basic']:correction.basic},signal) : (await annualRequest(
         {
           ...common,
           action: 'annual_basic_update',
@@ -168,7 +173,7 @@ export async function saveParticipant({
   if (contact) {
     requireActive();
     report?.('emergency', false);
-    const result = (await annualRequest(
+    const result = peer ? await peer.update('emergency',subjectId,{previous:draft.source.emergencyVersion,contact},signal) : (await annualRequest(
       {
         ...common,
         action: 'annual_emergency_update',
@@ -196,7 +201,7 @@ export async function saveParticipant({
     if (!validId(rev)) throw Error();
     requireActive();
     report?.('first', false);
-    await api.person(
+    await change(
       {
         entryId,
         eventId,
@@ -210,7 +215,7 @@ export async function saveParticipant({
   // A write rotates the person revision. Never continue across an entry,
   // mandate, lodging or flight change made by another editor.
   async function nextRevision(previous: string | undefined, expected?: Flight, afterTicket = false) {
-    const fresh = (await api.query({}, signal)).rows.find((r) => r.eventId === eventId);
+    const fresh = peer ? {...await peer.read(signal),delegations:undefined} : (await api.query({}, signal)).rows.find((r) => r.eventId === eventId);
     const next = delegated
       ? fresh?.delegations?.find((p) => p.entryId === entryId && p.subjectId === subjectId)
       : fresh?.receipt?.entryId === entryId
@@ -237,7 +242,7 @@ export async function saveParticipant({
     if (!target) throw Error();
     if (!validId(rev)) throw Error();
     requireActive();
-    const submit = api.person as MemberApi['person'] & ChangeFlight;
+    const submit = change as MemberApi['person'] & ChangeFlight;
     report?.('flight', false);
     await submit(
       {
@@ -270,7 +275,7 @@ export async function saveParticipant({
     } else {
       if (!validId(rev) || room.choice === 'family') throw Error();
       report?.('stay', false);
-      await api.person(
+      await change(
         {
           eventId,
           entryId,

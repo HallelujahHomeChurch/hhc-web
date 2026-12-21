@@ -1,3 +1,4 @@
+import {RegistrationMasked} from './RegistrationControls';
 import {EmergencyBatch} from './EmergencyBatch';
 import {Button} from '@hallelujahhomechurch/ui';
 import {useContext, useEffect, useState, useCallback, useLayoutEffect, useRef} from 'react';
@@ -30,6 +31,9 @@ export type AnnualPeopleProps = {
   api: ReturnType<typeof createRegistrationWindowsClient>['me'];
   refresh: () => void;
   masked?: boolean;
+  peer?:import('./peer').Peer;
+  peerOrder?:import('./peer').SharedOrder;
+  reportCancel?:import('./household').FamilyAccess['report'];
   delegated?: boolean;
   invitationOnly?: boolean;
   canCancelAll?: boolean;
@@ -60,6 +64,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     auth,
     labels: t,
     entryId,
+    peer,peerOrder,
     members,
     onNames,
     resume,
@@ -70,6 +75,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     .map((p) => p.subjectId)
     .join(',');
   const permissions = nameScope(entryId, members, resume);
+  const [checkedOrder,checked]=useState(peerOrder);
   const [reloading, setReloading] = useState(false);
   const [lastScope, setLastScope] = useState(permissions);
   const [people, setPeople] = useState<Snapshot[]>();
@@ -106,11 +112,13 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const [attempt, retry] = useState(0);
   const namesOnly = props.invitationOnly;
   useEffect(() => {
+    if(peer&&props.masked)return;
     const controller = new AbortController();
     const {signal} = controller;
     async function load() {
-      const subjectId = await self(auth, signal);
+      const subjectId = peer ? undefined : await self(auth, signal);
       async function read(subjects: string[]) {
+        if(peer)return peer.people(subjects,signal);
         const {people} = (await annualRequest(
           {action: 'annual_people', subjectId, eventId, entryId, subjects, ...(namesOnly && {namesOnly: true})},
           auth,
@@ -135,6 +143,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         setReloading(false);
         setLastScope(permissions);
         setFailed(false);
+        checked(peerOrder);
         setPeople(people);
       }
     }
@@ -145,8 +154,8 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       }
     });
     return () => controller.abort();
-  }, [auth, keys, activeKeys, eventId, entryId, attempt, props.namesAttempt, resume, permissions, namesOnly]);
-  const masked = reloading || !people || lastScope !== permissions;
+  }, [auth, peer, peerOrder, props.masked, keys, activeKeys, eventId, entryId, attempt, props.namesAttempt, resume, permissions, namesOnly]);
+  const masked = props.masked || checkedOrder!==peerOrder || reloading || !people || lastScope !== permissions;
   const loading = masked || members.some((p) => ticketStates[p.subjectId] === 'loading');
   // Keep a single applicant's controls still while their own status arrives.
   // A slow family lookup must not block the other cards.
@@ -217,7 +226,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 aria-live="polite" className="font-bold text-lg">
           {props.delegated ? t.party.delegatedRecords : t.party.members} ·{' '}
-          {props.delegated && <span className="text-sm">{entryId.slice(0, 8).toUpperCase()} · </span>}
+          {(props.delegated||peer) && <span className="text-sm">{entryId.slice(0, 8).toUpperCase()} · </span>}
           {members.filter((p) => p.state !== 'canceled' && p.state !== 'rejected').length} {t.party.count}
           {waiting > 0 && (
             <span className="ml-2 text-sm font-normal text-muted">
@@ -245,11 +254,11 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         <EmergencyBatch labels={t} source={source} key={permissions+attempt}
           targets={people.filter(p=>pendingContacts.has(p.subjectId)&&members.some(m=>m.subjectId===p.subjectId&&m.state==='active')).map(p=>({id:p.subjectId,name:p.name}))}
           apply={async (ids,signal,report)=>{
-            const subjectId=await self(auth,signal);
+            const subjectId=peer?undefined:await self(auth,signal);
             for(const participantId of ids){
               if(document.hidden||signal.aborted)throw Error();
               report(participantId,false);
-              const result=await annualRequest({action:'annual_emergency_update',subjectId,eventId,entryId,participantId,emergencyContact:source},auth,signal) as {saved:boolean};
+              const result=peer?await peer.update('emergency',participantId,{previous:people.find(p=>p.subjectId===participantId)?.emergencyVersion,contact:source},signal):await annualRequest({action:'annual_emergency_update',subjectId,eventId,entryId,participantId,emergencyContact:source},auth,signal) as {saved:boolean};
               if(!result.saved)throw Error();
               report(participantId,true);
             }
@@ -337,7 +346,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   return (
     <>
       {placeholder}
-      {cards}
+      {peer?<RegistrationMasked value={!!masked}>{cards}</RegistrationMasked>:cards}
     </>
   );
 }

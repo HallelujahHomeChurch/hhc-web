@@ -53,6 +53,7 @@ export function ParticipantCard({
   refresh,
   person,
   member,
+  peer,peerOrder,reportCancel,
   delegated,
   stayStatus,
   household = [],
@@ -78,6 +79,8 @@ export function ParticipantCard({
   const [selected, setSelected] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState(false);
+  const [unclearOrder,unclear]=useState<typeof peerOrder>();
+  if(error&&peerOrder&&unclearOrder!==peerOrder)setError(false);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<Draft & {section: ReceiptSection}>();
   const [scanBusy, setScanBusy] = useState(false);
@@ -96,13 +99,14 @@ export function ParticipantCard({
   const original = currentFlight(member);
   const requested = options.find((key) => flightOptions[key] === member.pendingFlightOptionId);
   const solo =
-    !delegated && members.length === 1 && !('splitAuthority' in row && row.splitAuthority === true);
+    !peer && !delegated && members.length === 1 && !('splitAuthority' in row && row.splitAuthority === true);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
   async function run(action: 'save' | 'contact' | PersonAction) {
     if (pending.current || document.hidden) return;
-    const finish = action === 'cancel' ? begin({eventId, entryId, subjectId}) : undefined;
-    if (action === 'cancel' && !finish) return;
+    if(peer&&(action==='save'||action==='contact'||error))return;
+    const finish = !peer && action === 'cancel' ? begin({eventId, entryId, subjectId}) : undefined;
+    if (!peer && action === 'cancel' && !finish) return;
     const controller = new AbortController();
     const {signal} = controller;
     pending.current = controller;
@@ -137,15 +141,25 @@ export function ParticipantCard({
       } else {
         if (!validId(revision)) throw Error();
         const person = {action, subjectId, revision};
-        await api.person(
-          {eventId, entryId, person: {...person, ...(agentVersion ? {agentVersion} : {})}},
-          signal,
-        );
+        if(peer){
+          const {participantState}=await peer.change({eventId,entryId,person},signal);
+          if(action==='cancel'&&!signal.aborted){
+            if(participantState!=='canceled'&&participantState!=='cancel_pending')throw Error();
+            reportCancel?.({entryId,position:member.position??members.indexOf(member)+1,state:participantState});
+          }
+        }else await api.person({eventId,entryId,person:{...person,...(agentVersion?{agentVersion}:{})}},signal);
       }
       succeeded = true;
       if (!signal.aborted && !finish) refresh();
     } catch {
-      if (!signal.aborted && !finish) setError(true);
+      if (!signal.aborted && !finish) {
+        unclear(peerOrder);
+        setError(true);
+        if(peer&&action==='cancel'){
+          reportCancel?.({entryId,position:member.position??members.indexOf(member)+1,state:'unknown'});
+          refresh();
+        }
+      }
     } finally {
       finish?.();
       pending.current = null;
@@ -175,8 +189,8 @@ export function ParticipantCard({
     )?.pendingStay;
   const hasPending = !!pendingStay || (isFirst && members.some((m) => m.pendingStay));
   const confirmed = (delegated ? member.entryState : row.receipt?.state) === 'confirmed';
-  const heldRoom = !!stayStatus?.pending || members.some(m => m.pendingStay);
-  const canCancel = active && confirmed && !heldRoom;
+  const heldRoom = !!peerOrder?.stayPending || !!stayStatus?.pending || members.some(m => m.pendingStay);
+  const canCancel = active && confirmed && !heldRoom && !(peer&&error);
   const version = JSON.stringify([revision, agentVersion, state, confirmed, heldRoom, caregiverBlocked, cancelLabel, person.name]);
   const confirm = confirmation?.version === version ? confirmation.action : undefined;
   const familyLocked = member.familyLocked === true;
@@ -184,7 +198,7 @@ export function ParticipantCard({
   const stayClosed = useStayDeadline(cutoff);
   const canEditStay =
     !stayClosed &&
-    active && confirmed && !hasPending &&
+    active && confirmed && !hasPending && !peerOrder?.stayPending &&
     !!revision &&
     !!row.stayEnabled &&
     !row.stayLocked &&
@@ -269,7 +283,7 @@ export function ParticipantCard({
     active &&
     officeBooking(member) &&
     member.ticketChange !== 'pending' &&
-    (delegated ||
+    (peer ? !!person.peerTicket : delegated ||
       (row.ticketFollowUp && person.kind === 'self') ||
       row.dependentTicketSubjects?.includes(subjectId));
   const basicClosed = useStayDeadline(person.basicUntil);
@@ -317,6 +331,13 @@ export function ParticipantCard({
       (firstChanged && !canFirst) ||
       (flightChanged && !canFlight));
 
+  const [checkingOrder,recheck]=useState<{order:typeof peerOrder;person:Snapshot}>();
+  if(checkingOrder&&peerOrder&&peerOrder!==checkingOrder.order&&person!==checkingOrder.person&&!masked){
+    recheck(undefined);
+    if(!stale&&draft&&checkingOrder.order?.receipt.entryVersion===peerOrder.receipt.entryVersion&&
+        !Object.values(progress).some(Boolean)&&JSON.stringify(person.peerTicket)===JSON.stringify(draft.source.peerTicket)&&
+        saveError===t.partialSave)setSaveError('');
+  }
   const invalid =
     stale ||
     !dirty ||
@@ -456,6 +477,7 @@ export function ParticipantCard({
         auth,
         eventId,
         entryId,
+        peer,
         delegated,
         signal,
         basicChanged,
@@ -519,6 +541,7 @@ export function ParticipantCard({
               type="button"
               className={button}
               onClick={() => {
+                if(peer){recheck({order:peerOrder,person});refresh();return;}
                 if (editor.back() && !stale && saveError !== t.partialSave) {
                   reloadBasic(false);
                   refresh();
@@ -837,7 +860,8 @@ export function ParticipantCard({
               resume={resume}
               onTicket={onTicket}
               rebook={member.rebook}
-              dependent={person.kind === 'self' ? undefined : subjectId}
+              peer={peer} peerTicket={person.peerTicket} refreshPeer={refresh}
+              dependent={!peer && person.kind === 'self' ? undefined : subjectId}
               eventId={eventId}
               entryId={entryId}
               auth={auth}
@@ -939,7 +963,7 @@ export function ParticipantCard({
         </p>
       )}
       <div hidden={!expanded} className="space-y-2">
-        {member.contactPending && validId(agentVersion) && (
+        {!peer && member.contactPending && validId(agentVersion) && (
           <p data-section="contact" tabIndex={-1} className="scroll-mt-24">
             {t.party.pendingContact}{' '}
             {!editing && (
@@ -956,7 +980,7 @@ export function ParticipantCard({
         )}
         {!editing &&
           (person.kind === 'child' || person.kind === 'elder') &&
-          person.canSave &&
+          !peer && person.canSave &&
           !delegated &&
           (saved ? (
             <p>{t.party.saved}</p>
@@ -998,7 +1022,7 @@ export function ParticipantCard({
                 {cancelLabel}
               </Button>
             )}
-            {state === 'canceled' &&
+            {!peerOrder?.stayPending && state === 'canceled' &&
               row.phase === 'open' &&
               (needsCaregiver ? (
                 <p>{t.party.caregiverFirst}</p>
@@ -1025,6 +1049,7 @@ export function ParticipantCard({
               {member.bookingState && t.party[member.bookingState] + ' · '}
               {t.party.follow}
             </p>
+            {isFirst && peer && <p>{t.co.cancelOwner}</p>}
             {isFirst && row.stayEnabled && !row.stayLocked && !stayStatus?.locked && <p>{t.stayImpact}</p>}
             {error && <p role="alert">{t.checkRecords}</p>}
           </CancellationDialog>

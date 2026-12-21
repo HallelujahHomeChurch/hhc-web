@@ -24,6 +24,7 @@ export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:bo
   const [attempt,retry]=useState(0);
   const key=[eventId,eventVersion,row.receipt?.entryId,row.receipt?.entryVersion,resume,attempt,enabled].join('/');
   const [state,update]=useState<{key:string;data?:FamilyData}>();
+  const [decision,report]=useState<{entryId:string;position:number;state:'canceled'|'cancel_pending'|'unknown'}>();
   const [pending,setPending]=useState<string>();
   const [unknown,mark]=useState(false);
   const [selected,setSelected]=useState<{key:string;item:FamilyInvite}>();
@@ -39,8 +40,9 @@ export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:bo
       if(!Array.isArray(data?.items)||!Array.isArray(data.linked)||data.items.some(p=>!validId(p.scopeId)||p.entries?.some(id=>!validId(id))))throw Error();
       if(!signal.aborted)update({key,data});
     }).catch(()=>{if(!signal.aborted)update({key});});
-    return ()=>{task.abort();controller.current?.abort();controller.current=null;};
-  },[key,scope,enabled,auth]);
+    return ()=>task.abort();
+  },[key,scope,enabled,auth,row]);
+  useEffect(()=>()=>{controller.current?.abort();controller.current=null;},[key]);
   const data=enabled&&state?.key===key?state.data:undefined;
   async function act(task:string,fields:Record<string,unknown>){
     if(controller.current||document.hidden)return false;
@@ -62,7 +64,7 @@ export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:bo
   const chosen=selected?.key===key?data?.items.find(i=>sameInvite(selected.item,i)):undefined;
   const confirmAgain=!!selected&&!chosen&&!data?.registered;
 
-  return {scope,enabled,auth,data,refresh,act,chosen,select,unknown,ack:()=>mark(false),
+  return {scope,enabled,auth,data,retained:enabled?state?.data:undefined,decision,report,refresh,act,chosen,select,unknown,ack:()=>mark(false),
     confirmAgain,uncertain,setUncertain,pending:pending===key,failed:enabled&&state?.key===key&&!data};
 }
 

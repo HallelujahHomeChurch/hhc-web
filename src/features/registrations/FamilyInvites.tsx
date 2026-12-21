@@ -145,6 +145,9 @@ export function FamilyInvites({family,labels:t,locale,busy}:Props&{locale:Locale
     </li>;
   };
   return <>
+    {family.decision&&<p role="status" className="rounded-lg border border-line p-3">
+      {t.number} · {family.decision.entryId.slice(0,8).toUpperCase()} · {t.party.members} {family.decision.position} · {family.decision.state==='unknown'?c.unknownCancel:t.party[family.decision.state]}
+    </p>}
     {family.confirmAgain&&<p role="alert">{t.groupChanged} <button type="button" disabled={busy} className={link} onClick={()=>family.select(undefined)}>{t.cancelSection}</button></p>}
     {family.uncertain&&<p role="alert">{c.separate} <button type="button" disabled={busy} className={link} onClick={()=>{family.refresh();family.setUncertain(false);}}>{t.retry}</button></p>}
     {(family.failed||family.unknown)&&<p role="alert">{family.unknown?t.unknownSections:c.unavailable}{' '}
