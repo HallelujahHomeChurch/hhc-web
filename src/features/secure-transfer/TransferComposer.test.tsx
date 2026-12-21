@@ -1,4 +1,4 @@
-import {fireEvent, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen} from '@testing-library/react';
 import {describe, expect, it, vi} from 'vitest';
 import {receipts} from './labels';
 import {TransferComposer} from './TransferComposer';
@@ -107,5 +107,42 @@ it.each([1000,60000])('masks fields while hidden and enforces the background dea
   } finally {
     hidden.mockRestore();
     clock.mockRestore();
+  }
+});
+
+it.each(['timeout','hide','pagehide','cancel','switch'])('cancels a waiting submit on %s without a late send', reason => {
+  vi.useFakeTimers();
+  const hidden = vi.spyOn(document,'hidden','get').mockReturnValue(false);
+  try {
+    const {view,props,type,button,seal} = setup();
+    type('fixture');
+    fireEvent.click(screen.getByLabelText('3 天'));
+    fireEvent.change(screen.getByLabelText('解密密碼'),{target:{value:'fixture'}});
+    view.rerender(<TransferComposer {...props} refreshing/>);
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    expect(seal).not.toHaveBeenCalled();
+    if (reason === 'timeout') act(() => vi.advanceTimersByTime(15000));
+    if (reason === 'hide') {
+      hidden.mockReturnValue(true);
+      fireEvent(document,new Event('visibilitychange'));
+      hidden.mockReturnValue(false);
+      fireEvent(document,new Event('visibilitychange'));
+    }
+    if (reason === 'pagehide') fireEvent(window,new Event('pagehide'));
+    if (reason === 'cancel') fireEvent.click(screen.getByRole('button',{name:'取消'}));
+    if (reason === 'switch') view.rerender(<TransferComposer {...props} binding="session-b"/>);
+    view.rerender(<TransferComposer {...props}/>);
+    act(() => vi.advanceTimersByTime(20000));
+    expect(seal).not.toHaveBeenCalled();
+    if (reason === 'timeout' || reason === 'hide' || reason === 'cancel') {
+      expect(screen.getByText(receipts['zh-Hant'].cancelled)).toBeVisible();
+      expect(screen.getByRole('textbox')).toHaveValue('fixture');
+      fireEvent.click(screen.getByRole('button',{name:'安全傳送'}));
+      expect(seal).toHaveBeenCalledOnce();
+    }
+  } finally {
+    hidden.mockRestore();
+    vi.useRealTimers();
   }
 });

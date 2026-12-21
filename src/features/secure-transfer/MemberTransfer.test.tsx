@@ -125,7 +125,7 @@ it('keeps the editor and selection intact through a foreground check and blocks 
   const text = screen.getByRole('textbox') as HTMLTextAreaElement;
   const password = screen.getByLabelText('Password');
   const heading = screen.getByRole('heading', {level:1});
-  const send = screen.getByText('Send securely');
+  const send = screen.getByRole('button',{name:'Send securely'});
   fireEvent.change(text, {target:{value:'fixture'}});
   fireEvent.change(password, {target:{value:'synthetic'}});
   fireEvent.click(screen.getAllByRole('radio')[0]);
@@ -139,18 +139,42 @@ it('keeps the editor and selection intact through a foreground check and blocks 
   expect(text).toHaveFocus();
   expect([text.selectionStart,text.selectionEnd]).toEqual([2,4]);
   expect(screen.queryByText(receipts.en.checking)).toBeNull();
-  expect(send).toBeDisabled();
+  expect(send).toBeEnabled();
   fireEvent.change(text, {target:{value:'edited'}});
   fireEvent.click(screen.getAllByRole('radio')[1]);
+  fireEvent.click(send);
+  expect(screen.getByText(receipts.en.checking)).toBeVisible();
+  expect(send).toBeDisabled();
+  expect(text).toBeDisabled();
+  expect(password).toBeDisabled();
+  expect(screen.getAllByRole('radio')[1]).toBeDisabled();
+  fireEvent.click(send);
   fireEvent.submit(text.form!);
   expect(state.api.send).not.toHaveBeenCalled();
   state.access = 'allowed';
   view.rerender(<MemberTransfer locale="en"/>);
-  expect(screen.getByRole('textbox')).toBe(text);
-  expect(screen.getByLabelText('Password')).toBe(password);
-  expect(send).toBeEnabled();
-  fireEvent.click(send);
   await screen.findByText(receipts.en.unknown);
   expect(state.api.send).toHaveBeenCalledExactlyOnceWith(
     {text:'edited', password:'synthetic',seconds:3600},expect.any(Function),expect.any(AbortSignal));
+});
+
+it.each(['anonymous', 'other', 'denied', 'unavailable', 'loading'])('never replays a waiting send after %s', async reason => {
+  const view = render(<MemberTransfer locale="en"/>);
+  fireEvent.change(screen.getByRole('textbox'), {target:{value:'fixture'}});
+  fireEvent.change(screen.getByLabelText('Password'), {target:{value:'synthetic'}});
+  fireEvent.click(screen.getAllByRole('radio')[1]);
+  state.access = 'refreshing';
+  view.rerender(<MemberTransfer locale="en"/>);
+  fireEvent.click(screen.getByText('Send securely'));
+  expect(screen.getByText(receipts.en.checking)).toBeVisible();
+  if (reason === 'anonymous') state.auth = reason;
+  else if (reason === 'other') state.owner = 'second';
+  else state.access = reason;
+  view.rerender(<MemberTransfer locale="en"/>);
+  state.auth = 'authenticated';
+  state.access = 'allowed';
+  view.rerender(<MemberTransfer locale="en"/>);
+  expect(screen.getByRole('textbox')).toBeEnabled();
+  expect(screen.getByText('Send securely')).toBeVisible();
+  expect(state.api.send).not.toHaveBeenCalled();
 });

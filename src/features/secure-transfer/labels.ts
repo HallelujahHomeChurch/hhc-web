@@ -50,6 +50,8 @@ export const labels: Record<Locale, Copy> = {
 
 export const receipts = {
   'zh-Hant': {
+    sentToast:'訊息已傳送', revokedToast:'訊息已撤回', revoking:'撤回中…', dismiss:'關閉通知',
+    cancelled:'未送出。請確認內容後再按一次「安全傳送」。',
     checking:'正在確認傳送資格…', accessFailed:'暫時無法確認傳送資格，請稍後再試。',
     draftNotice:'切到背景後，草稿與密碼最多保留 1 分鐘。重新整理或離開本頁會清除草稿。',
     login:'登入後傳送', denied:'僅限有效會員傳送。', loading:'確認中…', failed:'傳送前發生錯誤，請稍後再試。',
@@ -59,6 +61,8 @@ export const receipts = {
     unknown:'結果尚未確認，請查詢狀態，勿重送。', status:'查詢狀態', revoke:'撤回', retry:'重新確認', another:'傳送另一則'
   },
   'zh-Hans': {
+    sentToast:'消息已发送', revokedToast:'消息已撤回', revoking:'撤回中…', dismiss:'关闭通知',
+    cancelled:'未发送。请确认内容后再按一次「安全传送」。',
     checking:'正在确认传送资格…', accessFailed:'暂时无法确认传送资格，请稍后再试。',
     draftNotice:'切到后台后，草稿和密码最多保留 1 分钟。刷新或离开本页会清除草稿。',
     login:'登录后传送', denied:'仅限有效会员传送。', loading:'确认中…', failed:'发送前发生错误，请稍后再试。',
@@ -68,6 +72,8 @@ export const receipts = {
     unknown:'结果尚未确认，请查询状态，勿重送。', status:'查询状态', revoke:'撤回', retry:'重新确认', another:'传送另一则'
   },
   en: {
+    sentToast:'Message sent', revokedToast:'Message revoked', revoking:'Revoking…', dismiss:'Dismiss notification',
+    cancelled:'Not sent. Review your message and select Send securely again.',
     checking:'Checking permission to send…', accessFailed:'Unable to check permission to send. Try again later.',
     draftNotice:'Draft and password are kept for up to one minute in the background. Reloading or leaving clears them.',
     login:'Sign in to send', denied:'Only active members can send.', loading:'Checking…', failed:'Could not prepare the message. Try again later.',
@@ -77,6 +83,8 @@ export const receipts = {
     unknown:'Outcome unknown. Check status before sending anything else.', status:'Check status', revoke:'Revoke', retry:'Check again', another:'Send another'
   },
   ja: {
+    sentToast:'送信しました', revokedToast:'送信を取り消しました', revoking:'取り消し中…', dismiss:'通知を閉じる',
+    cancelled:'未送信です。内容を確認して、もう一度送信してください。',
     checking:'送信資格を確認中…', accessFailed:'送信資格を確認できません。後でもう一度お試しください。',
     draftNotice:'バックグラウンドでは下書きとパスワードを最長1分間保持します。再読み込みやページ移動で消去されます。',
     login:'ログインして送信', denied:'有効な会員のみ送信できます。', loading:'確認中…', failed:'送信の準備ができませんでした。後で再試行してください。',
@@ -86,6 +94,8 @@ export const receipts = {
     unknown:'結果が不明です。再送せずに状況を確認してください。', status:'状況を確認', revoke:'取り消す', retry:'再確認', another:'別のメッセージを送信'
   },
   ko: {
+    sentToast:'메시지를 전송했습니다', revokedToast:'메시지 전송을 취소했습니다', revoking:'취소 중…', dismiss:'알림 닫기',
+    cancelled:'전송되지 않았습니다. 내용을 확인한 후 다시 전송하세요.',
     checking:'전송 자격 확인 중…', accessFailed:'전송 자격을 확인할 수 없습니다. 나중에 다시 시도해 주세요.',
     draftNotice:'백그라운드에서는 초안과 비밀번호가 최대 1분간 유지됩니다. 새로고침하거나 페이지를 떠나면 삭제됩니다.',
     login:'로그인하여 전송', denied:'유효한 회원만 전송할 수 있습니다.', loading:'확인 중…', failed:'전송을 준비하지 못했습니다. 나중에 다시 시도하세요.',

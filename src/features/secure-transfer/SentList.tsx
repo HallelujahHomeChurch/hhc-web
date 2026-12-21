@@ -1,6 +1,7 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import type {passwordMemberTransfers} from '@hallelujahhomechurch/operations-client/secure-transfer';
 import type {Locale} from '@/i18n/locales';
+import {LoaderCircle} from 'lucide-react';
 import {receipts,formatDays} from './labels';
 import type {ReadSent,SentRow} from './sent';
 import {sentLabels} from './sentLabels';
@@ -13,10 +14,13 @@ type Props = {
   revision?:string;
   refreshing?:boolean;
   onRemoved:()=>void;
+  onRevoked:()=>void;
 };
 
-export function SentList({locale,read,revoke,revision,onRemoved,refreshing}:Props) {
+export function SentList({locale,read,revoke,revision,onRemoved,onRevoked,refreshing}:Props) {
   const copy = sentLabels[locale];
+  const [updating,setUpdating] = useState(false);
+  const [loadedRevision,setLoadedRevision] = useState<string>();
   const [rows,setRows] = useState<SentRow[]>();
   const [failed,setFailed] = useState(false);
   const [refresh,setRefresh] = useState(0);
@@ -52,6 +56,8 @@ export function SentList({locale,read,revoke,revision,onRemoved,refreshing}:Prop
         if (status === 401 || status === 403) setRows(undefined);
         setFailed(true);
       }
+      setUpdating(false);
+      setLoadedRevision(revision);
       timer = window.setTimeout(load, 60000);
     }
     function resume() {void load();}
@@ -85,7 +91,7 @@ export function SentList({locale,read,revoke,revision,onRemoved,refreshing}:Prop
       if (result !== 'revoked') throw Error();
       setRows(items => items?.filter(item => item.id !== row.id));
       if (revision === row.id) onRemoved();
-      setNotice('#'+row.id.slice(0,8).toUpperCase()+' · '+receipts[locale].revoked);
+      onRevoked();
     } catch {
       if (!request.signal.aborted) setNotice(copy.unknown);
     } finally {
@@ -98,16 +104,19 @@ export function SentList({locale,read,revoke,revision,onRemoved,refreshing}:Prop
     }
   }
 
+  const loading = updating || (!!revision && revision !== loadedRevision);
   const active = rows?.filter(row => row.expiresAt > now);
   return <section inert={refreshing} aria-label={copy.title} className="mt-8 grid gap-3">
     <div className="flex items-center justify-between gap-2">
       <h2 className="text-xl font-bold">{copy.title} {active && <span className="text-base text-muted">{active.length} / 10</span>}</h2>
-      <button className={button} disabled={busy} onClick={() => {setNotice('');setRefresh(n=>n+1);}}>{copy.refresh}</button>
+      <button className={button} aria-busy={loading} disabled={busy || loading} onClick={() => {setNotice('');setUpdating(true);setRefresh(n=>n+1);}}>
+        {loading && <LoaderCircle className="me-2 inline motion-safe:animate-spin" size={16} aria-hidden="true"/>}{copy.refresh}
+      </button>
     </div>
     {notice && <p role="status">{notice}</p>}
     {failed && <p role="alert">{copy.failed}</p>}
-    {!failed && !rows && <p>{receipts[locale].loading}</p>}
-    {!failed && active?.length === 0 && <p className="text-muted">{copy.empty}</p>}
+    {!failed && (!rows || (loading && !active?.length)) && <p role="status">{receipts[locale].loading}</p>}
+    {!loading && !failed && active?.length === 0 && <p className="text-muted">{copy.empty}</p>}
     {active?.map(row => {
       const short = '#'+row.id.slice(0,8).toUpperCase();
       return <article key={row.id} aria-label={short} className="rounded-2xl border border-line bg-paper p-5">
@@ -121,13 +130,16 @@ export function SentList({locale,read,revoke,revision,onRemoved,refreshing}:Prop
             <p>{copy.until} {format.format(row.expiresAt)}</p>
             <p className="tabular-nums">{copy.left} {formatRemaining(locale,Math.ceil((row.expiresAt-now)/1000))}</p>
           </div>
-          {confirm !== row.id && <button className={button} disabled={busy} onClick={()=>setConfirm(row.id)}>{receipts[locale].revoke}</button>}
+          {confirm !== row.id && <button className={button} disabled={busy || loading} onClick={()=>setConfirm(row.id)}>{receipts[locale].revoke}</button>}
         </div>
         {confirm === row.id && <div className="mt-3 grid gap-3 border-t border-line pt-3">
           <p>{copy.confirm}</p>
           <div className="flex flex-wrap justify-end gap-2">
             <button disabled={busy} className={button} onClick={()=>setConfirm(undefined)}>{copy.cancel}</button>
-            <button disabled={busy} className={button} onClick={()=>void withdraw(row,Date.now())}>{copy.yes}</button>
+            <button disabled={busy || loading} aria-busy={busy} className={button} onClick={()=>void withdraw(row,Date.now())}>
+              {busy && <LoaderCircle className="me-2 inline motion-safe:animate-spin" size={16} aria-hidden="true"/>}
+              <span aria-live="polite">{busy ? receipts[locale].revoking : copy.yes}</span>
+            </button>
           </div>
         </div>}
       </article>;
