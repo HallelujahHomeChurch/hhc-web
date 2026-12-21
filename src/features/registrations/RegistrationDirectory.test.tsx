@@ -2099,7 +2099,7 @@ it('dismisses an open country search while the registration draft is masked', as
   fireEvent.click(await screen.findByText('報名'));
   await userEvent.click(await screen.findByRole('button', {name: /國籍/}));
   fireEvent.change(await screen.findByRole('searchbox', {name: '國籍'}), {target: {value: 'TWN'}});
-  expect(await screen.findByRole('option', {name: '中華民國（臺灣）'})).toBeVisible();
+  expect(await screen.findByRole('option', {name: '中華民國'})).toBeVisible();
   fireEvent(window, new Event('pagehide'));
   expect(screen.queryByDisplayValue('TWN')).toBeNull();
 });
@@ -2122,8 +2122,8 @@ it.each(['correct', 'revert', 'independent', 'photo-remove'])(
     expect(vi.mocked(annualRequest).mock.calls[1][0]).toMatchObject({includePassport: true});
     expectDate('護照效期', '2035-03-11');
     for (const v of ['EXAMPLE','SAMPLE', 'DEMO321']) expect(screen.getByDisplayValue(v)).toBeVisible();
-    expect(screen.getByRole('button', {name: /國籍.*臺灣/})).toBeVisible();
-    expect(screen.getByRole('button', {name: /核發國.*臺灣/})).toBeVisible();
+    expect(screen.getByRole('button', {name: /國籍.*中華民國/})).toBeVisible();
+    expect(screen.getByRole('button', {name: /核發國.*中華民國/})).toBeVisible();
     const needs = screen.getByLabelText(/測試 會員 特殊需求/);
     expect(needs.tagName).toBe('TEXTAREA');
     expect(needs).toHaveAttribute('rows', '4');
@@ -3119,7 +3119,7 @@ it.each(['review', 'ready'])('opens the %s self passport directly and saves the 
   const edit = await screen.findByRole('button', {name: '更正 · 小文 · 護照'});
   expect(await screen.findByText(examplePassport.passportNumber)).toBeVisible();
   for (const value of ['EXAMPLE', 'SAMPLE', '2035-03-11']) expect(screen.getByText(value)).toBeVisible();
-  expect(screen.getAllByText('中華民國（臺灣）')).toHaveLength(2);
+  expect(screen.getAllByText('中華民國')).toHaveLength(2);
   expect(calls.mock.calls.filter(([b]) => b.viewPassport)).toHaveLength(1);
   expect(calls.mock.calls.some(([b]) => b.includePassport)).toBe(false);
   fireEvent.click(edit);
@@ -3130,8 +3130,8 @@ it.each(['review', 'ready'])('opens the %s self passport directly and saves the 
   expect(screen.getByLabelText('護照英文姓')).toHaveValue('EXAMPLE');
   expect(screen.getByLabelText('護照英文名')).toHaveValue('SAMPLE');
   expectDate('護照效期', examplePassport.passportExpiry);
-  expect(screen.getByRole('button', {name: /國籍.*臺灣/})).toBeVisible();
-  expect(screen.getByRole('button', {name: /核發國.*臺灣/})).toBeVisible();
+  expect(screen.getByRole('button', {name: /國籍.*中華民國/})).toBeVisible();
+  expect(screen.getByRole('button', {name: /核發國.*中華民國/})).toBeVisible();
   const number = screen.getByLabelText('護照號碼');
   fireEvent.change(number, {target: {value: 'CHANGED'}});
   expect(screen.queryByLabelText('護照資料正確，確認訂票資料')).toBeNull();

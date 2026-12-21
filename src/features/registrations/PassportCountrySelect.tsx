@@ -18,7 +18,7 @@ function countries(locale: Locale, taiwan: string) {
       const aliases = id === 'TW' ? '台灣 臺灣 台湾 中華民國 Taiwan' : '';
       return {
         id, label,
-        english: id === 'TW' ? 'Republic of China (Taiwan)' : english.of(id),
+        english: id === 'TW' ? 'Republic of China' : english.of(id),
         search: normalize([id, alpha3, label, english.of(id), aliases].join(' ')),
       };
     })
