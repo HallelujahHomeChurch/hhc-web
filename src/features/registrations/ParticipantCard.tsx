@@ -1,11 +1,11 @@
 import {CancellationContext, resultMessage, unresolved} from './cancellation';
 import {Button, Checkbox, Radio} from '@hallelujahhomechurch/ui';
-import {useState, useEffect, useRef, useContext} from 'react';
+import {useState, useEffect, useRef, useContext, useLayoutEffect, type ReactNode} from 'react';
 import type {AnnualPeopleProps} from './AnnualPeople';
 import {originalFields, basicChange, basicIssue} from './basicChange';
-import {BasicDetails} from './BasicDetails';
-import {ParticipantForm} from './ParticipantForm';
-import {emergencyValue} from './EmergencyFields';
+import {ReceiptBasic, Value} from './ReceiptFields';
+import {Choices, NeedsField} from './ParticipantForm';
+import {EmergencyFields, emergencyValue} from './EmergencyFields';
 import {CancellationDialog, dangerButton} from './CancellationDialog';
 import {savedType, guestLabel} from './GuestPolicy';
 import {useEditor, EditScope} from './RegistrationField';
@@ -26,6 +26,8 @@ import {
   type SaveSection,
   type Draft,
 } from './participantChanges';
+export type ReceiptSection = 'basic' | 'emergency' | 'passport' | 'activity' | 'flight' | 'stay';
+export type Task = 'ticket' | 'emergency' | 'contact';
 type PersonAction = 'cancel' | 'reapply';
 function ticketLabel(member: Person, t: Labels) {
   const key = currentFlight(member);
@@ -56,9 +58,13 @@ export function ParticipantCard({
   childNames,
   canCancelAll,
   reloadBasic,
+  registerTask,
+  restore,
   onTicket,
 }: AnnualPeopleProps & {
-  reloadBasic: (saved: boolean) => void;
+  reloadBasic: (saved: boolean, section?: ReceiptSection) => void;
+  registerTask: (open: (task: Task) => void) => () => void;
+  restore?: ReceiptSection;
   childNames: string[];
   person: Snapshot;
   member: Person;
@@ -70,7 +76,7 @@ export function ParticipantCard({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState<Draft>();
+  const [draft, setDraft] = useState<Draft & {section: ReceiptSection}>();
   const [scanBusy, setScanBusy] = useState(false);
   const ticketSave = useRef<TicketSave>(null);
   const [progress, setProgress] = useState<Partial<Record<SaveSection, boolean>>>({});
@@ -206,9 +212,14 @@ export function ParticipantCard({
           : row.receipt && !delegated
             ? t[row.receipt.state]
             : '';
-  const passportSection = useRef<HTMLDivElement>(null);
-  const editButton = useRef<HTMLDivElement>(null);
-  const [expanded, expand] = useState(!delegated && (person.kind === 'self' || members.length === 1));
+  const cardRef = useRef<HTMLFieldSetElement>(null);
+  const section = draft?.section;
+  const passportEdit = section === 'passport';
+  const stayEdit = section === 'stay';
+  const activityEdit = section === 'activity';
+  const [expanded, expand] = useState(
+    !!restore || (!delegated && (person.kind === 'self' || members.length === 1)),
+  );
   const sharedAllowed = !!(
     isFirst &&
     !delegated &&
@@ -232,7 +243,7 @@ export function ParticipantCard({
   const {stay, changeStay, needsSelection, familyUI, reset} = useStaySelection(
     api,
     eventId,
-    editing && shared && sharedAllowed,
+    stayEdit && shared && sharedAllowed,
     household,
     resume,
     stayStatus,
@@ -255,21 +266,25 @@ export function ParticipantCard({
   const basicClosed = useStayDeadline(person.basicUntil);
   const canBasic = active && !delegated && !!person.basic && validId(person.basicVersion) && !basicClosed;
   const basicSection = useRef<HTMLDivElement>(null);
-  const canEdit =
-    canBasic || canContact || canFlight || canFirst || personalAllowed || sharedAllowed || showPassport;
   const profile = draft?.basic ?? originalFields(person);
   const target = draft?.target ?? original;
-  const flightChanged = !!target && target !== original;
-  const firstChanged = editing && draft.firstTime !== member.firstTime;
-  const correction = draft?.basic && basicChange(draft.source, draft.basic, draft.needs);
+  const flightChanged = section === 'flight' && !!target && target !== original;
+  const firstChanged = activityEdit && draft?.firstTime !== member.firstTime;
+  const correction =
+    (section === 'basic' || activityEdit) &&
+    draft?.basic &&
+    basicChange(draft.source, draft.basic, draft.needs);
   const basicChanged = !!correction;
   const contactChanged =
-    editing &&
+    section === 'emergency' &&
+    !!draft &&
     (draft.contact?.name !== draft.source.emergencyContact?.name ||
       draft.contact?.phone !== draft.source.emergencyContact?.phone);
-  const ticketChanged = !!(draft?.ticket.passport || draft?.ticket.useSaved || draft?.ticket.confirmed);
+  const ticketChanged =
+    passportEdit && !!(draft?.ticket.passport || draft?.ticket.useSaved);
   const room = shared ? stay : draft?.room;
   const stayChanged = !!(
+    stayEdit &&
     draft?.touchedStay &&
     room &&
     (shared ? !sameStay(room, stayStatus) : room.choice !== member.stay?.choice || room.code !== undefined)
@@ -289,7 +304,7 @@ export function ParticipantCard({
       (basicChanged && !canBasic) ||
       (firstChanged && !canFirst) ||
       (flightChanged && !canFlight));
-  const conflictingRequests = flightChanged && stayChanged && !!member.bookingState;
+
   const invalid =
     stale ||
     !dirty ||
@@ -299,8 +314,7 @@ export function ParticipantCard({
       (!showPassport || flightChanged || (!!draft?.ticket.passport && !complete(draft.ticket.passport)))) ||
     (flightChanged && target === 'assisted' && (member.canDelegateFlight === false || !draft?.delegate)) ||
     (stayChanged &&
-      (conflictingRequests ||
-        (shared && (needsSelection || familyUI.locked)) ||
+      ((shared && (needsSelection || familyUI.locked)) ||
         (room?.choice === 'friends' && (!shared || room.code !== undefined) && !room.checked)));
   function close() {
     setConfirm(undefined);
@@ -325,26 +339,30 @@ export function ParticipantCard({
   function start(action: PersonAction) {
     if (editor.start() && confirm !== action) setConfirm({action, version});
   }
-  function open(section?: 'passport' | 'emergency' | 'basic') {
-    if (editing || !canEdit || !editor.start()) return;
+  function focusSection(key: ReceiptSection | 'contact', edit = false) {
+    requestAnimationFrame(() => {
+      const area = cardRef.current?.querySelector<HTMLElement>(`[data-section="${key}"]`);
+      if (!area || document.hidden) return;
+      const control =
+        edit && key !== 'passport' && key !== 'contact'
+          ? area.querySelector<HTMLElement>(
+              'input:enabled:not([type=hidden]),textarea:enabled,[role=spinbutton]',
+            )
+          : null;
+      (control ?? area).focus({preventScroll: true});
+      area.scrollIntoView?.({block: 'start'});
+    });
+  }
+  function open(key: ReceiptSection) {
+    if (busy || scanBusy || pending.current) return;
+    if (section === key) return focusSection(key, true);
+    if (stale || saveError === t.partialSave || !editor.start()) return;
     expand(true);
-    if (section)
-      requestAnimationFrame(() => {
-        if (section === 'basic') {
-          const area = basicSection.current;
-          area?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus({preventScroll:true});
-          area?.scrollIntoView?.({block: 'start'});
-          return;
-        }
-        const node =
-          section === 'passport'
-            ? passportSection.current
-            : editButton.current?.closest('fieldset')?.querySelector<HTMLElement>('[data-emergency]');
-        node?.scrollIntoView?.({block: 'start'});
-      });
+    focusSection(key, true);
     reset();
     setSaveError('');
     setDraft({
+      section: key,
       source: person,
       revision,
       basic: originalFields(person),
@@ -359,8 +377,20 @@ export function ParticipantCard({
       touchedStay: false,
     });
   }
+  useLayoutEffect(() =>
+    registerTask((task) => {
+      if (busy || scanBusy || pending.current) return;
+      if (task === 'contact') {
+        if (scope?.release() === false) return;
+        expand(true);
+        focusSection('contact');
+      } else if (task === 'ticket' ? showPassport : canContact) {
+        open(task === 'ticket' ? 'passport' : 'emergency');
+      }
+    }),
+  );
   function patch(value: Partial<Draft>) {
-    if (saveError === t.partialSave || busy) return;
+    if (stale || saveError === t.partialSave || busy) return;
     setSaveError('');
     setDraft((current) => current && {...current, ...value});
   }
@@ -379,9 +409,12 @@ export function ParticipantCard({
     }
     const contact = emergencyValue(draft.contact, draft.source.emergencyContact?.phone);
     if (contactChanged && !contact) {
-      const section = editButton.current?.closest('fieldset')?.querySelector<HTMLElement>('[data-emergency]');
-      const input = section?.querySelector<HTMLInputElement>('input[aria-invalid=true]') ??
-        Array.from(section?.querySelectorAll<HTMLInputElement>('input') ?? []).find((field) => !field.value.trim());
+      const section = cardRef.current?.querySelector<HTMLElement>('[data-emergency]');
+      const input =
+        section?.querySelector<HTMLInputElement>('input[aria-invalid=true]') ??
+        Array.from(section?.querySelectorAll<HTMLInputElement>('input') ?? []).find(
+          (field) => !field.value.trim(),
+        );
       input?.focus();
       (input ?? section)?.scrollIntoView?.({block: 'center'});
       setSaveError(t.emergency.hint);
@@ -389,7 +422,7 @@ export function ParticipantCard({
     }
     const ticket = ticketChanged ? ticketSave.current : undefined;
     if (ticketChanged && !ticket?.ready) {
-      setSaveError(ticket?.focusConfirmation?.() ? t.confirmPassportHint : t.party.reconnect);
+      setSaveError(t.party.reconnect);
       return;
     }
     setSubmittedSections(changedSections.filter(([, , changed]) => changed));
@@ -428,7 +461,7 @@ export function ParticipantCard({
       }
       if (!signal.aborted) {
         close();
-        reloadBasic(true);
+        reloadBasic(true, section);
         if (firstChanged || flightChanged || stayChanged || ticketChanged) refresh();
       }
     } catch {
@@ -439,13 +472,112 @@ export function ParticipantCard({
     }
   }
   const changedSections: [SaveSection, string, boolean][] = [
-    ['basic', basicChanged && draft?.needs !== draft?.source.basic?.needs ? t.basicTitle + ' / ' + t.party.needs : t.basicTitle, basicChanged],
+    ['basic', activityEdit ? t.party.needs : t.basicTitle, basicChanged],
     ['emergency', t.emergency.title, contactChanged],
     ['ticket', t.passportTitle, ticketChanged],
     ['first', t.party.first, firstChanged],
     ['flight', t.party.flight, flightChanged],
     ['stay', t.party.stay, stayChanged],
   ];
+  const controls = editing && (
+    <div className="sticky bottom-[var(--site-bottom-inset,0px)] z-10 space-y-2 border-t border-line bg-paper py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      {(stale || saveError) && (
+        <div role="alert">
+          <span>{stale ? t.party.reconnect : saveError}</span>
+          {saveError === t.partialSave && (
+            <ul className="max-h-[22dvh] overflow-auto py-1 text-sm">
+              {submittedSections.map(([key, label]) => (
+                <li className="flex flex-wrap justify-between gap-x-2" key={key}>
+                  {label}
+                  <strong>
+                    {progress[key] === true
+                      ? t.savedSections
+                      : progress[key] === false
+                        ? t.unknownSections
+                        : t.unsentSections}
+                  </strong>
+                </li>
+              ))}
+            </ul>
+          )}
+          {(stale || saveError === t.partialSave || saveError === t.party.reconnect) && (
+            <button
+              type="button"
+              className={button}
+              onClick={() => {
+                if (editor.back() && !stale && saveError !== t.partialSave) {
+                  reloadBasic(false);
+                  refresh();
+                }
+              }}
+            >
+              {t.retry}
+            </button>
+          )}
+        </div>
+      )}
+      <div className="grid grid-cols-2 gap-3">
+        <Button
+          variant="outline"
+          isDisabled={busy || scanBusy}
+          onPress={() => {
+            if (editor.back())
+              requestAnimationFrame(() =>
+                cardRef.current
+                  ?.querySelector<HTMLButtonElement>(`[data-section="${section}"] [data-section-action]`)
+                  ?.focus(),
+              );
+          }}
+        >
+          {t.cancelSection}
+        </Button>
+        <Button isDisabled={busy || invalid} onPress={() => void save()}>
+          {busy
+            ? t.loading
+            : section === 'flight' || stayEdit
+              ? t.sendRequest
+              : t.emergency.save}
+        </Button>
+      </div>
+    </div>
+  );
+  function area(key: ReceiptSection, title: string, action: string | undefined, content: ReactNode) {
+    const current = section === key;
+    return (
+      <section
+        key={key}
+        data-section={key}
+        tabIndex={-1}
+        aria-label={person.name + ' · ' + title}
+        className="min-w-0 scroll-mt-24 space-y-3 border-t border-line pt-3 wrap-anywhere"
+      >
+        {key !== 'passport' && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-lg font-bold">{title}</h4>
+            {current ? (
+              <strong className="text-primary">{t.editingCard}</strong>
+            ) : (
+              action && (
+                <button
+                  type="button"
+                  data-section-action
+                  className="min-h-11 min-w-12 font-semibold text-primary"
+                  aria-label={[action, person.name, title].join(' · ')}
+                  onClick={() => open(key)}
+                >
+                  {action}
+                </button>
+              )
+            )}
+          </div>
+        )}
+        <fieldset className="min-w-0 space-y-3" disabled={current && (stale || saveError === t.partialSave)}>
+          {content}
+        </fieldset>
+        {current && controls}
+      </section>
+    );
+  }
   const snapshot = savedType(member);
   const identity = delegated
     ? undefined
@@ -458,6 +590,7 @@ export function ParticipantCard({
           : t.party.familyMember;
   return (
     <fieldset
+      ref={cardRef}
       id={'person-' + entryId + '-' + subjectId}
       tabIndex={-1}
       disabled={busy}
@@ -483,248 +616,330 @@ export function ParticipantCard({
         <span className="font-semibold">{identity}</span>
         {outcome && outcome.phase !== 'unknown' && <p role="status" data-sentry-mask>{person.name} · {resultMessage(outcome, t)}</p>}
         {status && <span className="rounded-full bg-primary-soft px-2 py-1 text-sm">{status}</span>}
-        {canEdit && (
-          <div ref={editButton} className="ms-auto">
-            {editing ? (
-              <strong className="text-primary">{t.editingCard}</strong>
-            ) : (
-              <Button
-                variant="outline"
-                aria-label={t.editPerson + ' · ' + person.name}
-                onPress={() => open()}
-              >
-                {t.editPerson}
-              </Button>
-            )}
-          </div>
-        )}
       </div>
-      {!editing && canContact && !person.emergencyContact && (
-        <Button
-          variant="soft"
-          data-task-emergency=""
-          aria-label={[t.party.fill, person.name, t.emergency.title].join(' · ')}
-          onPress={() => open('emergency')}
-        >
-          {t.party.fill} · {t.emergency.title}
-        </Button>
-      )}
-      <fieldset disabled={saveError === t.partialSave} className={expanded ? 'border-t border-line pt-4' : ''}>
-        <ParticipantForm
-          collapsed={!expanded}
-          passportFirst={!delegated && person.kind === 'self'}
-          labels={t}
-          identity={
-            profile ? (
-              <div className="scroll-mt-24" ref={basicSection}>
-                <BasicDetails
-                  labels={t} person={person} editing={editing} disabled={busy}
-                  allowed={canBasic} closed={basicClosed} delegated={delegated}
-                  onEdit={() => open('basic')}
-                  basic={profile} needs={draft?.needs ?? person.basic?.needs ?? person.needs ?? ''}
-                  change={patch}
+      <div data-participant-form className="min-w-0 space-y-4">
+        {expanded &&
+          (profile || delegated) &&
+          area(
+            'basic',
+            t.basicTitle,
+            canBasic ? t.party.edit : undefined,
+            <div ref={basicSection} className="space-y-3">
+              {profile && (
+                <ReceiptBasic
+                  labels={t}
+                  person={person}
+                  value={profile}
+                  editing={section === 'basic' && canBasic}
+                  change={(basic) => patch({basic})}
                 />
-                {!editing && active && !delegated && !canBasic && !basicClosed && (
-                  <Button variant="outline" isDisabled={busy} onPress={() => reloadBasic(false)}>{t.retry}</Button>
-                )}
-              </div>
-            ) : delegated && active ? <p className="text-sm text-muted">{t.basicRestricted}</p> : null
-          }
-          emergency={
-            canContact || person.emergencyContact
-              ? {
-                  disabled: !editing || !canContact || busy,
-                  value: draft?.contact ?? person.emergencyContact,
-                  change: (contact) => patch({contact}),
-                }
-              : undefined
-          }
-          first={{
-            title: t.party.first,
-            items: [
-              {id: 'yes', label: t.party.yes},
-              {id: 'no', label: t.party.no},
-            ],
-            value: (draft?.firstTime ?? member.firstTime) ? 'yes' : 'no',
-            disabled: !editing || !canFirst,
-            change: (v) => patch({firstTime: v === 'yes'}),
-          }}
-          flight={{
-            title: t.party.flight,
-            disabled: !editing || !canFlight,
-            value: target ?? 'legacy',
-            items: [
-              ...(!original ? [{id: 'legacy', label: ticketLabel(member, t)}] : []),
-              ...(editing && canFlight ? options : original ? ([original] as Flight[]) : []).map((id) => ({
-                id,
-                label: t[id],
-                disabled: id === 'assisted' && original !== id && member.canDelegateFlight === false,
-              })),
-            ],
-            change: (id) => patch({target: id === 'legacy' ? undefined : (id as Flight), delegate: false}),
-          }}
-          travel={
-            <>
-              {active && !flightChanged && member.ticketChange !== 'pending' &&
-                (original === 'overseas' || original === 'specialCircumstances' || String(member.choice) === 'contact') &&
-                <p className="text-sm text-muted">{t.checkWithOffice}</p>}
-              {heldRoom && active && <p className="text-sm text-muted">{t.stayReviewHold}</p>}
-              {member.bookingState && <p>{t.party[member.bookingState]}</p>}
-              {member.ticketChange === 'pending' && (
-                <p role="status">
-                  {t.party.changePending}
-                  {requested && ' → ' + t[requested]}
+              )}
+              {!canBasic ? (
+                <p className="text-sm text-muted">
+                  {delegated ? t.basicRestricted : basicClosed ? t.expiredBasic : t.basicUnavailable}
+                </p>
+              ) : person.identityLocked ? (
+                <p>
+                  {person.identityLockReason === 'downloaded'
+                    ? t.basicDownloaded
+                    : person.identityLockReason === 'booked'
+                      ? t.basicBooked
+                      : t.ticketLocked}{' '}
+                  {t.mobileOnly}
+                </p>
+              ) : (
+                section === 'basic' && <p className="text-sm text-muted">{t.basicScope}</p>
+              )}
+              {!editing && active && !delegated && !canBasic && !basicClosed && (
+                <Button variant="outline" isDisabled={busy} onPress={() => reloadBasic(false)}>
+                  {t.retry}
+                </Button>
+              )}
+              {expanded && person.basicUpdated && (
+                <p className="text-sm text-muted">
+                  {t.updatedAt} ·{' '}
+                  {new Date(person.basicUpdated).toLocaleString(locale, {
+                    timeZone: 'Asia/Taipei',
+                    hour12: false,
+                  })}
                 </p>
               )}
-              {flightChanged && target === 'assisted' && (
-                <label className="flex min-h-11 items-center gap-2">
-                  <Checkbox checked={draft?.delegate} onChange={(e) => patch({delegate: e.target.checked})} />
-                  {t.party.delegatedFlight}
-                </label>
+              {expanded && canBasic && person.basicUntil && (
+                <p className="text-sm text-muted">
+                  {t.basicTitle} · {t.party.editUntil} ·{' '}
+                  {new Date(person.basicUntil).toLocaleString(locale, {
+                    timeZone: 'Asia/Taipei',
+                    hour12: false,
+                  })}{' '}
+                  (UTC+8)
+                </p>
               )}
-              {flightChanged && <p className="text-sm text-muted">{t.party.follow}</p>}
-            </>
-          }
-          stay={
-            member.stay && (
-              <section className="space-y-2">
-                {editing && sharedAllowed && personalAllowed && (
-                  <div className="flex flex-wrap gap-4">
-                    {[false, true].map((all) => (
-                      <label key={String(all)} className="flex min-h-11 items-center gap-2">
-                        <Radio
-                          name={'scope-' + subjectId}
-                          checked={shared === all}
-                          onChange={() => {
-                            reset();
-                            patch({shared: all, room: undefined, touchedStay: false});
-                          }}
-                        />
-                        {all ? t.party.sharedStay : t.party.individualStay}
-                      </label>
-                    ))}
-                  </div>
-                )}
-                {editing && (shared ? sharedAllowed : personalAllowed) ? (
-                  <>
-                    <StayFields
-                      eventId={eventId}
-                      api={api}
-                      labels={t}
-                      names={[]}
-                      personal={!shared}
-                      confirmed={confirmed}
-                      currentGroup={shared ? stayStatus?.groupId : member.stay.groupId}
-                      value={room ?? {choice: member.stay.choice, keepGroup: member.stay.choice === 'friends' && !!member.stay.groupId}}
-                      change={(next) => {
-                        if (shared) changeStay(next);
-                        patch({room: next, touchedStay: true, shared});
-                      }}
-                      familyUI={
-                        shared
-                          ? {
-                              ...familyUI,
-                              toggle: (id, v) => {
-                                familyUI.toggle(id, v);
-                                patch({touchedStay: true, shared: true});
-                              },
-                            }
-                          : undefined
-                      }
-                    />
-                    {shared && household.length > 0 && stay.choice !== 'family' && (
-                      <p>
-                        {t.party.sharedChange} {household.map((p) => p.name).join('、')}
-                      </p>
-                    )}
-                    {!shared && isFirst && childNames.length > 0 && (
-                      <p>
-                        {t.party.childStay} {childNames.join('、')}
-                      </p>
-                    )}
-                    {stayChanged && stayStatus?.groupId && <p>{t.party.moveWarning}</p>}
-                  </>
-                ) : (
-                  <div>
-                    <strong>{t.party.stay}</strong>
-                    <label className="mt-2 flex min-h-11 items-center gap-2 rounded-xl border border-primary bg-primary-soft px-3">
-                      <Radio checked disabled readOnly />
-                      {t.party[member.stay.choice]}
-                      {member.stay.groupId && ' · ' + member.stay.groupId.slice(0, 8)}
-                    </label>
-                  </div>
-                )}
-                {pendingStay && (
-                  <p role="status">
-                    {t.party.stayPending} · {t.party[pendingStay.choice]}{pendingStay.groupId && ' · ' + pendingStay.groupId.slice(0, 8)}
-                  </p>
-                )}
-                {familyLocked && (delegated || ('splitAuthority' in row && row.splitAuthority === true)) && (
-                  <p>
-                    {familyNotice(
-                      t.party,
-                      !delegated && person.kind === 'self' ? member.familyHostName : undefined,
-                      row.stayLocked,
-                    )}
-                  </p>
-                )}
-                {member.requiresCare && <p>{t.party.childStay}</p>}
-              </section>
-            )
-          }
-          needs={
-            !profile && person.needs
-              ? {
-                  name: person.name,
-                  disabled: true,
-                  value: draft?.needs ?? person.basic?.needs ?? person.needs ?? '',
-                  change: (needs) => patch({needs}),
-                }
-              : undefined
-          }
-          passport={
-            showPassport && (
-              <div data-task-ticket="" ref={passportSection} hidden={flightChanged} className="scroll-mt-24">
-                <PassportFollowUp
-                  card={{
-                    editing: editing && !flightChanged,
-                    open: () => open('passport'),
-                    draft: draft?.ticket ?? {},
-                    change: (ticket) => patch({ticket}),
-                    saveRef: ticketSave,
-                    busy,
-                    onBusy: setScanBusy,
+            </div>,
+          )}
+        {showPassport &&
+          area(
+            'passport',
+            t.passportTitle,
+            undefined,
+            <PassportFollowUp
+              card={{
+                editing: passportEdit,
+                open: () => open('passport'),
+                draft: draft?.ticket ?? {},
+                change: (ticket) => patch({ticket}),
+                saveRef: ticketSave,
+                busy,
+                onBusy: setScanBusy,
+              }}
+              personId={subjectId}
+              name={person.name}
+              summary={!expanded}
+              awaitingPassport={member.awaitingPassport}
+              locale={locale}
+              resume={resume}
+              onTicket={onTicket}
+              rebook={member.rebook}
+              dependent={person.kind === 'self' ? undefined : subjectId}
+              eventId={eventId}
+              entryId={entryId}
+              auth={auth}
+              labels={t}
+            />,
+          )}
+        {expanded &&
+          (canContact || person.emergencyContact) &&
+          area(
+            'emergency',
+            t.emergency.title,
+            canContact ? (person.emergencyContact ? t.party.edit : t.party.fill) : undefined,
+            section === 'emergency' && canContact ? (
+              <EmergencyFields
+                inline
+                labels={t}
+                value={draft?.contact ?? person.emergencyContact}
+                change={(contact) => patch({contact})}
+              />
+            ) : person.emergencyContact ? (
+              <>
+                <Value label={t.emergency.name} value={person.emergencyContact.name} />
+                <Value label={t.emergency.phone} value={person.emergencyContact.phone} />
+              </>
+            ) : (
+              <p>{t.emergency.waiting}</p>
+            ),
+          )}
+        {expanded &&
+          area(
+            'activity',
+            t.activityDetails,
+            canFirst || canBasic ? t.party.edit : undefined,
+            <>
+              {activityEdit && canFirst ? (
+                <Choices
+                  compact
+                  question={{
+                    title: t.party.first,
+                    items: [
+                      {id: 'yes', label: t.party.yes},
+                      {id: 'no', label: t.party.no},
+                    ],
+                    value: draft?.firstTime === undefined ? undefined : draft.firstTime ? 'yes' : 'no',
+                    change: (v) => patch({firstTime: v === 'yes'}),
                   }}
-                  personId={subjectId}
-                  name={person.name}
-                  summary={!expanded}
-                  awaitingPassport={member.awaitingPassport}
-                  locale={locale}
-                  resume={resume}
-                  onTicket={onTicket}
-                  rebook={member.rebook}
-                  dependent={person.kind === 'self' ? undefined : subjectId}
-                  eventId={eventId}
-                  entryId={entryId}
-                  auth={auth}
-                  labels={t}
                 />
-              </div>
-            )
-          }
-        />
-      </fieldset>
+              ) : (
+                <Value
+                  label={t.party.first}
+                  value={
+                    member.firstTime === undefined ? undefined : member.firstTime ? t.party.yes : t.party.no
+                  }
+                />
+              )}
+              {!canFirst && canBasic && <p className="text-sm text-muted">{t.needsOnly}</p>}
+              {activityEdit && canBasic ? (
+                <NeedsField
+                  labels={t}
+                  needs={{
+                    name: person.name,
+                    disabled: busy,
+                    value: draft?.needs ?? '',
+                    change: (needs) => patch({needs}),
+                  }}
+                />
+              ) : (
+                (profile || person.needs) && (
+                  <Value label={t.party.needs} value={person.basic?.needs ?? person.needs} />
+                )
+              )}
+            </>,
+          )}
+        {expanded &&
+          area(
+            'flight',
+            t.party.flight,
+            canFlight ? t.requestChange : undefined,
+            <>
+              {section === 'flight' && canFlight ? (
+                <Choices
+                  question={{
+                    title: t.party.flight,
+
+                    value: target ?? 'legacy',
+                    items: [
+                      ...(!original ? [{id: 'legacy', label: ticketLabel(member, t)}] : []),
+                      ...options.map((id) => ({
+                        id,
+                        label: t[id],
+                        disabled: id === 'assisted' && original !== id && member.canDelegateFlight === false,
+                      })),
+                    ],
+                    change: (id) =>
+                      patch({target: id === 'legacy' ? undefined : (id as Flight), delegate: false}),
+                  }}
+                />
+              ) : (
+                <p>{ticketLabel(member, t)}</p>
+              )}
+              <>
+                {active &&
+                  !flightChanged &&
+                  member.ticketChange !== 'pending' &&
+                  (original === 'overseas' ||
+                    original === 'specialCircumstances' ||
+                    String(member.choice) === 'contact') && (
+                    <p className="text-sm text-muted">{t.checkWithOffice}</p>
+                  )}
+                {heldRoom && active && <p className="text-sm text-muted">{t.stayReviewHold}</p>}
+                {member.bookingState && <p>{t.party[member.bookingState]}</p>}
+                {member.ticketChange === 'pending' && (
+                  <p role="status">
+                    {t.party.changePending}
+                    {requested && ' → ' + t[requested]}
+                  </p>
+                )}
+                {flightChanged && target === 'assisted' && (
+                  <label className="flex min-h-11 items-center gap-2">
+                    <Checkbox
+                      checked={draft?.delegate}
+                      onChange={(e) => patch({delegate: e.target.checked})}
+                    />
+                    {t.party.delegatedFlight}
+                  </label>
+                )}
+                {flightChanged && <p className="text-sm text-muted">{t.party.follow}</p>}
+              </>
+            </>,
+          )}
+        {expanded &&
+          member.stay &&
+          area(
+            'stay',
+            t.party.stay,
+            sharedAllowed || personalAllowed ? t.requestChange : undefined,
+            <section className="space-y-2">
+              {stayEdit && sharedAllowed && personalAllowed && (
+                <div className="flex flex-wrap gap-4">
+                  {[false, true].map((all) => (
+                    <label key={String(all)} className="flex min-h-11 items-center gap-2">
+                      <Radio
+                        name={'scope-' + subjectId}
+                        checked={shared === all}
+                        onChange={() => {
+                          reset();
+                          patch({shared: all, room: undefined, touchedStay: false});
+                        }}
+                      />
+                      {all ? t.party.sharedStay : t.party.individualStay}
+                    </label>
+                  ))}
+                </div>
+              )}
+              {stayEdit && (shared ? sharedAllowed : personalAllowed) ? (
+                <>
+                  <StayFields
+                    eventId={eventId}
+                    api={api}
+                    labels={t}
+                    names={[]}
+                    personal={!shared}
+                    confirmed={confirmed}
+                    currentGroup={shared ? stayStatus?.groupId : member.stay.groupId}
+                    value={
+                      room ?? {
+                        choice: member.stay.choice,
+                        keepGroup: member.stay.choice === 'friends' && !!member.stay.groupId,
+                      }
+                    }
+                    change={(next) => {
+                      if (shared) changeStay(next);
+                      patch({room: next, touchedStay: true, shared});
+                    }}
+                    familyUI={
+                      shared
+                        ? {
+                            ...familyUI,
+                            toggle: (id, v) => {
+                              familyUI.toggle(id, v);
+                              patch({touchedStay: true, shared: true});
+                            },
+                          }
+                        : undefined
+                    }
+                  />
+                  {shared && household.length > 0 && stay.choice !== 'family' && (
+                    <p>
+                      {t.party.sharedChange} {household.map((p) => p.name).join('、')}
+                    </p>
+                  )}
+                  {!shared && isFirst && childNames.length > 0 && (
+                    <p>
+                      {t.party.childStay} {childNames.join('、')}
+                    </p>
+                  )}
+                  {stayChanged && stayStatus?.groupId && <p>{t.party.moveWarning}</p>}
+                </>
+              ) : (
+                <div>
+                  {t.party[member.stay.choice]}
+                  {member.stay.groupId && ' · ' + member.stay.groupId.slice(0, 8)}
+                </div>
+              )}
+              {pendingStay && (
+                <p role="status">
+                  {t.party.stayPending} · {t.party[pendingStay.choice]}
+                  {pendingStay.groupId && ' · ' + pendingStay.groupId.slice(0, 8)}
+                </p>
+              )}
+              {familyLocked && (delegated || ('splitAuthority' in row && row.splitAuthority === true)) && (
+                <p>
+                  {familyNotice(
+                    t.party,
+                    !delegated && person.kind === 'self' ? member.familyHostName : undefined,
+                    row.stayLocked,
+                  )}
+                </p>
+              )}
+              {member.requiresCare && <p>{t.party.childStay}</p>}
+            </section>,
+          )}
+      </div>
       {!expanded && pendingStay && (
         <p role="status">
-          {t.party.stayPending} · {t.party[pendingStay.choice]}{pendingStay.groupId && ' · ' + pendingStay.groupId.slice(0, 8)}
+          {t.party.stayPending} · {t.party[pendingStay.choice]}
+          {pendingStay.groupId && ' · ' + pendingStay.groupId.slice(0, 8)}
         </p>
       )}
       <div hidden={!expanded} className="space-y-2">
         {member.contactPending && validId(agentVersion) && (
-          <p>
+          <p data-section="contact" tabIndex={-1} className="scroll-mt-24">
             {t.party.pendingContact}{' '}
             {!editing && (
-              <button type="button" data-task-contact="" className={button} onClick={() => void run('contact')}>
+              <button
+                type="button"
+                data-task-contact=""
+                className={button}
+                onClick={() => void run('contact')}
+              >
                 {t.party.confirmContact}
               </button>
             )}
@@ -753,85 +968,6 @@ export function ParticipantCard({
             </>
           ))}
       </div>
-      {expanded && person.basicUpdated && (
-        <p className="text-sm text-muted">
-          {t.updatedAt} ·{' '}
-          {new Date(person.basicUpdated).toLocaleString(locale, {timeZone: 'Asia/Taipei', hour12: false})}
-        </p>
-      )}
-      {expanded && canBasic && person.basicUntil && (
-        <p className="text-sm text-muted">
-          {t.basicTitle} · {t.party.editUntil} ·{' '}
-          {new Date(person.basicUntil).toLocaleString(locale, {timeZone: 'Asia/Taipei', hour12: false})}{' '}
-          (UTC+8)
-        </p>
-      )}
-      {editing && (
-        <div className="sticky bottom-[var(--site-bottom-inset,0px)] z-10 space-y-2 border-t border-line bg-paper py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          {conflictingRequests && <p role="alert">{t.separateRequests}</p>}
-          {flightChanged && ticketChanged && (
-            <div role="alert">
-              <p>{t.flightPassportConflict}</p>
-              <Button
-                variant="ghost"
-                isDisabled={scanBusy || busy}
-                onPress={() => {
-                  if (window.confirm(t.party.discard)) patch({ticket: {}});
-                }}
-              >
-                {t.cancelEdit} · {t.passportTitle}
-              </Button>
-            </div>
-          )}
-          {(stale || saveError) && (
-            <div role="alert">
-              <span>{stale ? t.party.reconnect : saveError}</span>
-              {saveError === t.partialSave && (
-                <ul className="max-h-[22dvh] overflow-auto py-1 text-sm">
-                  {submittedSections.map(([key, label]) => (
-                    <li className="flex flex-wrap justify-between gap-x-2" key={key}>
-                      {label}
-                      <strong>
-                        {progress[key] === true ? t.savedSections :
-                          progress[key] === false ? t.unknownSections : t.unsentSections}
-                      </strong>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {(stale || saveError === t.partialSave || saveError === t.party.reconnect) && (
-              <button
-                type="button"
-                className={button}
-                onClick={() => {
-                  if (editor.back() && !stale && saveError !== t.partialSave) {
-                    reloadBasic(false);
-                    refresh();
-                  }
-                }}
-              >
-                {t.retry}
-              </button>
-              )}
-            </div>
-          )}
-          <div className="grid grid-cols-2 gap-3">
-            <Button
-              variant="outline"
-              isDisabled={busy || scanBusy}
-              onPress={() => {
-                if (editor.back())
-                  requestAnimationFrame(() => editButton.current?.querySelector('button')?.focus());
-              }}
-            >
-              {t.cancelEdit}
-            </Button>
-            <Button isDisabled={busy || invalid} onPress={() => void save()}>
-              {busy ? t.loading : t.saveChanges}
-            </Button>
-          </div>
-        </div>
-      )}
       <div hidden={!expanded || editing}>
         {active && confirmed && heldRoom && <p>{t.cancelStayBlocked}</p>}
         {revision && !hasPending && (

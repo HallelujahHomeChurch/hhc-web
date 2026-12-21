@@ -11,7 +11,7 @@ import {self, type Auth} from './annual';
 import {annualRequest} from './annualTransport';
 import type {Household} from './Stay';
 import type {Labels} from './PassportFields';
-import {ParticipantCard} from './ParticipantCard';
+import {ParticipantCard, type ReceiptSection, type Task} from './ParticipantCard';
 import {officeBooking, type Person, type Snapshot} from './participantChanges';
 
 export type ParticipantNames = {scope: string; bySubject: Map<string, string>};
@@ -37,6 +37,20 @@ export type AnnualPeopleProps = {
   namesAttempt?: number;
   onNames?: (names: ParticipantNames | undefined) => void;
 };
+
+// Only mounted cards can receive a task. Never infer the target from DOM order.
+function createTaskRegistry() {
+  const handlers = new Map<string, (task: Task) => void>();
+  return {
+    register(subject: string, handler: (task: Task) => void) {
+      handlers.set(subject, handler);
+      return () => { handlers.delete(subject); };
+    },
+    open(subject: string, task: Task) {
+      handlers.get(subject)?.(task);
+    },
+  };
+}
 
 export function AnnualPeople(props: AnnualPeopleProps) {
   const {
@@ -72,17 +86,19 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       p.state === 'active' &&
       officeBooking(p) &&
       p.ticketChange !== 'pending' &&
-      ['missing', 'returned', 'confirm', 'closed', 'failed'].includes(ticketStates[p.subjectId]),
+      ['missing', 'returned', 'closed', 'failed'].includes(ticketStates[p.subjectId]),
   );
   const pendingTasks = members.filter(
     (p) =>
       p.state === 'active' &&
       (pendingContacts.has(p.subjectId) ||
         p.contactPending ||
-        (tasks.includes(p) && ['missing', 'returned', 'confirm'].includes(ticketStates[p.subjectId]))),
+        (tasks.includes(p) && ['missing', 'returned'].includes(ticketStates[p.subjectId]))),
   );
   const waiting = pendingTasks.length;
   const [savedPerson, showSaved] = useState<string>();
+  const [tasksByPerson] = useState(createTaskRegistry);
+  const [savedSection, setSavedSection] = useState<ReceiptSection>();
   const savedNotice = useRef<HTMLParagraphElement>(null);
   const announceUpdate = useRef(false);
   const [attempt, retry] = useState(0);
@@ -136,9 +152,12 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   useLayoutEffect(() => {
     if (hideCards || !savedPerson || !announceUpdate.current || !savedNotice.current || document.hidden) return;
     announceUpdate.current = false;
-    savedNotice.current.focus({preventScroll: true});
-    savedNotice.current.scrollIntoView?.({block: 'start'});
-  }, [hideCards, savedPerson]);
+    const area = document.getElementById('person-' + entryId + '-' + savedPerson)
+      ?.querySelector<HTMLElement>(`[data-section="${savedSection}"]`);
+    const target = area ?? savedNotice.current;
+    target.focus({preventScroll: true});
+    target.scrollIntoView?.({block: 'start'});
+  }, [hideCards, savedPerson, savedSection, entryId]);
   // Report a usable list only once the passport rows have their final layout.
   // A failed status has its own retry row and must not block the other actions.
   useLayoutEffect(() => {
@@ -200,7 +219,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
               {waiting} {t.party.count}
               {pendingContacts.size
                 ? t.emergency.waiting
-                : pendingTasks.some((p) => p.contactPending || ticketStates[p.subjectId] === 'confirm')
+                : pendingTasks.some((p) => p.contactPending)
                   ? t.actionNeeded
                   : t.party.wait}
             </span>
@@ -225,34 +244,20 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       {waiting > 0 && (
         <nav aria-label={t.pendingJump} className="divide-y divide-line rounded-xl border border-line bg-primary-soft px-3">
           {pendingTasks.flatMap((p) => {
-            const actions: [string, string][] = [];
-            if (pendingContacts.has(p.subjectId)) actions.push(['emergency', t.emergency.title]);
+            const actions: [Task, string][] = [];
+            if (pendingContacts.has(p.subjectId)) actions.push(['emergency', t.party.fill + ' · ' + t.emergency.title]);
             if (p.contactPending) actions.push(['contact', t.party.pendingContact]);
             if (tasks.includes(p)) {
               const state = ticketStates[p.subjectId];
-              if (['missing', 'returned', 'confirm'].includes(state))
-                actions.push(['ticket', state === 'confirm' ? t.reviewPassport :
-                  state === 'returned' ? t.party.returned : t.passportTitle + ' · ' + t.party.missingDocument]);
+              if (['missing', 'returned'].includes(state))
+                actions.push(['ticket', state === 'returned' ? t.party.returned : t.passportTitle + ' · ' + t.party.missingDocument]);
             }
             return actions.map(([target, label]) => (
               <button
                 key={p.subjectId + target}
                 type="button"
                 className="flex min-h-12 w-full items-center justify-between gap-2 py-2 text-start font-semibold text-primary"
-                onClick={() => {
-                  if (scope?.release() === false) return;
-                  const card = document.getElementById('person-' + entryId + '-' + p.subjectId);
-                  if (!card) return;
-                  card.querySelector<HTMLButtonElement>('[data-person-toggle][aria-expanded=false]')?.click();
-                  requestAnimationFrame(() => {
-                    const task = card.querySelector<HTMLElement>('[data-task-' + target + ']');
-                    const control = target === 'ticket' ? task?.querySelector('button') : task;
-                    const focus = control ?? card;
-                    focus.focus();
-                    focus.scrollIntoView?.({block: 'center'});
-                    if (target === 'emergency') control?.click();
-                  });
-                }}
+                onClick={() => tasksByPerson.open(p.subjectId, target)}
               >
                 <span>{people.find((x) => x.subjectId === p.subjectId)?.name} · {label}</span>
                 <span aria-hidden="true">→</span>
@@ -286,7 +291,10 @@ export function AnnualPeople(props: AnnualPeopleProps) {
               member.stay?.choice,
             ].join('/')}
             {...props}
-            reloadBasic={(saved) => {
+            registerTask={(handler) => tasksByPerson.register(member.subjectId, handler)}
+            restore={savedPerson === member.subjectId ? savedSection : undefined}
+            reloadBasic={(saved, section) => {
+              setSavedSection(section);
               setReloading(true);
               announceUpdate.current = !!saved;
               showSaved(saved ? member.subjectId : undefined);

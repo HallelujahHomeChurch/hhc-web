@@ -1,4 +1,4 @@
-import {expect, it} from 'vitest';
+import {describe, expect, it} from 'vitest';
 import {fireEvent, render, screen} from '@testing-library/react';
 import {useState} from 'react';
 import {getMessages} from '@/i18n/messages';
@@ -73,4 +73,25 @@ it('accepts a single name only when explicitly provided and does not send placeh
   expect(approval(p).guest).toEqual(p.guest);
   expect(guestReady({...p,guest:{...p.guest,singleName:'  '}})).toBe(false);
   expect(guestReady({...p,guest:{...p.guest,familyName:'Conflicting'}})).toBe(false);
+});
+
+describe('existing annual registration snapshot', () => {
+  const source = {
+    subjectId: 'existing', kind: 'self' as const, name: '林安',
+    registrationEmail: 'example@example.invalid',
+    basic: {familyName: '林', givenName: '安', mobile: '+886900000000', needs: '素食',
+      gender: 'female', birthDate: '1988-01-01'},
+  };
+  const before = originalFields(source)!;
+  it('projects only the explicitly edited contact field and preserves empty vs unchanged', () => {
+    expect(basicChange(source, before, source.basic.needs)).toBeUndefined();
+    expect(basicChange(source, before, '')).toEqual({contactOnly: true, basic: {needs: ''}});
+    expect(basicChange(source, {...before, mobile: '+819012345678'}, source.basic.needs))
+      .toEqual({contactOnly: true, basic: {mobile: '+819012345678'}});
+  });
+  it('retains the original needs when the identity contract requires a complete record', () => {
+    expect(basicChange(source, {...before, givenName: '安安'}, source.basic.needs))
+      .toEqual({basic: {...source.basic, givenName: '安安'}});
+    expect(source.basic.givenName).toBe('安');
+  });
 });
