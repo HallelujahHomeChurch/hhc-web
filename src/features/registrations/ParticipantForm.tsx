@@ -83,13 +83,17 @@ export function ParticipantForm({
         <section className="space-y-4 border-t border-line pt-4">
           <h4 className="text-lg font-bold">{t.activityDetails}</h4>
           <Choices question={first} compact />
-          <Choices question={flight} />
-          {travel}
-          {stay}
           {needs && <NeedsField labels={t} needs={needs} />}
         </section>
       )}
+      {!collapsed && !identityOnly && (
+        <section className="space-y-3 border-t border-line pt-4">
+          <Choices question={flight} />
+          {travel}
+        </section>
+      )}
       {!passportFirst && !identityOnly && passport}
+      {!collapsed && !identityOnly && stay}
     </div>
   );
 }
