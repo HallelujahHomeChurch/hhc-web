@@ -1,3 +1,4 @@
+import {CancellationContext, resultMessage, unresolved} from './cancellation';
 import {Button, Checkbox, Radio} from '@hallelujahhomechurch/ui';
 import {useState, useEffect, useRef, useContext, useLayoutEffect, type ReactNode} from 'react';
 import type {AnnualPeopleProps} from './AnnualPeople';
@@ -82,8 +83,13 @@ export function ParticipantCard({
   const [submittedSections, setSubmittedSections] = useState<[SaveSection, string, boolean][]>([]);
   const [saveError, setSaveError] = useState('');
   const editing = !!draft;
-  const [confirm, setConfirm] = useState<PersonAction>();
+  const [confirmation, setConfirm] = useState<{action: PersonAction; version: string}>();
 
+  const {begin, checks} = useContext(CancellationContext);
+  const check = checks.get(entryId);
+  const outcome = check?.entryId === entryId && check.subjectId === subjectId ? check : undefined;
+  const cancelLabel = 'directCancellation' in member && member.directCancellation === true && !stayStatus?.locked
+    ? t.party.cancelOne : t.requestOne;
   const original = currentFlight(member);
   const requested = options.find((key) => flightOptions[key] === member.pendingFlightOptionId);
   const solo =
@@ -92,6 +98,8 @@ export function ParticipantCard({
   useEffect(() => () => pending.current?.abort(), []);
   async function run(action: 'save' | 'contact' | PersonAction) {
     if (pending.current || document.hidden) return;
+    const finish = action === 'cancel' ? begin({eventId, entryId, subjectId}) : undefined;
+    if (action === 'cancel' && !finish) return;
     const controller = new AbortController();
     const {signal} = controller;
     pending.current = controller;
@@ -132,10 +140,11 @@ export function ParticipantCard({
         );
       }
       succeeded = true;
-      if (!signal.aborted) refresh();
+      if (!signal.aborted && !finish) refresh();
     } catch {
-      if (!signal.aborted) setError(true);
+      if (!signal.aborted && !finish) setError(true);
     } finally {
+      finish?.();
       pending.current = null;
       if (!signal.aborted) {
         setBusy(false);
@@ -162,13 +171,16 @@ export function ParticipantCard({
     )?.pendingStay;
   const hasPending = !!pendingStay || (isFirst && members.some((m) => m.pendingStay));
   const confirmed = (delegated ? member.entryState : row.receipt?.state) === 'confirmed';
-  const canCancel = active && confirmed && !hasPending;
+  const heldRoom = !!stayStatus?.pending || members.some(m => m.pendingStay);
+  const canCancel = active && confirmed && !heldRoom;
+  const version = JSON.stringify([revision, agentVersion, state, confirmed, heldRoom, caregiverBlocked, cancelLabel, person.name]);
+  const confirm = confirmation?.version === version ? confirmation.action : undefined;
   const familyLocked = member.familyLocked === true;
   const cutoff = stayDeadlineOf(stayStatus) ?? stayDeadlineOf(member) ?? stayDeadlineOf(row);
   const stayClosed = useStayDeadline(cutoff);
   const canEditStay =
     !stayClosed &&
-    canCancel &&
+    active && confirmed && !hasPending &&
     !!revision &&
     !!row.stayEnabled &&
     !row.stayLocked &&
@@ -236,12 +248,10 @@ export function ParticipantCard({
     resume,
     stayStatus,
   );
-  const heldRoom = !!stayStatus?.pending || members.some((m) => m.pendingStay);
   const canFirst =
     validId(revision) && !heldRoom && row.phase === 'open' && (active || state === 'append_pending');
   const canFlight =
     validId(revision) &&
-    !heldRoom &&
     canCancel &&
     member.canChangeFlight &&
     member.ticketChange !== 'pending';
@@ -327,7 +337,7 @@ export function ParticipantCard({
   );
   const scope = useContext(EditScope);
   function start(action: PersonAction) {
-    if (editor.start() && confirm !== action) setConfirm(action);
+    if (editor.start() && confirm !== action) setConfirm({action, version});
   }
   function focusSection(key: ReceiptSection | 'contact', edit = false) {
     requestAnimationFrame(() => {
@@ -604,6 +614,7 @@ export function ParticipantCard({
           <h3 className="text-lg font-bold">{person.name}</h3>
         )}
         <span className="font-semibold">{identity}</span>
+        {outcome && outcome.phase !== 'unknown' && <p role="status" data-sentry-mask>{person.name} · {resultMessage(outcome, t)}</p>}
         {status && <span className="rounded-full bg-primary-soft px-2 py-1 text-sm">{status}</span>}
       </div>
       <div data-participant-form className="min-w-0 space-y-4">
@@ -958,6 +969,7 @@ export function ParticipantCard({
           ))}
       </div>
       <div hidden={!expanded || editing}>
+        {active && confirmed && heldRoom && <p>{t.cancelStayBlocked}</p>}
         {revision && !hasPending && (
           <div className="flex flex-wrap gap-x-4">
             {canCancel && caregiverBlocked && (
@@ -970,10 +982,11 @@ export function ParticipantCard({
                 variant="outline"
                 className={dangerButton + ' ml-auto w-full sm:w-auto'}
                 aria-haspopup="dialog"
-                aria-label={t.party.cancelOne + ' · ' + person.name}
+                isDisabled={unresolved(check)}
+                aria-label={cancelLabel + ' · ' + person.name}
                 onPress={() => start('cancel')}
               >
-                {t.party.cancelOne}
+                {cancelLabel}
               </Button>
             )}
             {state === 'canceled' &&
@@ -990,7 +1003,8 @@ export function ParticipantCard({
         {confirm === 'cancel' && canCancel && !caregiverBlocked && (
           <CancellationDialog
             labels={t}
-            title={person.name + ' · ' + t.party.cancelOne}
+            heading={cancelLabel}
+            title={person.name + ' · ' + cancelLabel}
             busy={busy}
             dismiss={editor.back}
             confirm={() => void run('cancel')}

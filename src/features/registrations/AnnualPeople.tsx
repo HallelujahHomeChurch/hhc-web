@@ -34,6 +34,7 @@ export type AnnualPeopleProps = {
   household?: Household;
   stayStatus?: RegistrationStayResult;
   onAppend?: () => void;
+  namesAttempt?: number;
   onNames?: (names: ParticipantNames | undefined) => void;
 };
 
@@ -142,7 +143,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       }
     });
     return () => controller.abort();
-  }, [auth, keys, activeKeys, eventId, entryId, attempt, resume, permissions, namesOnly]);
+  }, [auth, keys, activeKeys, eventId, entryId, attempt, props.namesAttempt, resume, permissions, namesOnly]);
   const masked = reloading || !people || lastScope !== permissions;
   const loading = masked || members.some((p) => ticketStates[p.subjectId] === 'loading');
   // Keep a single applicant's controls still while their own status arrives.

@@ -1,5 +1,6 @@
 'use client';
 
+import {CancellationContext, noActivePeople, resultMessage, useCancellationChecks} from './cancellation';
 import dynamic from 'next/dynamic';
 import {useCallback, useEffect, useState, useRef, useMemo} from 'react';
 import {
@@ -139,6 +140,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   const [events, setEvents] = useState<Event[]>();
   const [revision, reload] = useState(0);
   const refreshDirectory = useCallback(() => reload((n) => n + 1), []);
+  const {checks, begin, startRead} = useCancellationChecks(refreshDirectory);
   const masked = availability !== 'ready';
   useEffect(() => {
     if (!masked) return;
@@ -191,6 +193,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
           layout: layout.map((b) => ({Kind: b.kind, Text: b.text})),
         }));
     }
+    const reconcile = startRead();
     if (!document.hidden)
       load()
         .then((rows) => {
@@ -205,6 +208,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
             hiddenSince.current = 0;
           }
           setAvailability('ready');
+          reconcile(rows.flatMap(r => r.member ? [r.member] : []));
           setEvents(rows);
           const deadlines = rows.flatMap((e) => (e.member ? [e.member.opensAt, e.member.closesAt] : []));
           const wait = Math.min(
@@ -230,7 +234,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
       window.removeEventListener('pagehide', hide);
       window.removeEventListener('pageshow', refresh);
     };
-  }, [api, member, revision, t.heading]);
+  }, [api, member, revision, t.heading, startRead]);
   const rows = Array.isArray(events)
     ? events.filter((e) => !mine || e.member?.receipt || e.member?.delegations?.length)
     : [];
@@ -246,7 +250,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   }, [masked, showDetail]);
   const recovery = availability === 'failed' ? (
     <p role="alert" className="shell py-6">
-      {t.failed}{' '}
+      {[...checks.values()].some(c => c.phase === 'checking' || c.phase === 'unknown') ? t.checkRecords : t.failed}{' '}
       <button
         className="min-h-11 font-semibold underline"
         onClick={() => {
@@ -258,14 +262,24 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
       </button>
     </p>
   ) : masked ? <p role="status" className="shell py-6">{t.loading}</p> : null;
+  const feedback = [...checks.values()].map(check => {
+    const event = rows.find(e => e.member?.eventId === check.eventId);
+    if (masked || (showDetail && selected !== check.eventId)) return null;
+    return <p key={check.entryId} role="status" className="shell py-3" data-sentry-mask>
+      {event?.title} · {check.subjectId ? t.onePerson : t.wholeEntry} · {resultMessage(check, t)}
+      {check.phase === 'unknown' && <button className={primary} onClick={refreshDirectory}>{t.retry}</button>}
+    </p>;
+  });
   if (active && owner && api && showDetail) {
     return (
       <RegistrationMasked value={masked}>
         {recovery}
+        {feedback}
         <div hidden={masked} inert={masked} onSubmitCapture={masked ? (e) => {
           e.preventDefault();
           e.stopPropagation();
         } : undefined}>
+          <CancellationContext value={{begin, checks}}>
           <EventRegistration
             key={[active.eventId, active.eventVersion, active.programRevision, active.surfaceRevision, detailGeneration].join('/')}
             invitationGuard={invitationGuard}
@@ -282,6 +296,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
               refreshDirectory();
             }}
           />
+          </CancellationContext>
         </div>
       </RegistrationMasked>
     );
@@ -311,6 +326,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
           </button>
         ))}
       </div>
+      {feedback}
       {!member && (
         <button className={primary} onClick={() => void signIn?.()}>
           {t.login}
@@ -369,7 +385,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
                   )}
                   {receipt && (
                     <div className="text-sm">
-                      <strong>{t[receipt.state]}</strong>
+                      <strong>{row && noActivePeople(row) ? t.noActivePeople : t[receipt.state]}</strong>
                       <details key={receipt.entryId}>
                         <summary className="cursor-pointer py-2 font-semibold underline">
                           {receipt.state === 'confirmed' ? t.receipt : t.progress}
