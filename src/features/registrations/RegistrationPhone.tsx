@@ -15,20 +15,22 @@ type Props = {
 export function RegistrationPhone({labels: t, value, draft, emergency, disabled, change}: Props) {
   const rules: PhoneRules = {required: true, use: emergency ? 'annualEmergency' : 'mobile'};
   const input = draft ?? phoneDraft(value);
-  const hint = input.raw.normalize('NFKC').trim().startsWith('+')
-    ? t.internationalPhone.internationalHint : t.internationalPhone.hint;
+  const international = input.raw.normalize('NFKC').trim().startsWith('+');
+  const hint = international ? t.internationalPhone.internationalHint : '';
   const number = emergency ? t.emergency.phone : t.profileFields.phone;
-  return <PhoneField
-    name={emergency ? 'emergencyPhone' : 'mobile'}
-    locale={t.internationalPhone.locale}
-    labels={{...t.internationalPhone, number, hint: disabled ? '' : hint}}
-    disabled={disabled}
-    invalid={!!draft && !disabled}
-    value={input}
-    rules={rules}
-    onChange={next => {
-      const result = resolvePhone(next, rules);
-      change(next, result.ok ? result.value ?? '' : '');
-    }}
-  />;
+  return <div className="min-w-0" data-international={international}>
+    <PhoneField
+      name={emergency ? 'emergencyPhone' : 'mobile'}
+      locale={t.internationalPhone.locale}
+      labels={{...t.internationalPhone, number, hint: disabled ? '' : hint}}
+      disabled={disabled}
+      invalid={!!draft && !disabled}
+      value={input}
+      rules={rules}
+      onChange={next => {
+        const result = resolvePhone(next, rules);
+        change(next, result.ok ? result.value ?? '' : '');
+      }}
+    />
+  </div>;
 }

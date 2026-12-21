@@ -35,9 +35,9 @@ export function EmergencyFields({
   return (
     <fieldset data-emergency disabled={disabled} className="scroll-mt-24 min-w-0 space-y-2">
       <legend className={inline ? 'sr-only' : 'font-bold text-lg'}>{t.emergency.title}</legend>
-      {!disabled && <p className="text-sm text-muted">{t.emergency.notice}</p>}
-      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-        <label className="grid min-w-0 gap-1 text-sm font-semibold text-muted">
+      {!inline && !disabled && <p className="text-sm text-muted">{t.emergency.notice}</p>}
+      <div className="grid min-w-0 items-start gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <label className="grid min-w-0 content-start gap-1.5 text-sm font-semibold text-muted">
           {t.emergency.name}
           <Input
             required

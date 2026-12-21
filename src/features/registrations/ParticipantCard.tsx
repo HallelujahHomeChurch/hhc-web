@@ -479,8 +479,10 @@ export function ParticipantCard({
     ['flight', t.party.flight, flightChanged],
     ['stay', t.party.stay, stayChanged],
   ];
+  const formSection = section === 'basic' || section === 'passport' || section === 'emergency';
   const controls = editing && (
-    <div className="sticky bottom-[var(--site-bottom-inset,0px)] z-10 space-y-2 border-t border-line bg-paper py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <div className={formSection ? 'space-y-2 pt-1' :
+      'sticky bottom-[var(--site-bottom-inset,0px)] z-10 space-y-2 border-t border-line bg-paper py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]'}>
       {(stale || saveError) && (
         <div role="alert">
           <span>{stale ? t.party.reconnect : saveError}</span>
@@ -516,7 +518,7 @@ export function ParticipantCard({
           )}
         </div>
       )}
-      <div className="grid grid-cols-2 gap-3">
+      <div className={formSection ? 'grid grid-cols-2 gap-3 sm:ms-auto sm:max-w-64' : 'grid grid-cols-2 gap-3'}>
         <Button
           variant="outline"
           isDisabled={busy || scanBusy}
@@ -639,7 +641,7 @@ export function ParticipantCard({
                   {delegated ? t.basicRestricted : basicClosed ? t.expiredBasic : t.basicUnavailable}
                 </p>
               ) : person.identityLocked ? (
-                <p>
+                <p className="text-sm text-muted">
                   {person.identityLockReason === 'downloaded'
                     ? t.basicDownloaded
                     : person.identityLockReason === 'booked'
@@ -655,7 +657,7 @@ export function ParticipantCard({
                   {t.retry}
                 </Button>
               )}
-              {expanded && person.basicUpdated && (
+              {expanded && section !== 'basic' && person.basicUpdated && (
                 <p className="text-sm text-muted">
                   {t.updatedAt} ·{' '}
                   {new Date(person.basicUpdated).toLocaleString(locale, {
@@ -664,7 +666,7 @@ export function ParticipantCard({
                   })}
                 </p>
               )}
-              {expanded && canBasic && person.basicUntil && (
+              {expanded && section !== 'basic' && canBasic && person.basicUntil && (
                 <p className="text-sm text-muted">
                   {t.basicTitle} · {t.party.editUntil} ·{' '}
                   {new Date(person.basicUntil).toLocaleString(locale, {
@@ -899,15 +901,11 @@ export function ParticipantCard({
                   {stayChanged && stayStatus?.groupId && <p>{t.party.moveWarning}</p>}
                 </>
               ) : (
-                <div>
-                  {t.party[member.stay.choice]}
-                  {member.stay.groupId && ' · ' + member.stay.groupId.slice(0, 8)}
-                </div>
+                <div>{t.party[member.stay.choice]}</div>
               )}
               {pendingStay && (
                 <p role="status">
                   {t.party.stayPending} · {t.party[pendingStay.choice]}
-                  {pendingStay.groupId && ' · ' + pendingStay.groupId.slice(0, 8)}
                 </p>
               )}
               {familyLocked && (delegated || ('splitAuthority' in row && row.splitAuthority === true)) && (
@@ -926,7 +924,6 @@ export function ParticipantCard({
       {!expanded && pendingStay && (
         <p role="status">
           {t.party.stayPending} · {t.party[pendingStay.choice]}
-          {pendingStay.groupId && ' · ' + pendingStay.groupId.slice(0, 8)}
         </p>
       )}
       <div hidden={!expanded} className="space-y-2">

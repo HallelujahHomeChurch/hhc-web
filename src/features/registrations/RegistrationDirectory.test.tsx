@@ -2451,12 +2451,13 @@ it.each(['later', 'create', 'join'])('registers only the chosen roommate intent 
     fireEvent.change(input, {target: {value: 'abcdefghijklmn23'}});
     expect(confirm).toBeDisabled();
     fireEvent.click(screen.getByText('確認邀請碼'));
-    expect(await screen.findByText(/目前尚無核准成員/)).toBeVisible();
+    expect(await screen.findByText(/同房組目前有 0 人/)).toBeVisible();
+    expect(screen.queryByText(new RegExp(groupId.slice(0, 8)))).toBeNull();
     expect(submit).not.toHaveBeenCalled();
     fireEvent.change(input, {target: {value: 'abcdefghijklmn24'}});
     expect(confirm).toBeDisabled();
     fireEvent.click(screen.getByText('確認邀請碼'));
-    await screen.findByText(/目前尚無核准成員/);
+    await screen.findByText(/同房組目前有 0 人/);
   }
   fireEvent.click(confirm);
   expect(await screen.findByText('報名已送出')).toBeVisible();
@@ -2738,6 +2739,7 @@ it('counts each missing person once, fills a collapsed row and shows the authori
   expect(updates[0].emergencyVersion).toBeUndefined();
   expect(await screen.findByText('+886912345670', {selector: 'dd'})).toBeVisible();
   fireEvent.click(screen.getByRole('button', {name: '更正 · 小安 · 緊急聯絡人'}));
+  expect(screen.queryByText(/兩欄皆必填|選擇國碼後輸入/)).toBeNull();
   const phone = screen.getByLabelText('聯絡人電話');
   expect(phone).toHaveValue('912345670');
   fireEvent.change(phone, {target: {value: '02-2345-6789'}});
