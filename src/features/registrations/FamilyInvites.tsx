@@ -38,7 +38,7 @@ function InviteForm({family,labels:t,candidate,onDone}:Props&{candidate:Candidat
     {!candidate.linked&&<label className="flex min-h-11 items-center gap-3"><Checkbox checked={permanent} onChange={e=>save(e.target.checked)}/>{c.permanent}</label>}
     <div className="flex flex-wrap items-center gap-4">
       <Button isDisabled={family.pending||!relationship} onPress={async()=>{
-        if(await family.act('invite',{operationId,relationship,permanent,consent:true,
+        if(true===await family.act('invite',{operationId,relationship,permanent,consent:true,
           ...(flight&&{flightOptionId:flight}),linkId:candidate.linkId,token:candidate.token}))onDone();
       }}>{c.send}</Button>
       <button type="button" className={link} onClick={onDone}>{t.cancelSection}</button>
@@ -138,6 +138,7 @@ export function FamilyInvites({family,labels:t,locale,busy}:Props&{locale:Locale
         {incoming&&(data?.registered?data.supported?action(c.accept,()=>run('accept')):<p>{c.incomplete}</p>:
           data?.open?chosen?.scopeId===scopeId?<>{c.selected} {action(t.cancelSection,()=>family.select(undefined))}</>:action(c.join,()=>family.select(item)):<p>{c.inviteOnly}</p>)}
         {state==='review'&&!item.confirmed&&action(c.approve,()=>run('approve'))}
+        {state==='ready'&&family.possibleMatch===scopeId&&<p role="alert">{c.notActive} {c.verifyGuest}</p>}
         {state==='ready'&&data?.registered&&action(c.resume,()=>run('resume'))}
         {!current&&!past.includes(state)&&action(direction==='sent'?c.withdraw:c.decline,()=>run(direction==='sent'?'withdraw':'decline'))}
         {current&&action(c.stop,()=>{if(window.confirm(c.stopConfirm))run('stop');})}

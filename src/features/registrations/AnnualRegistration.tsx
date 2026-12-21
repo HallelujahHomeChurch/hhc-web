@@ -343,6 +343,13 @@ export function AnnualRegistration({
     let authorizedTravel = false;
     setNotice('');
     try {
+      const names=new Set<string>();
+      for(const p of party.slice(1)){
+        if(!p.guest?.birthDate||adult(p.guest.birthDate)||!guestName(p))continue;
+        const key=p.guest.birthDate+'/'+guestName(p).normalize('NFKC').toLowerCase().replace(/\s/g,'');
+        if(names.has(key)){setNotice(t.co.verifyGuest);return;}
+        names.add(key);
+      }
       const accepted=append?undefined:family.chosen;
       if (accepted) {
         const view=await familyRequest<import('./household').FamilyData>(auth,row,'list',{},signal);
@@ -483,6 +490,10 @@ export function AnnualRegistration({
           signal,
         );
       })) as {operationId: string; expiresAt: number};
+      if(result&&'checkGuests' in result&&result.checkGuests===true){
+        setNotice((saved?t.profileSaved+' ':'')+t.co.verifyGuest);
+        return;
+      }
       checkAnnualAuthorization(result,operationId);
       authorizedTravel = syncTravel;
       signal.throwIfAborted();
@@ -497,7 +508,8 @@ export function AnnualRegistration({
           const applicantId=people[0].profile.subjectId;
           const checked=await annualRequest({action:'annual_people',eventId,entryId:receipt.entryId,subjectId:applicantId,subjects:[applicantId]},auth,signal) as {people?:{subjectId:string}[]};
           if(checked?.people?.[0]?.subjectId!==applicantId)throw Error();
-          if(!await family.act('accept',{scopeId:accepted.scopeId,consent:true}))throw Error();
+          const confirmed=await family.act('accept',{scopeId:accepted.scopeId,consent:true});
+          if(!confirmed)throw Error();
         }catch{family.setUncertain(true);family.refresh();}
         family.select(undefined);
       }

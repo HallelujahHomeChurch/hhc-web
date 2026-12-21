@@ -3545,7 +3545,7 @@ it('reports each emergency update and never resends after an ambiguous result',a
 });
 
 const sharedDates={basicUntil:'2099-01-31T16:00:00Z',activityUntil:'2099-03-31T16:00:00Z'};
-function familyFixture(existing=false){
+function familyFixture(existing=false,match=false){
   const scopeId=crypto.randomUUID();
   const member={scopeId,state:'pending',direction:'received',relationship:'grandson',name:'測試家人',memberCount:2,linkResult:'pending',expiresAt:'2098-12-20T16:00:00Z'};
   const calls:Record<string,unknown>[]=[];
@@ -3566,9 +3566,9 @@ function familyFixture(existing=false){
     if(b.action!=='annual_household')throw Error('unexpected');
     const command=b.command as Record<string,unknown>;
     calls.push(command);
-    if(command.task==='list')return {items:decided?[]:[member],linked:[{linkId:crypto.randomUUID(),displayName:'已連結'}],open:!existing,registered:existing,supported:existing};
+    if(command.task==='list')return {items:decided?(match?[{...member,state:'ready'}]:[]):[member],linked:[{linkId:crypto.randomUUID(),displayName:'已連結'}],open:!existing,registered:existing,supported:existing};
     if(command.task==='search')return {matches:[{token:crypto.randomUUID(),nickname:'搜尋對象',maskedEmail:'s***@e***'}]};
-    if(command.task==='accept')decided=true;
+    if(command.task==='accept'){decided=true;if(match)return {state:'ready',checkGuests:true};}
     return {state:'ready'};
   });
   render(directory());
@@ -3770,4 +3770,14 @@ it('unlocks an unchanged peer draft only after an explicit fresh check and never
   expect(screen.getByLabelText('請辦公室協助訂票')).toBeChecked();
   expect(calls.filter(q=>q.task==='change')).toHaveLength(1);
   expect(calls.filter(q=>q.task==='person')).toHaveLength(2);
+});
+
+it('keeps the affected invitation pending for human review without silently joining existing children',async()=>{
+  const {submit}=familyFixture(true,true);
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByText('接受並沿用原報名'));
+  const alert=await screen.findByText(/共管尚未成立。/);
+  expect(alert.closest('li')).toHaveTextContent(/測試家人/);
+  expect(screen.queryByText('停止共管')).toBeNull();
+  expect(submit).not.toHaveBeenCalled();
 });

@@ -45,6 +45,8 @@
       "inviteOnly": "Registration is closed. Only registered members can join this group.",
       "cancelOwner": "Canceling the applicant or requesting cancellation suspends access for the whole group.",
       "unknownCancel": "Cancellation result unknown. Check the refreshed list or ask the applicant or office before trying again.",
+      "verifyGuest": "A child may have the same name and birth date as another entry. Check the list. If these are different people or both are already registered, contact the office. Original registrations are kept.",
+      "notActive": "Shared access is still pending.",
       "as": "They listed you as",
       "separate": "Registration submitted. Check the sharing status separately.",
       "relationship": "Spouse,Father,Mother,Son,Daughter,Older brother,Older sister,Younger brother,Younger sister,Grandfather,Grandmother,Maternal grandfather,Maternal grandmother,Grandson,Granddaughter,Daughter’s son,Daughter’s daughter"

@@ -26,6 +26,7 @@ export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:bo
   const [state,update]=useState<{key:string;data?:FamilyData}>();
   const [decision,report]=useState<{entryId:string;position:number;state:'canceled'|'cancel_pending'|'unknown'}>();
   const [pending,setPending]=useState<string>();
+  const [possibleMatch,review]=useState<string>();
   const [unknown,mark]=useState(false);
   const [selected,setSelected]=useState<{key:string;item:FamilyInvite}>();
   const select=(item?:FamilyInvite)=>setSelected(item&&{key,item});
@@ -50,9 +51,14 @@ export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:bo
     controller.current=request;
     setPending(key);
     mark(false);
+    if(fields.scopeId===possibleMatch)review(undefined);
     let ok=false;
     try{
-      await familyRequest(auth,scope,task,fields,request.signal);
+      const result=await familyRequest<{checkGuests?:boolean}>(auth,scope,task,fields,request.signal);
+      if(!request.signal.aborted&&result?.checkGuests===true&&typeof fields.scopeId==='string'){
+        review(fields.scopeId);
+        return 'review' as const;
+      }
       ok=!request.signal.aborted;
     }catch{if(!request.signal.aborted)mark(true);}
     finally{
@@ -64,7 +70,7 @@ export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:bo
   const chosen=selected?.key===key?data?.items.find(i=>sameInvite(selected.item,i)):undefined;
   const confirmAgain=!!selected&&!chosen&&!data?.registered;
 
-  return {scope,enabled,auth,data,retained:enabled?state?.data:undefined,decision,report,refresh,act,chosen,select,unknown,ack:()=>mark(false),
+  return {scope,enabled,auth,data,retained:enabled?state?.data:undefined,decision,report,possibleMatch,refresh,act,chosen,select,unknown,ack:()=>mark(false),
     confirmAgain,uncertain,setUncertain,pending:pending===key,failed:enabled&&state?.key===key&&!data};
 }
 
