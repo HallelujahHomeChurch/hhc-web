@@ -1474,12 +1474,18 @@ function participantFixture(
 }
 
 it('blocks cancellation when the fallback list lacks a pending person', async () => {
-  participantFixture(['active', 'append_pending'], {partial: true});
+  const options = {partial: true};
+  participantFixture(['active', 'append_pending'], options);
   fireEvent.click(await screen.findByText('管理'));
   await screen.findByText('合成0');
   expect(screen.getByText('申請取消整筆報名')).toBeDisabled();
   fireEvent.click(screen.getByText('申請取消整筆報名'));
   expect(screen.queryByText('確認申請取消整筆報名')).toBeNull();
+  expect(api.cancel).not.toHaveBeenCalled();
+  options.partial = false;
+  const warning = await screen.findByText(/參加者名單不完整/);
+  fireEvent.click(within(warning).getByRole('button'));
+  await waitFor(() => expect(screen.getByText('申請取消整筆報名')).toBeEnabled());
   expect(api.cancel).not.toHaveBeenCalled();
 });
 it('names every affected person, including pending changes, before cancelling an entry', async () => {
