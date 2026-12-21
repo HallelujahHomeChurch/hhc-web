@@ -39,7 +39,7 @@ describe('locales', () => {
     expect(Object.fromEntries(Object.entries(packageJson.dependencies).filter(([name]) => name.startsWith('@hallelujahhomechurch/')))).toEqual({
       '@hallelujahhomechurch/account-client': '1.1.85',
       '@hallelujahhomechurch/hhc-web-client': '1.1.62',
-      '@hallelujahhomechurch/operations-client': '1.1.85',
+      '@hallelujahhomechurch/operations-client': '1.1.90',
       '@hallelujahhomechurch/preferences': '1.0.47',
       '@hallelujahhomechurch/ui': '1.1.89'
     });

@@ -4,7 +4,7 @@ import type {Labels} from './PassportFields';
 import type {Locale} from '@/i18n/locales';
 import {useStayDeadline} from './stayDeadline';
 
-export type AnnualWindow = RegistrationWindowMember & {basicUntil?:string;activityUntil?:string;annualHousehold?:boolean};
+export type AnnualWindow = RegistrationWindowMember;
 export const SurveyTarget=createContext<HTMLDivElement|null>(null);
 
 function Cutoff({title,until,closed,locale}:{title:string;until:string;closed:string;locale:Locale}){

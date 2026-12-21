@@ -20,7 +20,7 @@ import {useAccountAuthorization} from '@/components/layout/AccountControl';
 import {useContext, useState, useEffect, useLayoutEffect, useRef, useMemo, useImperativeHandle, type Ref} from 'react';
 import {AddFamily,FamilyInvites} from './FamilyInvites';
 import {mayAppend,useHousehold} from './household';
-import {AnnualDates, SurveyTarget, type AnnualWindow} from './AnnualDates';
+import {AnnualDates, SurveyTarget} from './AnnualDates';
 import {ArrowLeft, CalendarDays, MapPin} from 'lucide-react';
 import type {
   createRegistrationWindowsClient,
@@ -207,7 +207,7 @@ export function EventRegistration({
       request.current = null;
     }
   }
-  const family=useHousehold(auth,row,resume,!expired && !fromInvitation && (row as AnnualWindow).annualHousehold===true && currentWindow(row));
+  const family=useHousehold(auth,row,resume,!expired && !fromInvitation && row.annualHousehold===true && currentWindow(row));
   const sharing=family.retained?.items.some(i=>i.state==='active');
   const canAppend=mayAppend(family.data)&&canApply(row)&&row.form?.ID===annualForm&&!stayPending&&(saved?.state==='confirmed'||saved?.state==='pending');
   if (expired || !currentWindow(row) || (saved && saved.mode !== 'live'))

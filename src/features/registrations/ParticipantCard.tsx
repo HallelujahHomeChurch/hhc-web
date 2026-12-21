@@ -1,6 +1,6 @@
 import {familyIssue} from './household';
 import {DraftNotice,useProtectedDraft} from './ProtectedDraft';
-import {SurveyTarget,type AnnualWindow} from './AnnualDates';
+import {SurveyTarget} from './AnnualDates';
 import {createPortal} from 'react-dom';
 import {CancellationContext, resultMessage, unresolved} from './cancellation';
 import {Button, Checkbox, Radio} from '@hallelujahhomechurch/ui';
@@ -270,9 +270,9 @@ export function ParticipantCard({
     resume,
     stayStatus,
   );
-  const surveyUntil=person.activityUntil ?? (row as AnnualWindow).activityUntil;
+  const surveyUntil=person.activityUntil ?? row.activityUntil;
   const surveyClosed=useStayDeadline(surveyUntil);
-  const flightClosed=useStayDeadline(person.basicUntil ?? (row as AnnualWindow).basicUntil);
+  const flightClosed=useStayDeadline(person.basicUntil ?? row.basicUntil);
   const canFirst = validId(revision) && (surveyUntil ? !surveyClosed :
     !heldRoom && row.phase === 'open') && (active || state === 'append_pending');
   const canFlight =
@@ -354,7 +354,7 @@ export function ParticipantCard({
   type SavedEdit={section:ReceiptSection;values:Partial<Omit<Draft,'source'|'delegate'|'revision'|'roomVersion'>>};
   const recovery=useProtectedDraft<SavedEdit>({
     auth,target:{eventId,eventVersion:row.eventVersion,scopeId:peer?.scopeId,entryId,subjectId,kind:'person'},
-    enabled:active&&!delegated&&!agentVersion&&(row as AnnualWindow).annualHousehold===true,
+    enabled:active&&!delegated&&!agentVersion&&row.annualHousehold===true,
     paused:masked||busy||scanBusy||stale||saveError===t.partialSave,
     version:[row.receipt?.entryVersion,revision,state,member.returnId,member.bookingState,member.ticketChange,
       person.basicVersion,person.activityVersion,person.emergencyVersion,person.identityLocked,person.canEditEmergency,

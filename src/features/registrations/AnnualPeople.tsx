@@ -1,5 +1,4 @@
 import {useStayDeadline} from './stayDeadline';
-import type {AnnualWindow} from './AnnualDates';
 import {useReportCounts} from './FamilyProgress';
 import {RegistrationMasked} from './RegistrationControls';
 import {EmergencyBatch} from './EmergencyBatch';
@@ -106,12 +105,12 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       ['missing', 'returned', 'closed', 'failed'].includes(ticketStates[p.subjectId]),
   );
   const canConfirm = (p: Person) => !peer && p.contactPending && validId(p.agentVersion);
-  const surveyUntil=(props.row as AnnualWindow).activityUntil;
+  const surveyUntil=props.row.activityUntil;
   const surveyClosed=useStayDeadline(surveyUntil);
   const surveyDue=(p:Person)=>!!surveyUntil&&!surveyClosed&&p.firstTime===undefined&&validId(p.revision);
   function taskDeadline(p:Person,task:Task) {
     const until=task==='emergency'?props.row.endsAt:task==='activity'?surveyUntil:
-      task==='ticket'?ticketEnds[p.subjectId]??(props.row as AnnualWindow).basicUntil:undefined;
+      task==='ticket'?ticketEnds[p.subjectId]??props.row.basicUntil:undefined;
     const stamp=Date.parse(until??'');
     return Number.isFinite(stamp)?stamp:Infinity;
   }
