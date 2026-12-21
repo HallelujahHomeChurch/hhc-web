@@ -1,3 +1,5 @@
+import {AddFamily} from './FamilyInvites';
+import {sameInvite,familyRequest,type FamilyAccess} from './household';
 import {Button, Checkbox} from '@hallelujahhomechurch/ui';
 import {EmergencyBatch,emptyContact} from './EmergencyBatch';
 import {emergencyValue} from './EmergencyFields';
@@ -47,6 +49,8 @@ import {annualRequest} from './annualTransport';
 import {PassportFields, type Labels} from './PassportFields';
 
 type Props = {
+  family:FamilyAccess;
+  appendMode?:'saved'|'manual';
   append?: string;
   locale: Locale;
   resume: number;
@@ -64,6 +68,7 @@ const pill =
   'flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-line px-3 py-2 text-[0.9375rem] accent-primary-solid has-checked:border-primary has-checked:bg-primary-soft';
 
 export function AnnualRegistration({
+  family,appendMode,
   locale,
   append,
   resume,
@@ -222,6 +227,7 @@ export function AnnualRegistration({
       const applicant = person(data.family[0]);
       setParty([
         append ? {...applicant, ticket: 'independent', firstTime: initial?.Options?.[1].ID} : applicant,
+        ...(append&&appendMode==='manual'&&data.guestEnabled&&choices.length?[newGuest(choices)]:[]),
       ]);
       setFields(asInput(data.editable));
     } else {
@@ -278,7 +284,7 @@ export function AnnualRegistration({
     setCheckedAttempt(attempt);
   });
   useEffect(() => {
-    if (!valid) return;
+  if (!valid) return;
     const controller = new AbortController();
     const {signal} = controller;
     profiles({eventId, eventVersion, programRevision, surfaceRevision}, auth, signal)
@@ -305,7 +311,7 @@ export function AnnualRegistration({
     (p.ticket === 'manual' && !complete(p.passport));
   const missingPerson = party.findIndex(isMissing);
   const intakeClosed=useStayDeadline(row.closesAt);
-  const ready = (!intakeClosed || row.mode!=='live') &&
+  const ready = (!family.enabled||append||(!family.data?.registered&&!family.confirmAgain))&&!family.pending&&(!intakeClosed || row.mode!=='live') &&
     dataUseConsent &&
     !picking &&
     !scanning &&
@@ -337,6 +343,14 @@ export function AnnualRegistration({
     let authorizedTravel = false;
     setNotice('');
     try {
+      const accepted=append?undefined:family.chosen;
+      if (accepted) {
+        const view=await familyRequest<import('./household').FamilyData>(auth,row,'list',{},signal);
+        if(view.registered){setError('checkParty');return;}
+        if(!view.open||!view.items.some(p=>sameInvite(accepted,p)&&Date.parse(p.expiresAt)>Date.now())){
+          family.refresh();setNotice(t.groupChanged);return;
+        }
+      }
       const operationId = crypto.randomUUID();
       let people = party;
       let allocationRow: RegistrationWindowMember = row;
@@ -476,6 +490,17 @@ export function AnnualRegistration({
       const receipt = await api.submit(request, signal);
       if (receipt.mode !== submission.mode || !receipt.entryId || (append && receipt.entryId !== append))
         throw Error();
+      if(accepted&&!signal.aborted&&['confirmed','pending'].includes(receipt.state)){
+        // Verify this exact application before granting access. A successful
+        // registration survives a separate consent or permanent-link failure.
+        try{
+          const applicantId=people[0].profile.subjectId;
+          const checked=await annualRequest({action:'annual_people',eventId,entryId:receipt.entryId,subjectId:applicantId,subjects:[applicantId]},auth,signal) as {people?:{subjectId:string}[]};
+          if(checked?.people?.[0]?.subjectId!==applicantId)throw Error();
+          if(!await family.act('accept',{scopeId:accepted.scopeId,consent:true}))throw Error();
+        }catch{family.setUncertain(true);family.refresh();}
+        family.select(undefined);
+      }
       if (!signal.aborted) done(receipt, added);
     } catch (cause) {
       if (signal.aborted) return;
@@ -529,6 +554,7 @@ export function AnnualRegistration({
       if (!signal.aborted) setBusy(false);
     }
   }
+  if(family.enabled&&!append&&family.data?.registered)return <p role="alert">{t.co.registered} <button className={link} onClick={records}>{t.mine}</button></p>;
   if (!valid) return <p role="alert">{t.failed}</p>;
   if (error === 'submit' || error === 'checkParty')
     return (
@@ -579,7 +605,7 @@ export function AnnualRegistration({
             {f.name || guestLabel(choices.find(t=>t.typeId===f.kind)!,locale,f.kind==='elder'?t.party.elder:t.party.child)}
           </button>
         ))}
-        {canAdd && (
+        {canAdd && (!family.enabled||append) && (
           <button
             className={pill}
             type="button"
@@ -601,6 +627,20 @@ export function AnnualRegistration({
         void submit();
       }}
     >
+      {family.enabled&&!append&&party.length<100&&<AddFamily family={family} labels={t} canAdd={!intakeClosed} saved={available.length?familyOptions:undefined}
+        manual={canAdd?()=>addPerson(newGuest(choices)):undefined} disabled={busy}/>}
+      {family.chosen&&!append&&<div className="rounded-xl bg-primary-soft p-3">
+        <p>{family.chosen.name} · {t.co.selected}</p>
+        {family.chosen.flightOptionId&&<div>{t.co.option} · {family.chosen.flightOptionId===office?t.assisted:
+          options.map(v=>independentFlights[v]===family.chosen?.flightOptionId?t[v]:null)}
+          <button type="button" className={link+' ms-3'} disabled={busy||!!party[0].passport||!!photo}
+            onClick={()=>{
+              const target=family.chosen?.flightOptionId;
+              const ticket=target===office?(party[0].profile.travelVersion?'saved':'pending'): options.find(v=>independentFlights[v]===target);
+              if(ticket)setParty(now=>now.map((p,i)=>i===0?{...p,ticket}:p));
+            }}>{t.annualDates.apply}</button>
+        </div>}
+      </div>}
       {append && (
         <div className="space-y-1">
           <h2 className="text-xl font-bold">{t.party.append}</h2>
@@ -836,7 +876,7 @@ export function AnnualRegistration({
           </fieldset>
         );
       })}
-      {(!append || party.length === 1) && party.length < 100 && (
+      {(!family.enabled||append)&&(!append || party.length === 1) && party.length < 100 && (
         <>
           {directory?.familyUnavailable && (
             <p role="alert">
@@ -893,6 +933,9 @@ export function AnnualRegistration({
       {!append && row.stayEnabled && locked && <p>{t.party.locked}</p>}
       {(!append || party.length > 1) && (
         <div className="space-y-2 border-t border-line pt-4">
+          {family.enabled&&<p className="font-semibold">{t.applicant} · {append?1:party.length} {t.party.count}
+            {family.data?.items.some(p=>p.direction==='sent'&&p.state==='pending')&& <span className="block text-sm font-normal">{t.co.pending} · {family.data.items.filter(p=>p.direction==='sent'&&p.state==='pending').map(p=>p.name).join('、')}</span>}
+          </p>}
           <p id="annual-data-use" className="text-sm leading-relaxed text-muted">
             {t.party.dataUse}
           </p>

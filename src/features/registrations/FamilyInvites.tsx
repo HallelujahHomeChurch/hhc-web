@@ -1,0 +1,159 @@
+import {Button,Checkbox} from '@hallelujahhomechurch/ui';
+import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {familyRequest,type FamilyAccess,type FamilyMatch,type FamilyInvite} from './household';
+import {validId,office,independentFlights} from './annual';
+import type {Labels} from './PassportFields';
+import type {Locale} from '@/i18n/locales';
+
+const relationships=['spouse','father','mother','son','daughter','olderBrother','olderSister','youngerBrother','youngerSister','grandfather','grandmother','maternalGrandfather','maternalGrandmother','grandson','granddaughter','daughtersSon','daughtersDaughter'];
+const control='min-h-11 w-full min-w-0 rounded-xl border border-line bg-paper px-3 text-ink';
+const link='min-h-11 text-start font-semibold text-primary';
+const choice=control+' py-3 text-start font-semibold hover:bg-primary-soft';
+type Props={family:FamilyAccess;labels:Labels};
+type Candidate={name:string;token?:string;linkId?:string;linked?:boolean};
+
+function InviteForm({family,labels:t,candidate,onDone}:Props&{candidate:Candidate;onDone:()=>void}){
+  const c=t.co;
+  const [relationship,setRelation]=useState('');
+  const [flight,setFlight]=useState('');
+  const [permanent,save]=useState(false);
+  const [operationId]=useState(()=>crypto.randomUUID());
+  return <fieldset className="min-w-0 space-y-3" disabled={family.pending}>
+    <legend className="py-2 font-bold">{candidate.name}</legend>
+    <label className="grid gap-1">{c.relation}
+      <select value={relationship} className={control} onChange={e=>setRelation(e.target.value)}>
+        <option value="">—</option>
+        {relationships.map((value,i)=><option key={value} value={value}>{c.relationship.split(/[,、]/)[i]}</option>)}
+      </select>
+    </label>
+    {family.data?.open&&<label className="grid gap-1">{c.option}
+      <select value={flight} className={control} onChange={e=>setFlight(e.target.value)}>
+        <option value="">{c.skip}</option>
+        <option value={office}>{t.assisted}</option>
+        <option value={independentFlights.overseas}>{t.overseas}</option>
+        <option value={independentFlights.specialCircumstances}>{t.specialCircumstances}</option>
+      </select>
+    </label>}
+    <p className="text-sm text-muted">{c.scope}</p>
+    {!candidate.linked&&<label className="flex min-h-11 items-center gap-3"><Checkbox checked={permanent} onChange={e=>save(e.target.checked)}/>{c.permanent}</label>}
+    <div className="flex flex-wrap items-center gap-4">
+      <Button isDisabled={family.pending||!relationship} onPress={async()=>{
+        if(await family.act('invite',{operationId,relationship,permanent,consent:true,
+          ...(flight&&{flightOptionId:flight}),linkId:candidate.linkId,token:candidate.token}))onDone();
+      }}>{c.send}</Button>
+      <button type="button" className={link} onClick={onDone}>{t.cancelSection}</button>
+    </div>
+  </fieldset>;
+}
+
+function Search({family,labels:t,choose}:Props&{choose:(candidate:Candidate)=>void}){
+  const [query,change]=useState('');
+  const [matches,setMatches]=useState<FamilyMatch[]>();
+  const [status,setStatus]=useState<'loading'|'error'>();
+  const pending=useRef<AbortController|null>(null);
+  useEffect(()=>()=>pending.current?.abort(),[]);
+  async function search(){
+    if(query.trim().length<2||pending.current)return;
+    const controller=new AbortController();
+    pending.current=controller;
+    setMatches(undefined);
+    setStatus('loading');
+    try{
+      const v=await familyRequest<{matches:FamilyMatch[]}>(family.auth,family.scope,'search',{query:query.trim()},controller.signal);
+      if(!Array.isArray(v.matches)||v.matches.some(x=>!validId(x.token)))throw Error();
+      if(!controller.signal.aborted){setMatches(v.matches);setStatus(undefined);}
+    }catch{if(!controller.signal.aborted)setStatus('error');}
+    finally{if(pending.current===controller)pending.current=null;}
+  }
+  return <div className="space-y-2">
+    <label className="grid gap-1">{t.co.search}
+      <input type="search" autoComplete="off" className={control} value={query} maxLength={254}
+        onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();void search();}}}
+        onChange={e=>{pending.current?.abort();pending.current=null;change(e.target.value);setMatches(undefined);setStatus(undefined);}}/>
+    </label>
+    <Button variant="outline" isDisabled={query.trim().length<2||status==='loading'} onPress={()=>void search()}>{status==='loading'?t.loading:t.co.lookup}</Button>
+    {status==='error'&&<p role="alert">{t.failed}</p>}
+    {matches?.length===0&&<p role="status">{t.co.noMatches}</p>}
+    {matches?.map(m=><button key={m.token} type="button" className={choice} onClick={()=>choose({name:m.nickname+' · '+m.maskedEmail,token:m.token,linked:m.linked})}>{m.nickname} · {m.maskedEmail}</button>)}
+  </div>;
+}
+
+export function AddFamily({family,labels:t,saved,manual,canAdd,onAppend,disabled}:Props&{
+  saved?:ReactNode;manual?:()=>void;canAdd:boolean;onAppend?:(mode:'saved'|'manual')=>void;disabled?:boolean;
+}){
+  const [mode,show]=useState<'saved'|'invite'|'choose'>();
+  const [candidate,choose]=useState<Candidate>();
+  const trigger=useRef<HTMLButtonElement>(null);
+  function close(){show(undefined);choose(undefined);trigger.current?.focus();}
+  const c=t.co;
+  return <div className="space-y-2">
+    <button type="button" ref={trigger} aria-expanded={!!mode} className={link} disabled={disabled||family.pending}
+      onClick={()=>mode?close():show('choose')}>＋ {t.party.append}</button>
+    {mode&&<fieldset disabled={disabled||family.pending} className="min-w-0 space-y-3 rounded-2xl border border-line bg-paper p-4">
+      {!canAdd&&<p className="text-sm text-muted">{c.inviteOnly}</p>}
+      {candidate?<InviteForm candidate={candidate} family={family} labels={t} onDone={close}/>:<>
+        {mode==='choose'?<>
+          <button type="button" className={choice} onClick={()=>show('saved')}>{c.saved}</button>
+          <button type="button" className={choice} disabled={!family.data} onClick={()=>show('invite')}>{c.invite}</button>
+          <button type="button" className={choice} disabled={!canAdd||(!manual&&!onAppend)} onClick={()=>{close();if(onAppend)onAppend('manual');else manual?.();}}>{c.manual}</button>
+        </>:<>
+          <button type="button" className={link} onClick={()=>show('choose')}>← {t.party.back}</button>
+          {mode==='invite'?<Search family={family} labels={t} choose={choose}/>:<>
+            {family.data?.linked.map(({linkId,displayName})=><button type="button" key={linkId} className={choice}
+              onClick={()=>choose({name:displayName||t.party.familyMember,linkId,linked:true})}>{displayName||t.party.familyMember}</button>)}
+            {canAdd&&saved&&<div onClick={e=>{if((e.target as HTMLElement).closest('button'))close();}}>{saved}</div>}
+            {canAdd&&onAppend&&<button type="button" className={choice} onClick={()=>{close();onAppend('saved');}}>{t.party.guest}</button>}
+            {!family.data?.linked.length&&!saved&&!onAppend&&<p>{c.noSaved}</p>}
+          </>}
+        </>}
+      </>}
+    </fieldset>}
+  </div>;
+}
+
+const past=['expired','withdrawn','declined','revoked','superseded'];
+export function FamilyInvites({family,labels:t,locale,busy}:Props&{locale:Locale;busy:boolean}){
+  const {data,act,chosen}=family;
+  const c=t.co;
+  const items=data?.items.filter(i=>!past.includes(i.state))??[];
+  const history=data?.items.filter(i=>past.includes(i.state)&&i.state!=='superseded')??[];
+  if(!family.enabled)return null;
+  const display=(item:FamilyInvite)=>{
+    const {scopeId,state,direction,linkResult}=item;
+    const current=state==='active'||state==='incomplete';
+    const incoming=direction==='received'&&state==='pending';
+    const term=state==='superseded'?c.revoked:c[state];
+    const run=(task:string)=>void act(task,{scopeId,consent:true});
+    const action=(text:string,onClick:()=>void)=><button type="button" className={link} disabled={busy||family.pending} onClick={onClick}>{text}</button>;
+    return <li key={scopeId} className="space-y-1 py-2">
+      <p className="font-semibold">{item.name&&item.name+' · '}{incoming?c.received:term}</p>
+      {direction!=='review'&&item.relationship&&<p>{direction==='received'?c.as:c.relation} · {c.relationship.split(/[,、]/)[relationships.indexOf(item.relationship)]}</p>}
+      {item.memberCount&&!current&&<p>{c.groupSize} · {item.memberCount}</p>}
+      {(incoming||state==='review')&&<p className="text-sm">{c.scope}</p>}
+      {!past.includes(state)&&!current&&<p className="text-sm text-muted">{c.until} · {new Date(item.expiresAt).toLocaleString(locale,{timeZone:'Asia/Taipei'})} (UTC+8)</p>}
+      {linkResult==='pending'&&!past.includes(state)&&<p>{c.permanent}</p>}
+      {current&&['existing','created'].includes(linkResult)&&<p className="text-sm">{c.linked}</p>}
+      {current&&linkResult==='failed'&&<p role="alert">{c.failed} {action(c.retryLink,()=>run('retryLink'))}</p>}
+      <div className="flex flex-wrap items-center gap-x-4">
+        {incoming&&(data?.registered?data.supported?action(c.accept,()=>run('accept')):<p>{c.incomplete}</p>:
+          data?.open?chosen?.scopeId===scopeId?<>{c.selected} {action(t.cancelSection,()=>family.select(undefined))}</>:action(c.join,()=>family.select(item)):<p>{c.inviteOnly}</p>)}
+        {state==='review'&&!item.confirmed&&action(c.approve,()=>run('approve'))}
+        {state==='ready'&&data?.registered&&action(c.resume,()=>run('resume'))}
+        {!current&&!past.includes(state)&&action(direction==='sent'?c.withdraw:c.decline,()=>run(direction==='sent'?'withdraw':'decline'))}
+        {current&&action(c.stop,()=>{if(window.confirm(c.stopConfirm))run('stop');})}
+      </div>
+    </li>;
+  };
+  return <>
+    {family.confirmAgain&&<p role="alert">{t.groupChanged} <button type="button" disabled={busy} className={link} onClick={()=>family.select(undefined)}>{t.cancelSection}</button></p>}
+    {family.uncertain&&<p role="alert">{c.separate} <button type="button" disabled={busy} className={link} onClick={()=>{family.refresh();family.setUncertain(false);}}>{t.retry}</button></p>}
+    {(family.failed||family.unknown)&&<p role="alert">{family.unknown?t.unknownSections:c.unavailable}{' '}
+      <button type="button" className={link} disabled={busy||family.pending} onClick={()=>{family.ack();family.refresh();}}>{t.retry}</button></p>}
+    {(items.length>0||history.length>0)&&<section aria-label={c.manage} className="rounded-xl bg-primary-soft px-4 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-3"><h2 className="font-bold text-lg">{c.manage}</h2>
+        <button type="button" disabled={busy||family.pending} className={link} onClick={family.refresh}>{t.retry}</button></div>
+      <ul className="divide-y divide-line">{items.map(display)}</ul>
+      {!!history.length&&<details><summary className="cursor-pointer py-3">{c.history} · {history.length}</summary><ul>{history.map(display)}</ul></details>}
+    </section>}
+  </>;
+}

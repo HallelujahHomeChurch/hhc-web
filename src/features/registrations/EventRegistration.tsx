@@ -16,7 +16,9 @@ import {GeneralRegistration} from './GeneralRegistration';
 import {PassportFollowUp} from './PassportFields';
 import {useAccountAuthorization} from '@/components/layout/AccountControl';
 import {useContext, useState, useEffect, useLayoutEffect, useRef, useMemo, useImperativeHandle, type Ref} from 'react';
-import {AnnualDates, SurveyTarget} from './AnnualDates';
+import {AddFamily,FamilyInvites} from './FamilyInvites';
+import {useHousehold} from './household';
+import {AnnualDates, SurveyTarget, type AnnualWindow} from './AnnualDates';
 import {ArrowLeft, CalendarDays, MapPin} from 'lucide-react';
 import type {
   createRegistrationWindowsClient,
@@ -64,6 +66,7 @@ export function EventRegistration({
   const [receipt, setReceipt] = useState<RegistrationWindowReceipt>();
   const [busy, setBusy] = useState(false);
   const [survey,setSurvey] = useState<HTMLDivElement|null>(null);
+  const [appendMode,setAppendMode]=useState<'manual'|'saved'>();
   const [append, setAppend] = useState(false);
   useEffect(() => {
     if (!append && !receipt) return;
@@ -201,6 +204,8 @@ export function EventRegistration({
       request.current = null;
     }
   }
+  const family=useHousehold(auth,row,resume,!expired && !fromInvitation && !!(row as AnnualWindow).activityUntil && currentWindow(row));
+  const canAppend=canApply(row)&&row.form?.ID===annualForm&&!stayPending&&(saved?.state==='confirmed'||saved?.state==='pending');
   if (expired || !currentWindow(row) || (saved && saved.mode !== 'live'))
     return (
       <main className="shell py-8">
@@ -239,6 +244,9 @@ export function EventRegistration({
           </details>
         )}
       </header>
+      {!append&&<FamilyInvites busy={busy} family={family} labels={t} locale={locale}/>}
+      {family.enabled&&saved&&!append&&!added&&<AddFamily family={family} labels={t} canAdd={canAppend} disabled={busy}
+        onAppend={canAppend?mode=>{if(editor.release()){setAppendMode(mode);confirmCancellation(undefined);setNames(undefined);setAppend(true);}}:undefined}/>}
       {!fromInvitation && row.delegations?.map((p) => (
         <AnnualPeople
           locale={locale}
@@ -286,7 +294,7 @@ export function EventRegistration({
                 onNames={setNames}
                 namesAttempt={namesAttempt}
                 canCancelAll={!!cancellation && saved.state === "confirmed" && !checking}
-                onAppend={canApply(row) && row.form?.ID === annualForm && !stayPending &&
+                onAppend={!family.enabled && canApply(row) && row.form?.ID === annualForm && !stayPending &&
                   (saved.state === 'confirmed' || saved.state === 'pending')
                   ? () => { confirmCancellation(undefined); setNames(undefined); setAppend(true); } : undefined}
               />
@@ -417,6 +425,7 @@ export function EventRegistration({
         </section>
       ) : canApply(row) && row.form?.ID === annualForm ? (
         <AnnualRegistration
+          family={family} appendMode={appendMode}
           key={row.mode + (append ? saved?.entryId : '')}
           append={append ? saved?.entryId : undefined}
           locale={locale}

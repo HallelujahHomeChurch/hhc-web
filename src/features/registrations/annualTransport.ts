@@ -8,6 +8,7 @@ const path = base + '/registrations/annual';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', {fatal: true});
 const actions = new Set([
+  'annual_household',
   'annual_confirm_contact',
   'annual_guests',
   'annual_people',

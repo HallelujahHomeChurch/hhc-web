@@ -3543,3 +3543,78 @@ it('reports each emergency update and never resends after an ambiguous result',a
   expect(screen.getByText('姓名3 · 尚未送出')).toBeVisible();
   expect(sent).toHaveBeenCalledTimes(2);
 });
+
+const sharedDates={basicUntil:'2099-01-31T16:00:00Z',activityUntil:'2099-03-31T16:00:00Z'};
+function familyFixture(existing=false){
+  const scopeId=crypto.randomUUID();
+  const member={scopeId,state:'pending',direction:'received',relationship:'grandson',name:'測試家人',memberCount:2,linkResult:'pending',expiresAt:'2098-12-20T16:00:00Z'};
+  const calls:Record<string,unknown>[]=[];
+  const entryId=crypto.randomUUID();
+  const people=[{subjectId:id,position:1,choice:'independent',firstTime:true,state:'active',revision:crypto.randomUUID()}];
+  const review=vi.fn(async body=>({operationId:body.operationId,state:'pending',mode:'live'}));
+  const submit=vi.fn(async ()=>({entryId,entryVersion:crypto.randomUUID(),mode:'live',state:'pending'}));
+  api.client.mockReturnValue({me:{query:api.query,review,submit}});
+  const view={...event,...sharedDates,annualConsent:true,form:splitForm,
+    ...(existing&&{mode:'none',phase:'closed',form:undefined,participants:people,receipt:{entryId,entryVersion:crypto.randomUUID(),mode:'live',state:'confirmed'}})};
+  api.query.mockResolvedValue({rows:[view]});
+  let decided=false;
+  vi.mocked(annualRequest).mockImplementation(async b=>{
+    if(b.action==='annual_self')return {subjectId:id};
+    if(b.action==='annual_review')return {...source,guestEnabled:true,needsEnabled:true};
+    if(b.action==='annual_people')return {people:[{subjectId:id,name:'已報會員',kind:'self'}]};
+    if(b.action==='annual_authorize')return {operationId:(b.submission as {operationId:string}).operationId,expiresAt:newExpiry()};
+    if(b.action!=='annual_household')throw Error('unexpected');
+    const command=b.command as Record<string,unknown>;
+    calls.push(command);
+    if(command.task==='list')return {items:decided?[]:[member],linked:[{linkId:crypto.randomUUID(),displayName:'已連結'}],open:!existing,registered:existing,supported:existing};
+    if(command.task==='search')return {matches:[{token:crypto.randomUUID(),nickname:'搜尋對象',maskedEmail:'s***@e***'}]};
+    if(command.task==='accept')decided=true;
+    return {state:'ready'};
+  });
+  render(directory());
+  return {scopeId,calls,review,submit,entryId};
+}
+
+it('uses a single consent after registration succeeds, without reserving an invited place',async()=>{
+  const {calls,submit,scopeId}=familyFixture();
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByText('核對資料後接受並報名'));
+  expect(screen.getByText('對方稱你為 · 孫子')).toBeVisible();
+  expect(submit).not.toHaveBeenCalled();
+  expect(calls.filter(c=>c.task==='accept')).toHaveLength(0);
+  fireEvent.click(await screen.findByLabelText('是'));
+  acknowledge();
+  fireEvent.click(screen.getByText('確認報名'));
+  await waitFor(()=>expect(calls.filter(c=>c.task==='accept')).toEqual([expect.objectContaining({scopeId,consent:true})]));
+  expect(submit).toHaveBeenCalledOnce();
+});
+it('joins from an existing entry after intake without review, submit or profile sync',async()=>{
+  const {calls,submit,review}=familyFixture(true);
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByText('接受並沿用原報名'));
+  await waitFor(()=>expect(calls.some(c=>c.task==='accept')).toBe(true));
+  expect(submit).not.toHaveBeenCalled();
+  expect(review).not.toHaveBeenCalled();
+  expect(vi.mocked(annualRequest).mock.calls.some(([q])=>q.action==='annual_profile_update')).toBe(false);
+});
+it('shows all three paths, omits permanent linking for existing links and uses a masked choice token for new invitations',async()=>{
+  const {calls,submit}=familyFixture();
+  fireEvent.click(await screen.findByText('報名'));
+  const add=await screen.findByRole('button',{name:'＋ 新增家人'});
+  fireEvent.click(add);
+  expect(screen.getByText('手動新增無會員家人')).toBeEnabled();
+  fireEvent.click(screen.getByText('已綁定會員或已儲存家人'));
+  fireEvent.click(await screen.findByText('已連結'));
+  expect(screen.queryByRole('checkbox',{name:'同時建立會員家庭關係'})).toBeNull();
+  fireEvent.click(add);
+  fireEvent.click(add);
+  fireEvent.click(screen.getByText('邀請其他會員'));
+  fireEvent.change(screen.getByLabelText('搜尋暱稱或信箱'),{target:{value:'搜尋'}});
+  fireEvent.click(screen.getByRole('button',{name:'搜尋'}));
+  fireEvent.click(await screen.findByText(/搜尋對象 · s\*\*\*/));
+  fireEvent.change(screen.getByLabelText('對方是我的'),{target:{value:'spouse'}});
+  fireEvent.click(screen.getByRole('checkbox',{name:'同時建立會員家庭關係'}));
+  fireEvent.click(screen.getByRole('button',{name:'送出邀請'}));
+  await waitFor(()=>expect(calls.find(c=>c.task==='invite')).toMatchObject({permanent:true,consent:true,relationship:'spouse',token:expect.any(String)}));
+  expect(submit).not.toHaveBeenCalled();
+});

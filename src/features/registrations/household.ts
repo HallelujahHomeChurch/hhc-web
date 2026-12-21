@@ -1,0 +1,73 @@
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {annualRequest} from './annualTransport';
+import {validId,type Auth} from './annual';
+import type {AnnualWindow} from './AnnualDates';
+
+export type FamilyInvite={
+  scopeId:string; operationId?:string; direction:'received'|'sent'|'review';name:string;
+  relationship:string; linkResult:'none'|'pending'|'existing'|'created'|'failed';
+  state:'pending'|'review'|'ready'|'active'|'expired'|'withdrawn'|'declined'|'revoked'|'incomplete'|'superseded';
+  expiresAt:string;flightOptionId?:string;confirmed:boolean;memberCount?:number;scope?:string[];entries?:string[]
+};
+export type FamilyMatch={token:string;nickname:string;maskedEmail:string;linked?:boolean};
+export type FamilyData={items:FamilyInvite[];linked:{linkId:string;displayName?:string}[];registered:boolean;supported:boolean;open:boolean};
+export type AnnualScope=Pick<AnnualWindow,'eventId'|'eventVersion'>;
+export function familyRequest<T>(auth:Auth,scope:AnnualScope,task:string,fields:Record<string,unknown>,signal:AbortSignal){
+  signal.throwIfAborted();
+  if(document.hidden)throw Error();
+  return annualRequest({action:'annual_household',command:{...fields,eventId:scope.eventId,eventVersion:scope.eventVersion,task}},auth,signal) as Promise<T>;
+}
+export type FamilyAccess=ReturnType<typeof useHousehold>;
+export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:boolean){
+  const {eventId,eventVersion}=row;
+  const scope=useMemo(()=>({eventId,eventVersion}),[eventId,eventVersion]);
+  const [attempt,retry]=useState(0);
+  const key=[eventId,eventVersion,row.receipt?.entryId,row.receipt?.entryVersion,resume,attempt,enabled].join('/');
+  const [state,update]=useState<{key:string;data?:FamilyData}>();
+  const [pending,setPending]=useState<string>();
+  const [unknown,mark]=useState(false);
+  const [selected,setSelected]=useState<{key:string;item:FamilyInvite}>();
+  const select=(item?:FamilyInvite)=>setSelected(item&&{key,item});
+  const [uncertain,setUncertain]=useState(false);
+  const controller=useRef<AbortController|null>(null);
+  const refresh=useCallback(()=>retry(v=>v+1),[]);
+  useEffect(()=>{
+    if(!enabled)return;
+    const task=new AbortController();
+    const {signal}=task;
+    familyRequest<FamilyData>(auth,scope,'list',{},signal).then(data=>{
+      if(!Array.isArray(data?.items)||!Array.isArray(data.linked)||data.items.some(p=>!validId(p.scopeId)||p.entries?.some(id=>!validId(id))))throw Error();
+      if(!signal.aborted)update({key,data});
+    }).catch(()=>{if(!signal.aborted)update({key});});
+    return ()=>{task.abort();controller.current?.abort();controller.current=null;};
+  },[key,scope,enabled,auth]);
+  const data=enabled&&state?.key===key?state.data:undefined;
+  async function act(task:string,fields:Record<string,unknown>){
+    if(controller.current||document.hidden)return false;
+    const request=new AbortController();
+    controller.current=request;
+    setPending(key);
+    mark(false);
+    let ok=false;
+    try{
+      await familyRequest(auth,scope,task,fields,request.signal);
+      ok=!request.signal.aborted;
+    }catch{if(!request.signal.aborted)mark(true);}
+    finally{
+      if(controller.current===request)controller.current=null;
+      if(!request.signal.aborted){setPending(undefined);refresh();}
+    }
+    return ok;
+  }
+  const chosen=selected?.key===key?data?.items.find(i=>sameInvite(selected.item,i)):undefined;
+  const confirmAgain=!!selected&&!chosen&&!data?.registered;
+
+  return {scope,enabled,auth,data,refresh,act,chosen,select,unknown,ack:()=>mark(false),
+    confirmAgain,uncertain,setUncertain,pending:pending===key,failed:enabled&&state?.key===key&&!data};
+}
+
+export function sameInvite(a:FamilyInvite,b:FamilyInvite){
+  return b.direction==='received'&&b.state==='pending'&&a.scopeId===b.scopeId&&
+    a.relationship===b.relationship&&a.linkResult===b.linkResult&&a.expiresAt===b.expiresAt&&
+    a.memberCount===b.memberCount&&a.name===b.name&&a.flightOptionId===b.flightOptionId;
+}
