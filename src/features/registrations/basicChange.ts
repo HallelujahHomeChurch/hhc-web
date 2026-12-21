@@ -6,7 +6,7 @@ import type {Snapshot} from './participantChanges';
 export function originalFields(source: Snapshot) {
   if (!source.basic) return;
   const fields = asInput({...source.basic, email: source.registrationEmail ?? ''});
-  if (fields.familyName.trim() && fields.givenName.trim()) return fields;
+  if (fields.singleName || (fields.familyName.trim() && fields.givenName.trim())) return fields;
   // A single legacy name is not evidence about its individual components.
   return {...fields, familyName: '', givenName: ''};
 }
@@ -19,9 +19,11 @@ export function basicChange(source: Snapshot, value: Editable, rawNeeds: string)
   const after = asProfile(value);
   const {familyName, givenName, mobile, gender, birthDate} = after;
   const needs = rawNeeds.trim();
-  if (familyName !== before.familyName || givenName !== before.givenName ||
+  if (after.singleName !== before.singleName || familyName !== before.familyName || givenName !== before.givenName ||
       gender !== before.gender || birthDate !== before.birthDate) {
-    return {basic: {familyName, givenName, mobile, gender, birthDate, needs}};
+    const name = after.singleName !== undefined || before.singleName !== undefined
+      ? {singleName: after.singleName ?? ''} : {};
+    return {basic: {...name, familyName, givenName, mobile, gender, birthDate, needs}};
   }
   const basic = {
     ...(mobile !== before.mobile ? {mobile} : {}),
@@ -31,6 +33,9 @@ export function basicChange(source: Snapshot, value: Editable, rawNeeds: string)
 }
 
 export function basicIssue(change: NonNullable<ReturnType<typeof basicChange>>, labels: Labels) {
-  if (!change.contactOnly) return firstApplicantIssue({...change.basic, email: ''}, labels);
+  if (!change.contactOnly) {
+    const basic = change.basic;
+    return firstApplicantIssue({...basic, singleName: basic.singleName || undefined, email: ''}, labels);
+  }
   if (change.basic.mobile !== undefined && !validMobile(change.basic.mobile)) return labels.profileFields.phone;
 }

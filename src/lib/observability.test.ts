@@ -155,3 +155,12 @@ it('bounds only session reads and preserves caller cancellation', async () => {
   await read('/api/account/v1/session/logout', {method: 'POST'})
   expect(fetcher.mock.calls[1][1]?.signal).toBeUndefined()
 })
+
+it('redacts single names and international contact drafts from nested diagnostic data', () => {
+  const sentinel = 'SYNTHETIC_REGISTRATION_PRIVATE'
+  const event = sanitizeSentryEvent({extra: {people: [{singleName: sentinel, mobile: sentinel,
+    mobileDraft: {raw: sentinel}, guestPhone: {raw: sentinel}, emergencyContact: {name: sentinel, phone: sentinel},
+  }], stage: 'review'}})
+  expect(JSON.stringify(event)).not.toContain(sentinel)
+  expect(event.extra).toMatchObject({stage: 'review'})
+})

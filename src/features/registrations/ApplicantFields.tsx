@@ -1,3 +1,5 @@
+import {NameFields} from './NameFields';
+import {RegistrationPhone} from './RegistrationPhone';
 import {RegistrationDate, RegistrationGender} from './RegistrationControls';
 import {accountSiteUrlForBrowser} from '@/lib/account-origin';
 import {Input} from '@hallelujahhomechurch/ui';
@@ -7,29 +9,27 @@ import type {Labels} from './PassportFields';
 const label = 'grid min-w-0 content-start gap-1 text-sm font-semibold text-muted';
 const profileKeys = ['familyName', 'givenName', 'mobile', 'gender', 'birthDate'] as const;
 export function asInput(profile: Editable): Editable {
-  return {...profile, mobile: profile.mobile.replace(/^\+886(9\d{8})$/, '0$1')};
+  return {...profile};
 }
 export function asProfile(fields: Editable): Editable {
-  const mobile = asProfileMobile(fields.mobile);
-  return {...fields, mobile, familyName: fields.familyName.trim(), givenName: fields.givenName.trim()};
+  return {...fields, ...(fields.singleName !== undefined ? {singleName: fields.singleName.trim()} : {}), familyName: fields.familyName.trim(), givenName: fields.givenName.trim()};
 }
 export const changed = (source: Editable, edited: Editable) =>
-  profileKeys.some((key) => edited[key] !== source[key]);
-export const validMobile = (mobile: string) => /^\+[1-9]\d{1,14}$/.test(asProfileMobile(mobile));
+  source.singleName !== edited.singleName || profileKeys.some((key) => edited[key] !== source[key]);
+export const validMobile = (mobile: string) => /^\+[1-9]\d{1,14}$/.test(mobile);
 export function firstApplicantIssue(profile: Editable, t: Labels) {
-  if (!profile.familyName.trim()) return t.familyName;
-  if (!profile.givenName.trim()) return t.givenName;
+  if (profile.singleName !== undefined) {
+    if (!profile.singleName.trim() || profile.familyName || profile.givenName) return t.singleName;
+  } else {
+    if (!profile.familyName.trim()) return t.familyName;
+    if (!profile.givenName.trim()) return t.givenName;
+  }
   if (!validMobile(profile.mobile)) return t.profileFields.phone;
   if (!profile.birthDate) return t.profileFields.birthday;
   if (!profile.gender) return t.profileFields.gender;
 }
-export function asProfileMobile(mobile: string) {
-  return mobile
-    .normalize('NFKC')
-    .replace(/[\s()-]/g, '')
-    .replace(/^09(\d{8})$/, '+8869$1');
-}
 type Props = {
+  singleNameEnabled?: boolean;
   originalGender?: string;
   originalFullName?: string;
   identityLocked?: boolean;
@@ -41,6 +41,7 @@ type Props = {
   change: (value: Editable) => void;
 };
 export function ApplicantFields({
+  singleNameEnabled,
   originalGender,
   originalFullName,
   identityLocked,
@@ -61,20 +62,11 @@ export function ApplicantFields({
           <p className="text-sm text-muted">{identityLocked ? t.legacyLockedName : t.legacyFullName}</p>
         </div>
       )}
-      {(!originalFullName || (!identityLocked && !disabled)) && (['familyName', 'givenName'] as const).map((key) => (
-        <label className={label} key={key}>
-          {t[key]}
-          <Input
-            required={!originalFullName}
-            disabled={disabled || identityLocked}
-            maxLength={128}
-            aria-invalid={(!originalFullName || !!value.familyName || !!value.givenName) && !value[key].trim()}
-            autoComplete={key === 'familyName' ? 'family-name' : 'given-name'}
-            value={value[key]}
-            onChange={(e) => set(key, e.target.value)}
-          />
-        </label>
-      ))}
+      {(!originalFullName || (!identityLocked && !disabled)) && (
+        <NameFields labels={t} value={value} enabled={singleNameEnabled} legacy={!!originalFullName}
+          disabled={disabled || identityLocked} change={name => change({...value,
+            familyName: name.familyName ?? '', givenName: name.givenName ?? '', singleName: name.singleName})} />
+      )}
       <div className="col-span-full min-w-0 min-[390px]:col-span-1">
         <RegistrationDate
           labels={t}
@@ -93,23 +85,10 @@ export function ApplicantFields({
           onChange={(id) => set('gender', id)}
         />
       </div>
-      <label className={label + ' col-span-full'}>
-        {t.profileFields.phone}
-        <Input
-          type="tel"
-          disabled={disabled}
-          autoComplete="tel"
-          required={!eventOnly || !!value.mobile}
-          maxLength={24}
-          aria-invalid={(!eventOnly || !!value.mobile) && !validMobile(value.mobile)}
-          placeholder="09xx xxx xxx"
-          value={value.mobile}
-          onChange={(e) => {
-            e.currentTarget.setCustomValidity(validMobile(e.target.value) ? '' : t.invalidMobile);
-            set('mobile', e.target.value);
-          }}
-        />
-      </label>
+      <div className="col-span-full">
+        <RegistrationPhone labels={t} value={value.mobile} draft={value.mobileDraft} disabled={disabled}
+          change={(mobileDraft, mobile) => change({...value, mobileDraft, mobile})} />
+      </div>
       {verifiedEmail ? (
         <label className={label + ' col-span-full'}>
           {eventOnly ? t.party.contact : t.profileFields.email}

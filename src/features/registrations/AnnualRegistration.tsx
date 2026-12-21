@@ -553,7 +553,7 @@ export function AnnualRegistration({
   if (!party.length || !directory) return <p role="status">{t.loading}</p>;
   const rechecking = resume !== verifiedResume || attempt !== checkedAttempt;
   const nameOf = (p: Person, index: number) =>
-    index === 0 ? [fields?.familyName, fields?.givenName].filter(Boolean).join(' ') || t.applicant
+    index === 0 ? fields?.singleName || [fields?.familyName, fields?.givenName].filter(Boolean).join(' ') || t.applicant
       : guestName(p) || t.party.familyMember + ' ' + index;
   const available =
     directory?.family.filter(
@@ -646,6 +646,7 @@ export function AnnualRegistration({
                 <>
                   {index === 0 && fields && (
                     <ApplicantFields
+                      singleNameEnabled={directory.singleNameEnabled}
                       disabled={busy}
                       labels={t}
                       verifiedEmail={verifiedEmail}
@@ -664,6 +665,7 @@ export function AnnualRegistration({
                   )}
                   {index > 0 && (
                     <GuestFields
+                      singleNameEnabled={directory.singleNameEnabled}
                       remove={() => removePerson(index)}
                       types={optionsFor(index)}
                       locale={locale}

@@ -1,21 +1,21 @@
 import {Input} from '@hallelujahhomechurch/ui';
 import type {Labels} from './PassportFields';
-import {asProfileMobile} from './ApplicantFields';
+import {RegistrationPhone} from './RegistrationPhone';
+import {resolvePhone, type PhoneDraft} from '@hallelujahhomechurch/ui';
 
-export type EmergencyContact = {name: string; phone: string};
+export type EmergencyContact = {name: string; phone: string; draft?: PhoneDraft};
 
 function validName(name: string) {
   return !!name.trim() && Array.from(name.trim()).length <= 128 && !/\p{Cc}/u.test(name);
 }
 
-function emergencyPhone(phone: string) {
-  const normalized = asProfileMobile(phone).replace(/^0([2-8]\d{7,8})$/, '+886$1');
-  if (/^\+[1-9]\d{6,14}$/.test(normalized)) return normalized;
-}
-
-export function emergencyValue(contact?: EmergencyContact) {
+export function emergencyValue(contact?: EmergencyContact, originalPhone?: string) {
   if (!contact || !validName(contact.name)) return;
-  const phone = emergencyPhone(contact.phone);
+  if (!contact.draft && originalPhone?.trim() && contact.phone === originalPhone) {
+    return {name: contact.name.trim(), phone: originalPhone};
+  }
+  const result = resolvePhone(contact.draft ?? {raw: contact.phone, region: null}, {use:'annualEmergency', required:true});
+  const phone = result.ok && result.value;
   if (phone) return {name: contact.name.trim(), phone};
 }
 
@@ -48,20 +48,9 @@ export function EmergencyFields({
             onChange={(e) => change({...value, name: e.target.value})}
           />
         </label>
-        <label className="grid min-w-0 gap-1 text-sm font-semibold text-muted">
-          {t.emergency.phone}
-          <Input
-            required
-            autoComplete="off"
-            type="tel"
-            value={value.phone}
-            placeholder={disabled ? "—" : "0912 345 678"}
-            aria-invalid={!!value.phone && !emergencyPhone(value.phone)}
-            onChange={(e) => change({...value, phone: e.target.value})}
-          />
-        </label>
+        <RegistrationPhone labels={t} value={value.phone} draft={value.draft} emergency disabled={disabled}
+          change={(draft, phone) => change({...value, draft, phone})} />
       </div>
-      {!disabled && <p className="text-sm text-muted">{t.emergency.hint}</p>}
     </fieldset>
   );
 }

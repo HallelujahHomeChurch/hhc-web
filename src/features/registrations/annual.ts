@@ -1,3 +1,4 @@
+import type {PhoneDraft} from '@hallelujahhomechurch/ui';
 import {emergencyValue, type EmergencyContact} from './EmergencyFields';
 import type {RegistrationWindowMember} from '@hallelujahhomechurch/operations-client';
 import type {useAccountAuthorization} from '@/components/layout/AccountControl';
@@ -28,7 +29,7 @@ type Scope = Pick<
   'eventId' | 'eventVersion' | 'programRevision' | 'surfaceRevision'
 >;
 const profileFields = ['familyName', 'givenName', 'mobile', 'gender', 'birthDate'] as const;
-export type Editable = Record<(typeof profileFields)[number], string> & {readonly email: string};
+export type Editable = Record<(typeof profileFields)[number], string> & {readonly email: string; singleName?: string; mobileDraft?: PhoneDraft};
 export type Profile = {
   subjectId: string;
   kind: 'self' | 'child' | 'elder' | 'eventGuest';
@@ -54,7 +55,8 @@ export type Person = {
   typeId?: string;
   proxyConfirmed?: boolean;
   proceed?: boolean;
-  guest?: Partial<Pick<Editable, 'familyName' | 'givenName' | 'birthDate' | 'gender' | 'mobile' | 'email'>>;
+  guestPhone?: PhoneDraft;
+  guest?: Partial<Pick<Editable, 'singleName' | 'familyName' | 'givenName' | 'birthDate' | 'gender' | 'mobile' | 'email'>>;
   needs?: string;
   firstTime?: string;
   emergencyContact?: EmergencyContact;
@@ -97,10 +99,12 @@ export function passportEdit(
 export const guestReady = ({local, guest, profile, proxyConfirmed}: Person) =>
   (profile.kind !== 'eventGuest' || proxyConfirmed === true) &&
   (!(local || profile.missingFields?.includes('name')) ||
-    (!!guest?.familyName?.trim() && !!guest?.givenName?.trim())) &&
+    (guest?.singleName !== undefined
+      ? !!guest.singleName.trim() && !guest.familyName && !guest.givenName
+      : !!guest?.familyName?.trim() && !!guest?.givenName?.trim())) &&
   (!(local || profile.missingFields?.includes('gender')) || !!guest?.gender) &&
   (!(local || profile.missingFields?.includes('birthday')) || !!guest?.birthDate) &&
-  (!guest || !('mobile' in guest) || (!!guest.email?.trim() && !!guest.mobile?.trim()));
+  (!guest || !('mobile' in guest) || (!!guest.email?.trim() && !!guest.mobile && /^\+[1-9]\d{1,14}$/.test(guest.mobile)));
 export async function self(auth: Auth, signal: AbortSignal) {
   const data = (await annualRequest({action: 'annual_self'}, auth, signal)) as {subjectId: string};
   if (!validId(data?.subjectId)) throw Error();
@@ -138,6 +142,7 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal) {
     passportSync?: {version: string | null; photoUpload?: true; photoVersion?: string};
     values: {name: string; phone: string};
     expiresAt: number;
+    singleNameEnabled?: true;
     guestEnabled?: true;
     needsEnabled?: true;
     dependents?: Profile[];
@@ -168,7 +173,9 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal) {
     !editable ||
     typeof editable.email !== 'string' ||
     !profileFields.every((field) => typeof editable[field] === 'string') ||
-    Object.keys(editable).length !== profileFields.length + 1 ||
+    (editable.singleName !== undefined && (typeof editable.singleName !== 'string' ||
+      !editable.singleName.trim() || !!editable.familyName || !!editable.givenName)) ||
+    Object.keys(editable).length !== profileFields.length + (editable.singleName === undefined ? 1 : 2) ||
     (!applicant.phone && !applicant.missingFields?.length) ||
     !Number.isFinite(expiresAt) ||
     expiresAt * 1000 <= Date.now() ||
@@ -191,6 +198,7 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal) {
     passport: data.passport,
     passportSync,
     familyUnavailable,
+    singleNameEnabled: data.singleNameEnabled === true,
     guestEnabled: !familyUnavailable && data.guestEnabled === true,
     needsEnabled: data.needsEnabled === true,
   };
@@ -208,16 +216,18 @@ export async function saveProfile(
   if (applicant?.kind !== 'self' || !validId(applicant.subjectId)) throw Error();
   const {subjectId, basicVersion, additionalVersion} = applicant;
   const {eventId, eventVersion, programRevision, surfaceRevision} = row;
-  // Only the five applicant fields belong to this operation. In particular,
+  // Only explicitly editable applicant fields belong to this operation. In particular,
   // never copy read-only email, dependent profiles or document data to it.
   const editable = {
+    ...(edited.singleName !== undefined || directory.editable.singleName !== undefined
+      ? {singleName: edited.singleName?.trim() ?? ''} : {}),
     familyName: edited.familyName.trim(),
     givenName: edited.givenName.trim(),
     mobile: edited.mobile.trim(),
     gender: edited.gender,
     birthDate: edited.birthDate,
   };
-  if (profileFields.every((key) => directory.editable[key] === editable[key])) return directory;
+  if ((directory.editable.singleName ?? '') === (editable.singleName ?? '') && profileFields.every((key) => directory.editable[key] === editable[key])) return directory;
   if (
     (basicVersion != null && !validId(basicVersion)) ||
     (additionalVersion != null && !validId(additionalVersion))
@@ -250,6 +260,7 @@ export async function saveProfile(
       current.subjectId !== result.subjectId ||
       current.basicVersion !== result.basicVersion ||
       current.additionalVersion !== result.additionalVersion ||
+      (fresh.editable.singleName ?? '') !== (editable.singleName ?? '') ||
       profileFields.some((key) => fresh.editable[key] !== editable[key])
     )
       throw Error();
@@ -293,7 +304,7 @@ export function checkAnnualAuthorization(result:{operationId:string;expiresAt:nu
 
 export function approval({profile, ticket, passport, guest, needs, proxyConfirmed, emergencyContact}: Person) {
   const contact = emergencyValue(emergencyContact);
-  if (!contact) throw Error();
+  if (!contact || (guest && 'mobile' in guest && (!guest.mobile || !guest.email?.trim()))) throw Error();
   if (profile.kind === 'eventGuest' && !proxyConfirmed) throw Error();
   const {kind, subjectId, basicVersion, additionalVersion, travelVersion} = profile;
   if ((ticket === 'manual' && !complete(passport)) || (ticket === 'saved' && !travelVersion)) throw Error();

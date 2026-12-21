@@ -40,8 +40,8 @@ importers:
         specifier: 1.0.47
         version: 1.0.47
       '@hallelujahhomechurch/ui':
-        specifier: 1.1.86
-        version: 1.1.86(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+        specifier: 1.1.87
+        version: 1.1.87(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@sentry/nextjs':
         specifier: 10.75.2
         version: 10.75.2(@opentelemetry/core@2.12.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.9.1))(next@16.4.6(@babel/core@7.29.7)(@opentelemetry/api@1.9.1)(@types/node@24.13.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react@19.2.7)(webpack@5.111.0)
@@ -373,8 +373,8 @@ packages:
   '@hallelujahhomechurch/preferences@1.0.47':
     resolution: {integrity: sha512-J2Pa5+gk3A3ww/O5nNj9/UAIpmS1eJod47ixeP32fPUOob1sXw9OLks/hPxhrGUryGzpUc78WECQP2CRe5LL+g==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/preferences/1.0.47/69a13e5cf0cca0c51738180b194a1cbfb5d59884}
 
-  '@hallelujahhomechurch/ui@1.1.86':
-    resolution: {integrity: sha512-x8qQ+pJlPTzB+PpVrpUafZi6FRFUmJipXhd5px2J43bDXscbera0xhcd9C2LLM052FZayzHHHAcC8duEwesjnw==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/ui/1.1.86/47b961868a47ab00ab62cc97cd995d7576cb35c3}
+  '@hallelujahhomechurch/ui@1.1.87':
+    resolution: {integrity: sha512-zXncoQ9j51sL20HezvgUE4Sp3qMJI1M07F+sqfx2/KBY91vIuUlDEBD/o8rWZ1+UU/GP/J/5np14xuve/1WD3g==, tarball: https://npm.pkg.github.com/download/@hallelujahhomechurch/ui/1.1.87/d1adbd89468428df820e15616e54a066014a8206}
     peerDependencies:
       react: ^19.0.0
       react-dom: ^19.0.0
@@ -2795,6 +2795,9 @@ packages:
     resolution: {integrity: sha512-+bT2uH4E5LGE7h/n3evcS/sQlJXCpIp6ym8OWJ5eV6+67Dsql/LaaT7qJBAt2rzfoa/5QBGBhxDix1dMt2kQKQ==}
     engines: {node: '>= 0.8.0'}
 
+  libphonenumber-js@1.13.14:
+    resolution: {integrity: sha512-llihgCcx0BFLksecLP+x1J+6JDE1GsXS1RN/LoPF6qcwpeQcnjj0lcvZxY8AzbEpYwyZWPZW/nDuqkqzm3amiw==}
+
   lie@3.3.0:
     resolution: {integrity: sha512-UaiMJzeWRlEujzAuw5LokY1L5ecNQYZKfmyZ9L7wDHb/p5etKaxXhohBcrw0EYby+G/NA52vRSN4N39dxHAIwQ==}
 
@@ -4281,11 +4284,12 @@ snapshots:
 
   '@hallelujahhomechurch/preferences@1.0.47': {}
 
-  '@hallelujahhomechurch/ui@1.1.86(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
+  '@hallelujahhomechurch/ui@1.1.87(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
     dependencies:
       '@internationalized/date': 3.12.3
       hls.js: 1.7.3
       input-otp: 1.4.2(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      libphonenumber-js: 1.13.14
       lucide-react: 1.31.0(react@19.2.7)
       react: 19.2.7
       react-aria-components: 1.20.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -6699,6 +6703,8 @@ snapshots:
     dependencies:
       prelude-ls: 1.2.1
       type-check: 0.4.0
+
+  libphonenumber-js@1.13.14: {}
 
   lie@3.3.0:
     dependencies:

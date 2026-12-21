@@ -3,7 +3,7 @@ import {beforeEach, expect, it, vi} from 'vitest';
 import {getMessages} from '@/i18n/messages';
 import {annualRequest} from './annualTransport';
 import {RegistrationMasked} from './RegistrationControls';
-import {PassportFollowUp} from './PassportFields';
+import {PassportFields, PassportFollowUp} from './PassportFields';
 
 vi.mock('./annualTransport', () => ({annualRequest: vi.fn()}));
 vi.mock('./PassportScan', () => ({
@@ -316,4 +316,11 @@ it('cancels stale reads when moving to another registration', async () => {
   await act(async () => read.resolve(documentView));
   expect(screen.getByText('NEXT')).toBeVisible();
   expect(document.body).not.toHaveTextContent(passport.passportNumber);
+});
+
+it.each(['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'] as const)('shows single-name passport guidance in %s', locale => {
+  const t = getMessages(locale).registrations;
+  render(<PassportFields locale={locale} labels={t} value={passport} change={vi.fn()} />);
+  expect(t.passportSingleNameHint).toBeTruthy();
+  expect(screen.getByText(t.passportSingleNameHint)).toBeVisible();
 });

@@ -1,12 +1,15 @@
 {
   "registrations": {
+    "useSingleName": "My name is not divided into family and given names",
+    "singleName": "Full name",
+    "internationalPhone": {"internationalHint": "To change the calling code, remove the + and country prefix first.", "countryCode": "Calling code", "noCountries": "No matching countries or regions", "hint": "Select a calling code and enter a local number, or paste the full number starting with +.", "preview": "Check number", "region": "Choose a calling code", "invalid": "Check the calling code and number", "extension": "Remove the extension", "required": "Enter a phone number", "locale": "en"},
     "stayCutoff": "Roommate changes close at {time} (Taiwan time).",
     "stayClosed": "Roommate changes have closed. Contact the office for help.",
     "publicEmpty": "There are no public events. Sign in to see events available to members.",
     "missingAnswer": "Not answered",
     "needsHint": "For example, dietary needs or mobility assistance",
     "passportPrefilled": "Passport details are from your profile. Changes will also update your profile when you register.",
-    "emergency": {"title": "Emergency contact", "name": "Contact name", "phone": "Contact phone", "notice": "Both fields are required. We’ll use these details only in an emergency during this event. Your profile will stay unchanged.", "hint": "Include the area code in Taiwan. For international numbers, enter + and 7–15 digits including the country code.", "waiting": " with missing details", "save": "Save"},
+    "emergency": {"title": "Emergency contact", "name": "Contact name", "phone": "Contact phone", "notice": "Both fields are required. We’ll use these details only in an emergency during this event. Your profile will stay unchanged.", "hint": "Select a calling code and enter a local number, or paste the full number starting with +.", "waiting": " with missing details", "save": "Save"},
     "personComplete": "Complete",
     "completeFirst": "Please complete",
     "party": {
@@ -155,7 +158,7 @@
     "female": "Female",
     "chooseGender": "Select",
     "syncAndRegister": "Update profile and register",
-    "invalidMobile": "Enter a Taiwan mobile number or use a country code",
+    "invalidMobile": "Check the calling code and number",
     "staleProfile": "Your profile has changed. Check it again.",
     "profileSaved": "Profile updated. Registration is incomplete.",
     "checkProfile": "Check your profile. Registration was not submitted.",
@@ -301,6 +304,7 @@
     "keepRegistration": "Keep registration",
     "editingCard": "Editing",
     "activityDetails": "Event details",
+    "passportSingleNameHint": "If your passport lists only one name, contact the church office for help. Do not invent a surname or enter the same name in both fields.",
     "passportSurname": "Passport surname",
     "passportGiven": "Passport given names",
     "partialSave": "Some changes may not have been saved. Refresh and check your registration.",

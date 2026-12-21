@@ -4,7 +4,8 @@ import {awaitingChoice,adult,category,guestLabel,guestPolicy,selectType,type Gue
 import {Checkbox, Input, Select} from '@hallelujahhomechurch/ui';
 import {useContext} from 'react';
 import {RegistrationDate, RegistrationGender, RegistrationMasked} from './RegistrationControls';
-import {asProfileMobile} from './ApplicantFields';
+import {NameFields} from './NameFields';
+import {RegistrationPhone} from './RegistrationPhone';
 import type {Labels} from './PassportFields';
 import {person, type Person} from './annual';
 
@@ -22,15 +23,15 @@ export const newGuest = (types = guestPolicy({}).types): Person => {
   return {...p,...selectType(p,types.find(t=>t.typeId==="child")??types[0])};
 };
 export const guestName = (p: Person) =>
-  p.profile.name || [p.guest?.familyName, p.guest?.givenName].filter(Boolean).join(' ');
+  p.profile.name || p.guest?.singleName || [p.guest?.familyName, p.guest?.givenName].filter(Boolean).join(' ');
 const control = 'block h-11 w-full min-w-0 rounded-xl border border-line bg-paper px-3 text-base text-ink';
 export function GuestFields({
-  types = guestPolicy({}).types, locale = "zh-Hant", disabled,
+  singleNameEnabled, types = guestPolicy({}).types, locale = "zh-Hant", disabled,
   value: p, remove,
   change,
   labels: t,
 }: {
-  types?:GuestType[]; locale?:Locale; disabled?: boolean;
+  singleNameEnabled?: boolean; types?:GuestType[]; locale?:Locale; disabled?: boolean;
   value: Person;
   remove: ()=>void;
   change: (patch: Partial<Person>) => void;
@@ -53,20 +54,16 @@ export function GuestFields({
       {!masked && selected?.remindMembership && <GuestMembershipHint labels={t} disabled={disabled} person={p} remove={remove} proceed={()=>change({proceed:true})} />}
       {!selected && <p role="alert">{t.party.unavailable}</p>}
       {!awaitingChoice(p,types) && <>
-      {(p.local || missing?.includes('name')) &&
-        (['familyName', 'givenName'] as const).map((k) => (
-          <label key={k}>
-            {t[k]}
-            <Input
-              required
-              autoComplete="off"
-              maxLength={128}
-              className={control}
-              value={p.guest?.[k] ?? ''}
-              onChange={(e) => set(k, e.target.value)}
-            />
-          </label>
-        ))}
+      {(p.local || missing?.includes('name')) && (
+        <NameFields labels={t} enabled={singleNameEnabled} disabled={disabled} value={p.guest ?? {}}
+          change={name => {
+            const guest = {...p.guest};
+            delete guest.familyName;
+            delete guest.givenName;
+            delete guest.singleName;
+            change({guest: {...guest, ...name}});
+          }} />
+      )}
       {(p.local || missing?.includes('birthday')) && (
         <RegistrationDate labels={t} label={t.profileFields.birthday} value={p.guest?.birthDate}
           disabled={disabled} onChange={(date) => set('birthDate', date)} />
@@ -86,24 +83,15 @@ export function GuestFields({
               delete guest.mobile;
               delete guest.email;
             }
-            change({guest: Object.keys(guest).length ? guest : undefined});
+            change({guestPhone: undefined, guest: Object.keys(guest).length ? guest : undefined});
           }}
         />
         {t.party.own}
       </label>
       {p.guest?.mobile !== undefined && (
         <>
-          <label>
-            {t.profileFields.phone}
-            <Input
-              type="tel"
-              required
-              autoComplete="off"
-              className={control}
-              value={p.guest.mobile}
-              onChange={(e) => set('mobile', asProfileMobile(e.target.value))}
-            />
-          </label>
+          <RegistrationPhone labels={t} disabled={disabled} value={p.guest.mobile} draft={p.guestPhone}
+            change={(guestPhone, mobile) => change({guestPhone, guest: {...p.guest, mobile}})} />
           <label>
             {t.party.contact}
             <Input

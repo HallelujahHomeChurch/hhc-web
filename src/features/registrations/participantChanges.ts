@@ -52,6 +52,7 @@ export function officeBooking(member: Person) {
   return member.choice === 'office' || member.choice === 'pending';
 }
 export type Snapshot = {
+  singleNameEnabled?: boolean;
   basic?: Omit<Editable, 'email'> & {needs: string};
   registrationEmail?: string;
   registrationContactSource?: 'participant' | 'applicant';
