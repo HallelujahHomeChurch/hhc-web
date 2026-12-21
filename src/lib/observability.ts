@@ -24,6 +24,10 @@ function sanitizeText(value: string) {
     .replace(sensitiveValue, '$1=[redacted]')
 }
 
+const privateRegistrationFields = new Set([
+  'singleName', 'familyName', 'givenName', 'mobile', 'phone', 'mobileDraft', 'guestPhone', 'emergencyContact',
+])
+
 function sanitizeValue(value: unknown, depth = 0): unknown {
   if (depth > 8) return '[truncated]'
   if (typeof value === 'string') return sanitizeText(value)
@@ -31,7 +35,7 @@ function sanitizeValue(value: unknown, depth = 0): unknown {
   if (!value || typeof value !== 'object') return value
 
   return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [key, sanitizeValue(item, depth + 1)]),
+    Object.entries(value).map(([key, item]) => [key, privateRegistrationFields.has(key) ? '[redacted-member-data]' : sanitizeValue(item, depth + 1)]),
   )
 }
 
