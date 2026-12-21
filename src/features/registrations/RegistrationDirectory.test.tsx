@@ -3874,6 +3874,7 @@ it('bypasses an agent-only task when jumping to the next household passport',asy
   Object.assign(participants[0],{contactPending:true});
   fireEvent.click(await screen.findByText('管理'));
   const overview=await screen.findByRole('region',{name:'全家報名進度'});
+  expect(await within(overview).findByText(/2099.*1.*31.*23:59:59/)).toBeVisible();
   fireEvent.click(await within(overview).findByRole('button',{name:'前往處理'}));
   expect(await screen.findByText('local scan')).toBeTruthy();
   await waitFor(()=>expect(document.activeElement?.closest('[data-section="passport"]')).toBeTruthy());
