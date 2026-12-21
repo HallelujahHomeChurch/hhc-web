@@ -1247,6 +1247,10 @@ it('returns to the invited event after sign-in and requires an explicit preview 
     expect.any(AbortSignal),
   );
   expect(screen.getByText('送出住宿申請')).toBeDisabled();
+  const names = vi.mocked(annualRequest).mock.calls.filter(([body]) => body.action === 'annual_people');
+  expect(names).toHaveLength(1);
+  expect(names[0][0]).toMatchObject({namesOnly: true, subjects: [id]});
+  expect(api.query.mock.calls.some(([body]) => body.annualSettlement)).toBe(false);
 });
 
 it('switches an open receipt to a same-tab invitation only after releasing an edited passport', async () => {
@@ -1263,7 +1267,9 @@ it('switches an open receipt to a same-tab invitation only after releasing an ed
   }]});
   const calls = vi.mocked(annualRequest).mockImplementation(async (b) => {
     if (b.action === 'annual_self') return {subjectId: id};
-    if (b.action === 'annual_people') return {people: [{subjectId: id, name: '測試', kind: 'self'}]};
+    if (b.action === 'annual_people') return {people: [
+      b.namesOnly ? {subjectId: id, name: '測試'} : {subjectId: id, name: '測試', kind: 'self'},
+    ]};
     if (b.action === 'annual_ticket_status') return {entryId, revision, state: 'ready',
       ...(b.viewPassport === true && {eventId: event.eventId, subjectId: id, passport: examplePassport})};
     throw Error();
@@ -1302,6 +1308,9 @@ it('switches an open receipt to a same-tab invitation only after releasing an ed
     expect(await screen.findByText(examplePassport.passportNumber)).toBeVisible();
     expect(location.hash).toBe(prefix);
     expect(calls.mock.calls.filter(([q]) => q.viewPassport)).toHaveLength(2);
+    const names = calls.mock.calls.filter(([q]) => q.action === 'annual_people');
+    expect(names.some(([q]) => q.namesOnly)).toBe(true);
+    expect(names.at(-1)?.[0]).not.toHaveProperty('namesOnly');
   } finally {
     discard.mockRestore();
   }
@@ -2820,7 +2829,7 @@ it('keeps failed corrections local and saves only the selected registration with
     if(body.action==='annual_self')return {subjectId:id};
     if(body.action==='annual_basic_update'){
       if(++attempts===1)throw {status:400};
-      expect(body).toEqual({action:'annual_basic_update',entryId,eventId:event.eventId,subjectId:id,participantId:subjectId,basicVersion,basic:{...basic,mobile:'+886923456789'}});
+      expect(body).toEqual({action:'annual_basic_update',entryId,eventId:event.eventId,subjectId:id,participantId:subjectId,basicVersion,contactOnly:true,basic:{mobile:'+886923456789'}});
       basic.mobile='+886923456789';
       return {saved:true};
     }
@@ -3196,7 +3205,8 @@ it.each([
   await waitFor(() => expect(sent).toHaveBeenCalledOnce());
   expect(sent.mock.calls[0][0]).toMatchObject({
     action: 'annual_basic_update',
-    basic: {...basic, mobile: '+886923456789'},
+    contactOnly: true,
+    basic: {mobile: '+886923456789'},
   });
 });
 
@@ -3236,8 +3246,8 @@ it.each([true, false])(
     expect(screen.queryByLabelText('姓氏')).toBeNull();
     fireEvent.click(edit);
     if (identityLocked) {
-      expect(screen.getByLabelText('手機')).toBeDisabled();
-      expect(screen.getByLabelText(/合成姓名 特殊需求/)).toBeDisabled();
+      expect(screen.getByLabelText('手機')).toBeEnabled();
+      expect(screen.getByLabelText(/合成姓名 特殊需求/)).toBeEnabled();
       expect(screen.getByRole('button', {name: /性別/})).toHaveTextContent('其他');
       expect(screen.queryByLabelText('名字')).toBeNull();
     } else {
@@ -3250,3 +3260,123 @@ it.each([true, false])(
     expect(sent.mock.calls[0][0].action).toBe('annual_emergency_update');
   },
 );
+
+it.each(['downloaded', 'booked'])('keeps the original single name while editing only needs (%s)', async (reason) => {
+  const {participants} = participantFixture(['active']);
+  const subjectId = participants[0].subjectId;
+  const basicVersion = crypto.randomUUID();
+  const basic = {familyName: '舊名', givenName: '', gender: 'other', mobile: '', birthDate: '', needs: '舊需求'};
+  const sent = vi.fn();
+  vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId: id};
+    if (body.action === 'annual_people') return {people: [{
+      subjectId, kind: 'self', name: '舊名', basic, basicVersion, identityLocked: true, identityLockReason: reason,
+    }]};
+    sent(body);
+    return {saved: true};
+  });
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByText('更正基本資料'));
+  expect(screen.queryByLabelText('姓氏')).toBeNull();
+  expect(screen.getByLabelText('手機')).toBeEnabled();
+  expect(screen.getByRole('button', {name: /性別/})).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(/舊名 特殊需求/), {target: {value: ''}});
+  fireEvent.click(screen.getByText('儲存變更'));
+  await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+  const request = sent.mock.calls[0][0];
+  expect(request).toMatchObject({action: 'annual_basic_update', participantId: subjectId, basicVersion, contactOnly: true});
+  expect(request.basic).toEqual({needs: ''});
+});
+
+it('uses only the applicant and original entry to correct a receipt without participants', async () => {
+  const entryId = crypto.randomUUID();
+  const basicVersion = crypto.randomUUID();
+  api.query.mockResolvedValue({rows: [{...event, mode: 'live', phase: 'open',
+    receipt: {entryId, mode: 'live', state: 'confirmed'}}]});
+  const sent = vi.fn();
+  vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId: id};
+    if (body.action === 'annual_people') {
+      expect(body.subjects).toEqual([id]);
+      return {people: [{subjectId: id, kind: 'self', name: '原始姓名', basicVersion,
+        basic: {familyName: '原始姓名', givenName: '', gender: 'other', birthDate: '', mobile: '+886912345678', needs: ''}}]};
+    }
+    sent(body);
+    return {saved: true};
+  });
+  render(directory());
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByText('更正基本資料'));
+  fireEvent.change(await screen.findByLabelText('手機'), {target: {value: '0923456789'}});
+  fireEvent.click(screen.getByText('儲存變更'));
+  await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+  expect(sent.mock.calls[0][0]).toEqual({action: 'annual_basic_update', eventId: event.eventId,
+    subjectId: id, participantId: id, entryId, basicVersion, contactOnly: true, basic: {mobile: '+886923456789'}});
+});
+
+
+it('retains an explicit fee entry after regular windows end, clearing amounts on refresh, background and sign-out', async () => {
+  const t = getMessages('zh-Hant').registrations;
+  const item = {eventId: event.eventId, publication: crypto.randomUUID(), title: '合成費用',
+    status: 'published', publishedAt: '2025-01-02', expiresAt: '2099-01-02', notified: false};
+  const detail = vi.fn(() => ({...item, office: 1, row: {mode: 'office', self: true, fee: 0, other: 0,
+    received: 0, share: 9500, personal: 0, advanced: 0, collected: 0, refunded: 0, balance: 9500, notified: false}}));
+  const list = vi.fn(() => ({items: [item]}));
+  api.query.mockImplementation(async (body) => !body.annualSettlement ? {rows: []} : body.eventId ? detail() : list());
+  const {rerender} = render(directory());
+  fireEvent.click(await screen.findByText(t.mine));
+  fireEvent.click(await screen.findByText(t.fees.show));
+  expect(await screen.findByText('NT$ 9,500')).toBeVisible();
+  expect(screen.queryByText(t.noReceipts)).toBeNull();
+  expect(list).toHaveBeenCalledOnce();
+  expect(detail).toHaveBeenCalledOnce();
+  fireEvent(window, new Event('pageshow'));
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText('NT$ 9,500')).toBeNull();
+  fireEvent.click(await screen.findByText(t.fees.show));
+  expect(await screen.findByText('NT$ 9,500')).toBeVisible();
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  try {
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.queryByText('NT$ 9,500')).toBeNull();
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await screen.findByText(t.fees.show)).toBeVisible();
+    expect(detail).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByText(t.fees.show));
+    expect(await screen.findByText('NT$ 9,500')).toBeVisible();
+    api.owner = '';
+    api.list.mockResolvedValue({rows: []});
+    rerender(directory());
+    expect(screen.queryByText('NT$ 9,500')).toBeNull();
+    expect(screen.queryByText(t.fees.show)).toBeNull();
+    expect(annualRequest).not.toHaveBeenCalled();
+  } finally {
+    hidden.mockRestore();
+  }
+});
+
+it.each([true, false])('never falls back to reading full records from an invitation (lodging=%s)', async stayEnabled => {
+  history.replaceState(null, '', '#event-' + event.eventId + '/stay');
+  const stay = vi.fn(async ({stay}) => stay.action === 'family'
+    ? {members: [], suggestFamily: false, familyLocked: false}
+    : {revision: crypto.randomUUID(), choice: 'office', locked: false});
+  api.client.mockReturnValue({me: {query: api.query, stay}});
+  api.query.mockResolvedValue({rows: [{...event, stayEnabled,
+    receipt: {entryId: crypto.randomUUID(), mode: 'live', state: 'confirmed'},
+    participants: [{subjectId: id, state: 'active', choice: 'independent', firstTime: false}],
+  }]});
+  const requests = vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId: id};
+    if (body.namesOnly) throw {status: 400}; // predecessor Account does not know the flag
+    return {people: [{subjectId: id, name: '合成會員', kind: 'self'}]};
+  });
+  render(directory());
+  expect(await screen.findByText('查看完整報名資料')).toBeVisible();
+  if (stayEnabled) expect(await screen.findByRole('alert')).toBeVisible();
+  else expect(requests).not.toHaveBeenCalled();
+  expect(requests.mock.calls.some(([b]) => b.action === 'annual_people' && !b.namesOnly)).toBe(false);
+  expect(api.query.mock.calls.some(([b]) => b.annualSettlement)).toBe(false);
+  fireEvent.click(screen.getByText('查看完整報名資料'));
+  expect(await screen.findByText('合成會員')).toBeVisible();
+});

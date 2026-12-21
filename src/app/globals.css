@@ -705,6 +705,48 @@ html:has(.site-top-chrome) {
   --color-primary: var(--hhc-primary-hover);
 }
 
+/* The shared Input can stand alone or be a child of Field. Registration
+   editors use the same surface, including the multiline needs field. */
+[data-registration-page] :is(.hhc-field__input, .hhc-field input, .hhc-textarea) {
+  display: block;
+  min-height: 44px;
+  width: 100%;
+  min-width: 0;
+  padding-inline: 12px;
+  border: 1px solid var(--hhc-control-border);
+  border-radius: var(--hhc-radius-md);
+  background: var(--hhc-surface-raised);
+  box-shadow: var(--hhc-control-shadow);
+  color: var(--hhc-text);
+  font-size: 1rem;
+  font-weight: 400;
+}
+[data-registration-page] :is(.hhc-field__input, .hhc-field input, .hhc-textarea):enabled:hover {
+  border-color: var(--hhc-control-border-hover);
+}
+[data-registration-page] :is(.hhc-field__input, .hhc-field input, .hhc-textarea):focus {
+  border-color: var(--hhc-primary-solid);
+  outline: 2px solid var(--hhc-primary-solid);
+  outline-offset: 2px;
+}
+[data-theme="dark"] [data-registration-page] :is(.hhc-field__input, .hhc-field input, .hhc-textarea):focus {
+  border-color: var(--hhc-primary-hover);
+  outline-color: var(--hhc-primary-hover);
+}
+[data-registration-page] :is(.hhc-field__input, .hhc-field input, .hhc-textarea):enabled[aria-invalid="true"] {
+  border-color: var(--hhc-danger);
+}
+@media (forced-colors: active) {
+  [data-registration-page] :is(.hhc-field__input, .hhc-field input, .hhc-textarea):focus {
+    outline-color: Highlight;
+  }
+}
+
+/* Leave room for the save bar when a multiline field receives focus. */
+[data-participant-form] .hhc-textarea {
+  scroll-margin-block-end: calc(var(--site-bottom-inset, 0px) + 6rem);
+}
+
 /* Keep receipt values legible, including on WebKit and in dark mode. */
 [data-participant-form] :is(input:not([type=radio],[type=checkbox]), textarea):disabled,
 [data-participant-form] .hhc-select__trigger[data-disabled],

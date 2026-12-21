@@ -32,8 +32,6 @@ export function EmergencyFields({
   value?: EmergencyContact;
   change: (contact: EmergencyContact) => void;
 }) {
-  const control =
-    'block h-11 w-full min-w-0 rounded-xl border border-line bg-paper px-3 text-base font-normal text-ink aria-invalid:border-red-600';
   return (
     <fieldset data-emergency disabled={disabled} className="scroll-mt-24 min-w-0 space-y-2">
       <legend className={inline ? 'sr-only' : 'font-bold text-lg'}>{t.emergency.title}</legend>
@@ -42,7 +40,6 @@ export function EmergencyFields({
         <label className="grid min-w-0 gap-1 text-sm font-semibold text-muted">
           {t.emergency.name}
           <Input
-            className={control}
             required
             autoComplete="off"
             placeholder={disabled?"—":undefined}
@@ -54,7 +51,6 @@ export function EmergencyFields({
         <label className="grid min-w-0 gap-1 text-sm font-semibold text-muted">
           {t.emergency.phone}
           <Input
-            className={control}
             required
             autoComplete="off"
             type="tel"

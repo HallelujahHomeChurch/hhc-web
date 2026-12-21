@@ -1,7 +1,8 @@
 import {Button, Checkbox, Radio} from '@hallelujahhomechurch/ui';
 import {useState, useEffect, useRef, useContext} from 'react';
 import type {AnnualPeopleProps} from './AnnualPeople';
-import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
+import {originalFields, basicChange, basicIssue} from './basicChange';
+import {BasicDetails} from './BasicDetails';
 import {ParticipantForm} from './ParticipantForm';
 import {emergencyValue} from './EmergencyFields';
 import {CancellationDialog, dangerButton} from './CancellationDialog';
@@ -24,14 +25,6 @@ import {
   type SaveSection,
   type Draft,
 } from './participantChanges';
-function originalFields(source: Snapshot) {
-  if (!source.basic) return;
-  const fields = asInput({...source.basic, email: source.registrationEmail ?? ''});
-  if (fields.familyName.trim() && fields.givenName.trim()) return fields;
-  // A single legacy name is not evidence about its individual components.
-  return {...fields, familyName: '', givenName: ''};
-}
-
 type PersonAction = 'cancel' | 'reapply';
 function ticketLabel(member: Person, t: Labels) {
   const key = currentFlight(member);
@@ -250,23 +243,16 @@ export function ParticipantCard({
       (row.ticketFollowUp && person.kind === 'self') ||
       row.dependentTicketSubjects?.includes(subjectId));
   const basicClosed = useStayDeadline(person.basicUntil);
-  const fullName = person.basic && (!person.basic.familyName.trim() || !person.basic.givenName.trim())
-    ? person.name : undefined;
-  const lockedName = !!fullName && person.identityLocked;
-  const canBasic = !!person.basicVersion && !basicClosed && !lockedName;
+  const canBasic = active && !delegated && !!person.basic && validId(person.basicVersion) && !basicClosed;
+  const basicSection = useRef<HTMLDivElement>(null);
   const canEdit =
     canBasic || canContact || canFlight || canFirst || personalAllowed || sharedAllowed || showPassport;
-  const profile =
-    draft?.basic ?? originalFields(person);
+  const profile = draft?.basic ?? originalFields(person);
   const target = draft?.target ?? original;
   const flightChanged = !!target && target !== original;
   const firstChanged = editing && draft.firstTime !== member.firstTime;
-  const basicChanged = !!(
-    draft?.basic &&
-    draft.source.basic &&
-    (changed(asProfile(originalFields(draft.source)!), asProfile(draft.basic)) ||
-      draft.needs !== draft.source.basic.needs)
-  );
+  const correction = draft?.basic && basicChange(draft.source, draft.basic, draft.needs);
+  const basicChanged = !!correction;
   const contactChanged =
     editing &&
     (draft.contact?.name !== draft.source.emergencyContact?.name ||
@@ -329,11 +315,17 @@ export function ParticipantCard({
   function start(action: PersonAction) {
     if (editor.start() && confirm !== action) setConfirm(action);
   }
-  function open(section?: 'passport' | 'emergency') {
+  function open(section?: 'passport' | 'emergency' | 'basic') {
     if (editing || !canEdit || !editor.start()) return;
     expand(true);
     if (section)
       requestAnimationFrame(() => {
+        if (section === 'basic') {
+          const area = basicSection.current;
+          area?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus({preventScroll:true});
+          area?.scrollIntoView?.({block: 'start'});
+          return;
+        }
         const node =
           section === 'passport'
             ? passportSection.current
@@ -364,10 +356,14 @@ export function ParticipantCard({
   }
   async function save() {
     if (!draft || invalid || pending.current || document.hidden) return;
-    if (basicChanged && draft.basic) {
-      const issue = firstApplicantIssue(draft.basic, t);
+    if (correction && draft.basic) {
+      const issue = basicIssue(correction, t);
       if (issue) {
         setSaveError(issue + ' · ' + t.invalidBasic);
+        const section = basicSection.current;
+        const input = section?.querySelector<HTMLInputElement>('input[aria-invalid=true]:not(:disabled)');
+        input?.focus();
+        (input ?? section)?.scrollIntoView?.({block: 'center'});
         return;
       }
     }
@@ -508,30 +504,20 @@ export function ParticipantCard({
           passportFirst={!delegated && person.kind === 'self'}
           labels={t}
           identity={
-            profile && (
-              <div className="space-y-2">
-                <ApplicantFields
-                  labels={t}
-                  eventOnly
-                  originalGender={person.basic?.gender}
-                  originalFullName={fullName}
-                  verifiedEmail={!!profile.email}
-                  value={profile}
-                  disabled={!editing || busy || !canBasic}
-                  identityLocked={person.identityLocked}
-                  change={(basic) => patch({basic})}
+            profile ? (
+              <div className="scroll-mt-24" ref={basicSection}>
+                <BasicDetails
+                  labels={t} person={person} editing={editing} disabled={busy}
+                  allowed={canBasic} closed={basicClosed} delegated={delegated}
+                  onEdit={() => open('basic')}
+                  basic={profile} needs={draft?.needs ?? person.basic?.needs ?? person.needs ?? ''}
+                  change={patch}
                 />
-                {!profile.email && <p className="text-sm text-muted">{t.noContactEmail}</p>}
-                {person.registrationContactSource && (
-                  <p className="text-sm text-muted">
-                    {person.registrationContactSource === 'applicant' ? t.applicantSource : t.participantSource}
-                  </p>
+                {!editing && active && !delegated && !canBasic && !basicClosed && (
+                  <Button variant="outline" isDisabled={busy} onPress={() => reloadBasic(false)}>{t.retry}</Button>
                 )}
-                {!canBasic && !lockedName && <p className="text-sm text-muted">{t.expiredBasic}</p>}
-                {person.identityLocked && !lockedName && <p className="text-sm text-muted">{t.ticketLocked}</p>}
-                {editing && <p className="text-sm text-muted">{t.savedOnly}</p>}
               </div>
-            )
+            ) : delegated && active ? <p className="text-sm text-muted">{t.basicRestricted}</p> : null
           }
           emergency={
             canContact || person.emergencyContact
@@ -676,10 +662,10 @@ export function ParticipantCard({
             )
           }
           needs={
-            profile || person.needs
+            !profile && person.needs
               ? {
                   name: person.name,
-                  disabled: !editing || !canBasic,
+                  disabled: true,
                   value: draft?.needs ?? person.basic?.needs ?? person.needs ?? '',
                   change: (needs) => patch({needs}),
                 }

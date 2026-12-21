@@ -4,8 +4,6 @@ import {Input} from '@hallelujahhomechurch/ui';
 import type {Editable} from './annual';
 import type {Labels} from './PassportFields';
 
-const control =
-  'block h-11 w-full min-w-0 rounded-xl border border-line bg-paper px-3 text-base font-normal text-ink focus:border-primary focus:outline-2 focus:outline-primary/30';
 const label = 'grid min-w-0 content-start gap-1 text-sm font-semibold text-muted';
 const profileKeys = ['familyName', 'givenName', 'mobile', 'gender', 'birthDate'] as const;
 export function asInput(profile: Editable): Editable {
@@ -67,11 +65,10 @@ export function ApplicantFields({
         <label className={label} key={key}>
           {t[key]}
           <Input
-            className={control}
-            required
+            required={!originalFullName}
             disabled={disabled || identityLocked}
             maxLength={128}
-            aria-invalid={!value[key].trim()}
+            aria-invalid={(!originalFullName || !!value.familyName || !!value.givenName) && !value[key].trim()}
             autoComplete={key === 'familyName' ? 'family-name' : 'given-name'}
             value={value[key]}
             onChange={(e) => set(key, e.target.value)}
@@ -99,13 +96,12 @@ export function ApplicantFields({
       <label className={label + ' col-span-full'}>
         {t.profileFields.phone}
         <Input
-          className={control}
           type="tel"
           disabled={disabled}
           autoComplete="tel"
-          required
+          required={!eventOnly || !!value.mobile}
           maxLength={24}
-          aria-invalid={!validMobile(value.mobile)}
+          aria-invalid={(!eventOnly || !!value.mobile) && !validMobile(value.mobile)}
           placeholder="09xx xxx xxx"
           value={value.mobile}
           onChange={(e) => {
@@ -117,7 +113,7 @@ export function ApplicantFields({
       {verifiedEmail ? (
         <label className={label + ' col-span-full'}>
           {eventOnly ? t.party.contact : t.profileFields.email}
-          <Input className={control} type="email" disabled value={value.email} readOnly />
+          <Input type="email" disabled value={value.email} readOnly />
         </label>
       ) : (
         !eventOnly && (
