@@ -2099,7 +2099,7 @@ it('dismisses an open country search while the registration draft is masked', as
   fireEvent.click(await screen.findByText('報名'));
   await userEvent.click(await screen.findByRole('button', {name: /國籍/}));
   fireEvent.change(await screen.findByRole('searchbox', {name: '國籍'}), {target: {value: 'TWN'}});
-  expect(await screen.findByRole('option', {name: '中華民國（臺灣）'})).toBeVisible();
+  expect(await screen.findByRole('option', {name: '中華民國'})).toBeVisible();
   fireEvent(window, new Event('pagehide'));
   expect(screen.queryByDisplayValue('TWN')).toBeNull();
 });
@@ -3119,7 +3119,7 @@ it.each(['review', 'ready'])('shows the %s self passport in the card and require
   const edit = await screen.findByRole('button', {name: '編輯 · 小文'});
   expect(await screen.findByText(examplePassport.passportNumber)).toBeVisible();
   for (const value of ['EXAMPLE', 'SAMPLE', '2035-03-11']) expect(screen.getByText(value)).toBeVisible();
-  expect(screen.getAllByText('中華民國（臺灣）')).toHaveLength(2);
+  expect(screen.getAllByText('中華民國')).toHaveLength(2);
   expect(calls.mock.calls.filter(([b]) => b.viewPassport)).toHaveLength(1);
   expect(calls.mock.calls.some(([b]) => b.includePassport)).toBe(false);
   fireEvent.click(edit);
