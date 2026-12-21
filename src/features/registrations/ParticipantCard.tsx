@@ -1,3 +1,7 @@
+import {familyIssue} from './household';
+import {DraftNotice,useProtectedDraft} from './ProtectedDraft';
+import {SurveyTarget} from './AnnualDates';
+import {createPortal} from 'react-dom';
 import {CancellationContext, resultMessage, unresolved} from './cancellation';
 import {Button, Checkbox, Radio} from '@hallelujahhomechurch/ui';
 import {useState, useEffect, useRef, useContext, useLayoutEffect, type ReactNode} from 'react';
@@ -27,7 +31,7 @@ import {
   type Draft,
 } from './participantChanges';
 export type ReceiptSection = 'basic' | 'emergency' | 'passport' | 'activity' | 'flight' | 'stay';
-export type Task = 'ticket' | 'emergency' | 'contact';
+export type Task = 'activity' | 'ticket' | 'emergency' | 'contact';
 type PersonAction = 'cancel' | 'reapply';
 function ticketLabel(member: Person, t: Labels) {
   const key = currentFlight(member);
@@ -51,6 +55,7 @@ export function ParticipantCard({
   refresh,
   person,
   member,
+  peer,peerOrder,reportCancel,compactFamily,surveyOrder=0,
   delegated,
   stayStatus,
   household = [],
@@ -58,6 +63,7 @@ export function ParticipantCard({
   childNames,
   canCancelAll,
   reloadBasic,
+  masked,
   registerTask,
   restore,
   onTicket,
@@ -68,19 +74,22 @@ export function ParticipantCard({
   childNames: string[];
   person: Snapshot;
   member: Person;
-  onTicket: (id: string, state: string) => void;
+  onTicket: (id: string, state: string, until?: string) => void;
 }) {
   const {eventId} = row;
   const {subjectId, state, revision, agentVersion} = member;
   const [selected, setSelected] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState(false);
+  const [unclearOrder,unclear]=useState<typeof peerOrder>();
+  if(error&&peerOrder&&unclearOrder!==peerOrder)setError(false);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<Draft & {section: ReceiptSection}>();
   const [scanBusy, setScanBusy] = useState(false);
   const ticketSave = useRef<TicketSave>(null);
   const [progress, setProgress] = useState<Partial<Record<SaveSection, boolean>>>({});
   const [submittedSections, setSubmittedSections] = useState<[SaveSection, string, boolean][]>([]);
+  const [saveIssue,setSaveIssue]=useState<ReturnType<typeof familyIssue>>();
   const [saveError, setSaveError] = useState('');
   const editing = !!draft;
   const [confirmation, setConfirm] = useState<{action: PersonAction; version: string}>();
@@ -93,13 +102,14 @@ export function ParticipantCard({
   const original = currentFlight(member);
   const requested = options.find((key) => flightOptions[key] === member.pendingFlightOptionId);
   const solo =
-    !delegated && members.length === 1 && !('splitAuthority' in row && row.splitAuthority === true);
+    !peer && !delegated && members.length === 1 && !('splitAuthority' in row && row.splitAuthority === true);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
   async function run(action: 'save' | 'contact' | PersonAction) {
     if (pending.current || document.hidden) return;
-    const finish = action === 'cancel' ? begin({eventId, entryId, subjectId}) : undefined;
-    if (action === 'cancel' && !finish) return;
+    if(peer&&(action==='save'||action==='contact'||error))return;
+    const finish = !peer && action === 'cancel' ? begin({eventId, entryId, subjectId}) : undefined;
+    if (!peer && action === 'cancel' && !finish) return;
     const controller = new AbortController();
     const {signal} = controller;
     pending.current = controller;
@@ -134,15 +144,25 @@ export function ParticipantCard({
       } else {
         if (!validId(revision)) throw Error();
         const person = {action, subjectId, revision};
-        await api.person(
-          {eventId, entryId, person: {...person, ...(agentVersion ? {agentVersion} : {})}},
-          signal,
-        );
+        if(peer){
+          const {participantState}=await peer.change({eventId,entryId,person},signal);
+          if(action==='cancel'&&!signal.aborted){
+            if(participantState!=='canceled'&&participantState!=='cancel_pending')throw Error();
+            reportCancel?.({entryId,position:member.position??members.indexOf(member)+1,state:participantState});
+          }
+        }else await api.person({eventId,entryId,person:{...person,...(agentVersion?{agentVersion}:{})}},signal);
       }
       succeeded = true;
       if (!signal.aborted && !finish) refresh();
     } catch {
-      if (!signal.aborted && !finish) setError(true);
+      if (!signal.aborted && !finish) {
+        unclear(peerOrder);
+        setError(true);
+        if(peer&&action==='cancel'){
+          reportCancel?.({entryId,position:member.position??members.indexOf(member)+1,state:'unknown'});
+          refresh();
+        }
+      }
     } finally {
       finish?.();
       pending.current = null;
@@ -155,6 +175,7 @@ export function ParticipantCard({
       }
     }
   }
+  const surveyName=members.length>1?person.name+' · '+(member.position ?? members.indexOf(member)+1):person.name;
   const active = state === 'active';
   const caregiver = members.find((p) => p.position === 1);
   const needsCaregiver =
@@ -171,8 +192,8 @@ export function ParticipantCard({
     )?.pendingStay;
   const hasPending = !!pendingStay || (isFirst && members.some((m) => m.pendingStay));
   const confirmed = (delegated ? member.entryState : row.receipt?.state) === 'confirmed';
-  const heldRoom = !!stayStatus?.pending || members.some(m => m.pendingStay);
-  const canCancel = active && confirmed && !heldRoom;
+  const heldRoom = !!peerOrder?.stayPending || !!stayStatus?.pending || members.some(m => m.pendingStay);
+  const canCancel = active && confirmed && !heldRoom && !(peer&&error);
   const version = JSON.stringify([revision, agentVersion, state, confirmed, heldRoom, caregiverBlocked, cancelLabel, person.name]);
   const confirm = confirmation?.version === version ? confirmation.action : undefined;
   const familyLocked = member.familyLocked === true;
@@ -180,7 +201,7 @@ export function ParticipantCard({
   const stayClosed = useStayDeadline(cutoff);
   const canEditStay =
     !stayClosed &&
-    active && confirmed && !hasPending &&
+    active && confirmed && !hasPending && !peerOrder?.stayPending &&
     !!revision &&
     !!row.stayEnabled &&
     !row.stayLocked &&
@@ -212,14 +233,15 @@ export function ParticipantCard({
           : row.receipt && !delegated
             ? t[row.receipt.state]
             : '';
+  const survey=useContext(SurveyTarget);
+  const surveyRef=useRef<HTMLFieldSetElement>(null);
   const cardRef = useRef<HTMLFieldSetElement>(null);
   const section = draft?.section;
   const passportEdit = section === 'passport';
   const stayEdit = section === 'stay';
   const activityEdit = section === 'activity';
-  const [expanded, expand] = useState(
-    !!restore || (!delegated && (person.kind === 'self' || members.length === 1)),
-  );
+  const [opened, expand] = useState<boolean>();
+  const expanded=opened??(!!restore || (!compactFamily && !delegated && (person.kind === 'self' || members.length === 1)));
   const sharedAllowed = !!(
     isFirst &&
     !delegated &&
@@ -248,8 +270,11 @@ export function ParticipantCard({
     resume,
     stayStatus,
   );
-  const canFirst =
-    validId(revision) && !heldRoom && row.phase === 'open' && (active || state === 'append_pending');
+  const surveyUntil=person.activityUntil ?? row.activityUntil;
+  const surveyClosed=useStayDeadline(surveyUntil);
+  const flightClosed=useStayDeadline(person.basicUntil ?? row.basicUntil);
+  const canFirst = validId(revision) && (surveyUntil ? !surveyClosed :
+    !heldRoom && row.phase === 'open') && (active || state === 'append_pending');
   const canFlight =
     validId(revision) &&
     canCancel &&
@@ -260,11 +285,13 @@ export function ParticipantCard({
     active &&
     officeBooking(member) &&
     member.ticketChange !== 'pending' &&
-    (delegated ||
+    (peer ? !!person.peerTicket : delegated ||
       (row.ticketFollowUp && person.kind === 'self') ||
       row.dependentTicketSubjects?.includes(subjectId));
   const basicClosed = useStayDeadline(person.basicUntil);
   const canBasic = active && !delegated && !!person.basic && validId(person.basicVersion) && !basicClosed;
+  const canNeeds=active&&!delegated&&!!person.basic&&!surveyClosed&&
+    (surveyUntil?validId(person.activityVersion):canBasic);
   const basicSection = useRef<HTMLDivElement>(null);
   const profile = draft?.basic ?? originalFields(person);
   const target = draft?.target ?? original;
@@ -294,17 +321,25 @@ export function ParticipantCard({
   const stale =
     editing &&
     (draft.revision !== revision ||
-      draft.source.basicVersion !== person.basicVersion ||
+      (activityEdit ? draft.source.activityVersion !== person.activityVersion :
+        draft.source.basicVersion !== person.basicVersion) ||
       draft.source.emergencyVersion !== person.emergencyVersion ||
       draft.source.identityLocked !== person.identityLocked ||
       draft.source.canEditEmergency !== person.canEditEmergency ||
       (stayChanged &&
         ((shared && draft.roomVersion !== stayStatus?.revision) ||
           !(shared ? sharedAllowed : personalAllowed))) ||
-      (basicChanged && !canBasic) ||
+      (basicChanged && !(activityEdit ? canNeeds : canBasic)) ||
       (firstChanged && !canFirst) ||
       (flightChanged && !canFlight));
 
+  const [checkingOrder,recheck]=useState<{order:typeof peerOrder;person:Snapshot}>();
+  if(checkingOrder&&peerOrder&&peerOrder!==checkingOrder.order&&person!==checkingOrder.person&&!masked){
+    recheck(undefined);
+    if(!stale&&draft&&checkingOrder.order?.receipt.entryVersion===peerOrder.receipt.entryVersion&&
+        !Object.values(progress).some(Boolean)&&JSON.stringify(person.peerTicket)===JSON.stringify(draft.source.peerTicket)&&
+        saveError===t.partialSave)setSaveError('');
+  }
   const invalid =
     stale ||
     !dirty ||
@@ -312,11 +347,49 @@ export function ParticipantCard({
     saveError === t.partialSave ||
     (ticketChanged &&
       (!showPassport || flightChanged || (!!draft?.ticket.passport && !complete(draft.ticket.passport)))) ||
-    (flightChanged && target === 'assisted' && (member.canDelegateFlight === false || !draft?.delegate)) ||
+    (flightChanged && target === 'assisted' && ((flightClosed || member.canDelegateFlight === false) || !draft?.delegate)) ||
     (stayChanged &&
       ((shared && (needsSelection || familyUI.locked)) ||
         (room?.choice === 'friends' && (!shared || room.code !== undefined) && !room.checked)));
+  type SavedEdit={section:ReceiptSection;values:Partial<Omit<Draft,'source'|'delegate'|'revision'|'roomVersion'>>};
+  const recovery=useProtectedDraft<SavedEdit>({
+    auth,target:{eventId,eventVersion:row.eventVersion,scopeId:peer?.scopeId,entryId,subjectId,kind:'person'},
+    enabled:active&&!delegated&&!agentVersion&&row.annualHousehold===true,
+    paused:masked||busy||scanBusy||stale||saveError===t.partialSave,
+    version:[row.receipt?.entryVersion,revision,state,member.returnId,member.bookingState,member.ticketChange,
+      person.basicVersion,person.activityVersion,person.emergencyVersion,person.identityLocked,person.canEditEmergency,
+      person.peerTicket?.revision,person.peerTicket?.returnId,stayStatus?.revision,row.stayLocked],
+    values:dirty&&draft&&(!passportEdit||draft.ticket.passport)&&(!stayEdit||room?.choice!=='friends')?{section:draft.section,values:{
+      ...(section==='basic'?{basic:draft.basic}:{}),
+      ...(activityEdit?{needs:draft.needs,firstTime:draft.firstTime}:{}),
+      ...(section==='emergency'?{contact:draft.contact}:{}),
+      ...(passportEdit&&draft.ticket.passport?{ticket:draft.ticket}:{}),
+      ...(section==='flight'?{target:draft.target}:{}),
+      ...(stayEdit&&room&&room.choice!=='friends'?{room:{choice:room.choice,familySubjects:room.familySubjects},shared,touchedStay:true}:{}),
+    }}:undefined,
+    restore({section:key,values}){
+      if(!values||!Object.keys(values).length||editing||confirmation)return null;
+      const allowed={basic:canBasic,emergency:canContact,passport:showPassport,flight:canFlight,activity:canFirst||canNeeds,stay:values.shared?sharedAllowed:personalAllowed};
+      if(!Object.hasOwn(allowed,key)||!allowed[key])return false;
+      if(!open(key))return null;
+      setDraft(before=>before&&before.section===key?{
+        ...before,
+        ...(key==='basic'&&values.basic?{basic:{...values.basic,email:person.registrationEmail??''}}:{}),
+        ...(key==='emergency'?{contact:values.contact}:{}),
+        ...(key==='activity'?{needs:values.needs??'',firstTime:values.firstTime??before.firstTime}:{}),
+        ...(key==='passport'?{ticket:{passport:values.ticket?.passport,version:values.ticket?.version}}:{}),
+        ...(key==='flight'?{target:values.target}:{}),
+        ...(key==='stay'&&values.room?{touchedStay:true,room:values.room,shared:!!values.shared}:{}),
+      }:before);
+      if(key==='stay'&&values.shared&&values.room){
+        changeStay(values.room);
+        if(values.room.choice==='family')for(const p of familyUI.relatives)familyUI.toggle(p.subjectId,!!values.room.familySubjects?.includes(p.subjectId));
+      }
+      return true;
+    },
+  });
   function close() {
+    if(editing&&!recovery.offered)recovery.discard();
     setConfirm(undefined);
     setDraft(undefined);
     setSaveError('');
@@ -341,7 +414,7 @@ export function ParticipantCard({
   }
   function focusSection(key: ReceiptSection | 'contact', edit = false) {
     requestAnimationFrame(() => {
-      const area = cardRef.current?.querySelector<HTMLElement>(`[data-section="${key}"]`);
+      const area = (key==='activity' ? surveyRef.current : cardRef.current)?.querySelector<HTMLElement>(`[data-section="${key}"]`);
       if (!area || document.hidden) return;
       const control =
         edit && key !== 'passport' && key !== 'contact'
@@ -376,11 +449,13 @@ export function ParticipantCard({
       shared: sharedAllowed && !personalAllowed,
       touchedStay: false,
     });
+    return true;
   }
   useLayoutEffect(() =>
     registerTask((task) => {
       if (busy || scanBusy || pending.current) return;
-      if (task === 'contact') {
+      if(task==='activity'){if(canFirst)open('activity');}
+      else if (task === 'contact') {
         if (scope?.release() === false) return;
         expand(true);
         focusSection('contact');
@@ -444,6 +519,7 @@ export function ParticipantCard({
         auth,
         eventId,
         entryId,
+        peer,
         delegated,
         signal,
         basicChanged,
@@ -464,8 +540,8 @@ export function ParticipantCard({
         reloadBasic(true, section);
         if (firstChanged || flightChanged || stayChanged || ticketChanged) refresh();
       }
-    } catch {
-      if (!signal.aborted) setSaveError(t.partialSave);
+    } catch (error) {
+      if (!signal.aborted){setSaveIssue(peer?familyIssue(error):undefined);setSaveError(t.partialSave);}
     } finally {
       pending.current = null;
       if (!signal.aborted) setBusy(false);
@@ -486,6 +562,7 @@ export function ParticipantCard({
       {(stale || saveError) && (
         <div role="alert">
           <span>{stale ? t.party.reconnect : saveError}</span>
+          {saveError===t.partialSave&&saveIssue&&saveIssue!=='unavailable'&&<p>{t.co[saveIssue]}</p>}
           {saveError === t.partialSave && (
             <ul className="max-h-[22dvh] overflow-auto py-1 text-sm">
               {submittedSections.map(([key, label]) => (
@@ -507,6 +584,7 @@ export function ParticipantCard({
               type="button"
               className={button}
               onClick={() => {
+                if(peer){recheck({order:peerOrder,person});refresh();return;}
                 if (editor.back() && !stale && saveError !== t.partialSave) {
                   reloadBasic(false);
                   refresh();
@@ -525,7 +603,7 @@ export function ParticipantCard({
           onPress={() => {
             if (editor.back())
               requestAnimationFrame(() =>
-                cardRef.current
+                (section==='activity'?surveyRef.current:cardRef.current)
                   ?.querySelector<HTMLButtonElement>(`[data-section="${section}"] [data-section-action]`)
                   ?.focus(),
               );
@@ -555,7 +633,7 @@ export function ParticipantCard({
       >
         {key !== 'passport' && (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-lg font-bold">{title}</h4>
+            <h4 className="text-lg font-bold">{key==='activity'? <>{surveyName} <span className="font-normal text-sm text-muted">· {entryId.slice(0,8).toUpperCase()}</span></> : title}</h4>
             {current ? (
               <strong className="text-primary">{t.editingCard}</strong>
             ) : (
@@ -564,7 +642,7 @@ export function ParticipantCard({
                   type="button"
                   data-section-action
                   className="min-h-11 min-w-12 font-semibold text-primary"
-                  aria-label={[action, person.name, title].join(' · ')}
+                  aria-label={[action, person.name, title].join(' · ')} aria-describedby={'position-'+entryId+'-'+subjectId}
                   onClick={() => open(key)}
                 >
                   {action}
@@ -584,7 +662,7 @@ export function ParticipantCard({
   const identity = delegated
     ? undefined
     : person.kind === 'self'
-      ? t.party.applicant
+      ? peer?t.co.peer:t.party.applicant
       : snapshot
         ? guestLabel(snapshot, locale, t.party.familyMember)
         : person.kind === 'child' || person.kind === 'elder'
@@ -596,10 +674,10 @@ export function ParticipantCard({
       id={'person-' + entryId + '-' + subjectId}
       tabIndex={-1}
       disabled={busy}
-      className={'scroll-mt-24 ' + participantCardClass}
+      className={'scroll-mt-24 ' + (compactFamily&&!expanded?'min-w-0 rounded-xl border border-line bg-paper px-3 py-2 [&_[data-participant-form]]:hidden':participantCardClass)}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {delegated || members.length > 1 ? (
+        {compactFamily || delegated || members.length > 1 ? (
           <button
             type="button"
             className="min-h-11 flex items-center gap-2 text-left text-primary"
@@ -615,10 +693,12 @@ export function ParticipantCard({
         ) : (
           <h3 className="text-lg font-bold">{person.name}</h3>
         )}
-        <span className="font-semibold">{identity}</span>
+        <span className="text-sm font-semibold">{identity}</span>
         {outcome && outcome.phase !== 'unknown' && <p role="status" data-sentry-mask>{person.name} · {resultMessage(outcome, t)}</p>}
         {status && <span className="rounded-full bg-primary-soft px-2 py-1 text-sm">{status}</span>}
       </div>
+      <span className={compactFamily?"block text-xs text-muted":"sr-only"} id={'position-'+entryId+'-'+subjectId}>{entryId.slice(0,8).toUpperCase()+' · '+(member.position ?? members.indexOf(member)+1)}</span>
+      <DraftNotice draft={recovery} labels={t}/>
       <ParticipantSections
         basic={expanded &&
           (profile || delegated) &&
@@ -669,7 +749,7 @@ export function ParticipantCard({
               {expanded && section !== 'basic' && canBasic && person.basicUntil && (
                 <p className="text-sm text-muted">
                   {t.basicTitle} · {t.party.editUntil} ·{' '}
-                  {new Date(person.basicUntil).toLocaleString(locale, {
+                  {new Date(Date.parse(person.basicUntil)-1).toLocaleString(locale, {
                     timeZone: 'Asia/Taipei',
                     hour12: false,
                   })}{' '}
@@ -699,11 +779,12 @@ export function ParticipantCard({
               <p>{t.emergency.waiting}</p>
             ),
           )}
-        activity={expanded &&
-          area(
+        activity={survey && !masked && createPortal(
+          <fieldset ref={surveyRef} style={{order:surveyOrder*101+(member.position??members.indexOf(member)+1)}} disabled={busy} id={'survey-'+entryId+'-'+subjectId} className="min-w-0">
+          {area(
             'activity',
             t.activityDetails,
-            canFirst || canBasic ? t.party.edit : undefined,
+            canFirst || canNeeds ? t.party.edit : undefined,
             <>
               {activityEdit && canFirst ? (
                 <Choices
@@ -722,12 +803,12 @@ export function ParticipantCard({
                 <Value
                   label={t.party.first}
                   value={
-                    member.firstTime === undefined ? undefined : member.firstTime ? t.party.yes : t.party.no
+                    member.firstTime === undefined ? t.missingAnswer : member.firstTime ? t.party.yes : t.party.no
                   }
                 />
               )}
-              {!canFirst && canBasic && <p className="text-sm text-muted">{t.needsOnly}</p>}
-              {activityEdit && canBasic ? (
+              {!canFirst && canNeeds && <p className="text-sm text-muted">{t.needsOnly}</p>}
+              {activityEdit && canNeeds ? (
                 <NeedsField
                   labels={t}
                   needs={{
@@ -738,12 +819,12 @@ export function ParticipantCard({
                   }}
                 />
               ) : (
-                (profile || person.needs) && (
+                ((!compactFamily && profile) || person.basic?.needs || person.needs) && (
                   <Value label={t.party.needs} value={person.basic?.needs ?? person.needs} />
                 )
               )}
             </>,
-          )}
+          )}</fieldset>,survey)}
         flight={expanded &&
           area(
             'flight',
@@ -761,7 +842,7 @@ export function ParticipantCard({
                       ...options.map((id) => ({
                         id,
                         label: t[id],
-                        disabled: id === 'assisted' && original !== id && member.canDelegateFlight === false,
+                        disabled: id === 'assisted' && original !== id && (flightClosed || member.canDelegateFlight === false),
                       })),
                     ],
                     change: (id) =>
@@ -801,8 +882,7 @@ export function ParticipantCard({
               </>
             </>,
           )}
-        passport={showPassport &&
-          area(
+        passport={showPassport && <div hidden={compactFamily && !expanded}>{area(
             'passport',
             t.passportTitle,
             undefined,
@@ -824,13 +904,14 @@ export function ParticipantCard({
               resume={resume}
               onTicket={onTicket}
               rebook={member.rebook}
-              dependent={person.kind === 'self' ? undefined : subjectId}
+              peer={peer} peerTicket={person.peerTicket} refreshPeer={refresh}
+              dependent={!peer && person.kind === 'self' ? undefined : subjectId}
               eventId={eventId}
               entryId={entryId}
               auth={auth}
               labels={t}
             />,
-          )}
+          )}</div>}
         stay={expanded &&
           member.stay &&
           area(
@@ -926,7 +1007,7 @@ export function ParticipantCard({
         </p>
       )}
       <div hidden={!expanded} className="space-y-2">
-        {member.contactPending && validId(agentVersion) && (
+        {!peer && member.contactPending && validId(agentVersion) && (
           <p data-section="contact" tabIndex={-1} className="scroll-mt-24">
             {t.party.pendingContact}{' '}
             {!editing && (
@@ -943,7 +1024,7 @@ export function ParticipantCard({
         )}
         {!editing &&
           (person.kind === 'child' || person.kind === 'elder') &&
-          person.canSave &&
+          !peer && person.canSave &&
           !delegated &&
           (saved ? (
             <p>{t.party.saved}</p>
@@ -985,7 +1066,7 @@ export function ParticipantCard({
                 {cancelLabel}
               </Button>
             )}
-            {state === 'canceled' &&
+            {!peerOrder?.stayPending && state === 'canceled' &&
               row.phase === 'open' &&
               (needsCaregiver ? (
                 <p>{t.party.caregiverFirst}</p>
@@ -1012,6 +1093,7 @@ export function ParticipantCard({
               {member.bookingState && t.party[member.bookingState] + ' · '}
               {t.party.follow}
             </p>
+            {isFirst && peer && <p>{t.co.cancelOwner}</p>}
             {isFirst && row.stayEnabled && !row.stayLocked && !stayStatus?.locked && <p>{t.stayImpact}</p>}
             {error && <p role="alert">{t.checkRecords}</p>}
           </CancellationDialog>
@@ -1041,7 +1123,7 @@ export function ParticipantCard({
             ? t.stayClosed
             : t.stayCutoff.replace(
                 '{time}',
-                new Date(cutoff).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}),
+                new Date(Date.parse(cutoff)-1).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}),
               )}
         </span>
       )}

@@ -478,7 +478,7 @@ export function StayRecord({
     <fieldset disabled={busy} onChangeCapture={editor.change} className="min-w-0 w-full space-y-3 rounded-2xl border border-line bg-paper p-4 sm:p-6">
       {integrated && <h3 className="text-lg font-bold">{multiple ? t.sharedStay : t.stay}</h3>}
       {!current && !status && <p role="status">{labels.loading}</p>}
-      {until && <p role="status" className="text-sm text-muted">{closed ? labels.stayClosed : labels.stayCutoff.replace('{time}', new Date(until).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}))}</p>}
+      {until && <p role="status" className="text-sm text-muted">{closed ? labels.stayClosed : labels.stayCutoff.replace('{time}', new Date(Date.parse(until)-1).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}))}</p>}
       {current && (
         <>
           {integrated ? (

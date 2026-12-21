@@ -1,13 +1,18 @@
+import {DraftNotice,useProtectedDraft} from './ProtectedDraft';
+import {AddFamily} from './FamilyInvites';
+import {mayAppend,sameInvite,familyRequest,type FamilyAccess} from './household';
 import {Button, Checkbox} from '@hallelujahhomechurch/ui';
+import {EmergencyBatch,emptyContact} from './EmergencyBatch';
 import {emergencyValue} from './EmergencyFields';
 import {awaitingChoice,canRefresh,guestPolicy,possibleGuests,category,adult,guestLabel} from "./GuestPolicy";
 import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
 import {Check} from 'lucide-react';
-import {participantCardClass, ParticipantForm} from './ParticipantForm';
+import {useStayDeadline} from './stayDeadline';
+import {Choices, NeedsField, participantCardClass, ParticipantForm} from './ParticipantForm';
 import {GuestFields, guestName, newGuest} from './GuestFields';
-import {useStaySelection, StayFields, stayRequest} from './Stay';
+import {useStaySelection, StayFields, stayRequest, type Selection} from './Stay';
 import {useEffect, useEffectEvent, useRef, useState} from 'react';
 import type {
   createRegistrationWindowsClient,
@@ -15,7 +20,7 @@ import type {
   RegistrationWindowReceipt,
 } from '@hallelujahhomechurch/operations-client';
 import {
-  answers,
+  answers,validId,
   canApply,
   currentWindow,
   allocateGuests,
@@ -45,6 +50,8 @@ import {annualRequest} from './annualTransport';
 import {PassportFields, type Labels} from './PassportFields';
 
 type Props = {
+  family:FamilyAccess;
+  appendMode?:'saved'|'manual';
   append?: string;
   locale: Locale;
   resume: number;
@@ -62,6 +69,7 @@ const pill =
   'flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-line px-3 py-2 text-[0.9375rem] accent-primary-solid has-checked:border-primary has-checked:bg-primary-soft';
 
 export function AnnualRegistration({
+  family,appendMode,
   locale,
   append,
   resume,
@@ -100,7 +108,7 @@ export function AnnualRegistration({
           (field.getAttribute('aria-invalid') === 'true' || !field.validity.valid);
       }
       return field.tagName === 'A' || field.dataset.registrationInvalid === 'true';
-    }) ?? section;
+    }) ?? ((!party[id]?.firstTime && form.current?.querySelector<HTMLInputElement>('[data-survey-person="'+id+'"] input')) || section);
     const control = target === section ? null : target.querySelector<HTMLElement>('[role="spinbutton"], button');
     (control ?? target).focus();
     target?.scrollIntoView?.({block: 'center'});
@@ -113,9 +121,10 @@ export function AnnualRegistration({
     focusAfterChange.current = index + 1 < party.length ? index : index - 1;
     setParty(party.filter((_, i) => i !== index));
   }
+  const focusChangedPerson=useEffectEvent(focusPerson);
   useEffect(() => {
     if (focusAfterChange.current === null) return;
-    focusPerson(focusAfterChange.current);
+    focusChangedPerson(focusAfterChange.current);
     focusAfterChange.current = null;
   }, [party.length]);
   const {stay, changeStay, needsSelection, familyUI} = useStaySelection(
@@ -129,6 +138,7 @@ export function AnnualRegistration({
     })),
     resume,
   );
+  const [editProfile,showProfile] = useState(false);
   const [fields, setFields] = useState<Editable>();
   const [error, setError] = useState<
     'groupChanged' | 'profile' | 'submit' | 'checkParty' | 'staleProfile' | 'profileSaved' | 'noUpdate' | 'checkProfile'
@@ -219,6 +229,7 @@ export function AnnualRegistration({
       const applicant = person(data.family[0]);
       setParty([
         append ? {...applicant, ticket: 'independent', firstTime: initial?.Options?.[1].ID} : applicant,
+        ...(append&&appendMode==='manual'&&data.guestEnabled&&choices.length?[newGuest(choices)]:[]),
       ]);
       setFields(asInput(data.editable));
     } else {
@@ -275,7 +286,7 @@ export function AnnualRegistration({
     setCheckedAttempt(attempt);
   });
   useEffect(() => {
-    if (!valid) return;
+  if (!valid) return;
     const controller = new AbortController();
     const {signal} = controller;
     profiles({eventId, eventVersion, programRevision, surfaceRevision}, auth, signal)
@@ -301,7 +312,56 @@ export function AnnualRegistration({
     !p.firstTime ||
     (p.ticket === 'manual' && !complete(p.passport));
   const missingPerson = party.findIndex(isMissing);
-  const ready =
+  const intakeClosed=useStayDeadline(row.closesAt);
+  const rechecking = resume !== verifiedResume || attempt !== checkedAttempt;
+  const started=!!(dirty||party.length>1||(!append&&applicant&&(
+    applicant.firstTime||applicant.needs||applicant.emergencyContact||applicant.passport||
+    applicant.ticket!==person(applicant.profile).ticket)));
+  // Resolve every saved subject against the new directory. Do not restore
+  // consent, a passport image, saved credentials or an invitation code.
+  const inputs=party.map(({profile,local,typeId,guest,guestPhone,needs,firstTime,emergencyContact,ticket,passport})=>({
+    subjectId:profile.subjectId,local,typeId,guest,guestPhone,needs,firstTime,emergencyContact,ticket,passport,
+  }));
+  type SavedSignup={inputs:typeof inputs;fields?:Editable;stay?:Selection};
+  const recovery=useProtectedDraft<SavedSignup>({
+    auth,target:{eventId,eventVersion,entryId:append,subjectId:append?applicant?.profile.subjectId:undefined,kind:append?'append':'signup'},
+    enabled:family.enabled&&valid&&!!directory&&!!applicant,
+    paused:busy||rechecking||!!error||intakeClosed||picking||scanning||!!guestScans.length,
+    version:[programRevision,surfaceRevision,row.receipt?.entryVersion,row.closesAt,policy.revision,locked,
+      directory?.family.map(f=>[f.subjectId,f.basicVersion,f.additionalVersion,f.travelVersion,f.kind,f.missingFields]),
+      sync?.version,sync?.photoVersion,directory?.guestEnabled,directory?.needsEnabled,directory?.singleNameEnabled],
+    values:started?{inputs,fields:dirty?fields:undefined,stay:showStay&&stay.choice!=='friends'?{choice:stay.choice,familySubjects:stay.familySubjects}:undefined}:undefined,
+    restore(value){
+      if(!directory||!Array.isArray(value.inputs)||!value.inputs.length||value.inputs.length>(append?2:100)||
+        value.inputs[0].subjectId!==directory.family[0].subjectId||value.inputs[0].local||
+        new Set(value.inputs.map(p=>p.subjectId)).size!==value.inputs.length)return false;
+      const next:Person[]=[];
+      for(const saved of value.inputs){
+        const {subjectId,local,...edits}=saved;
+        const type=policy.types.find(t=>t.typeId===saved.typeId);
+        if(!validId(subjectId)||(local&&(!type||!directory.guestEnabled)))return false;
+        const profile=local&&type?{...newGuest([type]).profile,subjectId}:directory.family.find(f=>f.subjectId===subjectId);
+        if(!profile||(!directory.needsEnabled&&edits.needs)||!['manual','saved','pending','independent',...options].includes(edits.ticket))return false;
+        next.push({...edits,profile,local});
+      }
+      if(!canRefresh(policy.types,policy.types,next,row.participants??[]))return false;
+      if(started&&!window.confirm(t.drafts.replace))return null;
+      clearPhoto();
+      consent(false);
+      family.select(undefined);
+      setFields(!append&&value.fields?{...value.fields,email:directory.editable.email}:asInput(directory.editable));
+      setParty(next);
+      if(!familyUI.locked&&value.stay&&value.stay.choice!=='friends'){
+        changeStay({choice:value.stay.choice});
+        if(value.stay.choice==='family'){
+          const ids=value.stay.familySubjects??[];
+          for(const id of new Set([...familyUI.relatives.map(p=>p.subjectId),...next.slice(1).map(p=>p.profile.subjectId)]))familyUI.toggle(id,ids.includes(id));
+        }
+      }
+      return true;
+    },
+  });
+  const ready = (!family.enabled||(append?mayAppend(family.data):(!family.data?.registered&&!family.confirmAgain)))&&!family.pending&&(!intakeClosed || row.mode!=='live') &&
     dataUseConsent &&
     !picking &&
     !scanning &&
@@ -333,6 +393,29 @@ export function AnnualRegistration({
     let authorizedTravel = false;
     setNotice('');
     try {
+      if(append&&family.enabled){
+        const updated=await familyRequest<import('./household').FamilyData>(auth,family.scope,'list',{},signal).catch(()=>undefined);
+        if(!mayAppend(updated)){
+          family.refresh();
+          setNotice(!updated?t.co.unavailable:!updated.open?t.co.late:t.co.stopHelp);
+          return;
+        }
+      }
+      const names=new Set<string>();
+      for(const p of party.slice(1)){
+        if(!p.guest?.birthDate||adult(p.guest.birthDate)||!guestName(p))continue;
+        const key=p.guest.birthDate+'/'+guestName(p).normalize('NFKC').toLowerCase().replace(/\s/g,'');
+        if(names.has(key)){setNotice(t.co.verifyGuest);return;}
+        names.add(key);
+      }
+      const accepted=append?undefined:family.chosen;
+      if (accepted) {
+        const view=await familyRequest<import('./household').FamilyData>(auth,row,'list',{},signal);
+        if(view.registered){setError('checkParty');return;}
+        if(!view.open||!view.items.some(p=>sameInvite(accepted,p)&&Date.parse(p.expiresAt)>Date.now())){
+          family.refresh();setNotice(t.groupChanged);return;
+        }
+      }
       const operationId = crypto.randomUUID();
       let people = party;
       let allocationRow: RegistrationWindowMember = row;
@@ -465,6 +548,10 @@ export function AnnualRegistration({
           signal,
         );
       })) as {operationId: string; expiresAt: number};
+      if(result&&'checkGuests' in result&&result.checkGuests===true){
+        setNotice((saved?t.profileSaved+' ':'')+t.co.verifyGuest);
+        return;
+      }
       checkAnnualAuthorization(result,operationId);
       authorizedTravel = syncTravel;
       signal.throwIfAborted();
@@ -472,7 +559,19 @@ export function AnnualRegistration({
       const receipt = await api.submit(request, signal);
       if (receipt.mode !== submission.mode || !receipt.entryId || (append && receipt.entryId !== append))
         throw Error();
-      if (!signal.aborted) done(receipt, added);
+      if(accepted&&!signal.aborted&&['confirmed','pending'].includes(receipt.state)){
+        // Verify this exact application before granting access. A successful
+        // registration survives a separate consent or permanent-link failure.
+        try{
+          const applicantId=people[0].profile.subjectId;
+          const checked=await annualRequest({action:'annual_people',eventId,entryId:receipt.entryId,subjectId:applicantId,subjects:[applicantId]},auth,signal) as {people?:{subjectId:string}[]};
+          if(checked?.people?.[0]?.subjectId!==applicantId)throw Error();
+          const confirmed=await family.act('accept',{scopeId:accepted.scopeId,consent:true});
+          if(!confirmed)throw Error();
+        }catch{family.setUncertain(true);family.refresh();}
+        family.select(undefined);
+      }
+      if (!signal.aborted) {recovery.discard();done(receipt, added);}
     } catch (cause) {
       if (signal.aborted) return;
       const failure = cause as {status?: number; saved?: boolean};
@@ -500,7 +599,7 @@ export function AnnualRegistration({
                 ['pending', 'confirmed'].includes(found.receipt.state) &&
                 found.participants?.some((p) => p.subjectId === added &&
                   (p.state === 'active' || p.state === 'append_pending')))
-              done(found.receipt, added);
+              {recovery.discard();done(found.receipt, added);}
             else setError('checkParty');
             return;
           }
@@ -525,6 +624,7 @@ export function AnnualRegistration({
       if (!signal.aborted) setBusy(false);
     }
   }
+  if(family.enabled&&!append&&family.data?.registered)return <p role="alert">{t.co.registered} <button className={link} onClick={records}>{t.mine}</button></p>;
   if (!valid) return <p role="alert">{t.failed}</p>;
   if (error === 'submit' || error === 'checkParty')
     return (
@@ -551,7 +651,6 @@ export function AnnualRegistration({
       </div>
     );
   if (!party.length || !directory) return <p role="status">{t.loading}</p>;
-  const rechecking = resume !== verifiedResume || attempt !== checkedAttempt;
   const nameOf = (p: Person, index: number) =>
     index === 0 ? fields?.singleName || [fields?.familyName, fields?.givenName].filter(Boolean).join(' ') || t.applicant
       : guestName(p) || t.party.familyMember + ' ' + index;
@@ -575,7 +674,7 @@ export function AnnualRegistration({
             {f.name || guestLabel(choices.find(t=>t.typeId===f.kind)!,locale,f.kind==='elder'?t.party.elder:t.party.child)}
           </button>
         ))}
-        {canAdd && (
+        {canAdd && (!family.enabled||append) && (
           <button
             className={pill}
             type="button"
@@ -597,6 +696,23 @@ export function AnnualRegistration({
         void submit();
       }}
     >
+      <DraftNotice draft={recovery} labels={t}/>
+      {family.enabled&&!append&&party.length<100&&<AddFamily family={family} labels={t} canAdd={!intakeClosed} saved={available.length?familyOptions:undefined}
+        manual={canAdd?()=>addPerson(newGuest(choices)):undefined} disabled={busy}/>}
+      {family.enabled&&!append&&directory.familyUnavailable&&<p role="alert">{t.party.familyError}{' '}
+        <button className={link} disabled={busy} type="button" onClick={()=>retry(n=>n+1)}>{t.retry}</button></p>}
+      {family.chosen&&!append&&<div className="rounded-xl bg-primary-soft p-3">
+        <p>{family.chosen.name} · {t.co.selected}</p>
+        {family.chosen.flightOptionId&&<div>{t.co.option} · {family.chosen.flightOptionId===office?t.assisted:
+          options.map(v=>independentFlights[v]===family.chosen?.flightOptionId?t[v]:null)}
+          <button type="button" className={link+' ms-3'} disabled={busy||!!party[0].passport||!!photo}
+            onClick={()=>{
+              const target=family.chosen?.flightOptionId;
+              const ticket=target===office?(party[0].profile.travelVersion?'saved':'pending'): options.find(v=>independentFlights[v]===target);
+              if(ticket)setParty(now=>now.map((p,i)=>i===0?{...p,ticket}:p));
+            }}>{t.annualDates.apply}</button>
+        </div>}
+      </div>}
       {append && (
         <div className="space-y-1">
           <h2 className="text-xl font-bold">{t.party.append}</h2>
@@ -611,6 +727,11 @@ export function AnnualRegistration({
           )}
         </div>
       )}
+      {!append&&party.length>1&&party[0]?.emergencyContact&&emergencyValue(party[0].emergencyContact)&&
+        <EmergencyBatch source={emergencyValue(party[0].emergencyContact)!} labels={t} disabled={busy}
+          targets={party.flatMap((p,i)=>i&&emptyContact(p.emergencyContact)?[{id:p.profile.subjectId,name:nameOf(p,i)}]:[])}
+          apply={async ids=>setParty(current=>current.map(p=>ids.includes(p.profile.subjectId)&&emptyContact(p.emergencyContact)
+            ?{...p,emergencyContact:emergencyValue(current[0].emergencyContact)}:p))}/>}
       {!append && party.length > 1 && (
         <nav aria-label={t.applicant} className="flex flex-wrap gap-2">
           {party.map((p, i) => (
@@ -644,7 +765,13 @@ export function AnnualRegistration({
               labels={t}
               identity={
                 <>
-                  {index === 0 && fields && (
+                  {index===0 && fields && family.enabled && !editProfile && !applicantIssue && !dirty ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div><h3 className="text-lg font-bold">{nameOf(p,0)}</h3>
+                        <p className="text-sm text-muted">{fields.mobile} · {fields.birthDate}</p></div>
+                      <button type="button" className={link} onClick={()=>showProfile(true)}>{t.party.edit} · {t.basicTitle}</button>
+                    </div>
+                  ) : index === 0 && fields && (
                     <ApplicantFields
                       singleNameEnabled={directory.singleNameEnabled}
                       disabled={busy}
@@ -682,12 +809,6 @@ export function AnnualRegistration({
                 value: p.emergencyContact,
                 change: (emergencyContact) => update({emergencyContact}),
               }}
-              first={{
-                title: initial?.Label ?? t.party.first,
-                items: (initial?.Options ?? []).map((o) => ({id: o.ID, label: o.Label})),
-                value: p.firstTime,
-                change: (firstTime) => update({firstTime}),
-              }}
               flight={{
                 title: travel?.Label ?? t.party.flight,
                 items: [
@@ -704,16 +825,6 @@ export function AnnualRegistration({
                 },
               }}
               travel={assisted && <p className="text-sm text-muted">{t.party.delegate}</p>}
-              needs={
-                directory.needsEnabled
-                  ? {
-                      name: nameOf(p, index),
-                      value: p.needs ?? '',
-                      disabled: busy,
-                      change: (needs) => update({needs}),
-                    }
-                  : undefined
-              }
               stay={
                 index === 0 &&
                 showStay && (
@@ -754,7 +865,9 @@ export function AnnualRegistration({
                         {t.passportNotUsed}
                       </p>
                     )}
-                    {savedWithoutValues ? (
+                    {family.enabled && p.ticket==='pending' ?
+                      <button type="button" className={link} onClick={()=>update({ticket:'manual',passport:documentFields??{}})}>{t.co.fillNow}</button> :
+                    savedWithoutValues ? (
                       <>
                         <p className="text-sm text-muted">{index === 0 ? t.savedPassportPrivate : t.familyPassportPrivate}</p>
                         <button type="button" className={link} onClick={() => update({ticket: 'manual', passport: {}})}>
@@ -773,7 +886,7 @@ export function AnnualRegistration({
                         )
                       }
                     />}
-                    {index === 0 && sync?.photoUpload && (
+                    {(!family.enabled||p.ticket!=='pending') && index === 0 && sync?.photoUpload && (
                       <PassportScan
                         key={scanKey}
                         locale={locale}
@@ -785,7 +898,7 @@ export function AnnualRegistration({
                         onSelected={() => true}
                       />
                     )}
-                    {index > 0 && (
+                    {(!family.enabled||p.ticket!=='pending') && index > 0 && (
                       <PassportScan
                         key={category(p)}
                         local={t.party}
@@ -843,7 +956,7 @@ export function AnnualRegistration({
           </fieldset>
         );
       })}
-      {(!append || party.length === 1) && party.length < 100 && (
+      {(!family.enabled||append)&&(!append || party.length === 1) && party.length < 100 && (
         <>
           {directory?.familyUnavailable && (
             <p role="alert">
@@ -876,9 +989,33 @@ export function AnnualRegistration({
           )}
         </>
       )}
+      {intakeClosed && row.mode==='live' && <p role="status">{t.closed}</p>}
+      {(!append||party.length>1)&&(
+        <section data-annual-survey className={participantCardClass}>
+          <h2 className="text-xl font-bold">{t.activityDetails}</h2>
+          {party.map((p,index)=>{
+            if((append&&index===0)||(index>0&&awaitingChoice(p,policy.types)))return null;
+            const update=(patch:Partial<Person>)=>setParty(current=>current.map((v,i)=>i===index?{...v,...patch}:v));
+            const name=nameOf(p,index);
+            return <fieldset key={p.profile.subjectId} data-survey-person={index} disabled={busy} className="min-w-0 space-y-3 border-t border-line pt-4">
+              <legend className="pe-3 font-bold">{name}</legend>
+              <Choices compact question={{
+                title: initial?.Label ?? t.party.first,
+                items: (initial?.Options ?? []).map((o) => ({id: o.ID, label: o.Label})),
+                value: p.firstTime,
+                change: (firstTime) => update({firstTime}),
+              }} />
+              {directory.needsEnabled&&<NeedsField labels={t} needs={{name,value:p.needs??'',disabled:busy,change:needs=>update({needs})}}/>}
+            </fieldset>;
+          })}
+        </section>
+      )}
       {!append && row.stayEnabled && locked && <p>{t.party.locked}</p>}
       {(!append || party.length > 1) && (
         <div className="space-y-2 border-t border-line pt-4">
+          {family.enabled&&<p className="font-semibold">{t.applicant} · {append?1:party.length} {t.party.count}
+            {family.data?.items.some(p=>p.direction==='sent'&&p.state==='pending')&& <span className="block text-sm font-normal">{family.data.items.filter(p=>p.direction==='sent'&&p.state==='pending').length} {t.party.count} · {t.co.pending} · {family.data.items.filter(p=>p.direction==='sent'&&p.state==='pending').map(p=>p.name).join('、')}</span>}
+          </p>}
           <p id="annual-data-use" className="text-sm leading-relaxed text-muted">
             {t.party.dataUse}
           </p>
