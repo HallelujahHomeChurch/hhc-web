@@ -13,6 +13,7 @@ type Props = {
   binding: string;
   busy: boolean;
   masked?: boolean;
+  refreshing?: boolean;
   /** Local encryption only. The parent handles submission of ciphertext. */
   seal: (draft: {text: string; seconds: Seconds; password: string}) => void;
 };
@@ -23,7 +24,7 @@ export function TransferComposer(props: Props) {
 
 const field = 'w-full rounded-xl border border-[var(--hhc-control-border)] bg-paper p-3 text-base focus-visible:outline-2 focus-visible:outline-teal';
 
-function Draft({locale, busy, masked, seal}: Props) {
+function Draft({locale, busy, masked, refreshing, seal}: Props) {
   const copy = labels[locale];
   const id = useId();
   const [away, setAway] = useState(false);
@@ -32,7 +33,7 @@ function Draft({locale, busy, masked, seal}: Props) {
   const [password, setPassword] = useState('');
   const count = Array.from(text).length;
   const passwordLength = Array.from(password).length;
-  const valid = passwordLength <= 128 && !busy && !!text.trim() && count <= 4000 && seconds !== undefined && !!password.trim();
+  const valid = passwordLength <= 128 && !busy && !refreshing && !!text.trim() && count <= 4000 && seconds !== undefined && !!password.trim();
   useEffect(() => {
     let deadline = 0;
     let timer: number | undefined;
@@ -114,7 +115,7 @@ function Draft({locale, busy, masked, seal}: Props) {
     </div>
     <div className="flex flex-col items-center justify-between gap-4 border-t border-line pt-5 sm:flex-row">
       <span className="flex items-center gap-2 text-sm text-muted"><ShieldCheck size={18} aria-hidden="true"/>{copy.retention}</span>
-      <button type="submit" disabled={!valid} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary-solid px-6 font-semibold text-primary-foreground hover:bg-primary-solid-hover disabled:opacity-55 sm:w-auto">
+      <button type="submit" aria-busy={refreshing} disabled={!valid} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary-solid px-6 font-semibold text-primary-foreground hover:bg-primary-solid-hover disabled:opacity-55 sm:w-auto">
         <Send size={18} aria-hidden="true"/>{busy ? copy.busy : copy.send}
       </button>
     </div>

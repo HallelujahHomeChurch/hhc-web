@@ -12,7 +12,7 @@ type Api = ReturnType<typeof passwordMemberTransfers> & {sent?:ReadSent};
 type Receipt = {id:string; expiresAt:number; state:TransferState|'unknown'};
 const button = 'rounded-xl border border-line px-5 py-3 font-semibold disabled:opacity-50';
 
-export function MemberPanel({api, binding, locale, checking = false}: {checking?:boolean; api:Api; binding:string; locale:Locale}) {
+export function MemberPanel({api, binding, locale, checking = false, refreshing = false}: {checking?:boolean; refreshing?:boolean; api:Api; binding:string; locale:Locale}) {
   const copy = receipts[locale];
   const [receipt, setReceipt] = useState<Receipt>();
   const [failure, setFailure] = useState<'failed'|'notSent'|'rejected'|'sender_limit'|'site_limit'>();
@@ -28,7 +28,7 @@ export function MemberPanel({api, binding, locale, checking = false}: {checking?
   }
 
   async function submit(draft:Parameters<Api['send']>[0]) {
-    if (busy || checking || document.hidden) return;
+    if (busy || checking || refreshing || document.hidden) return;
     const request = new AbortController();
     current.current = request;
     let prepared:Receipt | undefined;
@@ -69,7 +69,7 @@ export function MemberPanel({api, binding, locale, checking = false}: {checking?
   }
 
   async function check(action:'status'|'revoke') {
-    if (busy || !receipt) return;
+    if (busy || refreshing || !receipt) return;
     // Background tabs can suspend the countdown until after the local deadline.
     if (action === 'revoke' && Date.now() >= receipt.expiresAt) return;
     const request = new AbortController();
@@ -87,9 +87,9 @@ export function MemberPanel({api, binding, locale, checking = false}: {checking?
 
   return <>
     {!receipt && <TransferComposer key={draftVersion} masked={checking || !!failure || busy}
-      locale={locale} busy={busy} binding={binding} seal={submit}/>}
-    {checking ? <p role="status">{copy.checking}</p> : content()}
-    {!checking && api.sent && <SentList read={api.sent} locale={locale} revoke={api.revoke} onRemoved={retry} revision={receipt?.state === 'pending' ? receipt.id : undefined}/>}
+      locale={locale} refreshing={refreshing} busy={busy} binding={binding} seal={submit}/>}
+    {checking || (refreshing && !!receipt) ? <p role="status">{copy.checking}</p> : content()}
+    {!checking && api.sent && <SentList refreshing={refreshing} read={api.sent} locale={locale} revoke={api.revoke} onRemoved={retry} revision={receipt?.state === 'pending' ? receipt.id : undefined}/>}
   </>;
 
   function content() {

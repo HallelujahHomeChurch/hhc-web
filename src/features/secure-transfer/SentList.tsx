@@ -11,10 +11,11 @@ type Props = {
   read:ReadSent;
   revoke:ReturnType<typeof passwordMemberTransfers>['revoke'];
   revision?:string;
+  refreshing?:boolean;
   onRemoved:()=>void;
 };
 
-export function SentList({locale,read,revoke,revision,onRemoved}:Props) {
+export function SentList({locale,read,revoke,revision,onRemoved,refreshing}:Props) {
   const copy = sentLabels[locale];
   const [rows,setRows] = useState<SentRow[]>();
   const [failed,setFailed] = useState(false);
@@ -72,7 +73,7 @@ export function SentList({locale,read,revoke,revision,onRemoved}:Props) {
   },[rows]);
 
   async function withdraw(row:SentRow, clickedAt:number) {
-    if (mutation.current || document.hidden || clickedAt >= row.expiresAt) return;
+    if (refreshing || mutation.current || document.hidden || clickedAt >= row.expiresAt) return;
     lookup.current?.abort();
     const request = new AbortController();
     mutation.current = request;
@@ -98,7 +99,7 @@ export function SentList({locale,read,revoke,revision,onRemoved}:Props) {
   }
 
   const active = rows?.filter(row => row.expiresAt > now);
-  return <section aria-label={copy.title} className="mt-8 grid gap-3">
+  return <section inert={refreshing} aria-label={copy.title} className="mt-8 grid gap-3">
     <div className="flex items-center justify-between gap-2">
       <h2 className="text-xl font-bold">{copy.title} {active && <span className="text-base text-muted">{active.length} / 10</span>}</h2>
       <button className={button} disabled={busy} onClick={() => {setNotice('');setRefresh(n=>n+1);}}>{copy.refresh}</button>

@@ -602,7 +602,9 @@ checks eligibility separately. Only the issued transfer ID may be used for
 status checks after an uncertain submission. Active messages can be listed and revoked from any signed-in device belonging to that member. Only first display time and metadata are returned.
 
 The form keeps draft text, duration and password only in component memory.
-Revalidation masks the fields until the same member is confirmed. A background
+A foreground focus check keeps the same member’s editor mounted and editable,
+but blocks submission and sent-list actions. Returning from the background
+masks the fields until membership is confirmed again. A background
 interval of 60 seconds clears them, as do pagehide, sign-out, account changes,
 loss of access and successful or uncertain sends. A definite pre-send failure or
 rejection permits manual retry unless authorization failed. Never replay a send.

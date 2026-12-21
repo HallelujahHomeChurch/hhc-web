@@ -14,7 +14,7 @@ export function MemberTransfer({locale}: {locale:Locale}) {
   const auth = useAccountAuth();
   const access = useTransferAccess();
   return <div className="mx-auto max-w-[748px] py-6 md:py-10">
-    {auth.status === 'authenticated' && access === 'allowed' && <div className="mb-5 flex items-center justify-between gap-4">
+    {auth.status === 'authenticated' && (access === 'allowed' || access === 'refreshing') && <div className="mb-5 flex items-center justify-between gap-4">
       <div>
         <h1 className="text-2xl font-bold tracking-wide md:text-[32px]">{copy.title}</h1>
         <p className="mt-1 text-sm text-muted md:text-base">{copy.intro}</p>
@@ -47,5 +47,5 @@ function TransferContent({locale}: {locale:Locale}) {
     <p role="alert">{copy.accessFailed}</p>
     {api && retry && <button type="button" className="mt-4 rounded-xl border border-line px-5 py-3 font-semibold" onClick={retry}>{copy.retry}</button>}
   </>;
-  return <MemberPanel checking={access === 'loading'} key={auth.session.user.id} binding={auth.session.user.id} api={api} locale={locale}/>;
+  return <MemberPanel checking={access === 'loading'} refreshing={access === 'refreshing'} key={auth.session.user.id} binding={auth.session.user.id} api={api} locale={locale}/>;
 }
