@@ -3416,8 +3416,8 @@ it('shows single name only on capable servers and rechecks the saved name before
 });
 
 it.each([
-  ['02-2345-6789', '', '02-2345-6789'],
-  ['+81 90 1234 5678', '', '+81 90 1234 5678'],
+  ['+9991234567', '', '+9991234567'],
+  ['+8860912345678', '', '+8860912345678'],
   ['+886912345678', '+81 90 1234 5678', '+819012345678'],
   ['+819012345678', '+39 02 3661 8300', '+390236618300'],
 ])('saves emergency edits on a reopened entry without blur (%s to %s)', async (original, input, expected) => {
@@ -3429,7 +3429,7 @@ it.each([
     if (body.action === 'annual_self') return {subjectId: id};
     if (body.action === 'annual_people') return {people: [{
       subjectId: participantId, kind: 'self', name: '小文', canEditEmergency: true,
-      emergencyVersion, emergencyContact: {name: '原名', phone: original},
+      emergencyVersion, emergencyContact: sent.mock.calls.at(-1)?.[0].emergencyContact ?? {name: '原名', phone: original},
     }]};
     sent(body);
     return {saved: true};
@@ -3449,4 +3449,6 @@ it.each([
     action: 'annual_emergency_update', entryId, participantId, emergencyVersion,
   });
   expect(sent.mock.calls[0][0].emergencyContact).toEqual({name: '新名', phone: expected});
+  expect(await screen.findByDisplayValue('新名')).toBeDisabled();
+  if (!input) expect(screen.getByLabelText('聯絡人電話')).toHaveValue(original);
 });
