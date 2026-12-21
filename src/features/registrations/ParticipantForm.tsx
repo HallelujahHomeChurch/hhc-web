@@ -12,7 +12,7 @@ type Question = {
   disabled?: boolean;
 };
 
-function Choices({question, compact = false}: {question: Question; compact?: boolean}) {
+export function Choices({question, compact = false}: {question: Question; compact?: boolean}) {
   const name = useId();
   return (
     <fieldset disabled={question.disabled} className="min-w-0 space-y-2">
@@ -41,13 +41,10 @@ function Choices({question, compact = false}: {question: Question; compact?: boo
   );
 }
 
-// Receipts may promote the applicant's passport. Identity and travel capabilities
-// come from different services, so callers supply their authorized sections.
 export function ParticipantForm({
   labels: t,
   identity,
   identityOnly = false,
-  collapsed = false,
   emergency,
   first,
   flight,
@@ -55,45 +52,41 @@ export function ParticipantForm({
   stay,
   needs,
   passport,
-  passportFirst = false,
 }: {
   labels: Labels;
   identity: ReactNode;
   identityOnly?: boolean;
-  collapsed?: boolean;
   emergency?: Omit<ComponentProps<typeof EmergencyFields>, 'labels'>;
   first: Question;
   flight: Question;
   travel?: ReactNode;
   stay?: ReactNode;
   passport?: ReactNode;
-  passportFirst?: boolean;
   needs?: {name: string; value: string; disabled: boolean; change: (text: string) => void};
 }) {
   return (
     <div data-participant-form className="min-w-0 space-y-5 wrap-anywhere">
-      {passportFirst && !identityOnly && passport}
-      {!collapsed && identity}
-      {!collapsed && !identityOnly && emergency && (
+      {identity}
+      {!identityOnly && emergency && (
         <div className="border-t border-line pt-4">
           <EmergencyFields labels={t} {...emergency} />
         </div>
       )}
-      {!collapsed && !identityOnly && (
+      {!identityOnly && (
         <section className="space-y-4 border-t border-line pt-4">
           <h4 className="text-lg font-bold">{t.activityDetails}</h4>
           <Choices question={first} compact />
           {needs && <NeedsField labels={t} needs={needs} />}
         </section>
       )}
-      {!collapsed && !identityOnly && (
+      {!identityOnly && (
         <section className="space-y-3 border-t border-line pt-4">
           <Choices question={flight} />
           {travel}
         </section>
       )}
-      {!passportFirst && !identityOnly && passport}
-      {!collapsed && !identityOnly && stay}
+      {!identityOnly && passport}
+      {!identityOnly && stay}
     </div>
   );
 }

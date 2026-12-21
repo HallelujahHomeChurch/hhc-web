@@ -1,5 +1,5 @@
 import {RegistrationField, useEditor} from './RegistrationField';
-import {Button, Checkbox, Field} from '@hallelujahhomechurch/ui';
+import {Checkbox, Field} from '@hallelujahhomechurch/ui';
 import {
   useImperativeHandle,
   type Ref,
@@ -177,6 +177,8 @@ export type TicketSave = {
 type Props = {
   card?: {
     editing: boolean;
+    verifying: boolean;
+    amend: () => void;
     open: () => void;
     draft: TicketDraft;
     change: (draft: TicketDraft) => void;
@@ -356,7 +358,7 @@ function Ticket({
   const stale = !!card?.draft.version && card.draft.version !== version;
   const confirmation = useRef<HTMLInputElement>(null);
   const correction = card?.draft.passport;
-  const needsConfirmation = current?.canConfirmPassport && (correction || (current.state === 'review' && passport));
+  const needsConfirmation = current?.canConfirmPassport && (correction || (card?.verifying && passport));
   useImperativeHandle(card?.saveRef, () => ({
     ready:
       !!current &&
@@ -531,7 +533,19 @@ function Ticket({
       {!onTicket && current.participant && <h3 className="font-semibold">{current.participant}</h3>}
       {rechecked && <p role="alert">{t.party.reconnect}</p>}
       {updated && !card && <p role="status">{t.originalEntry}</p>}
-      {card && <h4 className="text-lg font-bold">{t.passportTitle}</h4>}
+      {card && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-lg font-bold">{t.passportTitle}</h4>
+          {!expired && !card.editing && (missing || review || existing) && (
+            <button type="button" data-section-action
+              className="min-h-11 min-w-12 font-semibold text-primary disabled:opacity-50"
+              disabled={!summary && !canChange} onClick={card.open}
+              aria-label={[action, subject, t.passportTitle].filter(Boolean).join(' · ')}>
+              {action}
+            </button>
+          )}
+        </div>
+      )}
       <div className={card && missing ? 'rounded-xl border border-amber-500 bg-amber-500/10 p-3' : ''}>
         <RegistrationField
           label={card ? '' : t.passportTitle}
@@ -561,16 +575,6 @@ function Ticket({
             </p>
           )}
         </RegistrationField>
-        {card && !expired && !card.editing && (missing || review || existing) && (
-          <Button
-            className="w-full"
-            isDisabled={!summary && !canChange}
-            onPress={card.open}
-            aria-label={[action, subject, t.passportTitle].filter(Boolean).join(' · ')}
-          >
-            <span>{action}</span> {t.passportTitle}
-          </Button>
-        )}
       </div>
       {existing && !summary && !hidden && !passport && (
         view ? (
@@ -586,12 +590,25 @@ function Ticket({
           </div>
         ) : <p role="status">{t.loading}</p>
       )}
-      {passport && ((!card?.editing && !editing) || expired || stale) && (
+      {passport && ((!card?.editing && !editing) || card?.verifying || expired || stale) && (
         <PassportValues value={passport} labels={t} locale={locale} />
       )}
       {expired && <p className="text-sm text-muted">{t.passportClosed}</p>}
       {dependent && !missing && !summary && <p className="text-sm text-muted">{t.familyPassportPrivate}</p>}
-      {card?.editing && !expired && (
+      {card?.verifying && !expired && !stale && passport && review && (
+        <div className="space-y-2">
+          <p>{t.confirmPassportHint}</p>
+          <button type="button" className="min-h-11 min-w-12 font-semibold text-primary" onClick={card.amend}>
+            {t.amendPassport}
+          </button>
+          <label className="flex min-h-11 items-center gap-2">
+            <Checkbox ref={confirmation} checked={!!card.draft.confirmed}
+              onChange={e => card.change({version, confirmed: e.target.checked})} />
+            {t.confirmPassport}
+          </label>
+        </div>
+      )}
+      {card?.editing && !card.verifying && !expired && (
         <div className="space-y-3">
           {stale && <p role="alert">{t.party.reconnect}</p>}
           {canChange && !stale && (
