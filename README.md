@@ -695,3 +695,22 @@ fragment contains no code. On reload it retains that mode, not the invitation
 secret. Reopen the original invitation to recover an unsubmitted code.
 After a partial save the submitted sections stay frozen until the record is
 read again. Distinguish acknowledged, uncertain and unsent changes.
+
+### Annual registration details and fee notices
+
+Deploy Operations with the booking status and settlement queries, then Account
+with contactOnly corrections and namesOnly invitations, before this build.
+Checking a passport alone permits identity corrections when Account has
+verified that the booking has not started and no download has occurred.
+Mobile and special requests can be corrected separately until the deadline.
+Always use the original registration and current version. A receipt without a
+participant list requires an explicit request for the applicant's own details.
+Invitations with lodging request namesOnly and never retry a rejected request
+with broader scope.
+
+My Registrations requests the published notice list via the SDK's member
+windows query even after registration ends. Opening an item requests the
+applicant's own amounts for that publication. Acknowledgement requires a
+separate explicit action and records no payment. Refreshing the directory
+discards expanded details. Verify with synthetic data including an expired
+or changed publication, a hidden tab and a lost acknowledgement.

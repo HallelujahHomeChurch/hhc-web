@@ -3,7 +3,7 @@ import type {
   RegistrationStayResult,
   createRegistrationWindowsClient,
 } from '@hallelujahhomechurch/operations-client';
-import {asProfile} from './ApplicantFields';
+import {basicChange} from './basicChange';
 import type {EmergencyContact} from './EmergencyFields';
 import type {TicketDraft, TicketSave} from './PassportFields';
 import {independentFlights, office, splitFlights, self, validId, type Editable, type Auth} from './annual';
@@ -59,6 +59,7 @@ export type Snapshot = {
   basicUntil?: string;
   basicUpdated?: string;
   identityLocked?: boolean;
+  identityLockReason?: 'downloaded' | 'booked' | 'unverified';
   subjectId: string;
   name: string;
   kind: 'self' | 'elder' | 'child' | 'eventGuest';
@@ -137,7 +138,8 @@ export async function saveParticipant({
   const actor = basicChanged || contact ? await self(auth, signal) : undefined;
   const common = {eventId, entryId, subjectId: actor, participantId: subjectId};
   if (basicChanged && draft.basic) {
-    const {familyName, givenName, mobile, birthDate, gender} = asProfile(draft.basic);
+    const correction = basicChange(draft.source, draft.basic, draft.needs);
+    if (!correction || !validId(draft.source.basicVersion)) throw Error();
     requireActive();
     try {
       report?.('basic', false);
@@ -146,7 +148,7 @@ export async function saveParticipant({
           ...common,
           action: 'annual_basic_update',
           basicVersion: draft.source.basicVersion,
-          basic: {familyName, givenName, mobile, birthDate, gender, needs: draft.needs.trim()},
+          ...correction,
         },
         auth,
         signal,

@@ -86,28 +86,36 @@ export function ParticipantForm({
           <Choices question={flight} />
           {travel}
           {stay}
-          {needs && (
-            <label className="grid gap-1 font-semibold">
-              {t.party.needs}
-              <Textarea
-                disabled={needs.disabled}
-                rows={4}
-                aria-label={needs.name + ' ' + t.party.needs}
-                autoComplete="off"
-                placeholder={needs.disabled ? '—' : t.needsHint}
-                value={needs.value}
-                onChange={(e) => needs.change(Array.from(e.target.value).slice(0, 500).join(''))}
-              />
-              {!needs.disabled && (
-                <span className="justify-self-end text-xs font-normal text-muted">
-                  {Array.from(needs.value).length} / 500
-                </span>
-              )}
-            </label>
-          )}
+          {needs && <NeedsField labels={t} needs={needs} />}
         </section>
       )}
       {!passportFirst && !identityOnly && passport}
     </div>
+  );
+}
+
+export function NeedsField({labels: t, needs}: {
+  labels: Labels;
+  needs: NonNullable<ComponentProps<typeof ParticipantForm>['needs']>;
+}) {
+  return (
+    <label className="grid gap-1 font-semibold">
+      {t.party.needs}
+      <Textarea
+        disabled={needs.disabled}
+        rows={4}
+        onFocus={(event) => event.currentTarget.scrollIntoView?.({block: 'nearest'})}
+        aria-label={needs.name + ' ' + t.party.needs}
+        autoComplete="off"
+        placeholder={needs.disabled ? '—' : t.needsHint}
+        value={needs.value}
+        onChange={(e) => needs.change(Array.from(e.target.value).slice(0, 500).join(''))}
+      />
+      {!needs.disabled && (
+        <span className="justify-self-end text-xs font-normal text-muted">
+          {Array.from(needs.value).length} / 500
+        </span>
+      )}
+    </label>
   );
 }
