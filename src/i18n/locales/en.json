@@ -58,6 +58,7 @@
       "stopHelp": "Refresh first. If an entry was canceled or transferred, stop the inactive group before adding family.",
       "blocked": "Adding a guest is unavailable. You may invite a member to co-manage.",
       "invalid": "Check the information before continuing.",
+      "finishRegistration": "Complete your registration for this event before confirming shared access.",
       "groupScope": "All members can view and edit everyone’s registration for this event, including later additions, and submit passports without seeing others’ documents. Anyone can stop sharing for the whole group.",
       "access": "Shared access is unavailable. Check the original entry again.",
       "late": "The window has closed. Check the current deadlines.",

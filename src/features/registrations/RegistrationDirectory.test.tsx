@@ -3545,9 +3545,9 @@ it('reports each emergency update and never resends after an ambiguous result',a
 });
 
 const sharedDates={annualHousehold:true,basicUntil:'2099-01-31T16:00:00Z',activityUntil:'2099-03-31T16:00:00Z'};
-function familyFixture(existing=false,match=false,unsupported=false,failure=0){
+function familyFixture(existing=false,match=false,unsupported=false,failure=0,state='pending'){
   const scopeId=crypto.randomUUID();
-  const member={scopeId,state:'pending',direction:'received',relationship:'grandson',name:'測試家人',memberCount:2,linkResult:'pending',expiresAt:'2098-12-20T16:00:00Z'};
+  const member={scopeId,state,direction:'received',relationship:'grandson',name:'測試家人',memberCount:2,linkResult:'pending',expiresAt:'2098-12-20T16:00:00Z'};
   const calls:Record<string,unknown>[]=[];
   const entryId=crypto.randomUUID();
   const people=[{subjectId:id,position:1,choice:'independent',firstTime:true,state:'active',revision:crypto.randomUUID()}];
@@ -3944,4 +3944,15 @@ it('prevents adding while unable to determine the membership of an existing rece
   });
   fireEvent.click(await screen.findByText('管理'));
   expect(await screen.findByRole('button',{name:'＋ 新增家人'})).toBeDisabled();
+});
+
+it.each(['ready','review'])('keeps decline but hides ineffective actions on a transferred %s receipt',async state=>{
+  const {calls}=familyFixture(true,false,true,0,state);
+  const c=getMessages('zh-Hant').registrations.co;
+  fireEvent.click(await screen.findByText('管理'));
+  expect(await screen.findByText(c.incomplete)).toBeVisible();
+  expect(screen.queryByText(c.resume)).toBeNull();
+  expect(screen.queryByText(c.approve)).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:c.decline}));
+  await waitFor(()=>expect(calls.some(q=>q.task==='decline')).toBe(true));
 });

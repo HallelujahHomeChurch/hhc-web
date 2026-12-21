@@ -803,7 +803,7 @@ export function ParticipantCard({
                 <Value
                   label={t.party.first}
                   value={
-                    member.firstTime === undefined ? undefined : member.firstTime ? t.party.yes : t.party.no
+                    member.firstTime === undefined ? t.missingAnswer : member.firstTime ? t.party.yes : t.party.no
                   }
                 />
               )}

@@ -143,9 +143,12 @@ export function FamilyInvites({family,labels:t,locale,busy}:Props&{locale:Locale
       <div className="flex flex-wrap items-center gap-x-4">
         {incoming&&(data?.registered?data.supported?action(c.accept,()=>run('accept')):<p>{c.incomplete}</p>:
           data?.open?chosen?.scopeId===scopeId?<>{c.selected} {action(t.cancelSection,()=>family.select(undefined))}</>:action(c.join,()=>family.select(item)):<p>{c.inviteOnly}</p>)}
-        {state==='review'&&!item.confirmed&&action(c.approve,()=>run('approve'))}
+        {((state==='review'&&!item.confirmed)||state==='ready')&&(
+          !data?.registered?<p>{data?.open?c.finishRegistration:c.inviteOnly}</p>:
+          !data.supported?<p>{c.incomplete}</p>:
+          state==='review'?action(c.approve,()=>run('approve')):action(c.resume,()=>run('resume'))
+        )}
         {state==='ready'&&family.possibleMatch===scopeId&&<p role="alert">{c.notActive} {c.verifyGuest}</p>}
-        {state==='ready'&&data?.registered&&action(c.resume,()=>run('resume'))}
         {!current&&!past.includes(state)&&action(direction==='sent'?c.withdraw:c.decline,()=>run(direction==='sent'?'withdraw':'decline'))}
         {current&&action(c.stop,()=>{if(window.confirm(c.stopConfirm))run('stop');})}
       </div>
