@@ -16,7 +16,7 @@ it.each(locales)('orders passport countries by displayed name without selecting 
   const list = await screen.findByRole('listbox');
   const [unset, ...names] = Array.from(list.querySelectorAll('[role="option"]'), row => row.textContent ?? '');
   expect(unset).toBe(labels.unspecified);
-  expect(names).toContain(labels.passportCountry.taiwan);
+  expect(names).toContain({'zh-Hant':'中華民國','zh-Hans':'中华民国',en:'Republic of China',ja:'中華民国',ko:'중화민국'}[locale]);
   expect(names).toEqual([...names].sort(new Intl.Collator(locale).compare));
   expect(onChange).not.toHaveBeenCalled();
 });
@@ -32,7 +32,7 @@ it('preserves an existing issuer during alias searches until an explicit choice'
   const search = await screen.findByRole('searchbox');
   for (const value of ['台灣', '臺灣', '台湾', '中華民國', 'Taiwan', 'ＴＷＮ']) {
     fireEvent.change(search, {target: {value}});
-    expect(await screen.findByRole('option', {name: labels.passportCountry.taiwan})).toBeVisible();
+    expect(await screen.findByRole('option', {name: 'Republic of China'})).toBeVisible();
   }
   fireEvent.change(search, {target: {value: 'MYS'}});
   const option = await screen.findByRole('option', {name: 'Malaysia'});
