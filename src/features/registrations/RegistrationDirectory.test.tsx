@@ -2084,9 +2084,9 @@ it('writes only the selected country codes with the reviewed self passport and p
   const prime = () => vi.mocked(annualRequest).mockResolvedValueOnce({subjectId: id}).mockResolvedValueOnce(data);
   prime();
   fireEvent.click(await screen.findByText('報名'));
-  expect(await screen.findByRole('button', {name: /國籍.*TWN/})).toBeVisible();
+  expect(await screen.findByRole('button', {name: /國籍.*中華民國/})).toBeVisible();
   await chooseCountry('核發國', 'US', '美國');
-  expect(screen.getByRole('button', {name: /國籍.*TWN/})).toBeVisible();
+  expect(screen.getByRole('button', {name: /國籍.*中華民國/})).toBeVisible();
   await chooseCountry('國籍', '日本', '日本');
   fireEvent.click(screen.getByLabelText('是'));
   acknowledge();

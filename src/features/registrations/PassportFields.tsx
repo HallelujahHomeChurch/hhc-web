@@ -1,5 +1,5 @@
 import {RegistrationField, useEditor} from './RegistrationField';
-import {Checkbox, Field} from '@hallelujahhomechurch/ui';
+import {Checkbox, Field, passportCountryName} from '@hallelujahhomechurch/ui';
 import {
   useImperativeHandle,
   type Ref,
@@ -12,7 +12,7 @@ import {
 } from 'react';
 import type {getMessages} from '@/i18n/messages';
 import {complete, passportIssue, passportKeys, samePassport, self, validId, type Auth, type Passport} from './annual';
-import {PassportCountrySelect, passportCountryName} from './PassportCountrySelect';
+import {PassportCountrySelect} from './PassportCountrySelect';
 import {RegistrationDate, RegistrationMasked} from './RegistrationControls';
 import {PassportScan} from './PassportScan';
 import type {Locale} from '@/i18n/locales';
@@ -159,7 +159,7 @@ function PassportValues({value, labels: t, locale}: {value: Required<Passport>; 
           </dt>
           <dd className="min-w-0 font-semibold" dir="auto">
             {key === 'nationality' || key === 'issuingCountry'
-              ? passportCountryName(locale, t, value[key])
+              ? passportCountryName(locale, value[key])
               : value[key]}
           </dd>
         </div>
