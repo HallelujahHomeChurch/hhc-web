@@ -1410,7 +1410,7 @@ it.each(['assigned', 'issued'])(
     expect(vi.mocked(annualRequest).mock.calls.some(([b]) => b.action === 'annual_ticket_status')).toBe(
       false,
     );
-    fireEvent.click(screen.getByText('取消此人報名'));
+    fireEvent.click(screen.getByText('申請取消此人報名'));
     expect(screen.getByText(/不會自動退票/)).toBeVisible();
     fireEvent.click(within(screen.getByRole('dialog')).getByText('保留報名'));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -1420,7 +1420,7 @@ it.each(['assigned', 'issued'])(
 
 function participantFixture(
   states: string[],
-  options: {care?: boolean; canceled?: boolean; partial?: boolean; waiting?: boolean} = {},
+  options: {care?: boolean; canceled?: boolean; partial?: boolean; waiting?: boolean; direct?: boolean} = {},
 ) {
   const entryId = crypto.randomUUID();
   const entryVersion = crypto.randomUUID();
@@ -1431,6 +1431,7 @@ function participantFixture(
     firstTime: true,
     choice: 'independent',
     state,
+    directCancellation: options.direct,
     requiresCare: options.care && i === 1,
     bookingState: i === 2 ? 'issued' : undefined,
   }));
@@ -1442,7 +1443,7 @@ function participantFixture(
     submittedAt: new Date().toISOString(),
   };
   api.query.mockResolvedValue({
-    rows: [{...event, mode: 'live', phase: 'open', receipt, participants, stayEnabled: options.waiting}],
+    rows: [{...event, mode: 'live', phase: 'open', receipt, participants, directPartyCancellation: options.direct, stayEnabled: options.waiting}],
   });
   const person = vi.fn().mockResolvedValue(receipt);
   const stay = vi.fn().mockResolvedValue({
@@ -2901,13 +2902,13 @@ it('does not rebase a dirty registration draft onto a newer version after refres
 it('warns the lead about room assignment and sends only the confirmed participant cancellation', async () => {
   const {person, participants} = participantFixture(['active', 'active'], {waiting: true});
   fireEvent.click(await screen.findByText('管理'));
-  const button = await screen.findByRole('button', {name: '取消此人報名 · 合成0'});
+  const button = await screen.findByRole('button', {name: '申請取消此人報名 · 合成0'});
   fireEvent.click(button);
   const dialog = within(screen.getByRole('dialog'));
   expect(dialog.getByText(/原同住邀請失效/)).toBeVisible();
   expect(dialog.getByText('保留報名')).toHaveFocus();
   expect(person).not.toHaveBeenCalled();
-  fireEvent.click(dialog.getByRole('button', {name: '合成0 · 取消此人報名'}));
+  fireEvent.click(dialog.getByRole('button', {name: '合成0 · 申請取消此人報名'}));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(person).toHaveBeenCalledTimes(1);
   expect(person.mock.calls[0][0].person).toEqual({
@@ -3451,4 +3452,37 @@ it.each([
   expect(sent.mock.calls[0][0].emergencyContact).toEqual({name: '新名', phone: expected});
   expect(await screen.findByDisplayValue('新名')).toBeDisabled();
   if (!input) expect(screen.getByLabelText('聯絡人電話')).toHaveValue(original);
+});
+
+it('uses the final review decision even when the party was eligible for immediate cancellation', async () => {
+  const {entryId, participants} = participantFixture(['active'], {direct:true});
+  fireEvent.click(await screen.findByText('管理'));
+  await screen.findByText('合成0');
+  fireEvent.click(screen.getByText('取消報名'));
+  api.query.mockResolvedValue({rows:[{...event, mode:'live', phase:'open', participants, receipt:{
+    entryId, entryVersion:crypto.randomUUID(), mode:'live', state:'cancel_pending', submittedAt:new Date().toISOString(),
+  }}]});
+  fireEvent.click(screen.getByText('確認取消整筆報名'));
+  expect(await screen.findByText(/取消申請待審，審核期間仍保留名額/)).toBeVisible();
+  expect(api.cancel).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the party locked across a lost response and reloads the individual without retrying the write', async () => {
+  const {entryId, participants, person} = participantFixture(['active','canceled'], {direct:true});
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByRole('button',{name:'取消此人報名 · 合成0'}));
+  person.mockRejectedValueOnce(new TypeError());
+  api.query.mockRejectedValueOnce(new TypeError());
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'合成0 · 取消此人報名'}));
+  expect(await screen.findByText(/尚未確認送出結果/)).toBeVisible();
+  expect(screen.getByText('取消整筆報名')).toBeDisabled();
+  api.query.mockResolvedValue({rows:[{...event,mode:'live',phase:'open',receipt:{
+    entryId,entryVersion:crypto.randomUUID(),mode:'live',state:'confirmed',submittedAt:new Date().toISOString(),
+  },participants:participants.map(p=>({...p,state:'canceled'}))}]});
+  fireEvent.click(screen.getByText(getMessages('zh-Hant').registrations.retry));
+  expect(await screen.findByText('目前沒有有效的參加者')).toBeVisible();
+  expect(await screen.findByText(/合成0 · 報名已取消/)).toBeVisible();
+  expect(screen.queryByText('取消整筆報名')).toBeNull();
+  expect(person).toHaveBeenCalledTimes(1);
+  expect(api.cancel).not.toHaveBeenCalled();
 });

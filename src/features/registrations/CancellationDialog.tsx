@@ -8,6 +8,7 @@ export const dangerButton = 'registration-cancel min-h-11 px-4 text-sm font-semi
 export function CancellationDialog({
   labels: t,
   title,
+  heading,
   children,
   busy,
   dismiss,
@@ -15,6 +16,7 @@ export function CancellationDialog({
 }: {
   labels: Labels;
   title: string;
+  heading?: string;
   children: ReactNode;
   busy: boolean;
   dismiss: () => void;
@@ -28,7 +30,7 @@ export function CancellationDialog({
   if (masked) return null;
   return (
     <Dialog
-      title={t.requestCancel}
+      title={heading ?? t.requestCancel}
       isOpen
       isDismissable={false}
       closeLabel={t.party.back}

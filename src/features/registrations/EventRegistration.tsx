@@ -1,3 +1,4 @@
+import {CancellationContext, noActivePeople, unresolved} from './cancellation';
 import {Button} from '@hallelujahhomechurch/ui';
 import {Supplement} from './Supplement';
 import {CancellationDialog,dangerButton} from './CancellationDialog';
@@ -14,7 +15,7 @@ import {annualForm, currentWindow, canApply} from './annual';
 import {GeneralRegistration} from './GeneralRegistration';
 import {PassportFollowUp} from './PassportFields';
 import {useAccountAuthorization} from '@/components/layout/AccountControl';
-import {useState, useEffect, useLayoutEffect, useRef, useMemo, useImperativeHandle, type Ref} from 'react';
+import {useContext, useState, useEffect, useLayoutEffect, useRef, useMemo, useImperativeHandle, type Ref} from 'react';
 import {ArrowLeft, CalendarDays, MapPin} from 'lucide-react';
 import type {
   createRegistrationWindowsClient,
@@ -138,6 +139,7 @@ export function EventRegistration({
     saved?.entryVersion && completeList && !split && !stayPending
       ? JSON.stringify([
           saved.entryVersion,
+          'directPartyCancellation' in row && row.directPartyCancellation,
           row.stayLocked,stayStatus?.locked,
           scope,
           affected.map((p) => [p.revision, p.bookingState, p.ticketChange,bySubject?.get(p.subjectId)]),
@@ -145,7 +147,13 @@ export function EventRegistration({
       : undefined;
   const confirm = !!cancellation && cancellation === cancelVersion;
   useEditor(confirm, busy, t.party.discard, () => confirmCancellation(undefined), false, editor);
-  const [failed, setFailed] = useState(false);
+  const {begin, checks} = useContext(CancellationContext);
+  const checking = saved && unresolved(checks.get(saved.entryId));
+  const [namesAttempt, retryNames] = useState(0);
+  const direct = 'directPartyCancellation' in row && row.directPartyCancellation === true && !stayStatus?.locked;
+  const cancelLabel = (participants?.length ?? 0) > 1
+    ? direct ? t.directAll : t.party.cancelAll
+    : direct ? t.directCancel : t.requestCancel;
   const request = useRef<AbortController | null>(null);
   const requestButton = useRef<HTMLDivElement>(null);
   const restoreCancelFocus = useRef(false);
@@ -165,6 +173,8 @@ export function EventRegistration({
     if (!cancellation || !saved || saved.mode !== 'live' || saved.state !== 'confirmed' || request.current)
       return;
     if (!confirm) return;
+    const finish = begin({eventId: row.eventId, entryId: saved.entryId});
+    if (!finish) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
@@ -182,9 +192,10 @@ export function EventRegistration({
       if (result.entryId !== saved.entryId || !['cancel_pending', 'canceled'].includes(result.state)) throw Error();
       if (!controller.signal.aborted) records();
     } catch {
-      if (!controller.signal.aborted) setFailed(true);
+      // The request may have committed. Re-read before offering another attempt.
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
+      finish();
+      if (!controller.signal.aborted) {setBusy(false); confirmCancellation(undefined);}
       request.current = null;
     }
   }
@@ -243,7 +254,7 @@ export function EventRegistration({
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-x-4 border-y border-line py-2">
             <div role="status" className="flex flex-wrap items-center gap-x-3">
-              <h2 className="font-bold text-ink">{saved.state === "pending" ? <><span>{t.registered}</span> · {t.pending}</> : t[saved.state]}</h2>
+              <h2 className="font-bold text-ink">{saved.state === "pending" ? <><span>{t.registered}</span> · {t.pending}</> : noActivePeople(row) ? t.noActivePeople : t[saved.state]}</h2>
               <p className="text-sm text-muted">{t.number} · {saved.entryId.slice(0, 8).toUpperCase()}</p>
             </div>
           </div>
@@ -269,7 +280,8 @@ export function EventRegistration({
                 labels={t}
                 refresh={refresh}
                 onNames={setNames}
-                canCancelAll={!!cancellation && saved.state === "confirmed" && !failed}
+                namesAttempt={namesAttempt}
+                canCancelAll={!!cancellation && saved.state === "confirmed" && !checking}
                 onAppend={canApply(row) && row.form?.ID === annualForm && !stayPending &&
                   (saved.state === 'confirmed' || saved.state === 'pending')
                   ? () => { confirmCancellation(undefined); setNames(undefined); setAppend(true); } : undefined}
@@ -348,22 +360,22 @@ export function EventRegistration({
           {!fromInvitation && saved.mode === 'live' &&
             !split &&
             saved.state === 'confirmed' &&
-            (failed ? (
-              <p role="alert">{t.checkRecords}</p>
-            ) : (
+            !noActivePeople(row) && (
               <>
+                {stayPending ? <p>{t.cancelStayBlocked}</p> : bySubject && !completeList &&
+                  <p>{t.cancelListBlocked} <button className="underline" onClick={()=>retryNames(n=>n+1)}>{t.retry}</button></p>}
                 <div ref={requestButton}><Button variant="outline"
                   type="button"
                   className={dangerButton+' w-full'}
                   aria-haspopup="dialog"
-                  isDisabled={busy || !cancellation || confirm}
+                  isDisabled={busy || checking || !cancellation || confirm}
                   aria-expanded={confirm}
                   onPress={() => { if (editor.release()) confirmCancellation(cancellation); }}
                 >
-                  {(participants?.length ?? 0) > 1 ? t.party.cancelAll : t.requestCancel}
+                  {cancelLabel}
                 </Button></div>
                 {confirm && (
-                  <CancellationDialog labels={t} title={t.confirmCancel} busy={busy} dismiss={dismiss} confirm={()=>void cancel()}>
+                  <CancellationDialog labels={t} title={direct ? t.confirmDirect : t.confirmCancel} heading={cancelLabel} busy={busy} dismiss={dismiss} confirm={()=>void cancel()}>
                     <strong>{row.title}</strong>
                     {!legacy && (
                       <>
@@ -391,7 +403,7 @@ export function EventRegistration({
                   </CancellationDialog>
                 )}
               </>
-            ))}
+            )}
         </div>
       ) : fromInvitation ? (
         <section className="space-y-3 rounded-xl border border-line bg-paper p-4">
