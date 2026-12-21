@@ -30,7 +30,7 @@ import {
   type Draft,
 } from './participantChanges';
 export type ReceiptSection = 'basic' | 'emergency' | 'passport' | 'activity' | 'flight' | 'stay';
-export type Task = 'ticket' | 'emergency' | 'contact';
+export type Task = 'activity' | 'ticket' | 'emergency' | 'contact';
 type PersonAction = 'cancel' | 'reapply';
 function ticketLabel(member: Person, t: Labels) {
   const key = currentFlight(member);
@@ -54,7 +54,7 @@ export function ParticipantCard({
   refresh,
   person,
   member,
-  peer,peerOrder,reportCancel,
+  peer,peerOrder,reportCancel,compactFamily,surveyOrder=0,
   delegated,
   stayStatus,
   household = [],
@@ -238,9 +238,8 @@ export function ParticipantCard({
   const passportEdit = section === 'passport';
   const stayEdit = section === 'stay';
   const activityEdit = section === 'activity';
-  const [expanded, expand] = useState(
-    !!restore || (!delegated && (person.kind === 'self' || members.length === 1)),
-  );
+  const [opened, expand] = useState<boolean>();
+  const expanded=opened??(!!restore || (!compactFamily && !delegated && (person.kind === 'self' || members.length === 1)));
   const sharedAllowed = !!(
     isFirst &&
     !delegated &&
@@ -353,7 +352,7 @@ export function ParticipantCard({
   type SavedEdit={section:ReceiptSection;values:Partial<Omit<Draft,'source'|'delegate'|'revision'|'roomVersion'>>};
   const recovery=useProtectedDraft<SavedEdit>({
     auth,target:{eventId,eventVersion:row.eventVersion,scopeId:peer?.scopeId,entryId,subjectId,kind:'person'},
-    enabled:active&&!delegated&&!agentVersion&&!!(row as AnnualWindow).activityUntil,
+    enabled:active&&!delegated&&!agentVersion&&(row as AnnualWindow).annualHousehold===true,
     paused:masked||busy||scanBusy||stale||saveError===t.partialSave,
     version:[row.receipt?.entryVersion,revision,state,member.returnId,member.bookingState,member.ticketChange,
       person.basicVersion,person.activityVersion,person.emergencyVersion,person.identityLocked,person.canEditEmergency,
@@ -453,7 +452,8 @@ export function ParticipantCard({
   useLayoutEffect(() =>
     registerTask((task) => {
       if (busy || scanBusy || pending.current) return;
-      if (task === 'contact') {
+      if(task==='activity'){if(canFirst)open('activity');}
+      else if (task === 'contact') {
         if (scope?.release() === false) return;
         expand(true);
         focusSection('contact');
@@ -659,7 +659,7 @@ export function ParticipantCard({
   const identity = delegated
     ? undefined
     : person.kind === 'self'
-      ? t.party.applicant
+      ? peer?t.co.peer:t.party.applicant
       : snapshot
         ? guestLabel(snapshot, locale, t.party.familyMember)
         : person.kind === 'child' || person.kind === 'elder'
@@ -671,10 +671,10 @@ export function ParticipantCard({
       id={'person-' + entryId + '-' + subjectId}
       tabIndex={-1}
       disabled={busy}
-      className={'scroll-mt-24 ' + participantCardClass}
+      className={'scroll-mt-24 ' + (compactFamily&&!expanded?'min-w-0 rounded-xl border border-line bg-paper px-3 py-2 [&_[data-participant-form]]:hidden':participantCardClass)}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {delegated || members.length > 1 ? (
+        {compactFamily || delegated || members.length > 1 ? (
           <button
             type="button"
             className="min-h-11 flex items-center gap-2 text-left text-primary"
@@ -690,11 +690,11 @@ export function ParticipantCard({
         ) : (
           <h3 className="text-lg font-bold">{person.name}</h3>
         )}
-        <span className="font-semibold">{identity}</span>
+        <span className="text-sm font-semibold">{identity}</span>
         {outcome && outcome.phase !== 'unknown' && <p role="status" data-sentry-mask>{person.name} · {resultMessage(outcome, t)}</p>}
         {status && <span className="rounded-full bg-primary-soft px-2 py-1 text-sm">{status}</span>}
       </div>
-      <span className="sr-only" id={'position-'+entryId+'-'+subjectId}>{entryId.slice(0,8).toUpperCase()+' · '+(member.position ?? members.indexOf(member)+1)}</span>
+      <span className={compactFamily?"block text-xs text-muted":"sr-only"} id={'position-'+entryId+'-'+subjectId}>{entryId.slice(0,8).toUpperCase()+' · '+(member.position ?? members.indexOf(member)+1)}</span>
       <DraftNotice draft={recovery} labels={t}/>
       <ParticipantSections
         basic={expanded &&
@@ -746,7 +746,7 @@ export function ParticipantCard({
               {expanded && section !== 'basic' && canBasic && person.basicUntil && (
                 <p className="text-sm text-muted">
                   {t.basicTitle} · {t.party.editUntil} ·{' '}
-                  {new Date(person.basicUntil).toLocaleString(locale, {
+                  {new Date(Date.parse(person.basicUntil)-1).toLocaleString(locale, {
                     timeZone: 'Asia/Taipei',
                     hour12: false,
                   })}{' '}
@@ -777,7 +777,7 @@ export function ParticipantCard({
             ),
           )}
         activity={survey && !masked && createPortal(
-          <fieldset ref={surveyRef} disabled={busy} id={'survey-'+entryId+'-'+subjectId} className="min-w-0">
+          <fieldset ref={surveyRef} style={{order:surveyOrder*101+(member.position??members.indexOf(member)+1)}} disabled={busy} id={'survey-'+entryId+'-'+subjectId} className="min-w-0">
           {area(
             'activity',
             t.activityDetails,
@@ -816,7 +816,7 @@ export function ParticipantCard({
                   }}
                 />
               ) : (
-                (profile || person.needs) && (
+                ((!compactFamily && profile) || person.basic?.needs || person.needs) && (
                   <Value label={t.party.needs} value={person.basic?.needs ?? person.needs} />
                 )
               )}
@@ -879,8 +879,7 @@ export function ParticipantCard({
               </>
             </>,
           )}
-        passport={showPassport &&
-          area(
+        passport={showPassport && <div hidden={compactFamily && !expanded}>{area(
             'passport',
             t.passportTitle,
             undefined,
@@ -909,7 +908,7 @@ export function ParticipantCard({
               auth={auth}
               labels={t}
             />,
-          )}
+          )}</div>}
         stay={expanded &&
           member.stay &&
           area(
@@ -1121,7 +1120,7 @@ export function ParticipantCard({
             ? t.stayClosed
             : t.stayCutoff.replace(
                 '{time}',
-                new Date(cutoff).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}),
+                new Date(Date.parse(cutoff)-1).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}),
               )}
         </span>
       )}

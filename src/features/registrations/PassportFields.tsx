@@ -545,7 +545,7 @@ function Ticket({
           {current.until && !expired && !card?.editing && (
             <p className="text-sm text-muted">
               {missing ? t.due : t.party.editUntil} ·{' '}
-              {new Date(current.until).toLocaleString(locale, {timeZone: 'Asia/Taipei'})}
+              {new Date(Date.parse(current.until)-1).toLocaleString(locale, {timeZone: 'Asia/Taipei',hourCycle:'h23'})} (UTC+8)
             </p>
           )}
         </RegistrationField>

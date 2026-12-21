@@ -6,7 +6,7 @@ import type {FamilyAccess} from './household';
 
 type Props=Pick<AnnualPeopleProps,'locale'|'api'|'labels'|'auth'|'row'|'resume'> & {family:FamilyAccess};
 
-function SharedEntry({scopeId,entryId,row,auth,family,labels:t,...props}:Props&{scopeId:string;entryId:string}){
+function SharedEntry({scopeId,entryId,surveyOrder,row,auth,family,labels:t,...props}:Props&{scopeId:string;entryId:string;surveyOrder:number}){
   const {eventId,eventVersion}=row;
   const peer=useMemo(()=>peerClient(auth,{eventId,eventVersion},scopeId,entryId),[auth,scopeId,eventId,eventVersion,entryId]);
   const [order,setOrder]=useState<SharedOrder & {generation:FamilyAccess['data']}>();
@@ -27,7 +27,7 @@ function SharedEntry({scopeId,entryId,row,auth,family,labels:t,...props}:Props&{
     dependentTicketSubjects:undefined,ticketFollowUp:false,delegations:undefined,splitAuthority:false};
   const checking=masked||!generation||order.generation!==generation;
   return <RegistrationMasked value={checking}><section hidden={checking} inert={checking} className="space-y-3" aria-label={t.number+' '+entryId.slice(0,8).toUpperCase()}>
-    <AnnualPeople {...props} auth={auth} labels={t} entryId={entryId} row={target} peer={peer} peerOrder={order} masked={checking} reportCancel={family.report}
+    <AnnualPeople compactFamily surveyOrder={surveyOrder} {...props} auth={auth} labels={t} entryId={entryId} row={target} peer={peer} peerOrder={order} masked={checking} reportCancel={family.report}
       members={order.participants} refresh={family.refresh}/>
   </section></RegistrationMasked>;
 }
@@ -35,6 +35,6 @@ function SharedEntry({scopeId,entryId,row,auth,family,labels:t,...props}:Props&{
 export function SharedEntries(props:Props){
   const {family,row}=props;
   return family.retained?.items.filter(i=>i.state==='active').flatMap(i=>
-    i.entries?.filter(id=>id!==row.receipt?.entryId).map(id=>
-      <SharedEntry key={[i.scopeId,id].join('/')} {...props} scopeId={i.scopeId} entryId={id}/>)??[]);
+    i.entries?.filter(id=>id!==row.receipt?.entryId).map((id,index)=>
+      <SharedEntry surveyOrder={index+1} key={[i.scopeId,id].join('/')} {...props} scopeId={i.scopeId} entryId={id}/>)??[]);
 }

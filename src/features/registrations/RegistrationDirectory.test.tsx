@@ -3544,7 +3544,7 @@ it('reports each emergency update and never resends after an ambiguous result',a
   expect(sent).toHaveBeenCalledTimes(2);
 });
 
-const sharedDates={basicUntil:'2099-01-31T16:00:00Z',activityUntil:'2099-03-31T16:00:00Z'};
+const sharedDates={annualHousehold:true,basicUntil:'2099-01-31T16:00:00Z',activityUntil:'2099-03-31T16:00:00Z'};
 function familyFixture(existing=false,match=false){
   const scopeId=crypto.randomUUID();
   const member={scopeId,state:'pending',direction:'received',relationship:'grandson',name:'測試家人',memberCount:2,linkResult:'pending',expiresAt:'2098-12-20T16:00:00Z'};
@@ -3742,6 +3742,7 @@ it('preserves local input across the photo picker while rechecking the same peer
 it('keeps a cancellation decision after losing access to the applicant receipt',async()=>{
   const {calls}=sharedFixture(1,1);
   fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByText('另一組0',{selector:'[data-person-toggle] span'}));
   fireEvent.click(await screen.findByRole('button',{name:/申請取消.*另一組0/}));
   const dialog=within(screen.getByRole('dialog'));
   expect(dialog.getByText(/全組將無法繼續共管/)).toBeVisible();
@@ -3754,7 +3755,8 @@ it('keeps a cancellation decision after losing access to the applicant receipt',
 it('blocks a shared change during an order-wide room review',async()=>{
   sharedFixture(1,1,false,true);
   fireEvent.click(await screen.findByText('管理'));
-  await screen.findByText('另一組0',{selector:'h3'});
+  fireEvent.click(await screen.findByText('另一組0',{selector:'[data-person-toggle] span'}));
+
   expect(screen.queryByRole('button',{name:/申請取消.*另一組0/})).toBeNull();
   expect(screen.queryByRole('button',{name:/申請變更 · 另一組0 · 機票安排/})).toBeNull();
 });
@@ -3762,6 +3764,7 @@ it('blocks a shared change during an order-wide room review',async()=>{
 it('unlocks an unchanged peer draft only after an explicit fresh check and never replays a failed write',async()=>{
   const {calls}=sharedFixture(1,1,false,false,true);
   fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByText('另一組0',{selector:'[data-person-toggle] span'}));
   fireEvent.click(await screen.findByRole('button',{name:'申請變更 · 另一組0 · 機票安排'}));
   fireEvent.click(screen.getByLabelText('請辦公室協助訂票'));
   fireEvent.click(screen.getByLabelText(/我同意委託辦公室/));

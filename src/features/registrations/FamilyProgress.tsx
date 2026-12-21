@@ -3,7 +3,7 @@ import {RegistrationMasked} from './RegistrationControls';
 import type {Labels} from './PassportFields';
 import type {FamilyAccess} from './household';
 
-type Counts = {total: number; waiting: number; uncertain: boolean};
+type Counts = {nextLabel?: string; total: number; waiting: number; uncertain: boolean};
 type Entries = Record<string, Counts>;
 export const FamilyReports = createContext<Dispatch<SetStateAction<Entries>> | undefined>(undefined);
 export function useFamilyReports() {
@@ -11,17 +11,17 @@ export function useFamilyReports() {
 }
 
 // Keep names, contact details and task handlers inside their original receipt.
-export function useReportCounts(entry: string, ready: boolean, {total, waiting, uncertain}: Counts) {
+export function useReportCounts(entry: string, ready: boolean, {total, waiting, uncertain,nextLabel}: Counts) {
   const report = useContext(FamilyReports);
   useLayoutEffect(() => {
     if (!report || !ready) return;
-    report(old => ({...old, [entry]: {total, waiting, uncertain}}));
+    report(old => ({...old, [entry]: {total, waiting, uncertain,nextLabel}}));
     return () => report(old => {
       const next = {...old};
       delete next[entry];
       return next;
     });
-  }, [report, ready, entry, total, waiting, uncertain]);
+  }, [report, ready, entry, total, waiting, uncertain,nextLabel]);
 }
 
 export function FamilyProgress({family, entry, reports, labels: t, busy}: {
@@ -31,7 +31,7 @@ export function FamilyProgress({family, entry, reports, labels: t, busy}: {
   const active = family.data?.items.find(i => i.state === 'active');
   if (masked || !active?.entries?.length) return null;
   const entries = Array.from(new Set([entry, ...active.entries]));
-  if (entries.some(id => !reports[id])) return <p role="status">{t.taskIssue}</p>;
+  if (entries.some(id => !reports[id])) return null;
   const total = entries.reduce((sum, id) => sum + reports[id].total, 0);
   const waiting = entries.reduce((sum, id) => sum + reports[id].waiting, 0);
   const next = entries.find(id => reports[id].waiting > 0);
@@ -41,9 +41,9 @@ export function FamilyProgress({family, entry, reports, labels: t, busy}: {
       {waiting > 0 && <p>{waiting} {t.party.count} {t.actionNeeded}</p>}
       {entries.some(id => reports[id].uncertain) && <p className="text-sm">{t.taskIssue}</p>}
     </div>
-    {next && <button type="button" disabled={busy} className="min-h-11 font-bold text-primary"
+    {next && <button aria-label={t.pendingJump} type="button" disabled={busy} className="min-h-11 font-bold text-primary"
       onClick={() => document.getElementById('waiting-' + next)?.querySelector('button')?.click()}>
-      {t.pendingJump} <span aria-hidden="true">→</span>
+      {reports[next].nextLabel || t.pendingJump} <span aria-hidden="true">→</span>
     </button>}
   </section>;
 }

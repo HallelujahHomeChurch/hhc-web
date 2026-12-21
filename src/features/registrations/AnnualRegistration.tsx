@@ -138,6 +138,7 @@ export function AnnualRegistration({
     })),
     resume,
   );
+  const [editProfile,showProfile] = useState(false);
   const [fields, setFields] = useState<Editable>();
   const [error, setError] = useState<
     'groupChanged' | 'profile' | 'submit' | 'checkParty' | 'staleProfile' | 'profileSaved' | 'noUpdate' | 'checkProfile'
@@ -690,6 +691,8 @@ export function AnnualRegistration({
       <DraftNotice draft={recovery} labels={t}/>
       {family.enabled&&!append&&party.length<100&&<AddFamily family={family} labels={t} canAdd={!intakeClosed} saved={available.length?familyOptions:undefined}
         manual={canAdd?()=>addPerson(newGuest(choices)):undefined} disabled={busy}/>}
+      {family.enabled&&!append&&directory.familyUnavailable&&<p role="alert">{t.party.familyError}{' '}
+        <button className={link} disabled={busy} type="button" onClick={()=>retry(n=>n+1)}>{t.retry}</button></p>}
       {family.chosen&&!append&&<div className="rounded-xl bg-primary-soft p-3">
         <p>{family.chosen.name} · {t.co.selected}</p>
         {family.chosen.flightOptionId&&<div>{t.co.option} · {family.chosen.flightOptionId===office?t.assisted:
@@ -754,7 +757,13 @@ export function AnnualRegistration({
               labels={t}
               identity={
                 <>
-                  {index === 0 && fields && (
+                  {index===0 && fields && family.enabled && !editProfile && !applicantIssue && !dirty ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div><h3 className="text-lg font-bold">{nameOf(p,0)}</h3>
+                        <p className="text-sm text-muted">{fields.mobile} · {fields.birthDate}</p></div>
+                      <button type="button" className={link} onClick={()=>showProfile(true)}>{t.party.edit} · {t.basicTitle}</button>
+                    </div>
+                  ) : index === 0 && fields && (
                     <ApplicantFields
                       singleNameEnabled={directory.singleNameEnabled}
                       disabled={busy}
@@ -848,7 +857,9 @@ export function AnnualRegistration({
                         {t.passportNotUsed}
                       </p>
                     )}
-                    {savedWithoutValues ? (
+                    {family.enabled && p.ticket==='pending' ?
+                      <button type="button" className={link} onClick={()=>update({ticket:'manual',passport:documentFields??{}})}>{t.co.fillNow}</button> :
+                    savedWithoutValues ? (
                       <>
                         <p className="text-sm text-muted">{index === 0 ? t.savedPassportPrivate : t.familyPassportPrivate}</p>
                         <button type="button" className={link} onClick={() => update({ticket: 'manual', passport: {}})}>
@@ -867,7 +878,7 @@ export function AnnualRegistration({
                         )
                       }
                     />}
-                    {index === 0 && sync?.photoUpload && (
+                    {(!family.enabled||p.ticket!=='pending') && index === 0 && sync?.photoUpload && (
                       <PassportScan
                         key={scanKey}
                         locale={locale}
@@ -879,7 +890,7 @@ export function AnnualRegistration({
                         onSelected={() => true}
                       />
                     )}
-                    {index > 0 && (
+                    {(!family.enabled||p.ticket!=='pending') && index > 0 && (
                       <PassportScan
                         key={category(p)}
                         local={t.party}
@@ -995,7 +1006,7 @@ export function AnnualRegistration({
       {(!append || party.length > 1) && (
         <div className="space-y-2 border-t border-line pt-4">
           {family.enabled&&<p className="font-semibold">{t.applicant} · {append?1:party.length} {t.party.count}
-            {family.data?.items.some(p=>p.direction==='sent'&&p.state==='pending')&& <span className="block text-sm font-normal">{t.co.pending} · {family.data.items.filter(p=>p.direction==='sent'&&p.state==='pending').map(p=>p.name).join('、')}</span>}
+            {family.data?.items.some(p=>p.direction==='sent'&&p.state==='pending')&& <span className="block text-sm font-normal">{family.data.items.filter(p=>p.direction==='sent'&&p.state==='pending').length} {t.party.count} · {t.co.pending} · {family.data.items.filter(p=>p.direction==='sent'&&p.state==='pending').map(p=>p.name).join('、')}</span>}
           </p>}
           <p id="annual-data-use" className="text-sm leading-relaxed text-muted">
             {t.party.dataUse}

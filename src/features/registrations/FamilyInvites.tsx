@@ -90,7 +90,7 @@ export function AddFamily({family,labels:t,saved,manual,canAdd,onAppend,disabled
     <button type="button" ref={trigger} aria-expanded={!!mode} className={link} disabled={disabled||family.pending}
       onClick={()=>mode?close():show('choose')}>＋ {t.party.append}</button>
     {mode&&<fieldset disabled={disabled||family.pending} className="min-w-0 space-y-3 rounded-2xl border border-line bg-paper p-4">
-      {!canAdd&&<p className="text-sm text-muted">{c.inviteOnly}</p>}
+      {!canAdd&&<p className="text-sm text-muted">{family.data?.open===false?c.inviteOnly:c.blocked}</p>}
       {candidate?<InviteForm candidate={candidate} family={family} labels={t} onDone={close}/>:<>
         {mode==='choose'?<>
           <button type="button" className={choice} onClick={()=>show('saved')}>{c.saved}</button>
@@ -126,8 +126,9 @@ export function FamilyInvites({family,labels:t,locale,busy}:Props&{locale:Locale
     const run=(task:string)=>void act(task,{scopeId,consent:true});
     const action=(text:string,onClick:()=>void)=><button type="button" className={link} disabled={busy||family.pending} onClick={onClick}>{text}</button>;
     return <li key={scopeId} className="space-y-1 py-2">
-      <p className="font-semibold">{item.name&&item.name+' · '}{incoming?c.received:term}</p>
+      <p className="font-semibold"> {(!current||!item.scope?.length)&&item.name&&item.name+' · '}{incoming?c.received:term}</p>
       {direction!=='review'&&item.relationship&&<p>{direction==='received'?c.as:c.relation} · {c.relationship.split(/[,、]/)[relationships.indexOf(item.relationship)]}</p>}
+      {state==='incomplete'&&<p role="alert" className="text-sm">{c.stopHelp}</p>}
       {item.memberCount&&(!current||state==='active')&&<p>{c.groupSize} · {item.memberCount}</p>}
       {state==='active'&&!!item.scope?.length&&<p className="text-sm">{item.scope.join(' · ')}</p>}
       {(incoming||state==='review')&&<p className="text-sm">{c.scope}</p>}
@@ -157,7 +158,9 @@ export function FamilyInvites({family,labels:t,locale,busy}:Props&{locale:Locale
     {(items.length>0||history.length>0)&&<section aria-label={c.manage} className="border-b border-line pb-2">
       <div className="flex flex-wrap items-center justify-between gap-x-3"><h2 className="font-bold text-lg">{c.manage}</h2>
         <button type="button" disabled={busy||family.pending} className={link} onClick={family.refresh}>{t.retry}</button></div>
-      <ul className="divide-y divide-line">{items.map(display)}</ul>
+      {items.some(i=>i.state==='active')&&<details><summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">{c.active}</summary>
+        <ul>{items.filter(i=>i.state==='active').map(display)}</ul></details>}
+      <ul className="divide-y divide-line">{items.filter(i=>i.state!=='active').map(display)}</ul>
       {!!history.length&&<details><summary className="cursor-pointer py-3">{c.history} · {history.length}</summary><ul>{history.map(display)}</ul></details>}
     </section>}
   </>;

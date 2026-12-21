@@ -1,3 +1,5 @@
+import {useStayDeadline} from './stayDeadline';
+import type {AnnualWindow} from './AnnualDates';
 import {useReportCounts} from './FamilyProgress';
 import {RegistrationMasked} from './RegistrationControls';
 import {EmergencyBatch} from './EmergencyBatch';
@@ -36,6 +38,8 @@ export type AnnualPeopleProps = {
   peerOrder?:import('./peer').SharedOrder;
   reportCancel?:import('./household').FamilyAccess['report'];
   delegated?: boolean;
+  compactFamily?: boolean;
+  surveyOrder?: number;
   invitationOnly?: boolean;
   canCancelAll?: boolean;
   household?: Household;
@@ -98,14 +102,32 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       ['missing', 'returned', 'closed', 'failed'].includes(ticketStates[p.subjectId]),
   );
   const canConfirm = (p: Person) => !peer && p.contactPending && validId(p.agentVersion);
+  const surveyUntil=(props.row as AnnualWindow).activityUntil;
+  const surveyClosed=useStayDeadline(surveyUntil);
+  const surveyDue=(p:Person)=>!!surveyUntil&&!surveyClosed&&p.firstTime===undefined&&validId(p.revision);
   const pendingTasks = members.filter(
     (p) =>
       p.state === 'active' &&
       (pendingContacts.has(p.subjectId) ||
-        canConfirm(p) ||
+        canConfirm(p) || surveyDue(p) ||
         (tasks.includes(p) && ['missing', 'returned'].includes(ticketStates[p.subjectId]))),
   );
   const waiting = pendingTasks.length;
+  function tasksFor(p:Person) {
+    const actions: [Task, string][] = [];
+    if (pendingContacts.has(p.subjectId)) actions.push(['emergency', t.party.fill + ' · ' + t.emergency.title]);
+    if (canConfirm(p)) actions.push(['contact', t.party.pendingContact]);
+    if (tasks.includes(p)) {
+      const state = ticketStates[p.subjectId];
+      if (['missing', 'returned'].includes(state))
+        actions.push(['ticket', state === 'returned' ? t.party.returned : t.passportTitle + ' · ' + t.party.missingDocument]);
+    }
+    if(surveyDue(p))actions.push(['activity',t.party.first]);
+    return actions;
+  }
+  const firstTask=pendingTasks[0];
+  const next=firstTask && people?.find(p=>p.subjectId===firstTask.subjectId)?.name;
+  const nextLabel=next&&next+' · '+tasksFor(firstTask)[0][1];
   const [savedPerson, showSaved] = useState<string>();
   const [tasksByPerson] = useState(createTaskRegistry);
   const [savedSection, setSavedSection] = useState<ReceiptSection>();
@@ -161,7 +183,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const loading = masked || members.some((p) => ticketStates[p.subjectId] === 'loading');
   useReportCounts(entryId, !loading && !failed && !props.delegated && !namesOnly, {
     total: members.filter(p => p.state !== 'canceled' && p.state !== 'rejected').length,
-    waiting,
+    waiting, nextLabel,
     uncertain: members.some(p => (p.contactPending && !canConfirm(p)) || ticketStates[p.subjectId] === 'failed' || !people?.some(person => person.subjectId === p.subjectId)),
   });
   // Keep a single applicant's controls still while their own status arrives.
@@ -229,13 +251,13 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   if (props.invitationOnly) return placeholder;
   const source=people.find(p=>p.kind==='self')?.emergencyContact;
   const cards = (
-    <div className="space-y-3" hidden={hideCards}>
+    <div className={props.compactFamily?"space-y-2":"space-y-3"} hidden={hideCards}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 aria-live="polite" className="font-bold text-lg">
-          {props.delegated ? t.party.delegatedRecords : t.party.members} ·{' '}
+          {props.delegated ? t.party.delegatedRecords : peer ? t.co.peer : t.party.members} ·{' '}
           {(props.delegated||peer) && <span className="text-sm">{entryId.slice(0, 8).toUpperCase()} · </span>}
           {members.filter((p) => p.state !== 'canceled' && p.state !== 'rejected').length} {t.party.count}
-          {waiting > 0 && (
+          {!props.compactFamily && waiting > 0 && (
             <span className="ml-2 text-sm font-normal text-muted">
               {waiting} {t.party.count}
               {pendingContacts.size
@@ -276,16 +298,11 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         </p>
       )}
       {waiting > 0 && (
+        <details open={!props.compactFamily || undefined}>
+        <summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">{t.actionNeeded} · {waiting} {t.party.count}</summary>
         <nav id={props.delegated ? undefined : 'waiting-'+entryId} aria-label={t.pendingJump} className="divide-y divide-line rounded-xl border border-line bg-primary-soft px-3">
           {pendingTasks.flatMap((p) => {
-            const actions: [Task, string][] = [];
-            if (pendingContacts.has(p.subjectId)) actions.push(['emergency', t.party.fill + ' · ' + t.emergency.title]);
-            if (canConfirm(p)) actions.push(['contact', t.party.pendingContact]);
-            if (tasks.includes(p)) {
-              const state = ticketStates[p.subjectId];
-              if (['missing', 'returned'].includes(state))
-                actions.push(['ticket', state === 'returned' ? t.party.returned : t.passportTitle + ' · ' + t.party.missingDocument]);
-            }
+            const actions=tasksFor(p);
             return actions.map(([target, label]) => (
               <button
                 key={p.subjectId + target}
@@ -293,12 +310,13 @@ export function AnnualPeople(props: AnnualPeopleProps) {
                 className="flex min-h-12 w-full items-center justify-between gap-2 py-2 text-start font-semibold text-primary"
                 onClick={() => tasksByPerson.open(p.subjectId, target)}
               >
-                <span>{people.find((x) => x.subjectId === p.subjectId)?.name} · {label}</span>
+                <span>{people.find((x) => x.subjectId === p.subjectId)?.name} · {label}{props.compactFamily&&' · '+entryId.slice(0,8).toUpperCase()+' / '+p.position}</span>
                 <span aria-hidden="true">→</span>
               </button>
             ));
           })}
         </nav>
+        </details>
       )}
       {members.map((member) => {
         const person = people.find((p) => p.subjectId === member.subjectId);
