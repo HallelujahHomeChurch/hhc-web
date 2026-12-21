@@ -22,7 +22,7 @@ function countries(locale: Locale, taiwan: string) {
         search: normalize([id, alpha3, label, english.of(id), aliases].join(' ')),
       };
     })
-    .sort((a, b) => a.id === 'TW' ? -1 : b.id === 'TW' ? 1 : collator.compare(a.label, b.label));
+    .sort((a, b) => collator.compare(a.label, b.label));
 }
 
 // Share only the public country list across participants, never their choices or searches.
