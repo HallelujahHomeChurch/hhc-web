@@ -42,7 +42,7 @@ it('shows the six current fields and opens correction directly without a confirm
   render(<PassportFollowUp {...props} onTicket={onTicket} />);
   await screen.findByText(passport.passportNumber);
   expect(request.mock.calls[2][0]).toEqual({action: 'annual_ticket_status', ...scope, viewPassport: true});
-  for (const value of ['TEST', 'SAMPLE', 'SYNTHETIC', '2099-03-05', '日本', labels.passportCountry.taiwan]) expect(document.body).toHaveTextContent(value);
+  for (const value of ['TEST', 'SAMPLE', 'SYNTHETIC', '2099-03-05', '日本', '中華民國']) expect(document.body).toHaveTextContent(value);
   expect(onTicket).toHaveBeenLastCalledWith(subjectId, 'review');
   expect(screen.queryByText('核對')).toBeNull();
   fireEvent.click(screen.getByText(labels.party.edit));
