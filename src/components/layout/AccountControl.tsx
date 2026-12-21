@@ -512,7 +512,7 @@ export function AccountControlProvider({
       navigation,
       canOpenAdmin,
       transferAccess: auth.status !== 'authenticated' || auth.session.permissionAvailability.status !== 'available'
-        ? 'unavailable' : member?.auth === auth ? member.access : 'loading',
+        ? 'unavailable' : revalidatingAccessFor !== auth && member?.auth === auth ? member.access : 'loading',
       organizationsAccess,
       retryOperationsAccess,
       bulletinAccess,

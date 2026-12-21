@@ -12,6 +12,7 @@ type Props = {
   locale: Locale;
   binding: string;
   busy: boolean;
+  masked?: boolean;
   /** Local encryption only. The parent handles submission of ciphertext. */
   seal: (draft: {text: string; seconds: Seconds; password: string}) => void;
 };
@@ -22,9 +23,10 @@ export function TransferComposer(props: Props) {
 
 const field = 'w-full rounded-xl border border-[var(--hhc-control-border)] bg-paper p-3 text-base focus-visible:outline-2 focus-visible:outline-teal';
 
-function Draft({locale, busy, seal}: Props) {
+function Draft({locale, busy, masked, seal}: Props) {
   const copy = labels[locale];
   const id = useId();
+  const [away, setAway] = useState(false);
   const [text, setText] = useState('');
   const [seconds, setSeconds] = useState<Seconds>();
   const [password, setPassword] = useState('');
@@ -32,24 +34,46 @@ function Draft({locale, busy, seal}: Props) {
   const passwordLength = Array.from(password).length;
   const valid = passwordLength <= 128 && !busy && !!text.trim() && count <= 4000 && seconds !== undefined && !!password.trim();
   useEffect(() => {
+    let deadline = 0;
+    let timer: number | undefined;
     function clear() {
-      flushSync(() => {setText(''); setPassword('');});
+      setText('');
+      setPassword('');
+      setSeconds(undefined);
     }
-    function hide() { if (document.hidden) clear(); }
-    window.addEventListener('pagehide', clear);
-    document.addEventListener('visibilitychange', hide);
+    function leave() {
+      flushSync(clear);
+    }
+    function visibility() {
+      if (document.hidden) {
+        if (deadline) return;
+        deadline = Date.now() + 60_000;
+        timer = window.setTimeout(clear, 60_000);
+        flushSync(() => setAway(true));
+      } else {
+        // Mobile browsers can suspend timers while the app is backgrounded.
+        window.clearTimeout(timer);
+        if (deadline && Date.now() >= deadline) clear();
+        deadline = 0;
+        setAway(false);
+      }
+    }
+    window.addEventListener('pagehide', leave);
+    document.addEventListener('visibilitychange', visibility);
     return () => {
-      window.removeEventListener('pagehide', clear);
-      document.removeEventListener('visibilitychange', hide);
+      window.clearTimeout(timer);
+      window.removeEventListener('pagehide', leave);
+      document.removeEventListener('visibilitychange', visibility);
     };
   }, []);
 
+  // Keep the account-bound state, but remove private fields from the DOM.
+  if (masked || away) return null;
   return <form autoComplete="off" className="grid gap-5 rounded-2xl border border-line bg-paper px-4 py-5 shadow-sm md:gap-6 md:px-8 md:py-7"
     onSubmit={event => {
       event.preventDefault();
       if (!valid || seconds === undefined) return;
-      setText('');
-      setPassword('');
+      if (document.hidden) return;
       seal({text, seconds, password});
     }}>
     <div>

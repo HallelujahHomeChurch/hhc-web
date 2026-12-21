@@ -67,12 +67,12 @@ it('shows days and a clock for long receipts, including the last day boundary', 
   }
 });
 
-it.each([400,401,403,404,405,409,410,413,415,429])('allows fresh input after send rejection %i', async status => {
+it.each([400,401,403,404,405,409,410,413,415,429])('keeps a rejected draft except after authorization failures %i', async status => {
   const api = await submitWith(Object.assign(Error(), {status}));
   expect(await screen.findByText(/Message rejected/)).toBeVisible();
   expect(screen.queryByText('Check status')).toBeNull();
   fireEvent.click(screen.getByText('Check again'));
-  expect(await screen.findByRole('textbox')).toHaveValue('');
+  expect(await screen.findByRole('textbox')).toHaveValue([401,403].includes(status) ? '' : 'example');
   expect(api.ready).not.toHaveBeenCalled();
   expect(api.send).toHaveBeenCalledOnce();
 });
@@ -94,6 +94,8 @@ it('offers a way out after an uncertain submission expires without implying non-
   expect(await screen.findByText(/Expired.*contact staff/i)).toBeVisible();
   fireEvent.click(screen.getByText('Send another'));
   expect(await screen.findByRole('textbox')).toHaveValue('');
+  expect(screen.getByLabelText('Password')).toHaveValue('');
+  expect(screen.queryByRole('radio',{checked:true})).toBeNull();
   expect(api.send).toHaveBeenCalledOnce();
 });
 
@@ -128,7 +130,9 @@ it.each([false,true])('allows re-entry if token acquisition fails before dispatc
   expect(await screen.findByText(/Message not sent/)).toBeVisible();
   expect(screen.queryByText('Check status')).toBeNull();
   fireEvent.click(screen.getByText('Check again'));
-  expect(await screen.findByRole('textbox')).toHaveValue('');
+  expect(await screen.findByRole('textbox')).toHaveValue('example');
+  expect(screen.getByLabelText('Password')).toHaveValue('fixture passphrase');
+  expect(screen.getAllByRole('radio')[1]).toBeChecked();
   expect(api.send).toHaveBeenCalledOnce();
 });
 
@@ -151,15 +155,22 @@ it('allows status but blocks revocation when a backgrounded pending receipt expi
   }
 })
 
-it('shows a clean form after rechecking access without a device request', async () => {
+it('preserves a draft through same-account revalidation and submits exactly once', async () => {
   const api = {ready: vi.fn().mockResolvedValueOnce(true).mockImplementation(() => new Promise(() => {})), send:vi.fn(), status:vi.fn(), revoke:vi.fn()};
   const view = render(<MemberPanel api={api} binding="one" locale="en"/>);
-  await screen.findByRole('textbox');
+  fireEvent.change(await screen.findByRole('textbox'), {target:{value:'draft'}});
+  fireEvent.click(screen.getAllByRole('radio')[1]);
   view.rerender(<MemberPanel checking api={api} binding="one" locale="en"/>);
+  expect(screen.queryByRole('textbox')).toBeNull();
   view.rerender(<MemberPanel api={api} binding="one" locale="en"/>);
   expect(api.ready).not.toHaveBeenCalled();
-  expect(screen.getByRole('textbox')).toHaveValue('');
-  expect(api.send).not.toHaveBeenCalled();
+  expect(screen.getByRole('textbox')).toHaveValue('draft');
+  expect(screen.getAllByRole('radio')[1]).toBeChecked();
+  fireEvent.change(screen.getByLabelText('Password'), {target:{value:'fixture'}});
+  api.send.mockImplementation(async (_, prepared) => { prepared('one', Date.now()+600000); return 'pending'; });
+  fireEvent.click(screen.getByText('Send securely'));
+  await screen.findByText('Check status');
+  expect(api.send).toHaveBeenCalledExactlyOnceWith({text:'draft',seconds:3600,password:'fixture'},expect.any(Function),expect.any(AbortSignal));
 });
 
 it('supports successive sends, a new device, and revoking only the selected message',async () => {

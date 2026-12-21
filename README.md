@@ -601,6 +601,12 @@ The avatar entry requires a current Operations church membership. The server
 checks eligibility separately. Only the issued transfer ID may be used for
 status checks after an uncertain submission. Active messages can be listed and revoked from any signed-in device belonging to that member. Only first display time and metadata are returned.
 
+The form keeps draft text, duration and password only in component memory.
+Revalidation masks the fields until the same member is confirmed. A background
+interval of 60 seconds clears them, as do pagehide, sign-out, account changes,
+loss of access and successful or uncertain sends. A definite pre-send failure or
+rejection permits manual retry unless authorization failed. Never replay a send.
+
 Use the published Operations and Account SDKs pinned to 1.1.85 and the UI package pinned to 1.1.86. Never use a local package link for a release.
 
 ### Registration history and general events
