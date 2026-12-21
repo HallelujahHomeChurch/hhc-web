@@ -284,6 +284,7 @@ function Ticket({
     onTicket(id, state);
     return () => onTicket(id, 'unmounted');
   }, [current, failed, expired, onTicket, personId, resume, lastResume]);
+  const peerName=peer?name:undefined;
   const accept = useEffectEvent((info: Status, subjectId: string) => {
     if (
       current &&
@@ -318,7 +319,7 @@ function Ticket({
       if(peer&&(!peerTicket||!dependent))throw Error();
       const fresh=peer&&attempt>0?(await peer.people([subjectId],signal))[0].peerTicket:peerTicket;
       if(peer&&!fresh)throw Error();
-      const info = peer ? {...fresh!,participant:name} : (await annualRequest(query, auth, signal)) as Status;
+      const info = peer ? {...fresh!,participant:peerName} : (await annualRequest(query, auth, signal)) as Status;
       if (
         info.entryId !== entryId ||
         (!dependent && (info.agentVersion || info.participant)) ||
@@ -349,7 +350,7 @@ function Ticket({
         pending.current = null;
       }
     };
-  }, [peer, peerTicket, name, dependent, eventId, entryId, auth, attempt, resume, rebook, masked, personId]);
+  }, [peer, peerTicket, peerName, dependent, eventId, entryId, auth, attempt, resume, rebook, masked, personId]);
   useEffect(()=>()=>{pending.current?.abort();pending.current=null;},[peer]);
   const hidden = masked || resume !== lastResume;
   const existing = !dependent && (current?.state === 'ready' || current?.state === 'review');

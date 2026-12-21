@@ -10,7 +10,7 @@ import {annualRequest} from './annualTransport';
 import {annualForm} from './annual';
 
 vi.mock('./annualTransport', () => ({annualRequest: vi.fn()}));
-vi.mock('@/components/layout/AccountControl', () => ({useAccountAuthorization: () => ({})}));
+vi.mock('@/components/layout/AccountControl', () => ({useAccountIdentity:()=>null,useAccountAuthorization: () => ({})}));
 
 const t = getMessages('zh-Hant').registrations;
 const id = () => crypto.randomUUID();
