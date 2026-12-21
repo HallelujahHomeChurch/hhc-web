@@ -47,6 +47,24 @@ it('keeps known tasks after one lookup fails and retries without fetching privat
     expect(b).toEqual({action: 'annual_ticket_status', eventId, entryId, subjectId: expect.any(String)});
 });
 
+it('counts only missing and returned passports, even if the applicant can confirm a review', async () => {
+  const ids = [subjectId, crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  const row = {
+    eventId,
+    receipt: {entryId},
+    participants: ids.map((id, i) => ({...member, subjectId: id, position: i + 1})),
+    ticketFollowUp: true,
+    dependentTicketSubjects: ids.slice(1),
+  } as RegistrationWindowMember;
+  const request = vi.mocked(annualRequest);
+  for (const state of ['review', 'ready', 'missing', 'returned'])
+    request.mockResolvedValueOnce({state, revision: crypto.randomUUID(), entryId, canConfirmPassport: state === 'review'});
+  render(<RegistrationTasks row={row} auth={auth} labels={labels} />);
+  expect(await screen.findByText(labels.travelActionNeeded + ' · 2 ' + labels.party.count, {}, {timeout: 3000})).toBeVisible();
+  expect(request).toHaveBeenCalledTimes(4);
+  for (const [body] of request.mock.calls) expect(body.action).toBe('annual_ticket_status');
+});
+
 function changes() {
   const person = vi.fn().mockResolvedValue({});
   const query = vi.fn();

@@ -800,7 +800,7 @@ it.each([true, false])(
       .mockResolvedValueOnce({subjectId: id})
       .mockResolvedValueOnce({...source, ...(eligible ? {passportSync: {version: null}} : {})});
     acknowledge();
-    fireEvent.click(screen.getByText(eligible ? '本人護照資料正確，更新會員資料並報名' : '本人護照資料正確，確認報名'));
+    fireEvent.click(screen.getByText(eligible ? '更新會員資料並報名' : '確認報名'));
     expect(await screen.findByText('報名已送出')).toBeVisible();
     const write = vi.mocked(annualRequest).mock.calls.at(-1)![0];
     expect(write).toMatchObject({
@@ -858,7 +858,7 @@ it.each(['unchanged', 'new', 'replace', 'remove', 'independent', 'later'])(
         passportSync: {version: travelVersion ?? null, photoUpload: true, photoVersion},
       });
     acknowledge();
-    fireEvent.click(screen.getByText(send ? '本人護照資料正確，更新會員資料並報名' : '確認報名'));
+    fireEvent.click(screen.getByText(send ? '更新會員資料並報名' : '確認報名'));
     expect(await screen.findByText('報名已送出')).toBeVisible();
     const write = vi.mocked(annualRequest).mock.calls.at(-1)![0];
     if (send)
@@ -917,7 +917,7 @@ it('keeps manual edits without a prompt when rescanning or validation fails', as
     fireEvent.click(screen.getByLabelText('否'));
     vi.mocked(annualRequest).mockRejectedValueOnce({status: 400});
     acknowledge();
-    fireEvent.click(screen.getByText('本人護照資料正確，更新會員資料並報名'));
+    fireEvent.click(screen.getByText('更新會員資料並報名'));
     expect(await screen.findByRole('alert')).toHaveTextContent('請檢查會員資料');
     expect(number).toHaveValue('FIX12345');
     expect(submit).not.toHaveBeenCalled();
@@ -2066,7 +2066,7 @@ it('requires separate passport surname and given names and restores the saved ve
     expect(screen.getByRole('button', {name:'更新會員資料並報名'})).toBeDisabled();
     fireEvent.change(field,{target:{value:old}});
   }
-  expect(screen.getByRole('button', {name: '本人護照資料正確，確認報名'})).toBeEnabled();
+  expect(screen.getByRole('button', {name: '確認報名'})).toBeEnabled();
 });
 
 it('writes only the selected country codes with the reviewed self passport and photo versions', async () => {
@@ -2084,7 +2084,7 @@ it('writes only the selected country codes with the reviewed self passport and p
   fireEvent.click(screen.getByLabelText('是'));
   acknowledge();
   prime();
-  fireEvent.click(screen.getByRole('button', {name: '本人護照資料正確，更新會員資料並報名'}));
+  fireEvent.click(screen.getByRole('button', {name: '更新會員資料並報名'}));
   expect(await screen.findByText('報名已送出')).toBeVisible();
   expect(vi.mocked(annualRequest).mock.calls.at(-1)![0]).toMatchObject({
     action: 'annual_authorize', photoVersion,
@@ -2143,8 +2143,8 @@ it.each(['correct', 'revert', 'independent', 'photo-remove'])(
     fireEvent.click(screen.getByLabelText('是'));
     acknowledge();
     prime();
-    const label = mode === 'correct' ? '本人護照資料正確，更新會員資料並報名' :
-      mode === 'independent' ? '確認報名' : '本人護照資料正確，確認報名';
+    const label = mode === 'correct' ? '更新會員資料並報名' :
+      mode === 'independent' ? '確認報名' : '確認報名';
     fireEvent.click(screen.getByRole('button', {name: label}));
     expect(needs).toBeDisabled();
     expect(await screen.findByText('報名已送出')).toBeVisible();
@@ -2212,7 +2212,7 @@ it('does not downgrade a member passport edit to this event if the version chang
   fireEvent.change(await screen.findByDisplayValue('DEMO321'), {target:{value:'EDITED21'}});
   fireEvent.click(screen.getByLabelText('否'));
   acknowledge();
-  fireEvent.click(screen.getByText('本人護照資料正確，更新會員資料並報名'));
+  fireEvent.click(screen.getByText('更新會員資料並報名'));
   expect(await screen.findByRole('alert')).toHaveTextContent('會員資料已變更');
   expect(review).not.toHaveBeenCalled();
   expect(submit).not.toHaveBeenCalled();
@@ -2521,7 +2521,7 @@ it.each(['ready', 'review', 'missing', 'returned', 'closed', 'error'])(
       fireEvent.click(screen.getByText(state === 'returned' ? '補正' : '補填'));
       expect(screen.getByText('儲存')).toBeDisabled();
     } else {
-      const status = state === 'ready' ? '護照已核對' : state === 'review' ? '護照待核對'
+      const status = state === 'ready' || state === 'review' ? '護照已提供'
         : state === 'error' ? '護照狀態暫時無法載入' : '已截止';
       expect(await screen.findByText(new RegExp(status))).toBeVisible();
       expect(screen.queryByText(/^補件期限/)).toBeNull();
@@ -3072,7 +3072,7 @@ it.each(['approved', 'pending', 'otherEntry'])(
   },
 );
 
-it.each(['review', 'ready'])('shows the %s self passport in the card and requires explicit consent to confirm', async initialState => {
+it.each(['review', 'ready'])('opens the %s self passport directly and saves the changed revision once', async initialState => {
   const entryId = crypto.randomUUID(),
     participants = [
       {subjectId: id, revision: crypto.randomUUID(), state: 'active', position: 1, firstTime: false},
@@ -3094,69 +3094,66 @@ it.each(['review', 'ready'])('shows the %s self passport in the card and require
   });
   const revision = crypto.randomUUID();
   let state = initialState;
+  const changedRevision = crypto.randomUUID();
+  let changed = false;
   const calls = vi.mocked(annualRequest).mockImplementation(async (b) => {
     if (b.action === 'annual_self') return {subjectId: id};
     if (b.action === 'annual_people') return {people: [{name: '小文', subjectId: id, kind: 'self'}]};
     if (b.action === 'annual_ticket_status')
       return {
         entryId,
-        revision,
+        revision: changed ? changedRevision : revision,
         state,
         canConfirmPassport: true,
-        ...(b.viewPassport === true && {eventId: event.eventId, subjectId: id, passport: examplePassport}),
+        ...(b.viewPassport === true && {eventId: event.eventId, subjectId: id, passport: changed ? {...examplePassport, passportNumber: 'CHANGED'} : examplePassport}),
       };
-    if (b.action === 'annual_ticket_confirm') {
+    if (b.action === 'annual_ticket_manual') {
+      changed = true;
       state = 'ready';
-      return {entryId, revision, state};
+      return {entryId, revision: changedRevision, state};
     }
     throw Error();
   });
   render(directory());
   fireEvent.click(await screen.findByText('管理'));
-  const edit = await screen.findByRole('button', {name: initialState === 'ready' ? '更正 · 小文 · 護照' : '核對 · 小文 · 護照'});
+  const edit = await screen.findByRole('button', {name: '更正 · 小文 · 護照'});
   expect(await screen.findByText(examplePassport.passportNumber)).toBeVisible();
   for (const value of ['EXAMPLE', 'SAMPLE', '2035-03-11']) expect(screen.getByText(value)).toBeVisible();
   expect(screen.getAllByText('中華民國（臺灣）')).toHaveLength(2);
   expect(calls.mock.calls.filter(([b]) => b.viewPassport)).toHaveLength(1);
   expect(calls.mock.calls.some(([b]) => b.includePassport)).toBe(false);
   fireEvent.click(edit);
-  const save = screen.getByRole('button', {name: initialState === 'ready' ? '儲存' : '確認正確'});
+  const save = screen.getByRole('button', {name: '儲存'});
   expect(save).toBeDisabled();
-  if (initialState === 'ready') {
-    expect(await screen.findByDisplayValue(examplePassport.passportNumber)).toBeEnabled();
-    expect(screen.getByLabelText('護照英文姓')).toHaveValue('EXAMPLE');
-    expect(screen.getByLabelText('護照英文名')).toHaveValue('SAMPLE');
-    expectDate('護照效期', examplePassport.passportExpiry);
-    expect(screen.getByRole('button', {name: /國籍.*臺灣/})).toBeVisible();
-    expect(screen.getByRole('button', {name: /核發國.*臺灣/})).toBeVisible();
-    const number = screen.getByLabelText('護照號碼');
-    fireEvent.change(number, {target: {value: 'CHANGED'}});
-    const confirm = screen.getByLabelText('護照資料正確，確認訂票資料');
-    fireEvent.click(save);
-    await waitFor(() => expect(confirm).toHaveFocus());
-    expect(confirm).not.toBeChecked();
-    expect(calls.mock.calls.some(([b]) => b.action === 'annual_ticket_manual')).toBe(false);
-    fireEvent.click(confirm);
-    expect(save).toBeEnabled();
-    fireEvent.change(number, {target: {value: examplePassport.passportNumber}});
-    expect(save).toBeDisabled();
-    expect(calls.mock.calls.some(([b]) => b.action === 'annual_ticket_manual')).toBe(false);
-    return;
-  }
-  fireEvent.click(screen.getByLabelText('護照資料正確，確認訂票資料'));
+  expect(screen.queryByText('核對')).toBeNull();
+  expect(await screen.findByDisplayValue(examplePassport.passportNumber)).toBeEnabled();
+  expect(screen.getByLabelText('護照英文姓')).toHaveValue('EXAMPLE');
+  expect(screen.getByLabelText('護照英文名')).toHaveValue('SAMPLE');
+  expectDate('護照效期', examplePassport.passportExpiry);
+  expect(screen.getByRole('button', {name: /國籍.*臺灣/})).toBeVisible();
+  expect(screen.getByRole('button', {name: /核發國.*臺灣/})).toBeVisible();
+  const number = screen.getByLabelText('護照號碼');
+  fireEvent.change(number, {target: {value: 'CHANGED'}});
+  expect(screen.queryByLabelText('護照資料正確，確認訂票資料')).toBeNull();
+  expect(save).toBeEnabled();
+  fireEvent.change(number, {target: {value: examplePassport.passportNumber}});
+  expect(save).toBeDisabled();
+  expect(calls.mock.calls.some(([b]) => b.action === 'annual_ticket_manual')).toBe(false);
+  fireEvent.change(number, {target: {value: 'CHANGED'}});
+  fireEvent.click(save);
   fireEvent.click(save);
   await screen.findByText('已更新原報名');
-  expect(calls.mock.calls.filter(([b]) => b.action === 'annual_ticket_confirm').map(([b]) => b)).toEqual([
-    {
-      action: 'annual_ticket_confirm',
-      eventId: event.eventId,
-      entryId,
-      subjectId: id,
-      revision,
-      passportConfirmed: true,
-      delegateToOffice: true,
-    },
-  ]);
+  expect(calls.mock.calls.filter(([b]) => b.action === 'annual_ticket_manual').map(([b]) => b)).toEqual([{
+    action: 'annual_ticket_manual',
+    eventId: event.eventId,
+    entryId,
+    subjectId: id,
+    revision,
+    passport: {...examplePassport, passportNumber: 'CHANGED'},
+    passportConfirmed: true,
+    delegateToOffice: true,
+  }]);
+  expect(calls.mock.calls.some(([b]) => b.action === 'annual_ticket_confirm')).toBe(false);
   expect(screen.queryByDisplayValue(examplePassport.passportNumber)).toBeNull();
 });
 

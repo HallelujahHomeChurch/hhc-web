@@ -85,14 +85,14 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       p.state === 'active' &&
       officeBooking(p) &&
       p.ticketChange !== 'pending' &&
-      ['missing', 'returned', 'confirm', 'closed', 'failed'].includes(ticketStates[p.subjectId]),
+      ['missing', 'returned', 'closed', 'failed'].includes(ticketStates[p.subjectId]),
   );
   const pendingTasks = members.filter(
     (p) =>
       p.state === 'active' &&
       (pendingContacts.has(p.subjectId) ||
         p.contactPending ||
-        (tasks.includes(p) && ['missing', 'returned', 'confirm'].includes(ticketStates[p.subjectId]))),
+        (tasks.includes(p) && ['missing', 'returned'].includes(ticketStates[p.subjectId]))),
   );
   const waiting = pendingTasks.length;
   const [savedPerson, showSaved] = useState<string>();
@@ -218,7 +218,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
               {waiting} {t.party.count}
               {pendingContacts.size
                 ? t.emergency.waiting
-                : pendingTasks.some((p) => p.contactPending || ticketStates[p.subjectId] === 'confirm')
+                : pendingTasks.some((p) => p.contactPending)
                   ? t.actionNeeded
                   : t.party.wait}
             </span>
@@ -248,9 +248,8 @@ export function AnnualPeople(props: AnnualPeopleProps) {
             if (p.contactPending) actions.push(['contact', t.party.pendingContact]);
             if (tasks.includes(p)) {
               const state = ticketStates[p.subjectId];
-              if (['missing', 'returned', 'confirm'].includes(state))
-                actions.push(['ticket', state === 'confirm' ? t.reviewPassport :
-                  state === 'returned' ? t.party.returned : t.passportTitle + ' · ' + t.party.missingDocument]);
+              if (['missing', 'returned'].includes(state))
+                actions.push(['ticket', state === 'returned' ? t.party.returned : t.passportTitle + ' · ' + t.party.missingDocument]);
             }
             return actions.map(([target, label]) => (
               <button
@@ -292,7 +291,6 @@ export function AnnualPeople(props: AnnualPeopleProps) {
             ].join('/')}
             {...props}
             registerTask={(handler) => tasksByPerson.register(member.subjectId, handler)}
-            ticketState={ticketStates[member.subjectId]}
             restore={savedPerson === member.subjectId ? savedSection : undefined}
             reloadBasic={(saved, section) => {
               setSavedSection(section);

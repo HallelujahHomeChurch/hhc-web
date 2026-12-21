@@ -58,12 +58,10 @@ export function ParticipantCard({
   canCancelAll,
   reloadBasic,
   registerTask,
-  ticketState,
   restore,
   onTicket,
 }: AnnualPeopleProps & {
   reloadBasic: (saved: boolean, section?: ReceiptSection) => void;
-  ticketState?: string;
   registerTask: (open: (task: Task) => void) => () => void;
   restore?: ReceiptSection;
   childNames: string[];
@@ -76,7 +74,6 @@ export function ParticipantCard({
   const [selected, setSelected] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState(false);
-  const [reviewing, setReviewing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<Draft & {section: ReceiptSection}>();
   const [scanBusy, setScanBusy] = useState(false);
@@ -274,7 +271,7 @@ export function ParticipantCard({
     (draft.contact?.name !== draft.source.emergencyContact?.name ||
       draft.contact?.phone !== draft.source.emergencyContact?.phone);
   const ticketChanged =
-    passportEdit && !!(draft?.ticket.passport || draft?.ticket.useSaved || draft?.ticket.confirmed);
+    passportEdit && !!(draft?.ticket.passport || draft?.ticket.useSaved);
   const room = shared ? stay : draft?.room;
   const stayChanged = !!(
     stayEdit &&
@@ -350,7 +347,6 @@ export function ParticipantCard({
     if (busy || scanBusy || pending.current) return;
     if (section === key) return focusSection(key, true);
     if (stale || saveError === t.partialSave || !editor.start()) return;
-    setReviewing(key === 'passport' && ticketState === 'confirm');
     expand(true);
     focusSection(key, true);
     reset();
@@ -416,7 +412,7 @@ export function ParticipantCard({
     }
     const ticket = ticketChanged ? ticketSave.current : undefined;
     if (ticketChanged && !ticket?.ready) {
-      setSaveError(ticket?.focusConfirmation?.() ? t.confirmPassportHint : t.party.reconnect);
+      setSaveError(t.party.reconnect);
       return;
     }
     setSubmittedSections(changedSections.filter(([, , changed]) => changed));
@@ -523,16 +519,14 @@ export function ParticipantCard({
               );
           }}
         >
-          {reviewing ? t.party.back : t.cancelSection}
+          {t.cancelSection}
         </Button>
         <Button isDisabled={busy || invalid} onPress={() => void save()}>
           {busy
             ? t.loading
-            : reviewing
-              ? t.confirmDetails
-              : section === 'flight' || stayEdit
-                ? t.sendRequest
-                : t.emergency.save}
+            : section === 'flight' || stayEdit
+              ? t.sendRequest
+              : t.emergency.save}
         </Button>
       </div>
     </div>
@@ -679,12 +673,6 @@ export function ParticipantCard({
             <PassportFollowUp
               card={{
                 editing: passportEdit,
-                verifying: passportEdit && reviewing,
-                amend: () => {
-                  patch({ticket: {}});
-                  setReviewing(false);
-                  focusSection('passport');
-                },
                 open: () => open('passport'),
                 draft: draft?.ticket ?? {},
                 change: (ticket) => patch({ticket}),
