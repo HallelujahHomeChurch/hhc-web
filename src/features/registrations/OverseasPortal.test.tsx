@@ -1,0 +1,112 @@
+import {fireEvent, render, screen} from '@testing-library/react';
+import {it, vi, expect} from 'vitest';
+import {getMessages} from '@/i18n/messages';
+import {OverseasPortal} from './OverseasPortal';
+import {AnnualTransportError, overseasRequest} from './annualTransport';
+import {minor, roomNumbers, partition, type Person} from './overseas';
+vi.mock('./annualTransport', () => ({
+  overseasRequest: vi.fn(),
+  AnnualTransportError: class extends Error {
+    status = 403;
+  },
+}));
+const adult = crypto.randomUUID(),
+  child = crypto.randomUUID(),
+  single = crypto.randomUUID(),
+  held = crypto.randomUUID(),
+  room = crypto.randomUUID();
+const people = [
+  {Entry: adult, Room: room, Adult: true},
+  {Entry: child, Guardian: adult, Room: room},
+  {Entry: single, Adult: true},
+  {Entry: held, Locked: true, Adult: true},
+].map((p) => ({
+  Adult: false,
+  Room: '',
+  Guardian: '',
+  First: false,
+  Provided: false,
+  Locked: false,
+  IdentityLocked: false,
+  Emergency: {name: '', phone: ''},
+  ...p,
+  Basic: {familyName: 'Test', givenName: 'Person', mobile: '', birthDate: '', gender: '', needs: ''},
+})) satisfies Person[];
+it('partitions editable people only, keeps caregivers and returns singles to office', () => {
+  const next = roomNumbers(people);
+  next[single] = 2;
+  next[child] = 0;
+  expect(partition(people, next)).toEqual([[single], [adult, child]]);
+  expect(minor('2010-01-01', Date.parse('2027-12-31T15:59Z'))).toBe(true);
+  expect(minor('2010-01-01', Date.parse('2027-12-31T16:00Z'))).toBe(false);
+});
+it('retains save acknowledgement when the read fails and clears data on failed logout', async () => {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const until = new Date(Date.now() + 3600000).toISOString();
+  const page = {
+    Revision: crypto.randomUUID(),
+    Label: 'Demo',
+    People: people,
+    Create: true,
+    EditStay: true,
+    Expires: until,
+    BasicUntil: until,
+    ActivityUntil: until,
+  };
+  const mock = vi
+    .mocked(overseasRequest)
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(page)
+    .mockResolvedValueOnce({saved: true})
+    .mockRejectedValueOnce(Error())
+    .mockResolvedValueOnce(page)
+    .mockRejectedValueOnce(Error());
+  render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.click(await screen.findByText('調整同住組'));
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByText('儲存變更'));
+  expect(await screen.findByText('已儲存 · 重新載入')).toBeTruthy();
+  expect(screen.queryByText(/新增報名人/)).toBeNull();
+  fireEvent.click(screen.getByText('重新載入'));
+  await screen.findByText(/新增報名人/);
+  fireEvent.click(screen.getByText('登出'));
+  expect(await screen.findByText(/未能確認登出/)).toBeTruthy();
+  expect(screen.queryByText(/Demo/)).toBeNull();
+  expect(mock.mock.calls.map(([q]) => (q as {Action: string}).Action)).toEqual([
+    'login',
+    'list',
+    'rooms',
+    'list',
+    'list',
+    'logout',
+  ]);
+});
+
+it('clears the roster if authority expires between commit and refresh', async () => {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const until = new Date(Date.now() + 3600000).toISOString();
+  const page = {
+    Revision: crypto.randomUUID(),
+    Label: 'Private',
+    People: people,
+    Create: true,
+    EditStay: true,
+    Expires: until,
+    BasicUntil: until,
+    ActivityUntil: until,
+  };
+  vi.mocked(overseasRequest)
+    .mockReset()
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(page)
+    .mockResolvedValueOnce({saved: true})
+    .mockRejectedValueOnce(new AnnualTransportError(403));
+  render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.click(await screen.findByText('調整同住組'));
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByText('儲存變更'));
+  expect(await screen.findByText(/已儲存.*失效/)).toBeTruthy();
+  expect(screen.queryByText(/Private/)).toBeNull();
+});
