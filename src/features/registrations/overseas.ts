@@ -7,7 +7,8 @@ export type Basic = {
   mobile: string;
   needs: string;
 };
-export type Person = {
+type PassportWindow = {PassportUntil?: string; EditPassport?: boolean};
+export type Person = PassportWindow & {
   Entry: string;
   Room: string;
   Guardian: string;
@@ -19,7 +20,7 @@ export type Person = {
   Basic: Basic;
   Emergency: {name: string; phone: string};
 };
-export type Page = {
+export type Page = PassportWindow & {
   Label: string;
   Revision: string;
   BasicUntil: string;

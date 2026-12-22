@@ -282,8 +282,8 @@ export function ParticipantCard({
   const eventEditable = eventOnly && person.canEditEventPassport && !eventClosed;
   const eventProvided = !!person.eventPassportVersion || !!person.eventPassportProvided;
   useEffect(() => {
-    if (eventOnly) onTicket(subjectId, eventProvided ? 'ready' : eventEditable ? 'missing' : eventClosed ? 'closed' : 'failed', person.passportUntil);
-  }, [eventOnly, eventProvided, eventEditable, eventClosed, subjectId, person.passportUntil, onTicket]);
+    if (eventOnly) onTicket(subjectId, person.eventPassportUnverified ? 'failed' : eventProvided ? 'ready' : eventClosed ? 'closed' : eventEditable ? 'missing' : 'failed', person.passportUntil);
+  }, [eventOnly, person.eventPassportUnverified, eventProvided, eventEditable, eventClosed, subjectId, person.passportUntil, onTicket]);
   const showPassport = (eventOnly && active && member.ticketChange !== 'pending') ||
     active &&
     officeBooking(member) &&
@@ -907,8 +907,8 @@ export function ParticipantCard({
             undefined,
             eventOnly ? (
               <div className="space-y-3">
-                <p className="font-semibold">{eventProvided ? t.passportProvided : person.eventPassportUnverified ? t.passportUnavailable :
-                  eventEditable || eventClosed ? t.party.missingDocument : member.contactPending ? t.party.pendingContact : t.eventPassportLocked}</p>
+                <p className="font-semibold">{person.eventPassportUnverified ? t.passportUnavailable : eventProvided ? t.passportProvided :
+                  eventClosed ? t.passportOverdue : eventEditable ? t.passportPending : member.contactPending ? t.party.pendingContact : t.eventPassportLocked}</p>
                 <SectionDeadline until={person.passportUntil} locale={locale} labels={t} closedLabel={t.passportClosed} />
                 {eventEditable && (passportEdit ? (
                   <>

@@ -76,7 +76,7 @@
       "relationship": "配偶者、父、母、息子、娘、兄、姉、弟、妹、祖父、祖母、母方の祖父、母方の祖母、孫息子、孫娘、娘の息子、娘の娘"
     },
     "sectionDates": {"edit": "変更期限", "signup": "申込後の変更期限", "soon": "まもなく締切", "delegate": "航空券手配の依頼期限", "delegateClosed": "航空券手配の依頼は締め切りました"},
-    "annualDates": {"apply": "選んだ人に適用", "title": "締切（台湾時間）", "registration": "新規申込み", "tickets": "基本情報・航空券手配・手配希望者の旅券", "survey": "宿泊・活動・海外出発または特別な事情のある方の旅券", "applyEmergency": "緊急連絡先が未入力の家族に私の連絡先を適用"},
+    "annualDates": {"apply": "選んだ人に適用", "title": "締切（台湾時間）", "registration": "新規申込み", "tickets": "基本情報・航空券手配・手配希望者の旅券", "passport": "海外出発・特別な事情のある方の旅券", "survey": "宿泊・同室・活動", "applyEmergency": "緊急連絡先が未入力の家族に私の連絡先を適用"},
     "useSingleName": "姓と名に分けられない名前を使用する",
     "singleName": "氏名（分けずに入力）",
     "internationalPhone": {"internationalHint": "別の国番号を選ぶ場合は、先に + と国番号を削除してください。", "countryCode": "国番号", "noCountries": "該当する国・地域がありません", "hint": "国番号を選んで国内番号を入力するか、+ で始まる番号を貼り付けてください。", "preview": "確認用の番号", "region": "国番号を選択してください", "invalid": "国番号と電話番号を確認してください", "extension": "内線番号を削除してください", "required": "電話番号を入力してください", "locale": "ja"},
@@ -296,6 +296,8 @@
     "removePerson": "削除",
     "profileFailed": "氏名と携帯番号、基本情報を確認して再試行してください。",
     "updatePassport": "旅券情報を追加",
+    "passportPending": "旅券情報の提出待ち",
+    "passportOverdue": "旅券情報の提出期限超過",
     "passportProvided": "パスポート情報は提出済みです",
     "originalEntry": "元の申込を更新しました",
     "passportName": "旅券の氏名",

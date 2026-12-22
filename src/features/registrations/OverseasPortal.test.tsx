@@ -133,3 +133,43 @@ it('filters only the current group by name and missing passport, without sending
   expect(screen.queryByText('Test Name1')).toBeNull();
   expect(mock).toHaveBeenCalledTimes(2);
 });
+
+it('reopens only the extended passport after both group deadlines have passed', async () => {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const later = new Date(Date.now() + 86400000).toISOString();
+  const past = new Date(Date.now() - 86400000).toISOString();
+  const page = {
+    Revision: crypto.randomUUID(), Label: 'Demo', Expires: later,
+    EditBasic: false, EditActivity: false, EditPassport: false, EditStay: false,
+    BasicUntil: past, ActivityUntil: past, PassportUntil: past,
+    People: people.slice(0, 3).map((p, i) => ({
+      ...p, Provided: i === 1, EditPassport: i === 0, PassportUntil: i === 0 ? later : past,
+    })),
+  };
+  vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  await screen.findByText(/護照補件已逾期/);
+  expect(screen.getByText(/護照已提供/)).toBeTruthy();
+  expect(screen.getByText(/護照待補件/)).toBeTruthy();
+  expect(screen.queryByText('調整同住組')).toBeNull();
+  fireEvent.click(screen.getByText('編輯'));
+  expect(screen.getByLabelText('填寫或更新護照')).toBeTruthy();
+});
+
+it('requires a passport at intake even if lodging is still open', async () => {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const later = new Date(Date.now() + 86400000).toISOString();
+  const page = {
+    Revision: crypto.randomUUID(), Label: 'Demo', Expires: later, Create: true, People: [],
+    EditBasic: false, EditActivity: true, EditPassport: false, EditStay: true,
+    BasicUntil: '2020-01-01T00:00:00Z', ActivityUntil: later, PassportUntil: '2020-02-01T00:00:00Z',
+  };
+  vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.click(await screen.findByText(/新增報名人/));
+  expect(screen.queryByLabelText('填寫或更新護照')).toBeNull();
+  expect(screen.getByText(/已截止的資料須在新增時填完/)).toBeTruthy();
+  expect(screen.getByText(/護照號碼/)).toBeTruthy();
+});

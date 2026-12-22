@@ -10,6 +10,7 @@ import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from 
 import {PassportScan} from './PassportScan';
 import {Check} from 'lucide-react';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
+import {eventPassportDeadline} from './AnnualDates';
 import {SectionDeadline} from './SectionDeadline';
 import {Choices, NeedsField, participantCardClass, ParticipantForm} from './ParticipantForm';
 import {GuestFields, guestName, newGuest} from './GuestFields';
@@ -875,7 +876,7 @@ export function AnnualRegistration({
               passport={
                 isIndependent(p.ticket) ? <div className="space-y-2 border-t border-line pt-4">
                   <h4 className="font-semibold">{t.passportLater}</h4>
-                  <SectionDeadline labels={t} locale={locale} until={row.activityUntil} signup />
+                  <SectionDeadline labels={t} locale={locale} until={eventPassportDeadline(row)} signup />
                   <p className="text-sm text-muted">{t.eventPassportConsent}</p>
                 </div> : assisted && (
                   <fieldset className="min-w-0 space-y-3 border-t border-line pt-4">

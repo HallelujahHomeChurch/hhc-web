@@ -6,6 +6,7 @@ import {validId} from './registrationId';
 import {AnnualTransportError, overseasRequest} from './annualTransport';
 import {RegistrationDate} from './RegistrationControls';
 import {RegistrationPhone} from './RegistrationPhone';
+import {useStayDeadline} from './stayDeadline';
 import {SectionDeadline} from './SectionDeadline';
 import {PassportFields, type Labels} from './PassportFields';
 import {complete, type Passport} from './annual';
@@ -14,6 +15,11 @@ import {fullName, minor, roomNumbers, partition, type Page, type Person} from '.
 type Props = {locale: Locale; labels: Labels};
 const card = 'grid min-w-0 gap-4 rounded-2xl border border-line bg-paper p-5 sm:p-7';
 const select = 'block w-full rounded-lg border border-line bg-paper p-3';
+function PassportStatus({person, until, labels: t}: {person?: Person | null; until: string; labels: Labels}) {
+  const closed = useStayDeadline(until);
+  return person?.Provided ? t.passportProvided : closed && person ? t.passportOverdue : t.passportPending;
+}
+
 export function OverseasPortal({locale, labels: t}: Props) {
   const c = overseasCopy(locale);
   const [page, setPage] = useState<Page>();
@@ -183,7 +189,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
               [
                 [c.expires, page.Expires],
                 [c.basic, page.BasicUntil],
-                [c.activity, page.ActivityUntil],
+                [t.annualDates.passport, page.PassportUntil ?? page.ActivityUntil],
+                [t.annualDates.survey, page.ActivityUntil],
               ] as const
             ).map(([label, until]) => (
               <SectionDeadline
@@ -243,10 +250,13 @@ export function OverseasPortal({locale, labels: t}: Props) {
                 <article key={p.Entry} className={card}>
                   <h2 className="text-lg font-semibold">{fullName(p)}</h2>
                   <p>
-                    {p.Provided ? t.passportProvided : c.missing} ·{' '}
+                    <PassportStatus person={p} until={p.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil} labels={t} /> ·{' '}
                     {numbers[p.Entry] ? c.group + ' ' + numbers[p.Entry] : c.office} {p.Locked && c.locked}
                   </p>
-                  {!p.IdentityLocked && (page.EditBasic || page.EditActivity) && (
+                  {p.PassportUntil && p.PassportUntil !== page.PassportUntil && (
+                    <SectionDeadline labels={t} locale={locale} until={p.PassportUntil} label={t.due} closedLabel={t.passportClosed} />
+                  )}
+                  {!p.IdentityLocked && (page.EditBasic || page.EditActivity || p.EditPassport) && (
                     <Button
                       variant="ghost"
                       isDisabled={busy}
@@ -382,7 +392,11 @@ function Editor({
   const [other, change] = useState<PhoneDraft>();
   const [first, setFirst] = useState(p ? String(p.First) : '');
   const [guardian, care] = useState(p?.Guardian ?? '');
-  const [provide, toggle] = useState(!p && !page.EditActivity);
+  const until = p?.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil;
+  const closed = useStayDeadline(until);
+  const canEditPassport = !closed && (p?.EditPassport ?? page.EditPassport ?? page.EditActivity);
+  const [optionalPassport, toggle] = useState(false);
+  const provide = canEditPassport ? optionalPassport : !p;
   const [doc, passport] = useState<Passport>({});
   const [consent, agree] = useState(false);
   const operation = useRef<{key: string; id: string} | null>(null);
@@ -437,7 +451,7 @@ function Editor({
   return (
     <section className={card}>
       <h2 className="text-xl font-semibold">{p ? fullName(p) : c.add}</h2>
-      {!p && (!page.EditBasic || !page.EditActivity) && <p>{c.late}</p>}
+      {!p && (!page.EditBasic || !page.EditActivity || !canEditPassport) && <p>{c.late}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         {(['familyName', 'givenName'] as const).map((k) => (
           <Field
@@ -571,8 +585,9 @@ function Editor({
           onChange={(e) => update({...b, needs: e.target.value})}
         />
       </label>
-      <h3>{p?.Provided ? t.passportProvided : c.missing}</h3>
-      {page.EditActivity && (
+      <h3><PassportStatus person={p} until={until} labels={t} /></h3>
+      {canEditPassport && <SectionDeadline labels={t} locale={locale} until={until} label={t.due} />}
+      {canEditPassport && (
         <label>
           <input
             type="checkbox"

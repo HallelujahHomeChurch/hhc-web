@@ -2553,7 +2553,7 @@ it.each(['ready', 'review', 'missing', 'returned', 'closed', 'error'])(
       expect(screen.getByText('儲存')).toBeDisabled();
     } else {
       const status = state === 'ready' || state === 'review' ? '護照已提供'
-        : state === 'error' ? '護照狀態暫時無法載入' : '已截止';
+        : state === 'error' ? '護照狀態暫時無法載入' : '護照補件已逾期';
       expect(await screen.findByText(new RegExp(status))).toBeVisible();
       expect(screen.queryByText(/^補件期限/)).toBeNull();
       expect(screen.queryByText(/待補護照/)).toBeNull();
@@ -3601,7 +3601,7 @@ it('reports each emergency update and never resends after an ambiguous result',a
   expect(sent).toHaveBeenCalledTimes(2);
 });
 
-const sharedDates={annualHousehold:true,basicUntil:'2099-01-31T16:00:00Z',activityUntil:'2099-03-31T16:00:00Z'};
+const sharedDates={annualHousehold:true,passportUntil:'2099-02-15T16:00:00Z',basicUntil:'2099-01-31T16:00:00Z',activityUntil:'2099-03-31T16:00:00Z'};
 function familyFixture(existing=false,match=false,unsupported=false,failure=0,state='pending'){
   const scopeId=crypto.randomUUID();
   const member={scopeId,state,direction:'received',relationship:'grandson',name:'測試家人',memberCount:2,linkResult:'pending',expiresAt:'2098-12-20T16:00:00Z'};
@@ -3654,7 +3654,8 @@ it('shows the signup deadlines on each person, including the compact and editabl
   fireEvent.click(within(cards[1]).getByLabelText(overseasLabel));
   expect(within(cards[1]).queryByText('護照')).toBeNull();
   expect(within(cards[1]).getByText('報名後待補護照', {selector: 'h4'})).toBeVisible();
-  expect(within(cards[1]).getAllByText('報名後可修改至 3/31 23:59')).toHaveLength(2);
+  expect(within(cards[1]).getByText('報名後可修改至 2/15 23:59')).toBeVisible();
+  expect(within(cards[1]).getByText('報名後可修改至 3/31 23:59')).toBeVisible();
 });
 
 it.each(['editable', 'inherited', 'locked'])('keeps the activity deadline independent of %s lodging at signup', async mode => {

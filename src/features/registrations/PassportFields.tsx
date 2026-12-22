@@ -540,10 +540,10 @@ function Ticket({
           <p role="status">
             {missing
               ? expired
-                ? t.closed
+                ? t.passportOverdue
                 : returned
                   ? t.party.returned
-                  : t.party.missingDocument
+                  : t.passportPending
               : t.passportProvided}
           </p>
           {!card && current.until && !expired && (
