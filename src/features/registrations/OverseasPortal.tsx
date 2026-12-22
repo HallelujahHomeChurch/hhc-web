@@ -396,7 +396,8 @@ function Editor({
   const closed = useStayDeadline(until);
   const canEditPassport = !closed && (p?.EditPassport ?? page.EditPassport ?? page.EditActivity);
   const [optionalPassport, toggle] = useState(false);
-  const provide = canEditPassport ? optionalPassport : !p;
+  const expiredEdit = !!p && optionalPassport && !canEditPassport;
+  const provide = optionalPassport || (!p && !canEditPassport);
   const [doc, passport] = useState<Passport>({});
   const [consent, agree] = useState(false);
   const operation = useRef<{key: string; id: string} | null>(null);
@@ -413,6 +414,7 @@ function Editor({
         (b.familyName + ' ' + b.givenName).normalize('NFKC').toLowerCase(),
   );
   const valid =
+    !expiredEdit &&
     (!same || distinct === same.Entry) &&
     b.familyName.trim() &&
     b.givenName.trim() &&
@@ -426,6 +428,7 @@ function Editor({
     (!provide || complete(doc)) &&
     consent;
   function submit(again: boolean) {
+    if (!valid) return;
     const data = {
       Entry: p?.Entry,
       Basic: b,
@@ -587,7 +590,8 @@ function Editor({
       </label>
       <h3><PassportStatus person={p} until={until} labels={t} /></h3>
       {canEditPassport && <SectionDeadline labels={t} locale={locale} until={until} label={t.due} />}
-      {canEditPassport && (
+      {expiredEdit && <p role="alert">{t.passportClosed}</p>}
+      {(canEditPassport || expiredEdit) && (
         <label>
           <input
             type="checkbox"
@@ -601,7 +605,7 @@ function Editor({
           {c.passport}
         </label>
       )}
-      {provide && <PassportFields labels={t} locale={locale} value={doc} change={passport} disabled={busy} />}
+      {provide && <PassportFields labels={t} locale={locale} value={doc} change={passport} disabled={busy || expiredEdit} />}
       <p>{t.eventPassportConsent}</p>
       <label>
         <input type="checkbox" disabled={busy} checked={consent} onChange={(e) => agree(e.target.checked)} />{' '}

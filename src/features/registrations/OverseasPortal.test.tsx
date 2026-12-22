@@ -154,7 +154,19 @@ it('reopens only the extended passport after both group deadlines have passed', 
   expect(screen.getByText(/護照待補件/)).toBeTruthy();
   expect(screen.queryByText('調整同住組')).toBeNull();
   fireEvent.click(screen.getByText('編輯'));
-  expect(screen.getByLabelText('填寫或更新護照')).toBeTruthy();
+  const toggle = screen.getByLabelText('填寫或更新護照');
+  fireEvent.click(toggle);
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(later));
+  try {
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.getByText(/已超過護照修改期限/)).toBeVisible();
+    expect(toggle).toBeChecked();
+    expect(screen.getByText('儲存變更')).toBeDisabled();
+    fireEvent.click(toggle);
+    expect(screen.queryByText(/已超過護照修改期限/)).toBeNull();
+  } finally {
+    now.mockRestore();
+  }
 });
 
 it('requires a passport at intake even if lodging is still open', async () => {
