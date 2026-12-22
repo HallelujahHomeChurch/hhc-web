@@ -1,3 +1,4 @@
+import {SectionDeadline} from './SectionDeadline';
 import {familyIssue} from './household';
 import {DraftNotice,useProtectedDraft} from './ProtectedDraft';
 import {CancellationContext, resultMessage, unresolved} from './cancellation';
@@ -616,6 +617,37 @@ export function ParticipantCard({
       </div>
     </div>
   );
+  function deadline(key: ReceiptSection, editable: boolean) {
+    const common = {labels: t, locale};
+    if (key === 'basic') {
+      if (!canBasic) return (
+        <p className="text-sm text-muted">
+          {delegated ? t.basicRestricted : basicClosed ? t.expiredBasic : t.basicUnavailable}
+        </p>
+      );
+      if (person.identityLocked) return (
+        <p className="text-sm text-muted">
+          {person.identityLockReason === 'downloaded' ? t.basicDownloaded
+            : person.identityLockReason === 'booked' ? t.basicBooked : t.ticketLocked}{' '}
+          {t.mobileOnly}
+        </p>
+      );
+      return <SectionDeadline {...common} until={person.basicUntil} />;
+    }
+    if (key === 'activity' && (editable || (active && surveyClosed))) {
+      return <SectionDeadline {...common} until={surveyUntil} />;
+    }
+    if (key === 'stay') {
+      if (editable) return <SectionDeadline {...common} until={cutoff} />;
+      if (active && stayClosed) return <p className="text-sm text-muted">{t.stayClosed}</p>;
+      if (active && (row.stayLocked || stayStatus?.locked)) return <p className="text-sm text-muted">{t.party.locked}</p>;
+    }
+    if (key === 'flight' && editable && original !== 'assisted' && (flightClosed || member.canDelegateFlight !== false)) {
+      return <SectionDeadline {...common} until={person.basicUntil ?? row.basicUntil}
+        label={t.sectionDates.delegate} closedLabel={t.sectionDates.delegateClosed} />;
+    }
+    return null;
+  }
   function area(key: ReceiptSection, title: string, action: string | undefined, content: ReactNode) {
     const current = section === key;
     return (
@@ -627,23 +659,26 @@ export function ParticipantCard({
         className="min-w-0 scroll-mt-24 space-y-3 border-t border-line pt-4 wrap-anywhere"
       >
         {key !== 'passport' && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-lg font-bold">{title}</h4>
-            {current ? (
-              <strong className="text-primary">{t.editingCard}</strong>
-            ) : (
-              action && (
-                <button
-                  type="button"
-                  data-section-action
-                  className="min-h-11 min-w-12 font-semibold text-primary"
-                  aria-label={[action, person.name, title].join(' · ')} aria-describedby={'position-'+entryId+'-'+subjectId}
-                  onClick={() => open(key)}
-                >
-                  {action}
-                </button>
-              )
-            )}
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-lg font-bold">{title}</h4>
+              {current ? (
+                <strong className="text-primary">{t.editingCard}</strong>
+              ) : (
+                action && (
+                  <button
+                    type="button"
+                    data-section-action
+                    className="min-h-11 min-w-12 font-semibold text-primary"
+                    aria-label={[action, person.name, title].join(' · ')} aria-describedby={'position-'+entryId+'-'+subjectId}
+                    onClick={() => open(key)}
+                  >
+                    {action}
+                  </button>
+                )
+              )}
+            </div>
+            {deadline(key, !!action)}
           </div>
         )}
         <fieldset className="min-w-0 space-y-3" disabled={current && (stale || saveError === t.partialSave)}>
@@ -712,45 +747,13 @@ export function ParticipantCard({
                   change={(basic) => patch({basic})}
                 />
               )}
-              {!canBasic ? (
-                <p className="text-sm text-muted">
-                  {delegated ? t.basicRestricted : basicClosed ? t.expiredBasic : t.basicUnavailable}
-                </p>
-              ) : person.identityLocked ? (
-                <p className="text-sm text-muted">
-                  {person.identityLockReason === 'downloaded'
-                    ? t.basicDownloaded
-                    : person.identityLockReason === 'booked'
-                      ? t.basicBooked
-                      : t.ticketLocked}{' '}
-                  {t.mobileOnly}
-                </p>
-              ) : (
-                section === 'basic' && <p className="text-sm text-muted">{t.basicScope}</p>
+              {canBasic && !person.identityLocked && section === 'basic' && (
+                <p className="text-sm text-muted">{t.basicScope}</p>
               )}
               {!editing && active && !delegated && !canBasic && !basicClosed && (
                 <Button variant="outline" isDisabled={busy} onPress={() => reloadBasic(false)}>
                   {t.retry}
                 </Button>
-              )}
-              {expanded && section !== 'basic' && person.basicUpdated && (
-                <p className="text-sm text-muted">
-                  {t.updatedAt} ·{' '}
-                  {new Date(person.basicUpdated).toLocaleString(locale, {
-                    timeZone: 'Asia/Taipei',
-                    hour12: false,
-                  })}
-                </p>
-              )}
-              {expanded && section !== 'basic' && canBasic && person.basicUntil && (
-                <p className="text-sm text-muted">
-                  {t.basicTitle} · {t.party.editUntil} ·{' '}
-                  {new Date(Date.parse(person.basicUntil)-1).toLocaleString(locale, {
-                    timeZone: 'Asia/Taipei',
-                    hour12: false,
-                  })}{' '}
-                  (UTC+8)
-                </p>
               )}
             </div>,
           )}
@@ -1111,16 +1114,6 @@ export function ParticipantCard({
             {t.retry}
           </button>
         </p>
-      )}
-      {delegated && member.stay && cutoff && (
-        <span>
-          {stayClosed
-            ? t.stayClosed
-            : t.stayCutoff.replace(
-                '{time}',
-                new Date(Date.parse(cutoff)-1).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}),
-              )}
-        </span>
       )}
     </fieldset>
   );

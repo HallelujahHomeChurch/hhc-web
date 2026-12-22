@@ -29,6 +29,7 @@ export function firstApplicantIssue(profile: Editable, t: Labels) {
   if (!profile.gender) return t.profileFields.gender;
 }
 type Props = {
+  signupDeadline?: React.ReactNode;
   singleNameEnabled?: boolean;
   originalGender?: string;
   originalFullName?: string;
@@ -41,6 +42,7 @@ type Props = {
   change: (value: Editable) => void;
 };
 export function ApplicantFields({
+  signupDeadline,
   singleNameEnabled,
   originalGender,
   originalFullName,
@@ -56,10 +58,13 @@ export function ApplicantFields({
   return (
     <fieldset className="grid min-w-0 grid-cols-2 items-start gap-3 sm:gap-4">
       <legend className={eventOnly ? 'sr-only' : 'pb-3 text-lg font-bold'}>{eventOnly ? t.basicTitle : t.applicant}</legend>
+      {signupDeadline && <div className="col-span-full">{signupDeadline}</div>}
       {originalFullName && (
         <div className="col-span-full">
           <p className="font-semibold">{t.profileFields.name} · {originalFullName}</p>
-          <p className="text-sm text-muted">{identityLocked ? t.legacyLockedName : t.legacyFullName}</p>
+          {!identityLocked && !disabled && value.singleName === undefined && (
+            <p className="text-sm text-muted">{t.legacyFullName}</p>
+          )}
         </div>
       )}
       {(!originalFullName || (!identityLocked && !disabled)) && (

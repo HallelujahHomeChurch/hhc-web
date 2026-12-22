@@ -2535,6 +2535,7 @@ it.each(['ready', 'review', 'missing', 'returned', 'closed', 'error'])(
     if (state === 'missing' || state === 'returned') {
       expect(await screen.findByText(/^補件期限/)).toBeVisible();
       fireEvent.click(screen.getByText(state === 'returned' ? '補正' : '補填'));
+      expect(screen.getByText(/^補件期限/)).toBeVisible();
       expect(screen.getByText('儲存')).toBeDisabled();
     } else {
       const status = state === 'ready' || state === 'review' ? '護照已提供'
@@ -2619,7 +2620,7 @@ it('loads three passport statuses once and routes both deadlines to the right pe
   expect(screen.getByText(/2 人待補護照/)).toBeVisible();
   expect(screen.queryByLabelText('護照號碼')).toBeNull();
   expect(screen.getAllByText(/^補件期限/).map(p=>p.textContent)).toEqual([
-    expect.stringContaining('2099/1/2'),expect.stringContaining('2099/1/3')]);
+    expect.stringContaining('1/2 07:59'),expect.stringContaining('1/3 07:59')]);
   fireEvent.click(fill);
   expect(screen.getByText('合成1 · 補填護照資料')).toBeVisible();
   fireEvent.click(screen.getByText('local scan'));
@@ -2858,7 +2859,11 @@ it('keeps failed corrections local and saves only the selected registration with
   fireEvent.click(await screen.findByText('管理'));
   expect(await screen.findByText('+886912345678')).toBeVisible();
   expect(screen.queryByLabelText('手機')).toBeNull();
+  const basicArea = screen.getByRole('region', {name:'合成會員 · 基本資料'});
+  expect(basicArea.querySelector('time')).toHaveTextContent('可修改至 1/1 07:59');
+  expect(basicArea.querySelector('time')?.compareDocumentPosition(basicArea.querySelector('dl')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   fireEvent.click(screen.getByRole('button',{name:'更正 · 合成會員 · 基本資料'}));
+  expect(basicArea.querySelector('time')).toBeVisible();
   fireEvent.change(screen.getByLabelText('手機'),{target:{value:'0923456789'}});
   fireEvent.click(screen.getByText('儲存'));
   expect(await screen.findByText(/請檢查基本資料/)).toBeVisible();
@@ -3258,19 +3263,25 @@ it.each([true, false])(
     });
     fireEvent.click(await screen.findByText('管理'));
     const edit = await screen.findByRole('button', {name: '更正 · 合成姓名 · 基本資料'});
-    expect(screen.getByText(/原報名未分列姓和名/)).toBeVisible();
+    const hint = '只改手機時，姓和名可留空。';
+    expect(screen.queryByText(/原報名未分列姓和名/)).toBeNull();
+    expect(screen.queryByText(hint)).toBeNull();
     expect(screen.queryByLabelText('姓氏')).toBeNull();
     fireEvent.click(edit);
+    expect(screen.queryByText(/原報名未分列姓和名/)).toBeNull();
     if (identityLocked) {
+      expect(screen.queryByText(hint)).toBeNull();
       expect(screen.queryByLabelText(/合成姓名 特殊需求/)).toBeNull();
       expect(screen.getByText('其他')).toBeVisible();
       expect(screen.getByLabelText('手機')).toBeEnabled();
       expect(screen.queryByLabelText('名字')).toBeNull();
     } else {
+      expect(screen.getByText(hint)).toBeVisible();
       expect(screen.getByLabelText('姓氏')).toHaveValue('');
       expect(screen.getByLabelText('名字')).toHaveValue('');
     }
     fireEvent.click(screen.getByRole('button',{name:'更正 · 合成姓名 · 緊急聯絡人'}));
+    expect(screen.queryByText(hint)).toBeNull();
     fireEvent.change(screen.getByLabelText('聯絡人電話'), {target: {value: '0923456789'}});
     fireEvent.click(screen.getByText('儲存'));
     await waitFor(() => expect(sent).toHaveBeenCalledOnce());
@@ -3305,7 +3316,7 @@ it.each(['downloaded', 'booked'])('keeps the original single name while editing 
   expect(request.basic).toEqual({needs: ''});
 });
 
-it('uses only the applicant and original entry to correct a receipt without participants', async () => {
+it.each([true, false])('uses only the applicant and original entry to correct a receipt without participants (locked=%s)', async (identityLocked) => {
   const entryId = crypto.randomUUID();
   const basicVersion = crypto.randomUUID();
   api.query.mockResolvedValue({rows: [{...event, mode: 'live', phase: 'open',
@@ -3315,7 +3326,7 @@ it('uses only the applicant and original entry to correct a receipt without part
     if (body.action === 'annual_self') return {subjectId: id};
     if (body.action === 'annual_people') {
       expect(body.subjects).toEqual([id]);
-      return {people: [{subjectId: id, kind: 'self', name: '原始姓名', basicVersion,
+      return {people: [{subjectId: id, kind: 'self', name: '原始姓名', basicVersion, identityLocked, singleNameEnabled: true,
         basic: {familyName: '原始姓名', givenName: '', gender: 'other', birthDate: '', mobile: '+886912345678', needs: ''}}]};
     }
     sent(body);
@@ -3324,8 +3335,25 @@ it('uses only the applicant and original entry to correct a receipt without part
   render(directory());
   fireEvent.click(await screen.findByText('管理'));
   fireEvent.click(await screen.findByText('更正基本資料'));
-  fireEvent.change(await screen.findByLabelText('手機'), {target: {value: '0923456789'}});
+  const phone = await screen.findByLabelText('手機');
+  const hint = '只改手機時，姓和名可留空。';
+  expect(screen.queryByText(/原報名未分列姓和名/)).toBeNull();
+  if (identityLocked) {
+    expect(screen.queryByText(hint)).toBeNull();
+    expect(screen.queryByLabelText('姓氏')).toBeNull();
+    expect(screen.queryByLabelText('我的姓名不分姓氏與名字')).toBeNull();
+  } else {
+    expect(screen.getByText(hint)).toBeVisible();
+    fireEvent.click(screen.getByLabelText('我的姓名不分姓氏與名字'));
+    expect(screen.getByLabelText('完整姓名')).toBeRequired();
+    expect(screen.queryByText(hint)).toBeNull();
+    fireEvent.click(screen.getByLabelText('我的姓名不分姓氏與名字'));
+    expect(screen.getByText(hint)).toBeVisible();
+  }
+  fireEvent.change(phone, {target: {value: '0923456789'}});
   fireEvent.click(screen.getByText('儲存變更'));
+  expect(await screen.findByText('已更新原報名')).toBeVisible();
+  expect(screen.queryByText(hint)).toBeNull();
   await waitFor(() => expect(sent).toHaveBeenCalledOnce());
   expect(sent.mock.calls[0][0]).toEqual({action: 'annual_basic_update', eventId: event.eventId,
     subjectId: id, participantId: id, entryId, basicVersion, contactOnly: true, basic: {mobile: '+886923456789'}});
@@ -3524,6 +3552,8 @@ it('keeps survey answers in the bottom section after ticket closing and room loc
   const form = edit.closest('[data-participant-form]');
   expect(form).not.toBeNull();
   expect(form?.lastElementChild).toBe(edit.closest('[data-section="activity"]'));
+  expect(form?.querySelector('[data-section="activity"] time')).toHaveTextContent('即將截止');
+  expect(form?.querySelector('[data-section="basic"] time')).toBeNull();
   expect(screen.queryByRole('button',{name:'更正 · 測試甲 · 基本資料'})).toBeNull();
   fireEvent.click(edit);
   fireEvent.change(screen.getByLabelText(/測試甲 特殊需求/),{target:{value:'無麩質'}});
@@ -3587,6 +3617,51 @@ function familyFixture(existing=false,match=false,unsupported=false,failure=0,st
   const page=render(directory());
   return {page,scopeId,calls,review,submit,entryId};
 }
+
+it('shows the signup deadlines on each person, including the compact and editable applicant', async () => {
+  const {page} = familyFixture();
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByRole('button', {name:'＋ 新增家人'}));
+  fireEvent.click(screen.getByText('手動新增無會員家人'));
+  const cards = page.container.querySelectorAll<HTMLElement>('[data-annual-person]');
+  expect(cards).toHaveLength(2);
+  for (const card of cards) {
+    const hints = within(card).getAllByText(/^報名後可修改至/);
+    expect(hints).toHaveLength(4);
+    for (const hint of hints.slice(0, 3)) expect(hint).toHaveTextContent('報名後可修改至 1/31 23:59');
+    expect(hints[3]).toHaveTextContent('報名後可修改至 3/31 23:59');
+    expect(hints[1].closest('fieldset')?.querySelector('legend')).toHaveTextContent('機票');
+    expect(hints[2].closest('fieldset')?.querySelector('h4')).toHaveTextContent('護照');
+    expect(hints[3].closest('[data-survey-person]')).not.toBeNull();
+  }
+  fireEvent.click(within(cards[0]).getByText('更正 · 基本資料'));
+  const applicant = within(cards[0]).getByText('報名人資料').closest('fieldset')!;
+  expect(within(applicant).getByText('報名後可修改至 1/31 23:59')).toBeVisible();
+  fireEvent.click(within(cards[1]).getByLabelText(overseasLabel));
+  expect(within(cards[1]).queryByText('護照')).toBeNull();
+  expect(within(cards[1]).getAllByText(/^報名後可修改至/)).toHaveLength(3);
+});
+
+it.each(['editable', 'inherited', 'locked'])('keeps the activity deadline independent of %s lodging at signup', async mode => {
+  const stay = vi.fn().mockResolvedValue({...familyData, familyLocked: mode === 'inherited'});
+  api.query.mockResolvedValueOnce({rows:[{
+    ...event, ...sharedDates, annualConsent:true, annualHousehold:false, stayEnabled:true, stayLocked:mode === 'locked',
+    stayChangeUntil:'2099-02-28T16:00:00Z',
+  }]});
+  const {submit} = start(undefined, stay);
+  fireEvent.click(await screen.findByText('報名'));
+  const activity = (await screen.findByText('活動資料')).closest('fieldset')!;
+  expect(within(activity).getByText('報名後可修改至 3/31 23:59')).toBeVisible();
+  if (mode === 'editable') {
+    const hint = await screen.findByText('報名後可修改至 2/28 23:59');
+    expect(hint.closest('fieldset')?.querySelector('legend')).toHaveTextContent('住宿安排');
+  } else {
+    if (mode === 'inherited') await waitFor(() => expect(screen.getByLabelText('由辦公室安排')).toBeDisabled());
+    else expect(screen.queryByText('住宿安排')).toBeNull();
+    expect(screen.queryByText('報名後可修改至 2/28 23:59')).toBeNull();
+  }
+  expect(submit).not.toHaveBeenCalled();
+});
 
 it('points to the incomplete passport before the last activity question', async () => {
   familyFixture();

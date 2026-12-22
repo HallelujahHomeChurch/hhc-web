@@ -9,7 +9,8 @@ import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
 import {Check} from 'lucide-react';
-import {useStayDeadline} from './stayDeadline';
+import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
+import {SectionDeadline} from './SectionDeadline';
 import {Choices, NeedsField, participantCardClass, ParticipantForm} from './ParticipantForm';
 import {GuestFields, guestName, newGuest} from './GuestFields';
 import {useStaySelection, StayFields, stayRequest, type Selection} from './Stay';
@@ -651,6 +652,9 @@ export function AnnualRegistration({
       </div>
     );
   if (!party.length || !directory) return <p role="status">{t.loading}</p>;
+  const basicDeadline = row.basicUntil && (
+    <SectionDeadline labels={t} locale={locale} until={row.basicUntil} signup />
+  );
   const nameOf = (p: Person, index: number) =>
     index === 0 ? fields?.singleName || [fields?.familyName, fields?.givenName].filter(Boolean).join(' ') || t.applicant
       : guestName(p) || t.party.familyMember + ' ' + index;
@@ -767,12 +771,16 @@ export function AnnualRegistration({
                 <>
                   {index===0 && fields && family.enabled && !editProfile && !applicantIssue && !dirty ? (
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div><h3 className="text-lg font-bold">{nameOf(p,0)}</h3>
-                        <p className="text-sm text-muted">{fields.mobile} · {fields.birthDate}</p></div>
+                      <div className="min-w-0 space-y-1">
+                        <h3 className="text-lg font-bold">{nameOf(p,0)}</h3>
+                        {basicDeadline}
+                        <p className="text-sm text-muted">{fields.mobile} · {fields.birthDate}</p>
+                      </div>
                       <button type="button" className={link} onClick={()=>showProfile(true)}>{t.party.edit} · {t.basicTitle}</button>
                     </div>
                   ) : index === 0 && fields && (
                     <ApplicantFields
+                      signupDeadline={basicDeadline}
                       singleNameEnabled={directory.singleNameEnabled}
                       disabled={busy}
                       labels={t}
@@ -783,11 +791,14 @@ export function AnnualRegistration({
                     />
                   )}
                   {index > 0 && (
-                    <div className="flex items-center justify-between gap-3">
-                      <h3 className="min-w-0 text-lg font-bold wrap-anywhere">{nameOf(p, index)}</h3>
-                      <button type="button" className={link} onClick={() => removePerson(index)}>
-                        {t.removePerson}
-                      </button>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-3">
+                        <h3 className="min-w-0 text-lg font-bold wrap-anywhere">{nameOf(p, index)}</h3>
+                        <button type="button" className={link} onClick={() => removePerson(index)}>
+                          {t.removePerson}
+                        </button>
+                      </div>
+                      {basicDeadline}
                     </div>
                   )}
                   {index > 0 && (
@@ -811,6 +822,7 @@ export function AnnualRegistration({
               }}
               flight={{
                 title: travel?.Label ?? t.party.flight,
+                deadline: basicDeadline,
                 items: [
                   {id: 'assisted', label: t.assisted},
                   ...visibleOptions.map((id) => ({id, label: t[id]})),
@@ -829,6 +841,9 @@ export function AnnualRegistration({
                 index === 0 &&
                 showStay && (
                   <StayFields
+                    signupDeadline={
+                      <SectionDeadline labels={t} locale={locale} until={stayDeadlineOf(row) ?? row.activityUntil} signup />
+                    }
                     eventId={eventId}
                     api={api}
                     labels={t}
@@ -844,6 +859,7 @@ export function AnnualRegistration({
                   <legend className="pe-3 text-lg font-bold">
                     {t.activityDetails}<span className="sr-only"> · {nameOf(p, index)}</span>
                   </legend>
+                  <SectionDeadline labels={t} locale={locale} until={row.activityUntil} signup />
                   <Choices compact question={{
                     title: initial?.Label ?? t.party.first,
                     items: (initial?.Options ?? []).map((o) => ({id: o.ID, label: o.Label})),
@@ -878,6 +894,7 @@ export function AnnualRegistration({
                         </span>
                       )}
                     </div>
+                    {basicDeadline}
                     {original && p.ticket === 'saved' && sync && (
                       <p className="text-sm text-muted">{t.passportPrefilled}</p>
                     )}

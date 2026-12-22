@@ -1,3 +1,5 @@
+import type {Locale} from '@/i18n/locales';
+import {SectionDeadline} from './SectionDeadline';
 import {useEffect, useRef, useState} from 'react';
 import {Button} from '@hallelujahhomechurch/ui';
 import {BasicDetails} from './BasicDetails';
@@ -9,12 +11,12 @@ import {self, validId, type Auth, type Editable} from './annual';
 import type {Snapshot} from './participantChanges';
 import type {Labels} from './PassportFields';
 
-type Props = {auth: Auth; eventId: string; entryId: string; labels: Labels};
+type Props = {locale: Locale; auth: Auth; eventId: string; entryId: string; labels: Labels};
 type Current = {source: Snapshot; basic: Editable; needs: string};
 
 // Older receipts have no per-person Operations projection. Ask Account for
 // the original applicant only, without inventing a participant or mandate.
-export function LegacyBasic({auth, eventId, entryId, labels: t}: Props) {
+export function LegacyBasic({locale, auth, eventId, entryId, labels: t}: Props) {
   const [current, set] = useState<Current>();
   const [editing, edit] = useState(false);
   const [busy, loading] = useState(false);
@@ -96,6 +98,10 @@ export function LegacyBasic({auth, eventId, entryId, labels: t}: Props) {
         </Button>
       ) : (
         <>
+          <h3 className="text-lg font-bold">{t.basicTitle}</h3>
+          {allowed && !current.source.identityLocked && (
+            <SectionDeadline labels={t} locale={locale} until={current.source.basicUntil} />
+          )}
           <BasicDetails labels={t} person={current.source} basic={current.basic} needs={current.needs}
             editing={editing} disabled={busy} allowed={allowed} closed={closed}
             onEdit={() => void request(false)} change={(patch) => set({...current, ...patch})}/>

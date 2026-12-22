@@ -32,7 +32,7 @@ function setup(state = current) {
   const entryVersion = crypto.randomUUID();
   const element = () => (
     <StrictMode>
-      <StayRecord
+      <StayRecord locale="zh-Hant"
         {...props}
         receipt={{entryId, entryVersion, state: 'confirmed', mode: 'live', submittedAt: '2026-12-20'}}
       />
