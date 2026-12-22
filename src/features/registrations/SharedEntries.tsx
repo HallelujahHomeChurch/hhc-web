@@ -14,6 +14,7 @@ function SharedEntry({scopeId,entryId,row,auth,family,reportRooms,labels:t,...pr
   const masked=useContext(RegistrationMasked);
   const generation=family.data;
   const [failed,setFailed]=useState<ReturnType<typeof familyIssue>>();
+  const [names,setNames]=useState<ParticipantNames>();
   useEffect(()=>{
     if(!generation||masked)return;
     const controller=new AbortController();
@@ -22,7 +23,6 @@ function SharedEntry({scopeId,entryId,row,auth,family,reportRooms,labels:t,...pr
     }).catch(error=>{if(!controller.signal.aborted){setNames(undefined);setFailed(familyIssue(error));}});
     return ()=>controller.abort();
   },[peer,generation,masked]);
-  const [names,setNames]=useState<ParticipantNames>();
   // Share only names from this exact read generation. Revocation, masking or
   // a failed refresh immediately removes the projection from the summary.
   useLayoutEffect(()=>{
