@@ -1,6 +1,6 @@
 import {RegistrationMasked} from './RegistrationControls';
 import {useContext,useEffect,useMemo,useState,useLayoutEffect} from 'react';
-import {AnnualPeople,type AnnualPeopleProps,type ParticipantNames} from './AnnualPeople';
+import {AnnualPeople,nameScope,type AnnualPeopleProps,type ParticipantNames} from './AnnualPeople';
 import {peerClient,type SharedOrder} from './peer';
 import {familyIssue,type FamilyAccess} from './household';
 
@@ -18,15 +18,16 @@ function SharedEntry({scopeId,entryId,row,auth,family,reportRooms,labels:t,...pr
     if(!generation||masked)return;
     const controller=new AbortController();
     peer.read(controller.signal).then(v=>{
-      if(!controller.signal.aborted){setFailed(undefined);setOrder({...v,generation});}
-    }).catch(error=>{if(!controller.signal.aborted)setFailed(familyIssue(error));});
+      if(!controller.signal.aborted){setNames(undefined);setFailed(undefined);setOrder({...v,generation});}
+    }).catch(error=>{if(!controller.signal.aborted){setNames(undefined);setFailed(familyIssue(error));}});
     return ()=>controller.abort();
   },[peer,generation,masked]);
   const [names,setNames]=useState<ParticipantNames>();
   // Share only names from this exact read generation. Revocation, masking or
   // a failed refresh immediately removes the projection from the summary.
   useLayoutEffect(()=>{
-    if(!names || failed || masked || !generation || !order || order.generation!==generation)return;
+    if(!names || failed || masked || !generation || !order || order.generation!==generation ||
+      names.scope!==nameScope(entryId,order.participants,props.resume))return;
     const people=order.participants.flatMap(p=>{
       const name=names.bySubject.get(p.subjectId);
       return p.state==='active' && name ? [{name,stay:p.stay}] : [];
@@ -37,7 +38,7 @@ function SharedEntry({scopeId,entryId,row,auth,family,reportRooms,labels:t,...pr
       delete next[entryId];
       return next;
     });
-  },[entryId,failed,generation,masked,names,order,reportRooms]);
+  },[entryId,failed,generation,masked,names,order,props.resume,reportRooms]);
   if(failed)return <p role="alert">{t.co[failed]} <button type="button" className="min-h-11 text-primary" onClick={family.refresh}>{t.retry}</button></p>;
   if(!order)return <p role="status">{t.loading}</p>;
   const target={...row,receipt:order.receipt,participants:order.participants,

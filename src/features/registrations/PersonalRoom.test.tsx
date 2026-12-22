@@ -56,3 +56,17 @@ it('keeps inherited and withdrawn permissions read only',async()=>{
   expect(await screen.findByText(labels.room.following)).toBeVisible();
   expect(screen.queryByText(labels.party.invite)).toBeNull();
 });
+it.each(['invite','revoke'] as const)('never offers the old primary code while refreshing after %s',async action=>{
+  const primary={choice:'friends' as const,locked:false,revision,groupId,people:2,code:'ABCDEFGHIJKLMNOP'};
+  const next={...primary,revision:crypto.randomUUID(),code:action==='invite'?'PONMLKJIHGFEDCBA':undefined};
+  const stay=vi.fn().mockResolvedValue(next);
+  const api={stay} as unknown as ReturnType<typeof createRegistrationWindowsClient>['me'];
+  const refresh=vi.fn();
+  render(<RoomCode {...{api,eventId,entryId,member,labels,refresh,primary}}/>);
+  fireEvent.click(screen.getByText(labels.party[action]));
+  fireEvent.click(screen.getByText(action==='invite'?labels.party.confirmInvite:labels.party.confirmRevoke));
+  await waitFor(()=>expect(refresh).toHaveBeenCalledOnce());
+  expect(screen.queryByText(primary.code)).toBeNull();
+  if(next.code)expect(screen.getByText(next.code)).toBeVisible();
+  else expect(screen.queryByText(labels.party.copyCode)).toBeNull();
+});

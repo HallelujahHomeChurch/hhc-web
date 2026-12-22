@@ -54,6 +54,7 @@ export function RoomCode({api,eventId,entryId,member,labels,primary,refresh}:{
   primary?:RegistrationStayResult;refresh:()=>void;
 }){
   const [result,setResult]=useState<Status>();
+  const [updated,setUpdated]=useState<RegistrationStayResult>();
   const [failed,fail]=useState(false);
   const [busy,setBusy]=useState(false);
   const [hidden,hide]=useState(false);
@@ -76,7 +77,7 @@ export function RoomCode({api,eventId,entryId,member,labels,primary,refresh}:{
     setBusy(true);
     fail(false);
     try {
-      const revision=primary?.revision ?? result?.revision ?? member.revision;
+      const revision=updated?.revision ?? primary?.revision ?? result?.revision ?? member.revision;
       if(!revision)throw Error();
       const next=primary
         ? await api.stay({eventId,entryId,stay:{action,revision}},request.signal)
@@ -85,7 +86,8 @@ export function RoomCode({api,eventId,entryId,member,labels,primary,refresh}:{
       if(request.signal.aborted)return;
       if(next.groupId!==member.stay?.groupId || !validId(next.revision) ||
         (action==='status')!==(revision===next.revision))throw Error();
-      if('canRevoke' in next)setResult(next);
+      if('locked' in next)setUpdated(next);
+      else if('canRevoke' in next)setResult(next);
       if(action!=='status')refresh();
     } catch {
       if(!request.signal.aborted){fail(true);setResult(undefined)}
@@ -94,7 +96,7 @@ export function RoomCode({api,eventId,entryId,member,labels,primary,refresh}:{
     }
   }
   if(hidden)return null;
-  const current=primary ?? (result && {...result,locked:false,choice:'friends' as const});
+  const current=updated ?? primary ?? (result && {...result,locked:false,choice:'friends' as const});
   if(failed)return <p role="alert">{labels.failed} <button type="button" className="min-h-11 underline" onClick={refresh}>{labels.retry}</button></p>;
   if(!current)return <button type="button" className="min-h-11 text-primary underline" disabled={busy}
     onClick={()=>void run('status')}>{busy?labels.loading:labels.room.manage}</button>;
