@@ -110,3 +110,26 @@ it('clears the roster if authority expires between commit and refresh', async ()
   expect(await screen.findByText(/已儲存.*失效/)).toBeTruthy();
   expect(screen.queryByText(/Private/)).toBeNull();
 });
+it('filters only the current group by name and missing passport, without sending names', async () => {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const until = new Date(Date.now() + 3600000).toISOString();
+  const page = {
+    Revision: crypto.randomUUID(),
+    Label: 'Demo',
+    People: people.map((p, i) => ({...p, Provided: i === 1, Basic: {...p.Basic, givenName: 'Name' + i}})),
+    Create: true,
+    EditStay: true,
+    Expires: until,
+    BasicUntil: until,
+    ActivityUntil: until,
+  };
+  const mock = vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.change(await screen.findByLabelText('搜尋姓名'), {target: {value: 'Name1'}});
+  expect(screen.getByText('Test Name1')).toBeTruthy();
+  expect(screen.queryByText('Test Name0')).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox'));
+  expect(screen.queryByText('Test Name1')).toBeNull();
+  expect(mock).toHaveBeenCalledTimes(2);
+});

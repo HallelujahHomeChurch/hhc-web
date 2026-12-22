@@ -20,6 +20,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const [edit, setEdit] = useState<Person | null>();
   const [rooms, setRooms] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [search, query] = useState('');
+  const [missing, filter] = useState(false);
   const [notice, tell] = useState('');
   const active = useRef<AbortController | null>(null);
   const until = useRef(0);
@@ -29,6 +31,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
     setRooms(false);
   }, []);
   const clear = useCallback(() => {
+    query('');
+    filter(false);
     refresh(false);
     active.current?.abort();
     active.current = null;
@@ -57,7 +61,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
       window.removeEventListener('pagehide', clear);
     };
   }, [clear]);
-  async function run(Action: string, details?: object) {
+  async function run(Action: string, details?: object, again = false) {
     if (active.current) return;
     if (Action === 'logout') clear();
     let saved = false;
@@ -87,6 +91,11 @@ export function OverseasPortal({locale, labels: t}: Props) {
       refresh(false);
       setPage(next);
       dismiss();
+      if (saved) {
+        filter(false);
+        query('');
+        if (again && next.Create) setEdit(null);
+      }
       if (Action !== 'login' && Action !== 'list') tell(c.saved);
     } catch (e) {
       if (request.signal.aborted) return;
@@ -112,6 +121,11 @@ export function OverseasPortal({locale, labels: t}: Props) {
       }
     }
   }
+  const normalize = (v: string) => v.replace(/\s/g, '').normalize('NFKC').toLowerCase();
+  const shown =
+    page?.People.filter(
+      (p) => (!missing || !p.Provided) && normalize(fullName(p)).includes(normalize(search)),
+    ) ?? [];
   const numbers = roomNumbers(page?.People ?? []);
   const idle = edit === undefined && !rooms;
   return (
@@ -162,6 +176,9 @@ export function OverseasPortal({locale, labels: t}: Props) {
               </Button>
             </div>
             <p>{c.info}</p>
+            <p>
+              {c.missing} · {page.People.filter((p) => !p.Provided).length}
+            </p>
             {(
               [
                 [c.expires, page.Expires],
@@ -213,7 +230,16 @@ export function OverseasPortal({locale, labels: t}: Props) {
                   {c.refresh}
                 </Button>
               </div>
-              {page.People.map((p) => (
+              {page.People.length > 0 && (
+                <div className="flex flex-wrap items-center gap-4">
+                  <Field label={c.search} value={search} onChange={query} autoComplete="off" />
+                  <label>
+                    <input type="checkbox" checked={missing} onChange={(e) => filter(e.target.checked)} />{' '}
+                    {c.missing} · {shown.length}/{page.People.length}
+                  </label>
+                </div>
+              )}
+              {shown.map((p) => (
                 <article key={p.Entry} className={card}>
                   <h2 className="text-lg font-semibold">{fullName(p)}</h2>
                   <p>
@@ -254,7 +280,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
               labels={t}
               busy={busy}
               cancel={dismiss}
-              save={(data) => void run(edit ? 'edit' : 'add', data)}
+              key={page.Revision}
+              save={(data, again) => void run(edit ? 'edit' : 'add', data, again)}
             />
           )}
         </>
@@ -262,7 +289,12 @@ export function OverseasPortal({locale, labels: t}: Props) {
     </main>
   );
 }
-type FormProps = Props & {page: Page; busy: boolean; cancel: () => void; save: (data: object) => void};
+type FormProps = Props & {
+  page: Page;
+  busy: boolean;
+  cancel: () => void;
+  save: (data: object, again?: boolean) => void;
+};
 function Rooms({page, locale, labels: t, busy, cancel, save}: FormProps) {
   const c = overseasCopy(locale);
   const [choices, change] = useState(() => roomNumbers(page.People));
@@ -357,7 +389,17 @@ function Editor({
   const locked = busy || (!!p && !page.EditBasic);
   const activity = busy || (!!p && !page.EditActivity);
   const child = p ? !p.Adult : minor(b.birthDate);
+  const [distinct, verify] = useState('');
+  const same = page.People.find(
+    (x) =>
+      x.Entry !== p?.Entry &&
+      b.birthDate &&
+      x.Basic.birthDate === b.birthDate &&
+      fullName(x).normalize('NFKC').toLowerCase() ===
+        (b.familyName + ' ' + b.givenName).normalize('NFKC').toLowerCase(),
+  );
   const valid =
+    (!same || distinct === same.Entry) &&
     b.familyName.trim() &&
     b.givenName.trim() &&
     b.birthDate &&
@@ -369,6 +411,29 @@ function Editor({
     (!child || validId(guardian)) &&
     (!provide || complete(doc)) &&
     consent;
+  function submit(again: boolean) {
+    const data = {
+      Entry: p?.Entry,
+      Basic: b,
+      Emergency: emergency,
+      Consent: consent,
+      First: first === 'true',
+      Guardian: child ? guardian : undefined,
+      Passport: provide
+        ? {
+            Family: doc.passportFamilyName,
+            Given: doc.passportGivenName,
+            Nationality: doc.nationality,
+            IssuingCountry: doc.issuingCountry,
+            Number: doc.passportNumber,
+            Expiry: doc.passportExpiry,
+          }
+        : undefined,
+    };
+    const key = JSON.stringify(data);
+    if (operation.current?.key !== key) operation.current = {key, id: crypto.randomUUID()};
+    save({...data, Operation: operation.current.id}, again);
+  }
   return (
     <section className={card}>
       <h2 className="text-xl font-semibold">{p ? fullName(p) : c.add}</h2>
@@ -441,6 +506,30 @@ function Editor({
         )}
       </div>
       <h3>{t.emergency.title}</h3>
+      {!p && !emergency.name && !emergency.phone && !other?.raw && page.People.length > 0 && (
+        <label>
+          {c.copy}
+          <select
+            className={select}
+            disabled={busy}
+            value=""
+            onChange={(e) => {
+              const from = page.People.find((x) => x.Entry === e.target.value);
+              if (from) {
+                change(undefined);
+                contact({...from.Emergency});
+              }
+            }}
+          >
+            <option value="">{c.choose}</option>
+            {page.People.map((x) => (
+              <option key={x.Entry} value={x.Entry}>
+                {fullName(x)} · {x.Emergency.name} · …{x.Emergency.phone.slice(-4)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <Field
         isRequired
         isDisabled={locked}
@@ -503,34 +592,25 @@ function Editor({
         <input type="checkbox" disabled={busy} checked={consent} onChange={(e) => agree(e.target.checked)} />{' '}
         {c.consent}
       </label>
-      <Button
-        isDisabled={busy || !valid}
-        onPress={() => {
-          const data = {
-            Entry: p?.Entry,
-            Basic: b,
-            Emergency: emergency,
-            Consent: consent,
-            First: first === 'true',
-            Guardian: child ? guardian : undefined,
-            Passport: provide
-              ? {
-                  Family: doc.passportFamilyName,
-                  Given: doc.passportGivenName,
-                  Nationality: doc.nationality,
-                  IssuingCountry: doc.issuingCountry,
-                  Number: doc.passportNumber,
-                  Expiry: doc.passportExpiry,
-                }
-              : undefined,
-          };
-          const key = JSON.stringify(data);
-          if (operation.current?.key !== key) operation.current = {key, id: crypto.randomUUID()};
-          save({...data, Operation: operation.current.id});
-        }}
-      >
+      {same && (
+        <label>
+          {c.duplicate}
+          <input
+            type="checkbox"
+            checked={distinct === same.Entry}
+            onChange={(e) => verify(e.target.checked ? same.Entry : '')}
+          />{' '}
+          {c.distinct}
+        </label>
+      )}
+      <Button isDisabled={busy || !valid} onPress={() => submit(false)}>
         {t.saveChanges}
       </Button>
+      {!p && (
+        <Button isDisabled={busy || !valid} onPress={() => submit(true)}>
+          {c.again}
+        </Button>
+      )}
       <Button variant="ghost" isDisabled={busy} onPress={cancel}>
         {t.cancelEdit}
       </Button>
