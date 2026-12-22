@@ -106,6 +106,10 @@ it('L13-9 reads historical draft names without overwriting a saved event name', 
   expect(restoredName({singleName:'星'},source)).toBe('星');
   expect(restoredName({registrationName:'A B',singleName:'舊'},source)).toBe('A B');
   expect(restoredName({registrationName:''},source)).toBe('');
+  const latin = {registrationName:'John Smith'};
+  expect(restoredName({singleName:'',familyName:'Smith',givenName:'John'},latin)).toBe('John Smith');
+  expect(restoredName({familyName:'Smith',givenName:'Anna'},latin)).toBe('Smith Anna');
+  expect(restoredName({registrationName:'Smith John',familyName:'Smith',givenName:'John'},latin)).toBe('Smith John');
   expect(restoredName({},source)).toBe('林安');
 });
 

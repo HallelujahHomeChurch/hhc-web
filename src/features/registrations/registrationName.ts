@@ -13,7 +13,10 @@ export function restoredName(value: object, source: {registrationName: string}) 
   const saved = value as DraftName;
   if (typeof saved.registrationName === 'string') return saved.registrationName;
   if (!saved.singleName && !saved.familyName && !saved.givenName) return source.registrationName;
-  if (typeof saved.singleName === 'string') return saved.singleName;
+  if (typeof saved.singleName === 'string' && saved.singleName.trim()) return saved.singleName;
   const parts = [saved.familyName, saved.givenName].filter(part => typeof part === 'string' && part);
-  return parts.join('') === source.registrationName ? source.registrationName : parts.join(' ');
+  // A contact-only draft must preserve the authorized display order.
+  if (parts.length === 2 && [parts.join(''), parts[1] + ' ' + parts[0]].includes(source.registrationName))
+    return source.registrationName;
+  return parts.join(' ');
 }
