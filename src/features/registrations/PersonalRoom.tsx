@@ -1,5 +1,5 @@
-import {useEffect, useRef, useState} from 'react';
-import {BedDouble} from 'lucide-react';
+import {createContext, useContext, useEffect, useRef, useState} from 'react';
+import {ArrowRight, BedDouble} from 'lucide-react';
 import {MemberMark} from './AnnualVisuals';
 import type {RegistrationStayResult} from '@hallelujahhomechurch/operations-client';
 import type {AnnualPeopleProps} from './AnnualPeople';
@@ -31,23 +31,68 @@ async function individual(api:Api, q:Query, signal:AbortSignal) {
   return result;
 }
 
-export function RoomGroups({people,labels}:{people:{name:string;stay?:RoomInfo}[];labels:Labels}) {
+export type RoomPerson = {name:string; stay?:RoomInfo; entryId:string; subjectId:string; position?:number};
+
+// Owned by a single receipt page. A mounted card is the only authority for
+// navigating to its stay section; never resolve a person by display name.
+export function createRoomNavigation() {
+  const cards = new Map<string, () => void>();
+  return {
+    register(entry: string, subject: string, show: () => void) {
+      const key = `${entry}/${subject}`;
+      cards.set(key, show);
+      return () => { cards.delete(key); };
+    },
+    show(person: RoomPerson) {
+      cards.get(`${person.entryId}/${person.subjectId}`)?.();
+    },
+  };
+}
+export const RoomNavigation = createContext<ReturnType<typeof createRoomNavigation> | null>(null);
+
+type SummaryPerson = Pick<RoomPerson, 'name' | 'stay'> & Partial<Pick<RoomPerson,'entryId'|'subjectId'|'position'>>;
+export function RoomGroups({people,labels}:{people:SummaryPerson[];labels:Labels}) {
+  const navigation = useContext(RoomNavigation);
+  const targets = navigation ? people.filter((p): p is RoomPerson => !!p.name && !!p.stay &&
+    !!p.entryId && !!p.subjectId && !!p.position) : [];
   const groups=new Map<string,{names:string[];size:number}>();
+  const inconsistent = new Set<string>();
   for(const {name,stay} of people){
-    if(!stay?.groupId || !stay.effective || stay.awaitingHost || !stay.people || stay.people<2) continue;
+    if(!stay?.groupId || !stay.effective || stay.awaitingHost || stay.invitationInvalid || !stay.people || stay.people<1) continue;
     const row=groups.get(stay.groupId) ?? {names:[],size:stay.people};
     if(name) row.names.push(name);
+    if (row.size !== stay.people || row.names.length > row.size) inconsistent.add(stay.groupId);
     groups.set(stay.groupId,row);
   }
-  if(!groups.size)return null;
+  for (const [id, row] of groups) {
+    if (inconsistent.has(id) || row.size < 2) groups.delete(id);
+  }
+  if(!groups.size && targets.length < 2 && !inconsistent.size)return null;
   return <section className="space-y-3 rounded-2xl border border-line bg-paper p-4 sm:p-6">
     <h3 className="text-lg font-bold"><BedDouble aria-hidden="true" size={20} className="me-2 inline text-primary" />{labels.room.title}</h3>
     {[...groups].map(([id,{names,size}])=><div key={id} className="flex flex-wrap items-center gap-3 border-b border-line pb-3">
       <div className="flex -space-x-2 empty:hidden">{names.slice(0,3).map((name,index)=><MemberMark key={index} name={name} />)}</div>
-      <div className="min-w-0 flex-1 basis-36 wrap-anywhere"><p className="font-semibold">{names.join('、')}</p>
+      <div className="min-w-0 flex-1 basis-36 wrap-anywhere"><p className={targets.length > 1 ? 'line-clamp-2 font-semibold' : 'font-semibold'}>{names.join('、')}</p>
       <p className="text-sm text-muted">{labels.party.stayGroupSize.replace('{count}',String(size))}
         {size>names.length && ' · '+labels.room.others.replace('{count}',String(size-names.length))}</p></div>
     </div>)}
+    {inconsistent.size > 0 && <p role="alert">{labels.room.refresh}</p>}
+    {navigation && targets.length > 1 && <details className="rounded-xl bg-primary-soft px-3">
+      <summary className="min-h-11 cursor-pointer py-3 font-semibold text-primary">{labels.room.byPerson}</summary>
+      <ul className="divide-y divide-primary/15 border-t border-primary/15">
+        {targets.map(person => <li key={`${person.entryId}/${person.subjectId}`}>
+          <button type="button" className="flex min-h-12 w-full items-center gap-2 py-3 text-start hover:underline"
+            onClick={() => navigation.show(person)}>
+            <span className="min-w-0 flex-1 wrap-anywhere">
+              <strong>{person.name}</strong>
+              <span className="block text-xs tabular-nums text-muted">{labels.number} · {person.entryId.slice(0,8).toUpperCase()} / {person.position}</span>
+            </span>
+            <span className="max-w-[42%] text-end text-sm wrap-anywhere">{person.stay && labels.party[person.stay.choice]}</span>
+            <ArrowRight aria-hidden="true" className="shrink-0 text-primary" size={16} />
+          </button>
+        </li>)}
+      </ul>
+    </details>}
     <p className="text-sm text-muted">{labels.room.preference}</p>
   </section>;
 }

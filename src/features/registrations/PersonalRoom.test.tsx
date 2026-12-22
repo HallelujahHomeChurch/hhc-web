@@ -23,6 +23,20 @@ it('counts each effective group once, including external guests without exposing
     {name:'乙',stay:{...stay,effective:undefined}}]}/>);
   expect(screen.queryByText(labels.room.title)).toBeNull();
 });
+it('does not invent an external guest count from different revisions of a shared room',()=>{
+  const {rerender}=render(<RoomGroups labels={labels} people={[
+    {name:'甲',stay}, {name:'乙',stay:{...stay,people:1}},
+  ]}/>);
+  expect(screen.getByRole('alert')).toHaveTextContent(labels.room.refresh);
+  expect(screen.queryByText(/同房組目前/)).toBeNull();
+  rerender(<RoomGroups labels={labels} people={[
+    {name:'甲',stay},{name:'乙',stay},{name:'舊邀請',stay:{...stay,invitationInvalid:true}},
+  ]}/>);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByText(/舊邀請/)).toBeNull();
+  expect(screen.getByText(/另有 1 位/)).toBeVisible();
+});
+
 function setup(query:ReturnType<typeof vi.fn>){
   const api={query} as unknown as ReturnType<typeof createRegistrationWindowsClient>['me'];
   const refresh=vi.fn();

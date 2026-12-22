@@ -107,7 +107,7 @@
       "separate": "申込を送信しました。共同管理の結果をご確認ください。",
       "relationship": "配偶者、父、母、息子、娘、兄、姉、弟、妹、祖父、祖母、母方の祖父、母方の祖母、孫息子、孫娘、娘の息子、娘の娘"
     },
-    "room": {"title": "同室グループ", "others": "ほか {count} 名", "preference": "同室の希望です。部屋は事務局が割り当てます。", "manage": "同室の招待を管理", "following": "代表者と同じ設定です。個別に招待するにはグループを作成するか参加してください。", "choose": "参加する人を選択", "later": "後で決める"},
+    "room": {"title": "同室グループ", "byPerson": "一人ずつ宿泊希望を確認する", "refresh": "同室人数が変わりました。再読み込みしてご確認ください。", "others": "ほか {count} 名", "preference": "同室の希望です。部屋は事務局が割り当てます。", "manage": "同室の招待を管理", "following": "代表者と同じ設定です。個別に招待するにはグループを作成するか参加してください。", "choose": "参加する人を選択", "later": "後で決める"},
     "sectionDates": {"edit": "変更期限", "signup": "申込後の変更期限", "soon": "まもなく締切", "delegate": "航空券手配の依頼期限", "delegateClosed": "航空券手配の依頼は締め切りました"},
     "annualDates": {"apply": "選んだ人に適用", "title": "締切（台湾時間）", "registration": "新規申込み", "tickets": "航空券・基本情報・パスポート", "survey": "宿泊・アンケート", "applyEmergency": "緊急連絡先が未入力の家族に私の連絡先を適用"},
     "internationalPhone": {"internationalHint": "別の国番号を選ぶ場合は、先に + と国番号を削除してください。", "countryCode": "国番号", "noCountries": "該当する国・地域がありません", "hint": "国番号を選んで国内番号を入力するか、+ で始まる番号を貼り付けてください。", "preview": "確認用の番号", "region": "国番号を選択してください", "invalid": "国番号と電話番号を確認してください", "extension": "内線番号を削除してください", "required": "電話番号を入力してください", "locale": "ja"},

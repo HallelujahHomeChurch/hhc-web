@@ -1,6 +1,6 @@
 import {BedDouble, CalendarDays, ChevronDown, Phone, Plane, UserRound} from 'lucide-react';
 import {MemberMark} from './AnnualVisuals';
-import {RoomCode,type RoomInfo} from './PersonalRoom';
+import {RoomCode,RoomNavigation,type RoomInfo} from './PersonalRoom';
 import {SectionDeadline} from './SectionDeadline';
 import {familyIssue} from './household';
 import {DraftNotice,useProtectedDraft} from './ProtectedDraft';
@@ -69,12 +69,14 @@ export function ParticipantCard({
   reloadBasic,
   masked,
   registerTask,
+  nextTask,
   restore,
   onTicket,
   onActivity,
 }: AnnualPeopleProps & {
   reloadBasic: (saved: boolean, section?: ReceiptSection) => void;
   registerTask: (open: (task: Task) => void) => () => void;
+  nextTask?: string;
   restore?: ReceiptSection;
   childNames: string[];
   person: Snapshot;
@@ -471,6 +473,16 @@ export function ParticipantCard({
     });
     return true;
   }
+  const rooms = useContext(RoomNavigation);
+  useLayoutEffect(() => {
+    if (!rooms || !active || masked || delegated || !member.stay) return;
+    return rooms.register(entryId, subjectId, () => {
+      if (document.hidden || busy || scanBusy || pending.current) return;
+      // Reading a different stay never starts an editor or discards a draft.
+      expand(true);
+      focusSection('stay');
+    });
+  });
   useLayoutEffect(() =>
     registerTask((task) => {
       if (busy || scanBusy || pending.current) return;
@@ -767,6 +779,7 @@ export function ParticipantCard({
               </span>
               <span id={positionId} className={compactFamily ? 'block text-xs tabular-nums text-muted' : 'sr-only'}>
                 {position}
+                {nextTask && <span className="mt-1 block text-sm font-semibold text-primary wrap-anywhere">{t.actionNeeded} · {nextTask}</span>}
               </span>
             </span>
             {status && <span id={positionId + '-status'} className={'max-w-[37%] rounded-lg px-2 py-1 text-end text-sm font-semibold ' + (status === t.annualConfirmed ? 'bg-emerald-600/10 text-ink' : 'bg-primary-soft')}>{status}</span>}

@@ -696,6 +696,11 @@ the same tab's session storage until the sign-in callback consumes it. A link
 requires preview and explicit submission before joining. These invitations are
 separate from companion invitations.
 
+The household stay summary links to the participant on the original entry by
+entry and subject IDs, never by name or list position. Opening a link navigates
+without editing. Roommate preferences are not published room assignments. If
+reported group sizes disagree, refresh rather than inferring outside roommates.
+
 An active legacy code may still work without being readable. Require confirmation
 before replacing or withdrawing an active invitation. When no invitation exists,
 the member can issue one manually. Test with synthetic records, including a

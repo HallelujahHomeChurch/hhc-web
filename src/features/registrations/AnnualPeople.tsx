@@ -351,6 +351,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
             ].join('/')}
             {...props}
             masked={hideCards}
+            nextTask={props.compactFamily ? pendingTasks.find(task => task.subject === member.subjectId)?.label : undefined}
             registerTask={(handler) => tasksByPerson.register(member.subjectId, handler)}
             restore={savedPerson === member.subjectId ? savedSection : undefined}
             reloadBasic={(saved, section) => {

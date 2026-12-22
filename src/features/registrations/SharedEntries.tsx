@@ -4,7 +4,7 @@ import {AnnualPeople,nameScope,type AnnualPeopleProps,type ParticipantNames} fro
 import {peerClient,type SharedOrder} from './peer';
 import {familyIssue,type FamilyAccess} from './household';
 
-export type SharedRooms = Record<string,{generation:FamilyAccess['data']; people:{name:string;stay:SharedOrder['participants'][number]['stay']}[]}>;
+export type SharedRooms = Record<string,{generation:FamilyAccess['data']; people:import('./PersonalRoom').RoomPerson[]}>;
 type Props=Pick<AnnualPeopleProps,'locale'|'api'|'labels'|'auth'|'row'|'resume'> & {family:FamilyAccess;reportRooms:React.Dispatch<React.SetStateAction<SharedRooms>>};
 
 function SharedEntry({scopeId,entryId,row,auth,family,reportRooms,labels:t,...props}:Props&{scopeId:string;entryId:string}){
@@ -30,7 +30,7 @@ function SharedEntry({scopeId,entryId,row,auth,family,reportRooms,labels:t,...pr
       names.scope!==nameScope(entryId,order.participants,props.resume))return;
     const people=order.participants.flatMap(p=>{
       const name=names.bySubject.get(p.subjectId);
-      return p.state==='active' && name ? [{name,stay:p.stay}] : [];
+      return p.state==='active' && name ? [{name,stay:p.stay,entryId,subjectId:p.subjectId,position:p.position}] : [];
     });
     reportRooms(old=>({...old,[entryId]:{generation,people}}));
     return ()=>reportRooms(old=>{

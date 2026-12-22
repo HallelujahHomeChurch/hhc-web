@@ -4042,7 +4042,7 @@ it('A01 B12 N01 allows both same-name guests, keeping first signup lodging separ
   expect(screen.getByText('孩子 · 來自我的家庭')).toBeVisible();
 });
 
-function sharedFixture(ownSize=1,others=3,passport=false,stayPending=false,unavailable=false){
+function sharedFixture(ownSize=1,others=3,passport=false,stayPending=false,unavailable=false,withRooms=false){
   const scopeId=crypto.randomUUID(),entryId=crypto.randomUUID(),own=crypto.randomUUID();
   const member={scopeId,state:'active',direction:'received',name:'合成家長',memberCount:2,entries:[entryId],linkResult:'created',expiresAt:'2098-12-20T16:00:00Z'};
   const calls:Record<string,unknown>[]=[];
@@ -4053,16 +4053,20 @@ function sharedFixture(ownSize=1,others=3,passport=false,stayPending=false,unava
   const revision=crypto.randomUUID();
   if(passport)Object.assign(child,{choice:'office',ticketChange:'office',flightOptionId:office});
   const apiChange=vi.fn();
-  api.client.mockReturnValue({me:{query:api.query,person:apiChange}});
+  const groupId=crypto.randomUUID();
+  const room={choice:'friends',groupId,effective:true,people:ownSize+others};
+  const stay=vi.fn(async ({stay})=>stay.action==='family'?familyData:{...room,revision,locked:false,familyLocked:false});
+  api.client.mockReturnValue({me:{query:api.query,person:apiChange,...(withRooms&&{stay})}});
   api.group.mockResolvedValue({joined:false});
   const ours=Array.from({length:ownSize},(_,i)=>person(i));
   ours[0].subjectId=id;
-  api.query.mockResolvedValue({rows:[{...event,...sharedDates,annualConsent:true,form:splitForm,
+  if(withRooms) for(const p of [...ours,...participants]) Object.assign(p,{stay:room});
+  api.query.mockResolvedValue({rows:[{...event,...sharedDates,annualConsent:true,form:splitForm,stayEnabled:withRooms,
     mode:'live',phase:'open',participants:ours,receipt:{...receipt,entryId:own}}]});
   let active=true;
   vi.mocked(annualRequest).mockImplementation(async b=>{
     if(b.action==='annual_self')return {subjectId:id};
-    if(b.action==='annual_people')return {people:ours.map((p,i)=>({subjectId:p.subjectId,name:'本人組'+i,kind:i?'child':'self'}))};
+    if(b.action==='annual_people')return {people:ours.map((p,i)=>({subjectId:p.subjectId,name:withRooms?'同姓名':'本人組'+i,kind:i?'child':'self'}))};
     if(b.action!=='annual_household')throw Error();
     const cmd=b.command as Record<string,unknown>;
     calls.push(cmd);
@@ -4071,7 +4075,7 @@ function sharedFixture(ownSize=1,others=3,passport=false,stayPending=false,unava
     if(cmd.task==='read')return {receipt,participants,stayPending};
     if(cmd.task==='person'){
       const i=participants.findIndex(p=>p.subjectId===cmd.subjectId);
-      return {person:{subjectId:cmd.subjectId,kind:i?'child':'self',name:'另一組'+i},
+      return {person:{subjectId:cmd.subjectId,kind:i?'child':'self',name:withRooms?'同姓名':'另一組'+i},
         ...(passport&&cmd.subjectId===child.subjectId&&{ticket:{entryId,revision,state:'missing',until:sharedDates.basicUntil}})};
     }
     if(cmd.task==='change'&&unavailable)throw {status:503};
@@ -4084,8 +4088,32 @@ function sharedFixture(ownSize=1,others=3,passport=false,stayPending=false,unava
     throw Error();
   });
   const page=render(directory());
-  return {page,own,entryId,scopeId,child,apiChange,calls,revision,participants,append:()=>participants.push(person(others)),stop:()=>{active=false;}};
+  return {page,own,entryId,scopeId,child,apiChange,calls,revision,participants,stay,append:()=>participants.push(person(others)),stop:()=>{active=false;}};
 }
+
+it('navigates shared lodging by receipt and subject without starting an edit, and removes revoked room links',async()=>{
+  const {entryId,child,apiChange,calls,stay,stop}=sharedFixture(1,2,false,false,false,true);
+  fireEvent.click(await screen.findByText('管理'));
+  const open=await screen.findByText('查看每人的住宿安排');
+  fireEvent.click(open);
+  const list=within(open.closest('details')!);
+  const targets=list.getAllByRole('button');
+  expect(targets).toHaveLength(3);
+  const prefix=entryId.slice(0,8).toUpperCase();
+  const target=list.getByRole('button',{name:new RegExp(`同姓名.*${prefix} / 2`)});
+  fireEvent.click(target);
+  const card=document.getElementById(`person-${entryId}-${child.subjectId}`)!;
+  await waitFor(()=>expect(card.querySelector('[data-section="stay"]')).toHaveFocus());
+  expect(document.querySelectorAll('[data-person-toggle][aria-expanded="true"]')).toHaveLength(1);
+  expect(apiChange).not.toHaveBeenCalled();
+  expect(stay.mock.calls.every(([q])=>['status','family'].includes(q.stay.action))).toBe(true);
+  expect(calls.some(c=>c.task==='change')).toBe(false);
+  stop();
+  fireEvent.click(within(screen.getByRole('region',{name:'家庭共同管理'})).getByText(getMessages('zh-Hant').registrations.retry));
+  await waitFor(()=>expect(card).not.toBeInTheDocument());
+  expect(target).not.toBeInTheDocument();
+  expect(screen.queryByText('查看每人的住宿安排')).toBeNull();
+});
 
 it.each([[1,3],[2,2],[3,1]])('handles %i + %i across two original receipts and refreshes after append and revocation',async(a,b)=>{
   const {append,stop,calls,entryId,own}=sharedFixture(a,b);

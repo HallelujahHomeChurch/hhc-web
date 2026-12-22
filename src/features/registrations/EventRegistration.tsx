@@ -24,6 +24,7 @@ import {mayAppend,useHousehold} from './household';
 import {AnnualDates} from './AnnualDates';
 import {AnnualSkyline} from './AnnualVisuals';
 import {ArrowLeft, CalendarDays, MapPin} from 'lucide-react';
+import {createRoomNavigation, RoomNavigation} from './PersonalRoom';
 import type {
   createRegistrationWindowsClient,
   RegistrationWindowMember,
@@ -211,6 +212,7 @@ export function EventRegistration({
   }
   const family=useHousehold(auth,row,resume,!expired && !fromInvitation && row.annualHousehold===true && currentWindow(row));
   const [sharedRooms,reportRooms]=useState<SharedRooms>({});
+  const [roomNavigation] = useState(createRoomNavigation);
   const sharing=family.retained?.items.some(i=>i.state==='active');
   const annualLayout = family.enabled && !fromInvitation;
   const manageLayout = annualLayout && !!saved && !append && !added && !!participants?.length;
@@ -233,6 +235,7 @@ export function EventRegistration({
     );
   return (
     <EditScope value={editor}>
+    <RoomNavigation value={manageLayout ? roomNavigation : null}>
     <StayInvitationDraft value={fromInvitation || !saved ? invitation : undefined}>
     <FamilyReports value={report}>
     <main data-registration-page data-registration-management={saved || row.delegations?.length ? true : undefined} data-sentry-block data-sentry-mask
@@ -533,6 +536,7 @@ export function EventRegistration({
     </main>
     </FamilyReports>
     </StayInvitationDraft>
+    </RoomNavigation>
     </EditScope>
   );
 }

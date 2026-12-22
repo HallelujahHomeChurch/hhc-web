@@ -1,5 +1,5 @@
 import {BedDouble} from 'lucide-react';
-import {RoomGroups,type RoomInfo} from './PersonalRoom';
+import {RoomGroups,type RoomInfo,type RoomPerson} from './PersonalRoom';
 import type {Person} from './participantChanges';
 import type {Locale} from '@/i18n/locales';
 import {SectionDeadline} from './SectionDeadline';
@@ -350,7 +350,7 @@ export function StayRecord({
   blocked: boolean;
   stayChangeUntil?: string;
   integrated?:boolean;
-  sharedPeople?:{name:string;stay?:RoomInfo}[];
+  sharedPeople?:RoomPerson[];
   people?:(Person & {name:string})[];
   personalPending?: boolean;
   onStatus: (s: StayStatus | undefined) => void;
@@ -511,7 +511,7 @@ export function StayRecord({
       </label>}
       {personalPending && current.code && !current.locked && !blocked &&
         <StayInvitation current={current} labels={labels} eventId={eventId}/>}
-      <RoomGroups people={[...people,...sharedPeople]} labels={labels}/>
+      <RoomGroups people={[...people.map(({name,stay,subjectId,position}) => ({name,stay,entryId,subjectId,position})),...sharedPeople]} labels={labels}/>
     </>;
   }
   const invalid = current && 'invitationInvalid' in current && current.invitationInvalid === true;
