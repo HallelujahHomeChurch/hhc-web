@@ -29,19 +29,29 @@ type Scope = Pick<
   RegistrationWindowMember,
   'eventId' | 'eventVersion' | 'programRevision' | 'surfaceRevision'
 >;
-const profileFields = ['familyName', 'givenName', 'mobile', 'gender', 'birthDate'] as const;
-export type Editable = Record<(typeof profileFields)[number], string> & {readonly email: string; registrationName?: string; singleName?: string; mobileDraft?: PhoneDraft};
+export const profileFields = ['mobile', 'gender', 'birthDate'] as const;
+type MemberFields = Record<(typeof profileFields)[number], string> & {readonly email: string};
+export type Editable = MemberFields & {registrationName: string; mobileDraft?: PhoneDraft};
 export type Profile = {
-  registrationName?: string;
+  registrationName: string;
   subjectId: string;
   kind: 'self' | 'child' | 'elder' | 'eventGuest';
-  name: string;
   phone?: string;
   missingFields?: ('name' | 'gender' | 'birthday' | 'phone' | 'email')[];
   basicVersion: string;
   additionalVersion: string;
   travelVersion?: string;
 };
+// The transition API omits an empty event name. Never substitute its
+// display name or merge extra member attributes into an editable draft.
+type ReviewProfile = Omit<Profile, 'registrationName'> & {registrationName?: string};
+function reviewProfile({registrationName, subjectId, kind, phone, missingFields, basicVersion,
+  additionalVersion, travelVersion}: ReviewProfile): Profile {
+  if (registrationName === undefined && missingFields?.includes('name')) registrationName = '';
+  if (typeof registrationName !== 'string') throw Error();
+  return {registrationName, subjectId, kind, phone, missingFields, basicVersion, additionalVersion, travelVersion};
+}
+
 export const passportKeys = [
   'passportFamilyName',
   'passportGivenName',
@@ -53,13 +63,13 @@ export const passportKeys = [
 export type Passport = Partial<Record<(typeof passportKeys)[number], string>>;
 export type Person = {
   profile: Profile;
-  registrationName?: string;
+  registrationName: string;
   local?: boolean;
   typeId?: string;
   proxyConfirmed?: boolean;
   proceed?: boolean;
   guestPhone?: PhoneDraft;
-  guest?: Partial<Pick<Editable, 'singleName' | 'familyName' | 'givenName' | 'birthDate' | 'gender' | 'mobile' | 'email'>>;
+  guest?: Partial<Pick<Editable, 'birthDate' | 'gender' | 'mobile' | 'email'>>;
   needs?: string;
   firstTime?: string;
   emergencyContact?: EmergencyContact;
@@ -68,7 +78,7 @@ export type Person = {
 };
 export const person = (profile: Profile): Person => ({
   profile,
-  ...(profile.registrationName !== undefined && {registrationName:profile.registrationName}),
+  registrationName: profile.registrationName,
   ticket: profile.travelVersion ? 'saved' : 'pending',
 });
 export function passportIssue(key: (typeof passportKeys)[number], value?: string) {
@@ -102,10 +112,7 @@ export function passportEdit(
 }
 export const guestReady = ({local, guest, profile, proxyConfirmed, registrationName}: Person) =>
   (profile.kind !== 'eventGuest' || proxyConfirmed === true) &&
-  (registrationName !== undefined ? validRegistrationName(registrationName) : !(local || profile.missingFields?.includes('name')) ||
-    (guest?.singleName !== undefined
-      ? !!guest.singleName.trim() && !guest.familyName && !guest.givenName
-      : !!guest?.familyName?.trim() && !!guest?.givenName?.trim())) &&
+  validRegistrationName(registrationName) &&
   (!(local || profile.missingFields?.includes('gender')) || !!guest?.gender) &&
   (!(local || profile.missingFields?.includes('birthday')) || !!guest?.birthDate) &&
   (!guest || !('mobile' in guest) || (!!guest.email?.trim() && !!guest.mobile && /^\+[1-9]\d{1,14}$/.test(guest.mobile)));
@@ -141,32 +148,28 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal, purp
     familyUnavailable = true;
     return load(false);
   })) as {
-    editable: Editable;
+    editable: MemberFields;
     passport?: Required<Passport>;
     passportSync?: {version: string | null; photoUpload?: true; photoVersion?: string};
-    values: {name: string; phone: string};
+    values: {phone?: string};
     expiresAt: number;
-    singleNameEnabled?: true;
-    registrationNameEnabled?: true;
     registrationName?: string;
     guestEnabled?: true;
     needsEnabled?: true;
-    dependents?: Profile[];
+    dependents?: ReviewProfile[];
   } & Pick<Profile, 'missingFields' | 'basicVersion' | 'additionalVersion' | 'travelVersion'>;
   const {basicVersion, additionalVersion, travelVersion, values, expiresAt, editable, passportSync} = data;
-  const applicant: Profile = {
+  const applicant = reviewProfile({
     subjectId,
     kind: 'self',
     missingFields: data.missingFields,
-    name: values?.name,
+    registrationName: data.registrationName,
     phone: values?.phone,
     basicVersion,
     additionalVersion,
     travelVersion,
-  };
-  const registrationNameEnabled = data.registrationNameEnabled === true;
-  const family = [applicant, ...(data.dependents ?? []).map(p => registrationNameEnabled
-    ? {...p,registrationName:p.registrationName ?? p.name ?? ''} : p)];
+  });
+  const family = [applicant, ...(data.dependents ?? []).map(reviewProfile)];
   if (
     (data.passport !== undefined &&
       (!data.passport ||
@@ -181,10 +184,6 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal, purp
     !editable ||
     typeof editable.email !== 'string' ||
     !profileFields.every((field) => typeof editable[field] === 'string') ||
-    (editable.singleName !== undefined && (typeof editable.singleName !== 'string' ||
-      !editable.singleName.trim() || !!editable.familyName || !!editable.givenName)) ||
-    (data.registrationName !== undefined && (!registrationNameEnabled || typeof data.registrationName !== 'string')) ||
-    Object.keys(editable).length !== profileFields.length + (editable.singleName === undefined ? 1 : 2) ||
     (!applicant.phone && !applicant.missingFields?.length) ||
     !Number.isFinite(expiresAt) ||
     expiresAt * 1000 <= Date.now() ||
@@ -193,9 +192,8 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal, purp
     family.some(
       (p, i) =>
         !validId(p.subjectId) ||
-        (p.registrationName !== undefined && (!registrationNameEnabled || typeof p.registrationName !== 'string')) ||
         (!p.missingFields?.length &&
-          (!p.name || !validId(p.basicVersion) || !validId(p.additionalVersion))) ||
+          (!p.registrationName || !validId(p.basicVersion) || !validId(p.additionalVersion))) ||
         (p.travelVersion !== undefined && !validId(p.travelVersion)) ||
         (i > 0 && !['child', 'elder'].includes(p.kind)),
     )
@@ -204,14 +202,16 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal, purp
   return {
     family,
     expiresAt,
-    registrationNameEnabled,
-    // Keep the wire editable object at the legacy size. The event name only
-    // joins the input model here and is never sent back as a profile update.
-    editable:registrationNameEnabled ? {...editable,registrationName:data.registrationName ?? ''} : editable,
+    editable: {
+      registrationName: applicant.registrationName,
+      mobile: editable.mobile,
+      gender: editable.gender,
+      birthDate: editable.birthDate,
+      email: editable.email,
+    },
     passport: data.passport,
     passportSync,
     familyUnavailable,
-    singleNameEnabled: data.singleNameEnabled === true,
     guestEnabled: !familyUnavailable && data.guestEnabled === true,
     needsEnabled: data.needsEnabled === true,
   };
@@ -231,21 +231,12 @@ export async function saveProfile(
   const {eventId, eventVersion, programRevision, surfaceRevision} = row;
   // Only explicitly editable applicant fields belong to this operation. In particular,
   // never copy read-only email, dependent profiles or document data to it.
-  const names: Partial<Pick<Editable,'familyName'|'givenName'|'singleName'>> = directory.registrationNameEnabled ? {} : {
-    ...(edited.singleName !== undefined || directory.editable.singleName !== undefined
-      ? {singleName: edited.singleName?.trim() ?? ''} : {}),
-    familyName: edited.familyName.trim(),
-    givenName: edited.givenName.trim(),
-  };
   const editable = {
-    ...names,
     mobile: edited.mobile.trim(),
     gender: edited.gender,
     birthDate: edited.birthDate,
   };
-  const matches = (source:Editable) => source.gender===editable.gender && source.birthDate===editable.birthDate &&
-    source.mobile===editable.mobile && (directory.registrationNameEnabled || ((source.singleName??'')===(editable.singleName??'') &&
-      source.familyName===editable.familyName && source.givenName===editable.givenName));
+  const matches = (source: Editable) => profileFields.every(key => source[key] === editable[key]);
   if (matches(directory.editable)) return directory;
   if (
     (basicVersion != null && !validId(basicVersion)) ||
@@ -279,7 +270,6 @@ export async function saveProfile(
       current.subjectId !== result.subjectId ||
       current.basicVersion !== result.basicVersion ||
       current.additionalVersion !== result.additionalVersion ||
-      fresh.registrationNameEnabled !== directory.registrationNameEnabled ||
       !matches(fresh.editable)
     )
       throw Error();
@@ -325,18 +315,21 @@ export function approval({profile, ticket, passport, guest, needs, proxyConfirme
   const contact = emergencyValue(emergencyContact);
   if (!contact || (guest && 'mobile' in guest && (!guest.mobile || !guest.email?.trim()))) throw Error();
   if (profile.kind === 'eventGuest' && !proxyConfirmed) throw Error();
-  if (registrationName !== undefined && !validRegistrationName(registrationName)) throw Error();
+  if (!validRegistrationName(registrationName)) throw Error();
   const {kind, subjectId, basicVersion, additionalVersion, travelVersion} = profile;
   if ((ticket === 'manual' && !complete(passport)) || (ticket === 'saved' && !travelVersion)) throw Error();
   return {
     subjectId,
     kind,
     emergencyContact: contact,
-    ...(registrationName !== undefined && {registrationName:registrationName.trim()}),
+    registrationName: registrationName.trim(),
     ...(kind === 'eventGuest' ? {proxyConfirmed:true} : {}),
     basicVersion: validId(basicVersion) ? basicVersion : null,
     additionalVersion: validId(additionalVersion) ? additionalVersion : null,
-    ...(guest ? {guest: Object.fromEntries(Object.entries(guest).map(([k, v]) => [k, v.trim()]))} : {}),
+    ...(guest ? {guest: Object.fromEntries(
+      (['birthDate', 'gender', 'mobile', 'email'] as const).flatMap(key =>
+        guest[key] === undefined ? [] : [[key, guest[key].trim()]]),
+    )} : {}),
     ...(needs?.trim() ? {needs: needs.trim()} : {}),
     useContact: true,
     ...(kind !== 'self' ? {useApplicantContact: !guest?.mobile} : {}),

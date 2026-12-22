@@ -6,7 +6,7 @@ import {guestLabel, guestPolicy, possibleGuests, type GuestType} from './GuestPo
 import type {Labels} from './PassportFields';
 
 export type AppendChoice = 'manual' | {subjectId:string};
-type Saved = Pick<Profile, 'subjectId'|'name'|'kind'|'registrationName'>;
+type Saved = Pick<Profile, 'subjectId'|'kind'|'registrationName'>;
 type Props = {labels: Labels; locale: Locale; choose: (choice: AppendChoice)=>void};
 
 export function sameNameSuffix(names: string[], index: number) {
@@ -37,7 +37,7 @@ export function FamilyChoices({labels:t, locale, available, choices, manual, cho
   available: Saved[]; choices: GuestType[]; manual: boolean;
 }) {
   const a = t.familyAdd;
-  const names=available.map(f=>f.registrationName||f.name||t.party.familyMember);
+  const names=available.map(f=>f.registrationName||t.party.familyMember);
   return <>
     {available.map((f,i) => {
       const relation = guestLabel(choices.find(type=>type.typeId===f.kind)!,locale,f.kind==='elder'?t.party.elder:t.party.child);
@@ -58,7 +58,7 @@ export function AppendChoices({auth, row, ...props}:Props & {auth:Auth;row:Regis
     const task = new AbortController();
     profiles(row,auth,task.signal,'picker').then(data=>{
       if (task.signal.aborted) return;
-      const saved = data.family.slice(1).map(({subjectId,kind,name,registrationName})=>({subjectId,kind,name:registrationName || name}));
+      const saved = data.family.slice(1).map(({subjectId,kind,registrationName})=>({subjectId,kind,registrationName}));
       setResult({auth,row,attempt,saved,manual:data.guestEnabled});
     }).catch(()=>{if (!task.signal.aborted) setResult({auth,row,attempt});});
     return ()=>task.abort();

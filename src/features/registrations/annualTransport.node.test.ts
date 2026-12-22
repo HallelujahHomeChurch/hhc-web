@@ -193,9 +193,9 @@ describe('annual applicant profile', () => {
   const row = {eventId: crypto.randomUUID(), eventVersion: crypto.randomUUID(),
     programRevision: crypto.randomUUID(), surfaceRevision: crypto.randomUUID()};
   const signal = new AbortController().signal;
-  const original = {familyName: 'Sample', givenName: 'Person', mobile: '+886900000000',
+  const original = {registrationName: 'Sample Person', mobile: '+886900000000',
     gender: 'female', birthDate: '1990-01-01', email: 'synthetic@example.invalid'};
-  const changed = {...original, givenName: 'Updated', mobile: '+886900000123'};
+  const changed = {...original, mobile: '+886900000123'};
   function fixture(mode = '') {
     let written = false;
     const writes: Record<string, unknown>[] = [];
@@ -212,10 +212,17 @@ describe('annual applicant profile', () => {
       }
       if (body.action !== 'annual_review') throw Error();
       if (written && mode === 'lost') throw Error();
-      const editable = written && mode !== 'mismatch' ? changed : original;
+      const {registrationName, ...editable} = written && mode !== 'mismatch' ? changed : original;
       return {payload: {
-        editable: mode === 'missing' ? undefined : editable,
-        values: {name: editable.givenName, phone: editable.mobile},
+        editable: mode === 'missing' ? undefined : mode === 'transition'
+          ? {...editable, familyName: 'Member', givenName: 'Example'} : editable,
+        ...(mode === 'transition' && {dependents: [
+          {kind: 'child', subjectId: crypto.randomUUID(), name: 'Display only', missingFields: ['name']},
+          {kind: 'elder', subjectId: crypto.randomUUID(), name: 'Do not copy', registrationName: 'Event Name',
+            basicVersion, additionalVersion},
+        ]}),
+        registrationName: mode === 'noNameContract' ? undefined : registrationName,
+        values: {name: registrationName, phone: editable.mobile},
         expiresAt: Math.floor(Date.now() / 1000) + 100,
         basicVersion: written && mode !== 'race' ? next : mode === 'empty' ? undefined : basicVersion,
         additionalVersion: !written && mode === 'empty' ? undefined : additionalVersion,
@@ -236,10 +243,20 @@ describe('annual applicant profile', () => {
     expect(saved.family[0].basicVersion).toBe(next);
     expect(writes).toEqual([{action: 'annual_profile_update', purpose: 'member_edit', ...row,
       subjectId: subject, basicVersion, additionalVersion, updateProfile: true,
-      editable: {familyName: 'Sample', givenName: 'Updated', mobile: changed.mobile,
+      editable: { mobile: changed.mobile,
         gender: 'female', birthDate: '1990-01-01'}}]);
     expect(requests.filter(r => r.path === url)).toHaveLength(5);
     expect(JSON.stringify(requests)).not.toContain(changed.mobile);
+  });
+  it('L13-9 reads the transition profile and sends exactly three member fields', async () => {
+    const {auth,writes} = fixture('transition');
+    const initial = await profiles(row, auth, signal);
+    expect(initial.editable).toEqual(original);
+    expect(initial.family.map(p=>p.registrationName)).toEqual(['Sample Person','','Event Name']);
+    expect(JSON.stringify(initial)).not.toMatch(/familyName|givenName|Display only|Do not copy/);
+    await saveProfile(row, initial, {...changed,registrationName:'For conference only'}, auth, signal);
+    expect(writes).toHaveLength(1);
+    expect(writes[0].editable).toEqual({gender:changed.gender,birthDate:changed.birthDate,mobile:changed.mobile});
   });
   it('uses explicit null preconditions if the applicant has no saved sections', async () => {
     const {auth, writes} = fixture('empty');
@@ -261,7 +278,7 @@ describe('annual applicant profile', () => {
     await expect(saveProfile(row, initial, original, auth, signal)).resolves.toBe(initial);
     expect(writes).toHaveLength(0);
   });
-  it.each(['missing', 'bad'])('rejects a malformed editor response: %s', async mode => {
+  it.each(['missing', 'bad', 'noNameContract'])('rejects a malformed editor response: %s', async mode => {
     await expect(profiles(row, fixture(mode).auth, signal)).rejects.toThrow();
   });
   it('does not replay or report a conflicting write as saved', async () => {

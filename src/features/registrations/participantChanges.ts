@@ -52,9 +52,7 @@ export function officeBooking(member: Person) {
   return member.choice === 'office' || member.choice === 'pending';
 }
 export type Snapshot = {
-  registrationNameEnabled?: boolean;
   peerTicket?: import('./PassportFields').Status;
-  singleNameEnabled?: boolean;
   basic?: Omit<Editable, 'email'> & {needs: string};
   registrationEmail?: string;
   registrationContactSource?: 'participant' | 'applicant';
@@ -74,6 +72,23 @@ export type Snapshot = {
   emergencyContact?: EmergencyContact;
   emergencyVersion?: string;
 };
+// During the Account cutover a receipt can contain additional profile
+// attributes. Keep only event fields in memory on both original and peer reads.
+export function eventSnapshot(person: Snapshot): Snapshot {
+  const {peerTicket, registrationEmail, registrationContactSource, activityVersion, activityUntil,
+    basicVersion, basicUntil, basicUpdated, identityLocked, identityLockReason, subjectId, name, kind,
+    needs, canSave, canEditEmergency, emergencyContact, emergencyVersion, basic} = person;
+  return {
+    peerTicket, registrationEmail, registrationContactSource, activityVersion, activityUntil,
+    basicVersion, basicUntil, basicUpdated, identityLocked, identityLockReason, subjectId, name, kind,
+    needs, canSave, canEditEmergency, emergencyContact, emergencyVersion,
+    ...(typeof basic?.registrationName === 'string' && {basic: {
+      registrationName: basic.registrationName, mobile: basic.mobile, gender: basic.gender,
+      birthDate: basic.birthDate, needs: basic.needs,
+    }}),
+  };
+}
+
 export type Draft = {
   source: Snapshot;
   revision?: string;

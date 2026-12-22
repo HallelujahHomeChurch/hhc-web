@@ -351,9 +351,8 @@ splitForm.Pages[0].Questions.find((q) => q.ID === flight)!.Options!.push(
 const newExpiry = () => Math.floor(Date.now() / 1000) + 120;
 const source = {
   values: {name: '測試會員', phone: '+886900000000'},
+  registrationName: '測試會員',
   editable: {
-    familyName: '測試',
-    givenName: '會員',
     mobile: '+886900000000',
     gender: 'female',
     birthDate: '1990-03-11',
@@ -417,7 +416,7 @@ it.each([[overseasLabel, overseasId], [specialLabel, specialId]])(
     fireEvent.click(screen.getByLabelText(label));
     expect(screen.queryByLabelText('護照號碼')).toBeNull();
     const needs = '餐食需求\n行動協助';
-    fireEvent.change(screen.getByLabelText(/測試 會員 特殊需求/), {target: {value: needs}});
+    fireEvent.change(screen.getByLabelText(/測試會員 特殊需求/), {target: {value: needs}});
     acknowledge();
     prime();
     fireEvent.click(screen.getByText('確認報名'));
@@ -483,7 +482,7 @@ it.each(['pending', 'office', 'independent'])(
     const travelVersion = choice === 'pending' ? undefined : crypto.randomUUID();
     const {submit} = start(travelVersion);
     fireEvent.click(await screen.findByRole('button', {name: '報名'}));
-    expect(await screen.findByDisplayValue('會員')).toBeVisible();
+    expect(await screen.findByDisplayValue('測試會員')).toBeVisible();
     if (travelVersion) expect(screen.getByText('沿用會員護照')).toBeVisible();
     if (choice === 'independent') fireEvent.click(screen.getByLabelText('自行購票或有特殊情況'));
     fireEvent.click(screen.getByLabelText('是'));
@@ -652,8 +651,8 @@ async function enterDate(label: string, iso: string, index = 0) {
 it('keeps contact fields inline and removes the passport explainer and footer', async () => {
   start();
   fireEvent.click(await screen.findByRole('button', {name: '報名'}));
-  expect(await screen.findByLabelText('姓氏')).toHaveValue('測試');
-  expect(screen.getByLabelText('名字')).toHaveValue('會員');
+  expect(await screen.findByLabelText('姓名')).toHaveValue('測試會員');
+  expect(screen.queryByLabelText('姓氏')).toBeNull();
   expect(screen.queryByLabelText('我的姓名不分姓氏與名字')).toBeNull();
   expectDate('生日', '1990-03-11');
   expect(screen.getByRole('button', {name: /性別/})).toHaveTextContent('女');
@@ -665,9 +664,9 @@ it('keeps contact fields inline and removes the passport explainer and footer', 
   expect(screen.getByLabelText('護照號碼')).not.toBeRequired();
   fireEvent.click(screen.getByLabelText('自行購票或有特殊情況'));
   expect(screen.queryByLabelText('護照號碼')).toBeNull();
-  fireEvent.change(screen.getByLabelText('名字'), {target: {value: '新名字'}});
+  fireEvent.change(screen.getByLabelText('姓名'), {target: {value: '新名字'}});
   expect(annualRequest).toHaveBeenCalledTimes(2);
-  expect(screen.getByRole('button', {name: '更新會員資料並報名'})).toBeVisible();
+  expect(screen.getByRole('button', {name: '確認報名'})).toBeVisible();
 });
 
 it('creates incomplete sections in one submit and registers with verified new versions', async () => {
@@ -684,8 +683,7 @@ it('creates incomplete sections in one submit and registers with verified new ve
       values: {},
       missingFields: ['name', 'birthday', 'gender', 'phone'],
       editable: {
-        givenName: '',
-        familyName: '',
+        familyName: '', givenName: '',
         birthDate: '',
         gender: '',
         mobile: '',
@@ -694,10 +692,9 @@ it('creates incomplete sections in one submit and registers with verified new ve
     })
     .mockResolvedValueOnce(versions);
   fireEvent.click(await screen.findByText('報名'));
-  await screen.findByLabelText('姓氏');
+  await screen.findByLabelText('姓名');
   for (const [label, value] of Object.entries({
-    姓氏: '測試',
-    名字: '會員',
+    姓名: '測試會員',
     手機: '+886 900 000 000',
   }))
     fireEvent.change(screen.getByLabelText(label), {target: {value}});
@@ -720,8 +717,6 @@ it('creates incomplete sections in one submit and registers with verified new ve
       basicVersion: null,
       additionalVersion: null,
       editable: {
-        familyName: '測試',
-        givenName: '會員',
         gender: 'female',
         birthDate: '1990-03-11',
         mobile: '+886900000000',
@@ -739,7 +734,7 @@ it.each([true, false])(
   async (saved) => {
     const {review, submit} = start();
     fireEvent.click(await screen.findByText('報名'));
-    fireEvent.change(await screen.findByLabelText('名字'), {target: {value: '新名字'}});
+    fireEvent.change(await screen.findByLabelText('手機'), {target: {value: '0923456789'}});
     fireEvent.click(screen.getByLabelText('否'));
     if (saved)
       vi.mocked(annualRequest).mockResolvedValueOnce({
@@ -960,7 +955,7 @@ it('masks a draft in the background and removes only a family member whose autho
   const guest = {
     subjectId: crypto.randomUUID(),
     kind: 'child',
-    name: '原有孩子',
+    registrationName: '原有孩子',
     basicVersion: crypto.randomUUID(),
     additionalVersion: crypto.randomUUID(),
   };
@@ -968,7 +963,7 @@ it('masks a draft in the background and removes only a family member whose autho
     .mockResolvedValueOnce({subjectId: id})
     .mockResolvedValueOnce({...source, dependents: [guest]});
   fireEvent.click(await screen.findByText('報名'));
-  fireEvent.change(await screen.findByLabelText('名字'), {target: {value: '保留'}});
+  fireEvent.change(await screen.findByLabelText('姓名'), {target: {value: '保留'}});
   fireEvent.click(screen.getByText(/新增家屬/));
   fireEvent.click(screen.getByRole('button', {name: '原有孩子'}));
   fireEvent.click(screen.getAllByLabelText('是')[0]);
@@ -1146,7 +1141,7 @@ it.each([false, true])('appends a dependent on the original entry after a lost r
           {
             subjectId: guest,
             kind: 'child',
-            name: '孩子',
+            registrationName: '孩子',
             basicVersion: guestVersion,
             additionalVersion: source.additionalVersion,
             missingFields: ['birthday'],
@@ -1242,7 +1237,8 @@ it('returns to the invited event after sign-in and requires an explicit preview 
   rerender(directory());
   expect(await screen.findByLabelText('同房邀請碼')).toHaveValue(code);
   expect(location.hash).toBe(prefix + '/stay');
-  expect(stay).toHaveBeenCalledTimes(2);
+  // The family lookup runs in an effect after the invitation input mounts.
+  await waitFor(() => expect(stay).toHaveBeenCalledTimes(2));
   expect(stay).toHaveBeenCalledWith(
     expect.objectContaining({stay: {action: 'status'}}),
     expect.any(AbortSignal),
@@ -1978,13 +1974,12 @@ it('shows the early applicant, special needs, dependent options and linked famil
   vi.mocked(annualRequest)
     .mockResolvedValueOnce({subjectId:id})
     .mockResolvedValueOnce({...source, needsEnabled:true, guestEnabled:true, dependents: [
-      {kind:'child', name:'合成孩子', subjectId:crypto.randomUUID(), basicVersion:crypto.randomUUID(), additionalVersion:crypto.randomUUID()},
-      {kind:'elder', name:'合成長輩', subjectId:crypto.randomUUID(), basicVersion:crypto.randomUUID(), additionalVersion:crypto.randomUUID()},
+      {kind:'child', registrationName:'合成孩子', subjectId:crypto.randomUUID(), basicVersion:crypto.randomUUID(), additionalVersion:crypto.randomUUID()},
+      {kind:'elder', registrationName:'合成長輩', subjectId:crypto.randomUUID(), basicVersion:crypto.randomUUID(), additionalVersion:crypto.randomUUID()},
     ]});
   fireEvent.click(await screen.findByText('報名'));
-  expect(await screen.findByDisplayValue('測試')).toBeVisible();
-  expect(screen.getByDisplayValue('會員')).toBeVisible();
-  expect(screen.getByLabelText(/測試 會員 特殊需求/)).toBeVisible();
+  expect(await screen.findByDisplayValue('測試會員')).toBeVisible();
+  expect(screen.getByLabelText(/測試會員 特殊需求/)).toBeVisible();
   fireEvent.click(screen.getByLabelText('與家人同住'));
   expect(await screen.findByLabelText(peerA.name)).toBeChecked();
   expect(screen.getByLabelText(peerB.name)).toBeChecked();
@@ -2132,7 +2127,7 @@ it.each(['correct', 'revert', 'independent', 'photo-remove'])(
     for (const v of ['EXAMPLE','SAMPLE', 'DEMO321']) expect(screen.getByDisplayValue(v)).toBeVisible();
     expect(screen.getByRole('button', {name: /國籍.*中華民國/})).toBeVisible();
     expect(screen.getByRole('button', {name: /核發國.*中華民國/})).toBeVisible();
-    const needs = screen.getByLabelText(/測試 會員 特殊需求/);
+    const needs = screen.getByLabelText(/測試會員 特殊需求/);
     expect(needs.tagName).toBe('TEXTAREA');
     expect(needs).toHaveAttribute('rows', '4');
     const text = '餐食需求\n行動協助';
@@ -2182,7 +2177,7 @@ it('keeps special requests and family choices separate when a guest is added or 
     .mockResolvedValueOnce({subjectId: id})
     .mockResolvedValueOnce({...source, needsEnabled: true, guestEnabled: true});
   fireEvent.click(await screen.findByText('報名'));
-  const selfNeeds = await screen.findByLabelText(/測試 會員 特殊需求/);
+  const selfNeeds = await screen.findByLabelText(/測試會員 特殊需求/);
   const long = '🌱'.repeat(500);
   fireEvent.change(selfNeeds, {target: {value: long + 'x'}});
   expect(selfNeeds).toHaveValue(long);
@@ -2190,9 +2185,8 @@ it('keeps special requests and family choices separate when a guest is added or 
   fireEvent.click(screen.getByLabelText('與家人同住'));
   fireEvent.click(await screen.findByLabelText(peerB.name));
   fireEvent.click(screen.getByRole('button', {name: /新增家屬/}));
-  expect(screen.getAllByLabelText('姓氏')[1]).toHaveFocus();
-  fireEvent.change(screen.getAllByLabelText('姓氏')[1], {target: {value:'合成'}});
-  fireEvent.change(screen.getAllByLabelText('名字')[1], {target: {value:'同行'}});
+  expect(screen.getAllByLabelText('姓名')[1]).toHaveFocus();
+  fireEvent.change(screen.getAllByLabelText('姓名')[1], {target: {value:'合成 同行'}});
   expect(screen.getByRole('checkbox', {name:'合成 同行'})).toBeChecked();
   expect(screen.getByLabelText(peerB.name)).not.toBeChecked();
   const guest = screen.getByLabelText(/合成 同行 特殊需求/);
@@ -2238,7 +2232,7 @@ async function interruptDirectory(status = 503, split = false) {
   try {
     const {submit} = start(undefined, undefined, undefined, split ? splitForm : event.form);
     fireEvent.click(await screen.findByText('報名'));
-    fireEvent.change(await screen.findByLabelText('名字'), {target: {value: '原稿'}});
+    fireEvent.change(await screen.findByLabelText('姓名'), {target: {value: '原稿'}});
     fireEvent.click(screen.getByLabelText(split ? specialLabel : '自行購票或有特殊情況'));
     fireEvent.click(screen.getByLabelText('是'));
     api.query.mockRejectedValueOnce({status});
@@ -2246,7 +2240,7 @@ async function interruptDirectory(status = 503, split = false) {
     if (typeof refresh !== 'function') throw Error('missing registration refresh');
     await act(async () => refresh());
     expect(screen.getByRole('alert')).toBeVisible();
-    expect(screen.queryByRole('textbox', {name: '名字'})).toBeNull();
+    expect(screen.queryByRole('textbox', {name: '姓名'})).toBeNull();
     expect(submit).not.toHaveBeenCalled();
   } finally {
     timers.mockRestore();
@@ -2256,7 +2250,7 @@ async function interruptDirectory(status = 503, split = false) {
 it.each([299,301])('respects draft lifetime when returning after %i seconds', async (seconds) => {
   start();
   fireEvent.click(await screen.findByText('報名'));
-  fireEvent.change(await screen.findByLabelText('名字'), {target:{value:'草稿'}});
+  fireEvent.change(await screen.findByLabelText('姓名'), {target:{value:'草稿'}});
   const now = Date.now();
   const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
   const hidden = vi.spyOn(document,'hidden','get').mockReturnValue(true);
@@ -2272,7 +2266,7 @@ it.each([299,301])('respects draft lifetime when returning after %i seconds', as
       .mockResolvedValueOnce({...source, expiresAt: Math.floor(Date.now() / 1000) + 120});
     await act(async () => { fireEvent(document, new Event('visibilitychange')); });
     clock.mockRestore();
-    expect(await screen.findByRole('textbox', {name:'名字'})).toHaveValue(seconds < 300 ? '草稿' : '會員');
+    expect(await screen.findByRole('textbox', {name:'姓名'})).toHaveValue(seconds < 300 ? '草稿' : '測試會員');
   } finally {
     hidden.mockRestore();
     clock.mockRestore();
@@ -2283,7 +2277,7 @@ it.each([true, false])('keeps the selected ticket on a same-version refresh (spl
   await interruptDirectory(503, split);
   api.query.mockResolvedValue({rows: [{...event, form: splitForm, annualConsent: true}]});
   await act(async () => { fireEvent.click(screen.getByText('重新整理')); });
-  expect(await screen.findByRole('textbox', {name:'名字'})).toHaveValue('原稿');
+  expect(await screen.findByRole('textbox', {name:'姓名'})).toHaveValue('原稿');
   expect(screen.getByLabelText('是')).toBeChecked();
   expect(screen.getByLabelText(split ? specialLabel : '自行購票或有特殊情況')).toBeChecked();
   expect(screen.getByLabelText(overseasLabel)).not.toBeChecked();
@@ -2301,7 +2295,7 @@ it.each(['revoked', 'version', 'removed'])('discards the draft on %s during a di
   }
   await act(async () => { fireEvent.click(screen.getByText('重新整理')); });
   if (reason === 'removed') await screen.findByText('目前沒有活動。');
-  else expect(await screen.findByRole('textbox', {name:'名字'})).toHaveValue('會員');
+  else expect(await screen.findByRole('textbox', {name:'姓名'})).toHaveValue('測試會員');
   expect(screen.queryByDisplayValue('原稿')).toBeNull();
 });
 
@@ -2347,7 +2341,7 @@ it('does not advance a late preview after the directory was interrupted and reco
     if (typeof refresh !== 'function') throw Error('missing registration refresh');
     await act(async () => refresh());
     await act(async () => { fireEvent.click(screen.getByText('重新整理')); });
-    await screen.findByRole('textbox', {name:'名字'});
+    await screen.findByRole('textbox', {name:'姓名'});
     await act(async () => pending.resolve({state:'pending',mode:'live',operationId:review.mock.calls[0][0].operationId}));
     expect(submit).not.toHaveBeenCalled();
     expect(vi.mocked(annualRequest).mock.calls.some(([body]) => body.action === 'annual_authorize')).toBe(false);
@@ -2423,7 +2417,7 @@ it('reports the first incomplete applicant field and focuses it even with a gues
   const progress = () => screen.getByRole('navigation', {name: '報名人資料'}).querySelector('button');
   expect(progress()).toHaveTextContent('報名後待補護照');
   for (const [label, missing] of [
-    ['姓氏', ' '], ['名字', ''], ['手機', ''], ['手機', '1234'],
+    ['姓名', ' '], ['姓名', ''], ['手機', ''], ['手機', '1234'],
   ]) {
     const field = screen.getAllByLabelText(label)[0] as HTMLInputElement;
     const before = field.value;
@@ -2677,10 +2671,10 @@ it('applies only the enabled event types and a per-person reminder without sendi
 it('does not restore disabled guests or saved children from the legacy picker',async()=>{
   start(undefined,undefined,undefined,event.form,{revision:crypto.randomUUID(),types:[]});
   vi.mocked(annualRequest).mockResolvedValueOnce({subjectId:id}).mockResolvedValueOnce({...source,guestEnabled:true,dependents:[
-    {kind:'child',name:'合成孩子',subjectId:crypto.randomUUID(),basicVersion:crypto.randomUUID(),additionalVersion:crypto.randomUUID()},
+    {kind:'child',registrationName:'合成孩子',subjectId:crypto.randomUUID(),basicVersion:crypto.randomUUID(),additionalVersion:crypto.randomUUID()},
   ]});
   fireEvent.click(await screen.findByText('報名'));
-  await screen.findByDisplayValue('測試');
+  await screen.findByDisplayValue('測試會員');
   expect(screen.queryByText(/新增家屬|合成孩子/)).toBeNull();
 });
 
@@ -2810,8 +2804,7 @@ it.each([true, false])('rechecks annual consent (%s) before registering an adult
   fireEvent.click(await screen.findByLabelText('是'));
   fireEvent.click(screen.getByRole('button',{name:/新增家屬/}));
   fireEvent.click(screen.getByText('尚無帳號，繼續代報'));
-  fireEvent.change(screen.getAllByLabelText('姓氏')[1],{target:{value:'測試'}});
-  fireEvent.change(screen.getAllByLabelText('名字')[1],{target:{value:'配偶甲'}});
+  fireEvent.change(screen.getAllByLabelText('姓名')[1],{target:{value:'測試 配偶甲'}});
   await enterDate('生日','1988-05-01',1);
   await userEvent.click(screen.getAllByRole('button',{name:/性別/})[1]);
   await userEvent.click(await screen.findByRole('option',{name:'男'}));
@@ -2844,7 +2837,7 @@ it('keeps failed corrections local and saves only the selected registration with
   const {participants,entryId}=participantFixture(['active']);
   const subjectId=participants[0].subjectId;
   const basicVersion=crypto.randomUUID();
-  const basic={familyName:'合成',givenName:'會員',mobile:'+886912345678',gender:'male',birthDate:'1990-01-01',needs:''};
+  const basic={registrationName: '合成會員',mobile:'+886912345678',gender:'male',birthDate:'1990-01-01',needs:''};
   let attempts=0;
   vi.mocked(annualRequest).mockImplementation(async body=>{
     if(body.action==='annual_self')return {subjectId:id};
@@ -2889,8 +2882,7 @@ it('counts missing passport and contact once per active person without requestin
 it('does not rebase a dirty registration draft onto a newer version after refresh', async () => {
   const {AnnualPeople} = await import('./AnnualPeople');
   const basic = {
-    familyName: '合成',
-    givenName: '會員',
+    registrationName: '合成會員',
     mobile: '+886912345678',
     gender: 'male',
     birthDate: '1990-01-01',
@@ -2950,8 +2942,7 @@ it.each([false, true])(
     const basicVersion = crypto.randomUUID(),
       emergencyVersion = crypto.randomUUID();
     const basic = {
-      familyName: '王',
-      givenName: '小文',
+      registrationName: '王小文',
       mobile: '+886912345678',
       gender: 'female',
       birthDate: '1990-01-01',
@@ -2986,7 +2977,7 @@ it.each([false, true])(
     expect(screen.queryByRole('button', {name: '編輯 · 小文'})).toBeNull();
     expect(screen.getByText(email)).toBeVisible();
     fireEvent.click(edit);
-    for (const name of ['姓氏', '名字', '手機', '聯絡人姓名', '聯絡人電話'])
+    for (const name of ['姓名', '手機', '聯絡人姓名', '聯絡人電話'])
       expect(screen.queryByLabelText(name)).toBeNull();
     fireEvent.change(screen.getByLabelText(/小文 特殊需求/), {target: {value: '無麩質'}});
     fireEvent.click(screen.getByLabelText('否'));
@@ -3189,8 +3180,7 @@ it.each([
 ])('retains a saved %s choice through a mobile-only edit', async (gender, label) => {
   const {participants} = participantFixture(['active']);
   const basic = {
-    familyName: '合成',
-    givenName: '甲',
+    registrationName: '合成甲',
     gender,
     mobile: '+886912345678',
     birthDate: '1991-01-02',
@@ -3236,8 +3226,7 @@ it.each([true, false])(
   async (identityLocked) => {
     const {participants} = participantFixture(['active']);
     const basic = {
-      familyName: '合成姓名',
-      givenName: '',
+      registrationName: '合成姓名',
       gender: 'other',
       mobile: '+886912345678',
       birthDate: '1991-01-02',
@@ -3276,9 +3265,8 @@ it.each([true, false])(
       expect(screen.getByLabelText('手機')).toBeEnabled();
       expect(screen.queryByLabelText('名字')).toBeNull();
     } else {
-      expect(screen.getByText(hint)).toBeVisible();
-      expect(screen.getByLabelText('姓氏')).toHaveValue('');
-      expect(screen.getByLabelText('名字')).toHaveValue('');
+      expect(screen.queryByText(hint)).toBeNull();
+      expect(screen.getByLabelText('姓名')).toHaveValue('合成姓名');
     }
     fireEvent.click(screen.getByRole('button',{name:'更正 · 合成姓名 · 緊急聯絡人'}));
     expect(screen.queryByText(hint)).toBeNull();
@@ -3293,7 +3281,7 @@ it.each(['downloaded', 'booked'])('keeps the original single name while editing 
   const {participants} = participantFixture(['active']);
   const subjectId = participants[0].subjectId;
   const basicVersion = crypto.randomUUID();
-  const basic = {familyName: '舊名', givenName: '', gender: 'other', mobile: '', birthDate: '', needs: '舊需求'};
+  const basic = {registrationName: '舊名', gender: 'other', mobile: '', birthDate: '', needs: '舊需求'};
   const sent = vi.fn();
   vi.mocked(annualRequest).mockImplementation(async body => {
     if (body.action === 'annual_self') return {subjectId: id};
@@ -3326,8 +3314,8 @@ it.each([true, false])('uses only the applicant and original entry to correct a 
     if (body.action === 'annual_self') return {subjectId: id};
     if (body.action === 'annual_people') {
       expect(body.subjects).toEqual([id]);
-      return {people: [{subjectId: id, kind: 'self', name: '原始姓名', basicVersion, identityLocked, singleNameEnabled: true,
-        basic: {familyName: '原始姓名', givenName: '', gender: 'other', birthDate: '', mobile: '+886912345678', needs: ''}}]};
+      return {people: [{subjectId: id, kind: 'self', name: '原始姓名', basicVersion, identityLocked,
+        basic: {registrationName: '原始姓名', gender: 'other', birthDate: '', mobile: '+886912345678', needs: ''}}]};
     }
     sent(body);
     return {saved: true};
@@ -3338,18 +3326,12 @@ it.each([true, false])('uses only the applicant and original entry to correct a 
   const phone = await screen.findByLabelText('手機');
   const hint = '只改手機時，姓和名可留空。';
   expect(screen.queryByText(/原報名未分列姓和名/)).toBeNull();
-  if (identityLocked) {
-    expect(screen.queryByText(hint)).toBeNull();
-    expect(screen.queryByLabelText('姓氏')).toBeNull();
-    expect(screen.queryByLabelText('我的姓名不分姓氏與名字')).toBeNull();
-  } else {
-    expect(screen.getByText(hint)).toBeVisible();
-    fireEvent.click(screen.getByLabelText('我的姓名不分姓氏與名字'));
-    expect(screen.getByLabelText('完整姓名')).toBeRequired();
-    expect(screen.queryByText(hint)).toBeNull();
-    fireEvent.click(screen.getByLabelText('我的姓名不分姓氏與名字'));
-    expect(screen.getByText(hint)).toBeVisible();
-  }
+  expect(screen.queryByText(hint)).toBeNull();
+  expect(screen.queryByLabelText('姓氏')).toBeNull();
+  expect(screen.queryByLabelText('我的姓名不分姓氏與名字')).toBeNull();
+  expect(screen.getByLabelText('姓名')).toHaveValue('原始姓名');
+  if (identityLocked) expect(screen.getByLabelText('姓名')).toBeDisabled();
+  else expect(screen.getByLabelText('姓名')).toBeRequired();
   fireEvent.change(phone, {target: {value: '0923456789'}});
   fireEvent.click(screen.getByText('儲存變更'));
   expect(await screen.findByText('已更新原報名')).toBeVisible();
@@ -3433,9 +3415,9 @@ it.each([false,true])('N01 N06 N07 N08 N09 sends only the event name to Account 
   let synced=false;
   const requests=vi.mocked(annualRequest).mockImplementation(async b=>{
     if(b.action==='annual_self')return {subjectId:id};
-    if(b.action==='annual_review')return {...source,registrationNameEnabled:true,singleNameEnabled:true,
+    if(b.action==='annual_review')return {...source,
       basicVersion:synced?updated:source.basicVersion,
-      ...(changePhone?{registrationName:'John García López'}:{missingFields:['name']}),
+      ...(changePhone?{registrationName:'John García López'}:{missingFields:['name'],registrationName:''}),
       editable:{...source.editable,mobile:synced?mobile:source.editable.mobile}};
     if(b.action==='annual_profile_update'){
       synced=true;
@@ -3483,18 +3465,18 @@ it.each([false,true])('N01 N06 N07 N08 N09 sends only the event name to Account 
 it.each([false,true])('N02 N13 N17 keeps the same snapshot name in the editor and protects contact-only changes (phone=%s)',async phone=>{
   participantFixture(['active']);
   const basicVersion=crypto.randomUUID(),name='Mary-Jane O’Connor';
-  const basic={familyName:'',givenName:'',registrationName:name,mobile:source.editable.mobile,gender:'female',birthDate:'1990-03-11',needs:''};
+  const basic={registrationName:name,mobile:source.editable.mobile,gender:'female',birthDate:'1990-03-11',needs:''};
   const send=vi.fn();
   vi.mocked(annualRequest).mockImplementation(async b=>{
     if(b.action==='annual_self')return {subjectId:id};
-    if(b.action==='annual_people')return {people:[{subjectId:id,name,kind:'self',registrationNameEnabled:true,
-      singleNameEnabled:true,basic,basicVersion,identityLocked:phone}]};
+    if(b.action==='annual_people')return {people:[{subjectId:id,name,kind:'self',
+      basic,basicVersion,identityLocked:phone}]};
     send(b);
     return {saved:true};
   });
   fireEvent.click(await screen.findByText('管理'));
   fireEvent.click(await screen.findByRole('button',{name:'更正 · '+name+' · 基本資料'}));
-  expect(screen.queryByText(getMessages('zh-Hant').registrations.legacyFullName)).toBeNull();
+  expect(screen.queryByText('只改手機時，姓和名可留空。')).toBeNull();
   expect(screen.queryByLabelText('我的姓名不分姓氏與名字')).toBeNull();
   expect(send).not.toHaveBeenCalled();
   if(phone){
@@ -3529,37 +3511,18 @@ it('N16 asks for verification when My Family already has a possible match',async
   expect(calls.mock.calls.filter(([b])=>b.action==='annual_save_guest')).toHaveLength(1);
 });
 
-it('shows single name only on capable servers and rechecks the saved name before authorizing', async () => {
+it('L13-9 refuses to use a legacy-only review for event writes', async () => {
   const {review, submit} = start();
-  const version = crypto.randomUUID();
-  const updated = {...source, singleNameEnabled:true, basicVersion:version,
-    values:{...source.values,name:'One Name'},
-    editable:{...source.editable,familyName:'',givenName:'',singleName:'One Name'}};
-  vi.mocked(annualRequest).mockImplementation(async body => {
-    if (body.action === 'annual_self') return {subjectId:id};
-    if (body.action === 'annual_review')
-      return vi.mocked(annualRequest).mock.calls.some(([v])=>v.action==='annual_profile_update')
-        ? updated : {...source,singleNameEnabled:true};
-    if (body.action === 'annual_profile_update')
-      return {subjectId:id,basicVersion:version,additionalVersion:source.additionalVersion};
-    if (body.action === 'annual_authorize')
-      return {operationId:(body.submission as {operationId:string}).operationId,expiresAt:newExpiry()};
-    throw Error();
-  });
+  vi.mocked(annualRequest)
+    .mockResolvedValueOnce({subjectId:id})
+    .mockResolvedValueOnce({...source,registrationName:undefined,
+      editable:{...source.editable,familyName:'測試',givenName:'會員'}});
   fireEvent.click(await screen.findByText('報名'));
-  fireEvent.click(await screen.findByLabelText('我的姓名不分姓氏與名字'));
+  expect(await screen.findByText(getMessages('zh-Hant').registrations.profileFailed)).toBeVisible();
   expect(screen.queryByLabelText('姓氏')).toBeNull();
-  fireEvent.change(screen.getByLabelText('完整姓名'),{target:{value:'  One Name  '}});
-  fireEvent.click(screen.getByLabelText('否'));
-  fireEvent.click(screen.getByLabelText('自行購票或有特殊情況'));
-  acknowledge();
-  fireEvent.click(screen.getByText('更新會員資料並報名'));
-  expect(await screen.findByText('報名已送出')).toBeVisible();
-  const request = vi.mocked(annualRequest).mock.calls.find(([v])=>v.action==='annual_profile_update')![0];
-  expect(request.editable).toEqual({singleName:'One Name',familyName:'',givenName:'',
-    mobile:source.editable.mobile,gender:'female',birthDate:'1990-03-11'});
-  expect(submit).toHaveBeenCalledOnce();
-  expect(JSON.stringify([review.mock.calls,submit.mock.calls])).not.toContain('One Name');
+  expect(screen.queryByLabelText('姓名')).toBeNull();
+  expect(review).not.toHaveBeenCalled();
+  expect(submit).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -3646,7 +3609,7 @@ it('keeps survey answers in the bottom section after ticket closing and room loc
   vi.mocked(annualRequest).mockImplementation(async b=>{
     if(b.action==='annual_self')return {subjectId:id};
     if(b.action==='annual_people')return {people:[{subjectId,kind:'self',name:'測試甲',basicUntil,activityVersion,activityUntil,
-      basic:{familyName:'測',givenName:'試甲',mobile:'+886912345678',gender:'female',birthDate:'1990-01-01',needs:'素食'}}]};
+      basic:{registrationName: '測試甲',mobile:'+886912345678',gender:'female',birthDate:'1990-01-01',needs:'素食'}}]};
     if(b.action==='annual_basic_update'){change(b);return {saved:true};}
     throw Error();
   });
@@ -3847,7 +3810,7 @@ function addFamilyFixture(scenario:'open'|'empty'|'unavailable'|'locked'|'blocke
     if(body.action==='annual_people')return {people:(body.subjects as string[]).map(person=>({subjectId:person,kind:person===id?'self':'child',name:person===id?'已報會員':'同姓名'}))};
     if(body.action==='annual_review'){
       if(scenario==='unavailable')throw {status:503};
-      return {...source,registrationNameEnabled:true,guestEnabled:true,needsEnabled:true,registrationName:'已報會員',
+      return {...source,guestEnabled:true,needsEnabled:true,registrationName:'已報會員',
         dependents:scenario==='empty'?[]:scenario==='stale'&&body.includePassport?[saved(second)]:[saved(subjectId),saved(second)]};
     }
     if(body.action==='annual_household'&&(body.command as {task:string}).task==='list')
@@ -4016,7 +3979,7 @@ it('N15 edits a shared guest name with its own snapshot version through the gran
     if(cmd?.task==='basic'){saved(cmd);return {saved:true};}
     if(cmd?.task==='person'&&cmd.subjectId===child.subjectId){
       const basic={...source.editable,registrationName:'另一組1',needs:''};
-      return {person:{subjectId:child.subjectId,kind:'child',name:'另一組1',registrationNameEnabled:true,basicVersion,basic}};
+      return {person:{subjectId:child.subjectId,kind:'child',name:'另一組1',basicVersion,basic}};
     }
     return prior(b,...rest);
   });
@@ -4207,22 +4170,16 @@ it('N17 preserves an event name through protected signup recovery without import
 it('N17 preserves a manually edited legacy draft name across a server upgrade',async()=>{
   sessionStorage.clear();
   const {page}=familyFixture();
-  const requests=vi.mocked(annualRequest);
-  const prior=requests.getMockImplementation()!;
-  let upgraded=false;
-  requests.mockImplementation(async(b,...rest)=>{
-    if(upgraded&&b.action==='annual_review')return {...source,guestEnabled:true,needsEnabled:true,registrationNameEnabled:true,
-      registrationName:'測試會員'};
-    return prior(b,...rest);
-  });
-  protectedStore();
+  const {requests}=protectedStore();
   const d=getMessages('zh-Hant').registrations.drafts;
   fireEvent.click(await screen.findByText('報名'));
   fireEvent.click(await screen.findByRole('button',{name:'更正 · 基本資料'}));
-  fireEvent.change(screen.getByLabelText('名字'),{target:{value:'舊稿'}});
+  fireEvent.change(screen.getByLabelText('姓名'),{target:{value:'舊稿'}});
   await screen.findByText(d.saved,{},{timeout:4500});
   page.unmount();
-  upgraded=true;
+  const stored = requests.find(r=>r.task==='draftSave')!.data as {fields:Record<string,unknown>};
+  delete stored.fields.registrationName;
+  Object.assign(stored.fields,{familyName:'測試',givenName:'舊稿'});
   history.replaceState(null,'',location.pathname);
   const next=render(directory());
   fireEvent.click(await screen.findByText('報名'));
@@ -4230,6 +4187,10 @@ it('N17 preserves a manually edited legacy draft name across a server upgrade',a
   expect(await screen.findByText('測試 舊稿')).toBeVisible();
   fireEvent.click(screen.getByRole('button',{name:'更正 · 基本資料'}));
   expect(screen.getByLabelText('姓名')).toHaveValue('測試 舊稿');
+  await waitFor(()=>expect(requests.filter(r=>r.task==='draftSave')).toHaveLength(2),{timeout:4500});
+  const rewritten=requests.filter(r=>r.task==='draftSave').at(-1)!.data;
+  expect(rewritten).toMatchObject({fields:{registrationName:'測試 舊稿'}});
+  expect(JSON.stringify(rewritten)).not.toMatch(/familyName|givenName|singleName/);
   expect(screen.queryByLabelText('姓氏')).toBeNull();
   expect(screen.queryByText('更新會員資料並報名')).toBeNull();
   next.unmount();

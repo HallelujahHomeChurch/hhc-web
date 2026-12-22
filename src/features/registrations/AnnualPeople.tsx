@@ -16,7 +16,7 @@ import {annualRequest} from './annualTransport';
 import type {Household} from './Stay';
 import type {Labels} from './PassportFields';
 import {ParticipantCard, type ReceiptSection, type Task} from './ParticipantCard';
-import {officeBooking, type Person, type Snapshot} from './participantChanges';
+import {eventSnapshot, officeBooking, type Person, type Snapshot} from './participantChanges';
 
 export type ParticipantNames = {scope: string; bySubject: Map<string, string>};
 export function nameScope(entryId: string, members: Person[], resume: number) {
@@ -180,7 +180,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         setLastScope(permissions);
         setFailed(false);
         checked(peerOrder);
-        setPeople(people);
+        setPeople(people.map(eventSnapshot));
       }
     }
     load().catch(() => {

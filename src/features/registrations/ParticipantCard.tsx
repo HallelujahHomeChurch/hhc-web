@@ -7,6 +7,7 @@ import {Button, Checkbox, Radio} from '@hallelujahhomechurch/ui';
 import {useState, useEffect, useRef, useContext, useLayoutEffect, type ReactNode} from 'react';
 import type {AnnualPeopleProps} from './AnnualPeople';
 import {originalFields, basicChange, basicIssue} from './basicChange';
+import {asInput} from './ApplicantFields';
 import {restoredName} from './registrationName';
 import {ReceiptBasic, Value} from './ReceiptFields';
 import {Choices, NeedsField, participantCardClass, ParticipantSections} from './ParticipantForm';
@@ -294,7 +295,7 @@ export function ParticipantCard({
       (row.ticketFollowUp && person.kind === 'self') ||
       row.dependentTicketSubjects?.includes(subjectId));
   const basicClosed = useStayDeadline(person.basicUntil);
-  const canBasic = active && !delegated && !!person.basic && validId(person.basicVersion) && !basicClosed;
+  const canBasic = active && !delegated && typeof person.basic?.registrationName==='string' && validId(person.basicVersion) && !basicClosed;
   const canNeeds=active&&!delegated&&!!person.basic&&!surveyClosed&&
     (surveyUntil?validId(person.activityVersion):canBasic);
   const basicSection = useRef<HTMLDivElement>(null);
@@ -376,12 +377,12 @@ export function ParticipantCard({
       if(!values||!Object.keys(values).length||editing||confirmation)return null;
       const allowed={basic:canBasic,emergency:canContact,passport:showPassport,flight:canFlight,activity:canFirst||canNeeds,stay:values.shared?sharedAllowed:personalAllowed};
       if(!Object.hasOwn(allowed,key)||!allowed[key])return false;
-      if(key==='basic'&&!person.registrationNameEnabled&&values.basic?.registrationName!==undefined)return false;
+      if(key==='basic'&&!values.basic)return false;
       if(!open(key))return null;
       setDraft(before=>before&&before.section===key?{
         ...before,
-        ...(key==='basic'&&values.basic?{basic:{...values.basic,email:person.registrationEmail??'',
-          ...(person.registrationNameEnabled&&before.basic&&{registrationName:restoredName(values.basic,before.basic)})}}:{}),
+        ...(key==='basic'&&values.basic&&before.basic?{basic:asInput({...values.basic,email:person.registrationEmail??'',
+          registrationName:restoredName(values.basic,before.basic)})}:{}),
         ...(key==='emergency'?{contact:values.contact}:{}),
         ...(key==='activity'?{needs:values.needs??'',firstTime:values.firstTime??before.firstTime}:{}),
         ...(key==='passport'?{ticket:{passport:values.ticket?.passport,version:values.ticket?.version}}:{}),
@@ -481,7 +482,7 @@ export function ParticipantCard({
   async function save() {
     if (!draft || invalid || pending.current || document.hidden) return;
     if (correction && draft.basic) {
-      const issue = basicIssue(correction, t);
+      const issue = basicIssue(correction, t, draft.source.basic?.registrationName);
       if (issue) {
         setSaveError(issue + ' · ' + t.invalidBasic);
         const section = basicSection.current;

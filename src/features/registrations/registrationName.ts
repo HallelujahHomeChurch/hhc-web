@@ -1,17 +1,19 @@
 // Account counts Unicode code points, not UTF-16 units. Do not truncate
 // a pasted name or infer how it should be split from the browser locale.
-export function validRegistrationName(value: string) {
+export function validRegistrationName(value: string, original?: string) {
+  if (typeof value !== 'string') return false;
   const text = value.trim();
-  return !!text && Array.from(text).length <= 200 && !/(?![\u200c\u200d])[\p{Cc}\p{Cf}]/u.test(value);
+  return !!text && (Array.from(text).length <= 200 || value === original) && !/(?![\u200c\u200d])[\p{Cc}\p{Cf}]/u.test(value);
 }
 
-type DraftName = {registrationName?:string;singleName?:string;familyName?:string;givenName?:string};
-
-// A legacy draft may contain an explicitly edited name. Preserve the visible
-// spelling and order of that input, but prefer Account's prefill for unedited names.
-export function restoredName(saved: DraftName, source: DraftName) {
-  if (saved.registrationName !== undefined) return saved.registrationName;
-  if (saved.singleName === source.singleName && saved.familyName === source.familyName && saved.givenName === source.givenName)
-    return source.registrationName ?? '';
-  return saved.singleName ?? [saved.familyName,saved.givenName].filter(Boolean).join(' ');
+// Read old encrypted drafts once. Never carry these keys into the editor,
+// a subsequent draft or an authorization. Preserve order and internal spaces.
+type DraftName = {registrationName?: string; singleName?: string; familyName?: string; givenName?: string};
+export function restoredName(value: object, source: {registrationName: string}) {
+  const saved = value as DraftName;
+  if (typeof saved.registrationName === 'string') return saved.registrationName;
+  if (!saved.singleName && !saved.familyName && !saved.givenName) return source.registrationName;
+  if (typeof saved.singleName === 'string') return saved.singleName;
+  const parts = [saved.familyName, saved.givenName].filter(part => typeof part === 'string' && part);
+  return parts.join('') === source.registrationName ? source.registrationName : parts.join(' ');
 }

@@ -9,29 +9,27 @@ import {RegistrationPhone} from './RegistrationPhone';
 import type {Labels} from './PassportFields';
 import {person, type Person} from './annual';
 
-export const newGuest = (types = guestPolicy({}).types, registrationNameEnabled = false): Person => {
+export const newGuest = (types = guestPolicy({}).types): Person => {
   const p:Person = {
   ...person({
     kind: 'child',
     subjectId: crypto.randomUUID(),
-    name: '',
+    registrationName: '',
     basicVersion: '',
     additionalVersion: '',
   }),
   local: true,
-  ...(registrationNameEnabled && {registrationName:''}),
   };
   return {...p,...selectType(p,types.find(t=>t.typeId==="child")??types[0])};
 };
-export const guestName = (p: Person) =>
-  p.registrationName?.trim() ?? (p.profile.name || p.guest?.singleName || [p.guest?.familyName, p.guest?.givenName].filter(Boolean).join(' '));
+export const guestName = (p: Person) => p.registrationName.trim();
 export function GuestFields({
-  singleNameEnabled, types = guestPolicy({}).types, locale = "zh-Hant", disabled,
+  types = guestPolicy({}).types, locale = "zh-Hant", disabled,
   value: p, remove,
   change,
   labels: t,
 }: {
-  singleNameEnabled?: boolean; types?:GuestType[]; locale?:Locale; disabled?: boolean;
+  types?:GuestType[]; locale?:Locale; disabled?: boolean;
   value: Person;
   remove: ()=>void;
   change: (patch: Partial<Person>) => void;
@@ -54,19 +52,8 @@ export function GuestFields({
       {!masked && selected?.remindMembership && <GuestMembershipHint labels={t} disabled={disabled} person={p} remove={remove} proceed={()=>change({proceed:true})} />}
       {!selected && <p className="col-span-full" role="alert">{t.party.unavailable}</p>}
       {!awaitingChoice(p,types) && <>
-      {p.registrationName !== undefined ? (
-        <NameFields labels={t} disabled={disabled} value={{registrationName:p.registrationName}}
-          change={({registrationName})=>change({registrationName})} />
-      ) : (p.local || missing?.includes('name')) && (
-        <NameFields labels={t} enabled={singleNameEnabled} disabled={disabled} value={p.guest ?? {}}
-          change={name => {
-            const guest = {...p.guest};
-            delete guest.familyName;
-            delete guest.givenName;
-            delete guest.singleName;
-            change({guest: {...guest, ...name}});
-          }} />
-      )}
+      <NameFields labels={t} disabled={disabled} value={p.registrationName}
+        change={registrationName => change({registrationName})} />
       {(p.local || missing?.includes('birthday')) && (
         <div className="col-span-full min-w-0 min-[390px]:col-span-1">
           <RegistrationDate labels={t} label={t.profileFields.birthday} value={p.guest?.birthDate}

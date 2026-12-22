@@ -153,7 +153,7 @@ export function AnnualRegistration({
   const [notice, setNotice] = useState('');
   const edits = fields && asProfile(fields);
   const dirty = !append && !!(directory && edits && changed(directory.editable, edits));
-  const nameEdited = !append && !!directory?.registrationNameEnabled && edits?.registrationName !== directory.editable.registrationName;
+  const nameEdited = !append && !!directory && edits?.registrationName !== directory.editable.registrationName;
   const recognized = useRef<Passport>({});
   const [photo, setPhoto] = useState<string>();
   const [picking, onPicking] = useState(false);
@@ -241,14 +241,10 @@ export function AnnualRegistration({
       setParty([
         append ? {...applicant, ticket: 'independent', firstTime: initial?.Options?.[1].ID} : applicant,
         ...(selected?[person(selected)]:append&&appendMode==='manual'&&data.guestEnabled&&choices.length
-          ?[newGuest(choices,data.registrationNameEnabled)]:[]),
+          ?[newGuest(choices)]:[]),
       ]);
       setFields(asInput(data.editable));
     } else {
-      if (directory && directory.registrationNameEnabled!==data.registrationNameEnabled) {
-        setError('checkParty');
-        return;
-      }
       let changed = false;
       const next = party.flatMap((p, index): Person[] => {
         if (p.local && data.guestEnabled) return [data.needsEnabled ? p : {...p, needs: undefined}];
@@ -272,12 +268,12 @@ export function AnnualRegistration({
           changed = true;
           if (index === 0) {
             clearPhoto();
-            setFields({...asInput(data.editable),...(nameEdited&&{registrationName:fields?.registrationName})});
+            setFields({...asInput(data.editable),...(nameEdited&&fields&&{registrationName:fields.registrationName})});
           }
           return [
             {
               ...person(profile),
-              ...(p.registrationName !== undefined && {registrationName:p.registrationName}),
+              ...(p.registrationName !== p.profile.registrationName && {registrationName:p.registrationName}),
               firstTime: p.firstTime,
               emergencyContact: p.emergencyContact,
               needs: data.needsEnabled ? p.needs : undefined,
@@ -338,17 +334,20 @@ export function AnnualRegistration({
   // Resolve every saved subject against the new directory. Do not restore
   // consent, a passport image, saved credentials or an invitation code.
   const inputs=party.map(({profile,registrationName,local,typeId,guest,guestPhone,needs,firstTime,emergencyContact,ticket,passport})=>({
-    subjectId:profile.subjectId,registrationName,local,typeId,guest,guestPhone,needs,firstTime,emergencyContact,ticket,passport,
+    subjectId:profile.subjectId,...(profile.kind!=='self'&&{registrationName}),local,typeId,guest,guestPhone,needs,firstTime,emergencyContact,ticket,passport,
   }));
   type SavedSignup={inputs:typeof inputs;fields?:Editable;stay?:Selection};
+  const draftVersion=[programRevision,surfaceRevision,row.receipt?.entryVersion,row.closesAt,policy.revision,locked,
+    directory?.family.map(f=>[f.subjectId,f.basicVersion,f.additionalVersion,f.travelVersion,f.kind,f.missingFields]),
+    sync?.version,sync?.photoVersion,directory?.guestEnabled,directory?.needsEnabled];
   const recovery=useProtectedDraft<SavedSignup>({
     auth,target:{eventId,eventVersion,entryId:append,subjectId:append?applicant?.profile.subjectId:undefined,kind:append?'append':'signup'},
     partition:append&&appendMode ? (appendMode==='manual'?'manual':appendMode.subjectId):undefined,
     enabled:family.enabled&&valid&&!!directory&&!!applicant,
     paused:busy||rechecking||!!error||intakeClosed||picking||scanning||!!guestScans.length,
-    version:[programRevision,surfaceRevision,row.receipt?.entryVersion,row.closesAt,policy.revision,locked,
-      directory?.family.map(f=>[f.subjectId,f.basicVersion,f.additionalVersion,f.travelVersion,f.kind,f.missingFields]),
-      sync?.version,sync?.photoVersion,directory?.guestEnabled,directory?.needsEnabled,directory?.singleNameEnabled],
+    // The old draft digest ended with a boolean for the retired name editor.
+    // All scope, consent and record revisions remain identical on both reads.
+    version:[...draftVersion,true], previousNameEditor:true,
     values:started?{inputs,fields:dirty||nameEdited?fields:undefined,stay:showStay&&stay.choice!=='friends'?{choice:stay.choice,familySubjects:stay.familySubjects}:undefined}:undefined,
     restore(value){
       if(!directory||!Array.isArray(value.inputs)||!value.inputs.length||value.inputs.length>(append?2:100)||
@@ -356,7 +355,6 @@ export function AnnualRegistration({
         new Set(value.inputs.map(p=>p.subjectId)).size!==value.inputs.length)return false;
       const guest=value.inputs[1];
       if(append&&appendMode&&(!guest||(appendMode==='manual'?!guest.local:guest.local||guest.subjectId!==appendMode.subjectId)))return false;
-      if(!directory.registrationNameEnabled&&(value.fields?.registrationName!==undefined||value.inputs.some(p=>p.registrationName!==undefined)))return false;
       const next:Person[]=[];
       for(const saved of value.inputs){
         const {subjectId,local,...edits}=saved;
@@ -364,23 +362,22 @@ export function AnnualRegistration({
         if(!validId(subjectId)||(local&&(!type||!directory.guestEnabled)))return false;
         const profile=local&&type?{...newGuest([type]).profile,subjectId}:directory.family.find(f=>f.subjectId===subjectId);
         if(!profile||(!directory.needsEnabled&&edits.needs)||!['manual','saved','pending','independent',...options].includes(edits.ticket))return false;
-        if(profile.kind!=='self'&&directory.registrationNameEnabled){
-          edits.registrationName=edits.registrationName??restoredName(edits.guest??{},profile);
-          if(edits.guest){
-            const {gender,birthDate,mobile,email}=edits.guest;
-            edits.guest=gender||birthDate||mobile!==undefined?{
-              ...(gender&&{gender}),...(birthDate&&{birthDate}),...(mobile!==undefined&&{mobile,email})}:undefined;
-          }
+        const registrationName = profile.kind==='self' ? profile.registrationName :
+          edits.registrationName ?? restoredName(edits.guest??{},profile);
+        if(edits.guest){
+          const {gender,birthDate,mobile,email}=edits.guest;
+          edits.guest=gender||birthDate||mobile!==undefined?{
+            ...(gender&&{gender}),...(birthDate&&{birthDate}),...(mobile!==undefined&&{mobile,email})}:undefined;
         }
-        next.push({...edits,profile,local});
+        next.push({...edits,profile,local,registrationName});
       }
       if(!canRefresh(policy.types,policy.types,next,row.participants??[]))return false;
       if(started&&!window.confirm(t.drafts.replace))return null;
       clearPhoto();
       consent(false);
       family.select(undefined);
-      setFields(!append&&value.fields?{...value.fields,email:directory.editable.email,
-        ...(directory.registrationNameEnabled&&{registrationName:restoredName(value.fields,directory.editable)})}:asInput(directory.editable));
+      setFields(asInput(!append&&value.fields?{...value.fields,email:directory.editable.email,
+        registrationName:restoredName(value.fields,directory.editable)}:directory.editable));
       setParty(next);
       if(!familyUI.locked&&value.stay&&value.stay.choice!=='friends'){
         changeStay({choice:value.stay.choice});
@@ -476,7 +473,7 @@ export function AnnualRegistration({
         signal.throwIfAborted();
         saved = dirty;
         writing = false;
-        if (fresh.registrationNameEnabled!==directory.registrationNameEnabled || (!fresh.needsEnabled && party.some((p) => p.needs?.trim())))
+        if (!fresh.needsEnabled && party.some((p) => p.needs?.trim()))
           throw Object.assign(Error(), {status: 412});
         people = party.map((p, index) => {
           if (p.local) {
@@ -488,7 +485,7 @@ export function AnnualRegistration({
           );
           if (
             !updated ||
-            (index === 0 && !append && updated.missingFields?.some(field=>field!=='name'||!fresh.registrationNameEnabled)) ||
+            (index === 0 && !append && updated.missingFields?.some(field=>field!=='name')) ||
             (index !== 0 &&
               JSON.stringify(updated.missingFields) !== JSON.stringify(p.profile.missingFields)) ||
             ((!dirty || index !== 0) &&
@@ -508,7 +505,7 @@ export function AnnualRegistration({
         });
         setParty(people);
         setDirectory(fresh);
-        setFields({...asInput(fresh.editable),...(fresh.registrationNameEnabled&&{registrationName:fields?.registrationName})});
+        setFields({...asInput(fresh.editable),registrationName:fields?.registrationName ?? edits.registrationName});
       }
       people = await allocateGuests(allocationRow, people, auth, signal);
       added = append ? people[1]?.profile.subjectId : undefined;
@@ -548,7 +545,7 @@ export function AnnualRegistration({
               delegateToOffice: false,
             }
           : {
-              ...approval(index===0&&directory?.registrationNameEnabled?{...p,registrationName:edits?.registrationName}:p),
+              ...approval(index===0&&edits?{...p,registrationName:edits.registrationName}:p),
               ...(index === 0 && confirmPassport ? {passportConfirmed: true} : {}),
               ...(index === 0 && syncTravel && directory?.passportSync
                 ? {updatePassport: true, passportProfileVersion: directory.passportSync.version}
@@ -689,17 +686,17 @@ export function AnnualRegistration({
     <SectionDeadline labels={t} locale={locale} until={row.basicUntil} signup />
   );
   const nameOf = (p: Person, index: number) =>
-    index === 0 ? (fields?.registrationName?.trim() ?? (fields?.singleName || [fields?.familyName, fields?.givenName].filter(Boolean).join(' '))) || t.applicant
+    index === 0 ? fields?.registrationName.trim() || t.applicant
       : guestName(p) || t.party.familyMember + ' ' + index;
   const available = availableFamily(directory.family, choices, row, party);
   const primary = row.participants?.find(p=>p.position===1);
   const currentStay = primary?.stay?.choice ?? appendStay?.choice;
   const external = primary?.familyLocked || appendStay?.familyLocked;
-  const syncFields = dirty && directory.registrationNameEnabled && edits
+  const syncFields = dirty && edits
     ? (['mobile','gender','birthDate'] as const).filter(key=>edits[key]!==directory.editable[key])
       .map(key=>t.profileFields[key==='mobile'?'phone':key==='birthDate'?'birthday':'gender'])
     : [];
-  const createGuest = () => addPerson(newGuest(choices,directory.registrationNameEnabled));
+  const createGuest = () => addPerson(newGuest(choices));
   const familyOptions = (
       <div className="flex flex-wrap gap-2">
         {available.map((f) => (
@@ -710,7 +707,7 @@ export function AnnualRegistration({
             className={pill}
             onClick={() => addPerson(person(f))}
           >
-            {f.registrationName || f.name || guestLabel(choices.find(t=>t.typeId===f.kind)!,locale,f.kind==='elder'?t.party.elder:t.party.child)}
+            {f.registrationName || guestLabel(choices.find(t=>t.typeId===f.kind)!,locale,f.kind==='elder'?t.party.elder:t.party.child)}
           </button>
         ))}
         {canAdd && (!family.enabled||append) && (
@@ -828,7 +825,6 @@ export function AnnualRegistration({
                   ) : index === 0 && fields && (
                     <ApplicantFields
                       signupDeadline={basicDeadline}
-                      singleNameEnabled={directory.singleNameEnabled}
                       disabled={busy}
                       labels={t}
                       verifiedEmail={verifiedEmail}
@@ -850,7 +846,6 @@ export function AnnualRegistration({
                   )}
                   {index > 0 && (
                     <GuestFields
-                      singleNameEnabled={directory.singleNameEnabled}
                       remove={() => removePerson(index)}
                       types={optionsFor(index)}
                       locale={locale}

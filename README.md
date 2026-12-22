@@ -633,6 +633,29 @@ applicant's subject. Account verifies the exact field set and mode with Operatio
 The website receives availability only. Revalidate after a lost response or a
 change of event, version or mode.
 
+### Annual registration name
+
+Use one event name per participant on signup, append and member or household
+corrections. Account returns `registrationName` on the encrypted annual review
+and each dependent, and `basic.registrationName` for an editable receipt.
+Deploy these Account contracts before this build. Older editors cannot safely
+infer this name from membership fields. Rehearse the cutover with both browser
+versions and require a fresh review before a new authorization.
+
+Names accept 1–200 Unicode code points after trimming. Preserve spelling and
+order, including a one-word name. An existing longer receipt name may stay
+unchanged when correcting other details. Each new participant sends the name
+directly in the authorization. Appending a guest preserves the existing
+applicant through `useCurrentProfile`. Profile updates carry mobile, gender and
+birth date only. Corrections limited to contact details use `contactOnly`.
+Passport names and the member's profile name remain separate.
+
+Read older encrypted drafts only after the usual owner, scope and version checks.
+Convert historical name fields once on restore. New drafts store a single name,
+and the browser keeps only the existing opaque draft references. Verify signup,
+a saved dependent, manual entry, an identity-locked correction and draft reload
+with synthetic profiles before enabling the updated flow.
+
 ### Annual form corrections
 
 Deploy the Account changes supporting encrypted annual_review with includePassport

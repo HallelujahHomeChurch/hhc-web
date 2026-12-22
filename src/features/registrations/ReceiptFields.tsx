@@ -27,7 +27,6 @@ export function ReceiptBasic({
   change: (value: Editable) => void;
 }) {
   const {gender, birthDate, mobile, email} = value;
-  const legacy = !person.registrationNameEnabled && !value.singleName && (!value.familyName || !value.givenName);
   const genders: Record<string, string> = {
     male: t.male,
     female: t.female,
@@ -39,10 +38,8 @@ export function ReceiptBasic({
       {editing && !person.identityLocked ? (
         <ApplicantFields
           labels={t}
-          singleNameEnabled={person.singleNameEnabled}
           eventOnly
-          originalGender={person.basic?.gender}
-          originalFullName={legacy ? person.name : undefined}
+          originalName={person.basic?.registrationName} originalGender={person.basic?.gender}
           verifiedEmail={!!email}
           value={value}
           change={change}
