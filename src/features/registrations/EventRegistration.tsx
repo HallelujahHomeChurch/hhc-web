@@ -20,7 +20,7 @@ import {useAccountAuthorization} from '@/components/layout/AccountControl';
 import {useContext, useState, useEffect, useLayoutEffect, useRef, useMemo, useImperativeHandle, type Ref} from 'react';
 import {AddFamily,FamilyInvites} from './FamilyInvites';
 import {mayAppend,useHousehold} from './household';
-import {AnnualDates, SurveyTarget} from './AnnualDates';
+import {AnnualDates} from './AnnualDates';
 import {ArrowLeft, CalendarDays, MapPin} from 'lucide-react';
 import type {
   createRegistrationWindowsClient,
@@ -68,7 +68,6 @@ export function EventRegistration({
   const [receipt, setReceipt] = useState<RegistrationWindowReceipt>();
   const [busy, setBusy] = useState(false);
   const [reports, report] = useFamilyReports();
-  const [survey,setSurvey] = useState<HTMLDivElement|null>(null);
   const [appendMode,setAppendMode]=useState<'manual'|'saved'>();
   const [append, setAppend] = useState(false);
   useEffect(() => {
@@ -223,7 +222,6 @@ export function EventRegistration({
     <EditScope value={editor}>
     <StayInvitationDraft value={fromInvitation || !saved ? invitation : undefined}>
     <FamilyReports value={report}>
-    <SurveyTarget value={survey}>
     <main data-registration-page data-registration-management={saved || row.delegations?.length ? true : undefined} data-sentry-block data-sentry-mask className="shell max-w-3xl space-y-3 py-3 sm:space-y-5 sm:py-7 [overflow-wrap:anywhere]">
       <button
         className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary"
@@ -253,7 +251,7 @@ export function EventRegistration({
       {(!append||!mayAppend(family.data))&&<FamilyInvites busy={busy} family={family} labels={t} locale={locale}/>}
       {family.enabled&&saved&&!append&&!added&&<AddFamily family={family} labels={t} canAdd={canAppend} disabled={busy||!family.data}
         onAppend={canAppend?mode=>{if(editor.release()){setAppendMode(mode);confirmCancellation(undefined);setNames(undefined);setAppend(true);}}:undefined}/>}
-      {!fromInvitation && row.delegations?.map((p) => (
+      {!fromInvitation && !append && !added && row.delegations?.map((p) => (
         <AnnualPeople
           locale={locale}
           resume={resume}
@@ -385,7 +383,6 @@ export function EventRegistration({
               <>
                 {stayPending ? <p>{t.cancelStayBlocked}</p> : bySubject && !completeList &&
                   <p>{t.cancelListBlocked} <button className="underline" onClick={()=>retryNames(n=>n+1)}>{t.retry}</button></p>}
-                {family.enabled&&<button className="min-h-11 font-semibold text-primary" type="button" disabled={busy} onClick={()=>{if(editor.release())records();}}>{t.mine} · {t.fees.title} →</button>}
                 <div ref={requestButton}><Button variant="outline"
                   type="button"
                   className={dangerButton+' w-full'}
@@ -474,14 +471,7 @@ export function EventRegistration({
       ) : row.delegations?.length ? null : (
         <p role="status">{t.failed}</p>
       )}
-      {(saved || !!row.delegations?.length) && !fromInvitation && !append && !added && (
-        <section data-annual-survey className="space-y-3 rounded-2xl border border-line bg-paper p-4 sm:p-6 [&:not(:has([data-section=activity]))]:hidden">
-          <h2 className="text-xl font-bold">{t.activityDetails}</h2>
-          <div ref={setSurvey} className="flex flex-col gap-3"/>
-        </section>
-      )}
     </main>
-    </SurveyTarget>
     </FamilyReports>
     </StayInvitationDraft>
     </EditScope>

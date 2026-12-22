@@ -2196,6 +2196,13 @@ it('keeps special requests and family choices separate when a guest is added or 
   expect(screen.getByRole('checkbox', {name:'合成 同行'})).toBeChecked();
   expect(screen.getByLabelText(peerB.name)).not.toBeChecked();
   const guest = screen.getByLabelText(/合成 同行 特殊需求/);
+  for (const [index, field] of [selfNeeds, guest].entries()) {
+    const card = field.closest('[data-annual-person]');
+    expect(card).toHaveAttribute('data-annual-person', String(index));
+    const survey = field.closest('[data-survey-person]');
+    expect(card?.querySelector('[data-participant-form]')?.lastElementChild).toBe(survey);
+    expect(survey?.querySelector('input[type=radio]')).toBeTruthy();
+  }
   expect(guest).toHaveValue('');
   fireEvent.change(guest, {target: {value:'個人\n第二行'}});
   expect(selfNeeds).toHaveValue(long);
@@ -2571,6 +2578,7 @@ it('opens a family summary and returns focus without a write', async () => {
   fireEvent.click(await screen.findByText('管理'));
   const toggle = await screen.findByRole('button', {name:'合成1'});
   expect(toggle).toHaveAttribute('aria-expanded','false');
+  expect(screen.queryByRole('region',{name:'合成1 · 活動資料'})).toBeNull();
   fireEvent.click(toggle);
   fireEvent.click(await screen.findByRole('button',{name:'更正 · 合成1 · 活動資料'}));
   expect(within(screen.getByRole('region',{name:'合成1 · 活動資料'})).getByLabelText('是')).toBeEnabled();
@@ -3465,7 +3473,10 @@ it('uses the final review decision even when the party was eligible for immediat
   const {entryId, participants} = participantFixture(['active'], {direct:true});
   fireEvent.click(await screen.findByText('管理'));
   await screen.findByText('合成0', {selector: '[data-person-toggle] span, h3'});
-  fireEvent.click(screen.getByText('取消報名'));
+  const cancel = screen.getByText('取消報名');
+  const activity = screen.getByRole('region',{name:'合成0 · 活動資料'});
+  expect(activity.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(cancel);
   api.query.mockResolvedValue({rows:[{...event, mode:'live', phase:'open', participants, receipt:{
     entryId, entryVersion:crypto.randomUUID(), mode:'live', state:'cancel_pending', submittedAt:new Date().toISOString(),
   }}]});
@@ -3510,7 +3521,9 @@ it('keeps survey answers in the bottom section after ticket closing and room loc
   });
   fireEvent.click(await screen.findByText('管理'));
   const edit=await screen.findByRole('button',{name:'更正 · 測試甲 · 活動資料'});
-  expect(edit.closest('[data-annual-survey]')).not.toBeNull();
+  const form = edit.closest('[data-participant-form]');
+  expect(form).not.toBeNull();
+  expect(form?.lastElementChild).toBe(edit.closest('[data-section="activity"]'));
   expect(screen.queryByRole('button',{name:'更正 · 測試甲 · 基本資料'})).toBeNull();
   fireEvent.click(edit);
   fireEvent.change(screen.getByLabelText(/測試甲 特殊需求/),{target:{value:'無麩質'}});
@@ -3575,6 +3588,15 @@ function familyFixture(existing=false,match=false,unsupported=false,failure=0,st
   return {page,scopeId,calls,review,submit,entryId};
 }
 
+it('points to the incomplete passport before the last activity question', async () => {
+  familyFixture();
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByText('現在填寫護照'));
+  fillEmergency();
+  fireEvent.click(screen.getByRole('button', {name:/請先填寫.*護照/}));
+  expect(document.activeElement?.closest('fieldset')?.textContent).toContain('護照');
+});
+
 it('uses a single consent after registration succeeds, without reserving an invited place',async()=>{
   const {calls,submit,scopeId}=familyFixture();
   fireEvent.click(await screen.findByText('報名'));
@@ -3591,6 +3613,8 @@ it('uses a single consent after registration succeeds, without reserving an invi
 it('joins from an existing entry after intake without review, submit or profile sync',async()=>{
   const {calls,submit,review}=familyFixture(true);
   fireEvent.click(await screen.findByText('管理'));
+  await screen.findByRole('region', {name:'已報會員 · 活動資料'});
+  expect(screen.queryByText(/我的報名 · 費用/)).toBeNull();
   fireEvent.click(await screen.findByText('接受並沿用原報名'));
   await waitFor(()=>expect(calls.some(c=>c.task==='accept')).toBe(true));
   expect(submit).not.toHaveBeenCalled();
@@ -3670,6 +3694,10 @@ it.each([[1,3],[2,2],[3,1]])('handles %i + %i across two original receipts and r
   const cards=()=>document.querySelectorAll('fieldset[id^="person-"]');
   await waitFor(()=>expect(cards()).toHaveLength(4));
   expect(await screen.findByText(/全家報名進度 · 4/)).toBeTruthy();
+  for (const card of cards()) {
+    const toggle = card.querySelector('[data-person-toggle]');
+    expect(toggle).toHaveAccessibleDescription(/^[0-9A-F]{8} · [1-3]$/);
+  }
   append();
   const retry=getMessages('zh-Hant').registrations.retry;
   fireEvent.click(within(screen.getByRole('region',{name:'家庭共同管理'})).getByText(retry));

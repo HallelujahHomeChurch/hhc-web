@@ -38,7 +38,6 @@ export type AnnualPeopleProps = {
   reportCancel?:import('./household').FamilyAccess['report'];
   delegated?: boolean;
   compactFamily?: boolean;
-  surveyOrder?: number;
   invitationOnly?: boolean;
   canCancelAll?: boolean;
   household?: Household;
@@ -206,8 +205,8 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     if (hideCards || !savedPerson || !announceUpdate.current || !savedNotice.current || document.hidden) return;
     announceUpdate.current = false;
     const focused=document.activeElement;
-    if(focused&&focused!==document.body&&!document.getElementById('person-'+entryId+'-'+savedPerson)?.contains(focused)&&!document.getElementById('survey-'+entryId+'-'+savedPerson)?.contains(focused))return;
-    const area = document.getElementById((savedSection==='activity'?'survey-':'person-') + entryId + '-' + savedPerson)
+    if(focused&&focused!==document.body&&!document.getElementById('person-'+entryId+'-'+savedPerson)?.contains(focused))return;
+    const area = document.getElementById('person-' + entryId + '-' + savedPerson)
       ?.querySelector<HTMLElement>(`[data-section="${savedSection}"]`);
     const target = area ?? savedNotice.current;
     target.focus({preventScroll: true});
@@ -364,7 +363,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
               setReloading(true);
               const before=document.activeElement;
               announceUpdate.current = !!saved && (!before || before===document.body ||
-                ['person-','survey-'].some(prefix=>document.getElementById(prefix+entryId+'-'+member.subjectId)?.contains(before)));
+                !!document.getElementById('person-'+entryId+'-'+member.subjectId)?.contains(before));
               showSaved(saved ? member.subjectId : undefined);
               retry((n) => n + 1);
             }}

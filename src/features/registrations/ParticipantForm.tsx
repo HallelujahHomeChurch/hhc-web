@@ -56,10 +56,10 @@ export function ParticipantSections({basic, emergency, activity, flight, passpor
     <div data-participant-form className="min-w-0 space-y-5 wrap-anywhere">
       {basic}
       {emergency}
-      {activity}
       {flight}
       {passport}
       {stay}
+      {activity}
     </div>
   );
 }
@@ -73,6 +73,7 @@ export function ParticipantForm({
   travel,
   stay,
   passport,
+  activity,
 }: {
   labels: Labels;
   identity: ReactNode;
@@ -82,6 +83,7 @@ export function ParticipantForm({
   travel?: ReactNode;
   stay?: ReactNode;
   passport?: ReactNode;
+  activity: ReactNode;
   needs?: {name: string; value: string; disabled: boolean; change: (text: string) => void};
 }) {
   return (
@@ -93,7 +95,6 @@ export function ParticipantForm({
           <EmergencyFields labels={t} {...emergency} />
         </section>
       )}
-      activity={null}
       flight={!identityOnly && (
         <section className="space-y-3 border-t border-line pt-4">
           <Choices question={flight} />
@@ -102,6 +103,7 @@ export function ParticipantForm({
       )}
       passport={!identityOnly && passport}
       stay={!identityOnly && stay}
+      activity={!identityOnly && activity}
     />
   );
 }

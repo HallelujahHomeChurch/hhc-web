@@ -108,7 +108,7 @@ export function AnnualRegistration({
           (field.getAttribute('aria-invalid') === 'true' || !field.validity.valid);
       }
       return field.tagName === 'A' || field.dataset.registrationInvalid === 'true';
-    }) ?? ((!party[id]?.firstTime && form.current?.querySelector<HTMLInputElement>('[data-survey-person="'+id+'"] input')) || section);
+    }) ?? ((!party[id]?.firstTime && section.querySelector<HTMLInputElement>('[data-survey-person] input')) || section);
     const control = target === section ? null : target.querySelector<HTMLElement>('[role="spinbutton"], button');
     (control ?? target).focus();
     target?.scrollIntoView?.({block: 'center'});
@@ -304,13 +304,13 @@ export function AnnualRegistration({
   const applicantIssue = !append && fields
     ? firstApplicantIssue(fields, t) ?? (!verifiedEmail ? t.profileFields.email : undefined)
     : undefined;
+  const incompletePassport = (p: Person) => p.ticket === 'manual' && !complete(p.passport);
   const isMissing = (p: Person, index: number) => append && index === 0 ? false :
     (index === 0 ? !!applicantIssue : awaitingChoice(p,policy.types) || !guestReady(p) ||
       !optionsFor(index).some(t=>t.typeId===category(p)) ||
       (p.profile.kind==='eventGuest' && ruleFor(p)==='adultOnly' && !adult(p.guest?.birthDate))) ||
     !emergencyValue(p.emergencyContact) ||
-    !p.firstTime ||
-    (p.ticket === 'manual' && !complete(p.passport));
+    incompletePassport(p) || !p.firstTime;
   const missingPerson = party.findIndex(isMissing);
   const intakeClosed=useStayDeadline(row.closesAt);
   const rechecking = resume !== verifiedResume || attempt !== checkedAttempt;
@@ -839,6 +839,27 @@ export function AnnualRegistration({
                   />
                 )
               }
+              activity={
+                <fieldset data-survey-person={index} className="min-w-0 space-y-3 border-t border-line pt-4">
+                  <legend className="pe-3 text-lg font-bold">
+                    {t.activityDetails}<span className="sr-only"> · {nameOf(p, index)}</span>
+                  </legend>
+                  <Choices compact question={{
+                    title: initial?.Label ?? t.party.first,
+                    items: (initial?.Options ?? []).map((o) => ({id: o.ID, label: o.Label})),
+                    value: p.firstTime,
+                    change: (firstTime) => update({firstTime}),
+                  }} />
+                  {directory.needsEnabled && (
+                    <NeedsField labels={t} needs={{
+                      name: nameOf(p, index),
+                      value: p.needs ?? '',
+                      disabled: busy,
+                      change: (needs) => update({needs}),
+                    }} />
+                  )}
+                </fieldset>
+              }
               passport={
                 assisted && (
                   <fieldset className="min-w-0 space-y-3 border-t border-line pt-4">
@@ -990,26 +1011,6 @@ export function AnnualRegistration({
         </>
       )}
       {intakeClosed && row.mode==='live' && <p role="status">{t.closed}</p>}
-      {(!append||party.length>1)&&(
-        <section data-annual-survey className={participantCardClass}>
-          <h2 className="text-xl font-bold">{t.activityDetails}</h2>
-          {party.map((p,index)=>{
-            if((append&&index===0)||(index>0&&awaitingChoice(p,policy.types)))return null;
-            const update=(patch:Partial<Person>)=>setParty(current=>current.map((v,i)=>i===index?{...v,...patch}:v));
-            const name=nameOf(p,index);
-            return <fieldset key={p.profile.subjectId} data-survey-person={index} disabled={busy} className="min-w-0 space-y-3 border-t border-line pt-4">
-              <legend className="pe-3 font-bold">{name}</legend>
-              <Choices compact question={{
-                title: initial?.Label ?? t.party.first,
-                items: (initial?.Options ?? []).map((o) => ({id: o.ID, label: o.Label})),
-                value: p.firstTime,
-                change: (firstTime) => update({firstTime}),
-              }} />
-              {directory.needsEnabled&&<NeedsField labels={t} needs={{name,value:p.needs??'',disabled:busy,change:needs=>update({needs})}}/>}
-            </fieldset>;
-          })}
-        </section>
-      )}
       {!append && row.stayEnabled && locked && <p>{t.party.locked}</p>}
       {(!append || party.length > 1) && (
         <div className="space-y-2 border-t border-line pt-4">
@@ -1043,9 +1044,9 @@ export function AnnualRegistration({
               ? t.applicant
               : !emergencyValue(party[missingPerson].emergencyContact)
                 ? t.emergency.title
-                : !party[missingPerson].firstTime
-                  ? initial?.Label
-                  : t.passportTitle}
+                : incompletePassport(party[missingPerson])
+                  ? t.passportTitle
+                  : initial?.Label ?? t.party.first}
         </button>
       )}
       {(!append || party.length > 1) && (
