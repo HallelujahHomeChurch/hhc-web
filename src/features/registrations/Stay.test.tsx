@@ -300,7 +300,7 @@ it('binds an invitation preview to the selected adult, never the entire registra
   render(<StayInvitationDraft value={newCode}>
     <StayRecord locale="zh-Hant" {...{api,eventId,labels,people}} integrated multiple household={[]}
       onStatus={vi.fn()} refresh={vi.fn()} blocked={false}
-      receipt={{entryId,state:'confirmed',mode:'live',submittedAt:'2026-12-20'}}/>
+      receipt={{entryId,entryVersion:crypto.randomUUID(),state:'confirmed',mode:'live',submittedAt:'2026-12-20'}}/>
   </StayInvitationDraft>);
   const first=await screen.findByRole('radio',{name:/甲.*孩子/});
   expect(screen.queryByLabelText(labels.party.code)).toBeNull();
