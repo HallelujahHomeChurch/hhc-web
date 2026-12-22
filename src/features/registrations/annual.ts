@@ -52,15 +52,43 @@ function reviewProfile({registrationName, subjectId, kind, phone, missingFields,
   return {registrationName, subjectId, kind, phone, missingFields, basicVersion, additionalVersion, travelVersion};
 }
 
-export const passportKeys = [
-  'passportFamilyName',
-  'passportGivenName',
+export const passportNameKeys = ['passportName', 'passportFamilyName', 'passportGivenName'] as const;
+const passportDetails = [
   'passportNumber',
   'passportExpiry',
   'nationality',
   'issuingCountry',
 ] as const;
+export const passportKeys = [...passportNameKeys, ...passportDetails] as const;
+export const passportInputKeys = ['passportName', ...passportDetails] as const;
 export type Passport = Partial<Record<(typeof passportKeys)[number], string>>;
+export type PassportDocument = Required<Omit<Passport, 'passportName'>> & Pick<Passport, 'passportName'>;
+
+// An old document has six strings. An incomplete legacy name is for review
+// only until its owner explicitly confirms or corrects the text.
+export function isPassportDraft(p: unknown): p is Passport {
+  return !!p && typeof p === 'object' && !Array.isArray(p) &&
+    Object.entries(p).every(([key, value]) => passportKeys.some(k => key === k) && typeof value === 'string');
+}
+export function isPassportDocument(p: unknown): p is PassportDocument {
+  if (!isPassportDraft(p)) return false;
+  const keys = Object.hasOwn(p, 'passportName') ? passportKeys : passportKeys.slice(1);
+  return Object.keys(p).length === keys.length && keys.every(key => Object.hasOwn(p, key));
+}
+export function passportNameOf(p: Passport = {}) {
+  return p.passportName?.trim() ? p.passportName :
+    [p.passportFamilyName?.trim(), p.passportGivenName?.trim()].filter(Boolean).join(' ');
+}
+export function needsNameReview(p: Passport) {
+  return !p.passportName?.trim() && !!p.passportFamilyName?.trim() !== !!p.passportGivenName?.trim();
+}
+export function manualName(p: Passport, passportName: string): Passport {
+  return {...p, passportName, passportFamilyName: '', passportGivenName: ''};
+}
+export function keepScannedName(fields: Passport) {
+  if (!fields.passportFamilyName || !fields.passportGivenName || !fields.passportName)
+    for (const key of passportNameKeys) delete fields[key];
+}
 export type Person = {
   profile: Profile;
   registrationName: string;
@@ -82,6 +110,8 @@ export const person = (profile: Profile): Person => ({
   ticket: profile.travelVersion ? 'saved' : 'pending',
 });
 export function passportIssue(key: (typeof passportKeys)[number], value?: string) {
+  if (key === 'passportName') return !value?.trim() || [...value.trim()].length > 257 ||
+    /[\p{Cc}\p{Cf}\uFFFE\uFFFF]|_x[0-9a-f]{4}_/iu.test(value.replace(/[\u200c\u200d]/gu, ''));
   if (!value || !value.trim() || value.trim() !== value) return true;
   if (key === 'passportExpiry') {
     const expiry = Date.parse(value + 'T00:00:00Z');
@@ -92,9 +122,33 @@ export function passportIssue(key: (typeof passportKeys)[number], value?: string
     (key === 'passportNumber' ? 64 : key === 'nationality' || key === 'issuingCountry' ? 96 : 128)
   );
 }
-export const complete = (p?: Passport) => passportKeys.every((k) => !passportIssue(k, p?.[k]));
+export function nameIssue(p: Passport) {
+  const name = passportNameOf(p);
+  if (passportIssue('passportName', name)) return true;
+  const family = p.passportFamilyName?.trim(), given = p.passportGivenName?.trim();
+  if (!family && !given) return false;
+  return !family || !given || [...family].length > 128 || [...given].length > 128 || name.trim() !== family + ' ' + given;
+}
+export function complete(p?: Passport) {
+  return !!p && !nameIssue(p) && passportDetails.every((k) => !passportIssue(k, p[k]));
+}
+// Build the encrypted request from known fields only. Never infer name parts.
+export function passportWire(p?: Passport): Required<Passport> {
+  if (!p || !complete(p)) throw Error();
+  return {
+    passportName: passportNameOf(p).trim(),
+    passportFamilyName: p.passportFamilyName?.trim() ?? '',
+    passportGivenName: p.passportGivenName?.trim() ?? '',
+    passportNumber: p.passportNumber!,
+    passportExpiry: p.passportExpiry!,
+    nationality: p.nationality!,
+    issuingCountry: p.issuingCountry!,
+  };
+}
 export const samePassport = (a?: Passport, b?: Passport) =>
-  passportKeys.every((key) => (a?.[key] ?? '') === (b?.[key] ?? ''));
+  passportNameOf(a) === passportNameOf(b) && nameIssue(a ?? {}) === nameIssue(b ?? {}) &&
+  passportDetails.every((key) => (a?.[key] ?? '') === (b?.[key] ?? ''));
+
 // A correction of one field sends the full document. Returning to the original
 // values reuses the versioned copy, without rewriting the member profile.
 export function passportEdit(
@@ -149,7 +203,7 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal, purp
     return load(false);
   })) as {
     editable: MemberFields;
-    passport?: Required<Passport>;
+    passport?: PassportDocument;
     passportSync?: {version: string | null; photoUpload?: true; photoVersion?: string};
     values: {phone?: string};
     expiresAt: number;
@@ -171,10 +225,7 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal, purp
   });
   const family = [applicant, ...(data.dependents ?? []).map(reviewProfile)];
   if (
-    (data.passport !== undefined &&
-      (!data.passport ||
-        Object.keys(data.passport).length !== passportKeys.length ||
-        !passportKeys.every((key) => typeof data.passport?.[key] === 'string'))) ||
+    (data.passport !== undefined && !isPassportDocument(data.passport)) ||
     (passportSync !== undefined &&
       (!passportSync ||
         Object.keys(passportSync).some((k) => !['version', 'photoVersion', 'photoUpload'].includes(k)) ||
@@ -335,7 +386,7 @@ export function approval({profile, ticket, passport, guest, needs, proxyConfirme
     ...(kind !== 'self' ? {useApplicantContact: !guest?.mobile} : {}),
     choice: isIndependent(ticket) ? 'independent' : ticket === 'pending' ? 'pending' : 'office',
     delegateToOffice: !isIndependent(ticket),
-    ...(ticket === 'saved' ? {travelVersion} : ticket === 'manual' ? {passport} : {}),
+    ...(ticket === 'saved' ? {travelVersion} : ticket === 'manual' ? {passport: passportWire(passport)} : {}),
   };
 }
 

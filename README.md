@@ -661,10 +661,21 @@ with synthetic profiles before enabling the updated flow.
 Deploy the Account changes supporting encrypted annual_review with includePassport
 before this website build. Only the applicant's own passport text is returned.
 Unedited or reverted values use the existing travel version. For an edit, send
-all six fields, the member section version and the photo version in the same
+all seven fields, the member section version and the photo version in the same
 encrypted authorization. This also works when the current photo is retained.
 The server verifies versions before applying the change. The self-service ticket
 option excludes unused document fields. No new registration permission is needed.
+
+Require the Account transition release (#363) with passportName on all
+instances before this website. Verify manual applications, corrections and
+shared amendments with a seven-field synthetic document. Keep that reader on
+rollback so recently saved passports remain accessible. Read encrypted
+six-field documents and drafts without rewriting them. For display, prefer the
+original full name. Join two legacy parts in family-then-given order with one
+space. One legacy part requires explicit confirmation or correction. Preserve
+punctuation and internal spacing. A manually changed name sends both legacy
+keys empty. Scanned parts stay together only when both are available and match
+the reviewed document. Never infer parts by splitting a full name.
 
 The multiline special request belongs to one participant in this event. Recheck
 the current account and event before resuming a temporarily unavailable form.
@@ -717,7 +728,7 @@ write, display a warning and re-read the registration before retrying. Never
 replay the entire draft automatically. Test with synthetic multi-person data.
 
 Deploy the Account annual self-view contract first. Only the applicant viewing
-their own registration requests the six fields with viewPassport over the
+their own registration requests the document with viewPassport over the
 existing encrypted channel. Require matching event, entry, subject, revision
 and status. Keep household and directory reads status-only. Never substitute
 a profile document or an empty edit form after an unsuccessful read.

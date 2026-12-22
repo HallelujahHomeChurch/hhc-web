@@ -16,7 +16,7 @@ import {CancellationDialog, dangerButton} from './CancellationDialog';
 import {savedType, guestLabel} from './GuestPolicy';
 import {useEditor, EditScope} from './RegistrationField';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
-import {complete, self, validId} from './annual';
+import {complete, isPassportDraft, self, validId} from './annual';
 import {StayFields, useStaySelection, sameStay, familyNotice} from './Stay';
 import {annualRequest} from './annualTransport';
 import {PassportFollowUp, type TicketSave, type Labels} from './PassportFields';
@@ -378,6 +378,7 @@ export function ParticipantCard({
       const allowed={basic:canBasic,emergency:canContact,passport:showPassport,flight:canFlight,activity:canFirst||canNeeds,stay:values.shared?sharedAllowed:personalAllowed};
       if(!Object.hasOwn(allowed,key)||!allowed[key])return false;
       if(key==='basic'&&!values.basic)return false;
+      if(key==='passport'&&!isPassportDraft(values.ticket?.passport))return false;
       if(!open(key))return null;
       setDraft(before=>before&&before.section===key?{
         ...before,

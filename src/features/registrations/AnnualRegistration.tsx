@@ -43,6 +43,9 @@ import {
   person,
   passportEdit,
   passportKeys,
+  passportNameKeys,
+  isPassportDraft,
+  keepScannedName,
   profiles,
   saveProfile,
   type Editable,
@@ -188,10 +191,7 @@ export function AnnualRegistration({
       if (!current || current === previous[key] || current === directory?.passport?.[key])
         suggested[key] = values?.[key];
     }
-    if (!suggested.passportFamilyName || !suggested.passportGivenName) {
-      delete suggested.passportFamilyName;
-      delete suggested.passportGivenName;
-    }
+    keepScannedName(suggested);
     recognized.current = suggested;
     setPhoto(image);
     setParty((current) =>
@@ -200,10 +200,9 @@ export function AnnualRegistration({
         const original = directory?.passport;
         const passport = {...(person.passport ?? original)};
         if (!image) {
-          const nameEdited = passport.passportFamilyName !== previous.passportFamilyName ||
-            passport.passportGivenName !== previous.passportGivenName;
+          const nameEdited = passportNameKeys.some(key => passport[key] !== previous[key]);
           for (const key of Object.keys(previous) as (keyof Passport)[]) {
-            if (nameEdited && (key === 'passportFamilyName' || key === 'passportGivenName')) continue;
+            if (nameEdited && passportNameKeys.some(part => part === key)) continue;
             if (passport[key] !== previous[key]) continue;
             if (original) passport[key] = original[key];
             else delete passport[key];
@@ -358,6 +357,7 @@ export function AnnualRegistration({
       const next:Person[]=[];
       for(const saved of value.inputs){
         const {subjectId,local,...edits}=saved;
+        if(edits.passport!==undefined&&!isPassportDraft(edits.passport))return false;
         const type=policy.types.find(t=>t.typeId===saved.typeId);
         if(!validId(subjectId)||(local&&(!type||!directory.guestEnabled)))return false;
         const profile=local&&type?{...newGuest([type]).profile,subjectId}:directory.family.find(f=>f.subjectId===subjectId);

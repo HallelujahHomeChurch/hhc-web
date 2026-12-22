@@ -12,7 +12,7 @@ import {
   useState,
 } from 'react';
 import type {getMessages} from '@/i18n/messages';
-import {complete, passportIssue, passportKeys, samePassport, self, validId, type Auth, type Passport} from './annual';
+import {complete, isPassportDocument, manualName, nameIssue, needsNameReview, passportInputKeys, passportIssue, passportNameOf, passportWire, type PassportDocument, samePassport, self, validId, type Auth, type Passport} from './annual';
 import {PassportCountrySelect} from './PassportCountrySelect';
 import {RegistrationDate, RegistrationMasked} from './RegistrationControls';
 import {PassportScan} from './PassportScan';
@@ -39,18 +39,25 @@ export function PassportFields({
   const masked = useContext(RegistrationMasked);
   return (
     <div className="grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 sm:gap-4">
-      {(['passportFamilyName', 'passportGivenName'] as const).map((key) => (
+      <div className="col-span-full space-y-1">
         <Field
-          key={key}
-          label={key === 'passportFamilyName' ? t.passportSurname : t.passportGiven}
+          label={t.passportName}
           autoComplete="off"
-          value={value[key] ?? ''}
+          value={passportNameOf(value)}
           isDisabled={disabled}
           isRequired={!optional}
-          isInvalid={!optional && passportIssue(key, value[key])}
-          onChange={(text) => change({...value, [key]: text})}
+          isInvalid={!optional && nameIssue(value)}
+          onChange={(text) => change(manualName(value, text))}
         />
-      ))}
+        {!disabled && <p className="text-sm text-muted">{t.passportNameHint}</p>}
+        {!disabled && !optional && !!passportNameOf(value) && nameIssue(value) && !needsNameReview(value) && (
+          <p role="alert" className="text-sm text-danger">{t.passportNameError}</p>
+        )}
+        {!disabled && needsNameReview(value) && (
+          <button type="button" className="min-h-11 text-primary underline"
+            onClick={() => change(manualName(value, passportNameOf(value)))}>{t.confirmPassportName}</button>
+        )}
+      </div>
       <Field
         label={t.passportNumber}
         autoComplete="off"
@@ -84,7 +91,6 @@ export function PassportFields({
             />
           ))}
         </div>}
-      {!disabled && <p className="col-span-full text-sm text-muted">{t.passportSingleNameHint}</p>}
     </div>
   );
 }
@@ -112,17 +118,12 @@ function allowsConfirmation(info: Status) {
   );
 }
 
-function reviewable(passport?: Passport): passport is Required<Passport> {
-  return (
-    !!passport &&
-    Object.keys(passport).length === passportKeys.length &&
-    passportKeys.every((key) => typeof passport[key] === 'string') &&
-    complete(passport)
-  );
+function reviewable(passport?: Passport): passport is PassportDocument {
+  return isPassportDocument(passport) && complete(passport);
 }
 
 type CurrentStatus = Status & {subjectId: string};
-type DocumentView = {status: CurrentStatus; passport?: Required<Passport>; restricted?: boolean};
+type DocumentView = {status: CurrentStatus; passport?: PassportDocument; restricted?: boolean};
 
 // The status request authorizes actions. This independent, read-only request
 // must match the exact registration before any field becomes visible or editable.
@@ -152,18 +153,18 @@ function useDocumentView(status: CurrentStatus | undefined, eventId: string, aut
   return status && view?.status === status ? view : undefined;
 }
 
-function PassportValues({value, labels: t, locale}: {value: Required<Passport>; labels: Labels; locale: Locale}) {
+function PassportValues({value, labels: t, locale}: {value: PassportDocument; labels: Labels; locale: Locale}) {
   return (
     <dl className="divide-y divide-line wrap-anywhere">
-      {passportKeys.map((key) => (
+      {passportInputKeys.map((key) => (
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 py-2" key={key}>
           <dt className="text-muted">
-            {key === 'passportFamilyName' ? t.passportSurname : key === 'passportGivenName' ? t.passportGiven : t[key]}
+            {t[key]}
           </dt>
           <dd className="min-w-0 font-semibold" dir="auto">
             {key === 'nationality' || key === 'issuingCountry'
               ? passportCountryName(locale, value[key])
-              : value[key]}
+              : key === 'passportName' ? passportNameOf(value) : value[key]}
           </dd>
         </div>
       ))}
@@ -403,7 +404,7 @@ function Ticket({
     setBusy(true);
     try {
       if(peer&&(!manual||!dependent||travelVersion))throw Error();
-      const result = peer ? await peer.passport(subjectId,{revision,returnId:current.returnId,passport:manual},controller.signal) : (await annualRequest(
+      const result = peer ? await peer.passport(subjectId,{revision,returnId:current.returnId,passport:passportWire(manual)},controller.signal) : (await annualRequest(
         {
           eventId,
           entryId,
@@ -414,7 +415,7 @@ function Ticket({
           delegateToOffice: true,
           ...(confirmManual ? {passportConfirmed: true} : {}),
           ...(manual
-            ? {action: 'annual_ticket_manual', passport: manual}
+            ? {action: 'annual_ticket_manual', passport: passportWire(manual)}
             : {action: 'annual_ticket_amend', travelVersion}),
         },
         auth,

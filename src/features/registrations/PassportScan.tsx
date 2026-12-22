@@ -3,7 +3,7 @@
 import {base64url} from 'jose';
 import {useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState} from 'react';
 import type {ProductLocale} from '@/i18n/locales';
-import {passportKeys, samePassport, type Passport} from './annual';
+import {keepScannedName, passportInputKeys, passportNameKeys, passportNameOf, samePassport, type Passport} from './annual';
 import type {Labels} from './PassportFields';
 import {preparePassportPhoto} from './ocr/prepare-passport-photo';
 import {copy} from './ocr/copy';
@@ -40,14 +40,6 @@ async function recognize(file: File, controller: AbortController) {
     return undefined;
   } finally {
     window.clearTimeout(timer);
-  }
-}
-
-// The two API keys represent a single edit. Do not combine manual and scanned names.
-function keepNameTogether(fields: Passport) {
-  if (!fields.passportFamilyName || !fields.passportGivenName) {
-    delete fields.passportFamilyName;
-    delete fields.passportGivenName;
   }
 }
 
@@ -132,6 +124,7 @@ export function PassportScan(props: Props) {
       const fields: Passport = {};
       if (result) {
         const values: Passport = {
+          passportName: [result.family, result.given].join(' '),
           passportFamilyName: result.family,
           passportGivenName: result.given,
           passportNumber: result.number,
@@ -142,22 +135,27 @@ export function PassportScan(props: Props) {
         for (const key of Object.keys(values) as (keyof Passport)[]) {
           const current = latest.current.value?.[key];
           // A manually cleared field is also an edit to an existing document.
+          if (key === 'passportName' && current !== undefined && current !== latest.current.replaceable?.passportName)
+            continue;
           if (latest.current.local && latest.current.replaceable &&
               current !== latest.current.replaceable[key]) continue;
           if (values[key] && !job.edited.has(key) && (!current || current === latest.current.replaceable?.[key]))
             fields[key] = values[key];
         }
       }
-      keepNameTogether(fields);
+      keepScannedName(fields);
       if (latest.current.local) {
         const {value = {}, replaceable, hidden, labels, onFields} = latest.current;
         if (!result || hidden) {
           setStatus('manual');
           return;
         }
-        for (const key of passportKeys) {
-          if (fields[key] === value[key]) delete fields[key];
-        }
+        // A shared surname or given name must not turn a replacement into
+        // a partial name. Compare and present the complete name as one unit.
+        if (fields.passportName === passportNameOf(value))
+          for (const key of passportNameKeys) delete fields[key];
+        for (const key of passportInputKeys)
+          if (key !== 'passportName' && fields[key] === value[key]) delete fields[key];
         if (!Object.keys(fields).length) {
           setStatus('unchanged');
         } else if (replaceable && labels) {
@@ -174,7 +172,7 @@ export function PassportScan(props: Props) {
         if (active.current !== job) return;
         // Encoding is asynchronous, so also honor edits made after recognition.
         for (const key of job.edited) delete fields[key];
-        keepNameTogether(fields);
+        keepScannedName(fields);
         latest.current.onPhoto(base64url.encode(bytes), result ? fields : undefined);
         attached.current = true;
         setStatus(result ? 'ready' : 'manual');
@@ -237,10 +235,10 @@ export function PassportScan(props: Props) {
         <div data-sentry-block data-sentry-mask className="space-y-2 rounded-lg border border-line p-3">
           <strong role="status">{t.scanCompare}</strong>
           <dl className="wrap-anywhere">
-            {passportKeys.map((key) => proposal.changes[key] && (
+            {passportInputKeys.map((key) => proposal.changes[key] && (
               <div key={key} className="py-1">
-                <dt>{key === 'passportFamilyName' ? t.passportSurname : key === 'passportGivenName' ? t.passportGiven : t[key]}</dt>
-                <dd>{proposal.before[key]} → <strong>{proposal.changes[key]}</strong></dd>
+                <dt>{t[key]}</dt>
+                <dd>{key === 'passportName' ? passportNameOf(proposal.before) : proposal.before[key]} → <strong>{proposal.changes[key]}</strong></dd>
               </div>
             ))}
           </dl>

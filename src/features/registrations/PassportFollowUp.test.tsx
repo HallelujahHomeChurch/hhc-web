@@ -129,7 +129,7 @@ it('does not retry a denied status query with a different shape', async () => {
   expect(request).toHaveBeenCalledTimes(2);
 });
 
-it('confirms all six visible manual fields with the same submit and accepts only a new revision', async () => {
+it('confirms the reviewed manual document with the same submit and accepts only a new revision', async () => {
   request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce({entryId, revision, state: 'missing', canConfirmPassport: true})
     .mockResolvedValueOnce({entryId, revision: crypto.randomUUID(), state: 'ready'});
   render(<PassportFollowUp {...props} />);
@@ -139,7 +139,7 @@ it('confirms all six visible manual fields with the same submit and accepts only
   fireEvent.click(screen.getByText(labels.emergency.save));
   expect(await screen.findByText(labels.passportProvided)).toBeVisible();
   expect(request.mock.calls[2][0]).toEqual({
-    ...scope, action: 'annual_ticket_manual', revision, delegateToOffice: true, passport, passportConfirmed: true,
+    ...scope, action: 'annual_ticket_manual', revision, delegateToOffice: true, passport: {...passport, passportName: 'TEST SAMPLE'}, passportConfirmed: true,
   });
 });
 
@@ -166,7 +166,7 @@ it('keeps dependent and returned document handling separate from self confirmati
   fireEvent.click(screen.getByText(labels.emergency.save));
   await screen.findByText(labels.originalEntry);
   expect(request.mock.calls[1][0]).toEqual({
-    ...scope, action: 'annual_ticket_manual', revision, passport, delegateToOffice: true, returnId, agentVersion,
+    ...scope, action: 'annual_ticket_manual', revision, passport: {...passport, passportName: 'TEST SAMPLE'}, delegateToOffice: true, returnId, agentVersion,
   });
   fireEvent.click(screen.getByText('更正'));
   fireEvent.click(screen.getByText('scan'));
@@ -242,8 +242,7 @@ it.each(['ready','review'])('prefills the original document for a legacy %s corr
   render(<PassportFollowUp {...props} />);
   await screen.findByText(passport.passportNumber);
   fireEvent.click(screen.getByText(labels.party.edit));
-  expect(screen.getByLabelText(labels.passportSurname)).toHaveValue('TEST');
-  expect(screen.getByLabelText(labels.passportGiven)).toHaveValue('SAMPLE');
+  expect(screen.getByLabelText(labels.passportName)).toHaveValue('TEST SAMPLE');
   const number = screen.getByLabelText(labels.passportNumber);
   expect(number).toHaveValue(passport.passportNumber);
   const submit = screen.getByText(labels.emergency.save);
@@ -256,7 +255,7 @@ it.each(['ready','review'])('prefills the original document for a legacy %s corr
   fireEvent.click(submit);
   expect(await screen.findByText('CHANGED')).toBeVisible();
   expect(request.mock.calls[3][0]).toEqual({...scope, action:'annual_ticket_manual',
-    revision, delegateToOffice:true, passport: corrected});
+    revision, delegateToOffice:true, passport: {...corrected, passportName: 'TEST SAMPLE'}});
   expect(request.mock.calls[4][0]).toEqual({...scope, action:'annual_ticket_status', viewPassport:true});
 });
 
@@ -311,6 +310,16 @@ it('cancels stale reads when moving to another registration', async () => {
 it.each(['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'] as const)('shows single-name passport guidance in %s', locale => {
   const t = getMessages(locale).registrations;
   render(<PassportFields locale={locale} labels={t} value={passport} change={vi.fn()} />);
-  expect(t.passportSingleNameHint).toBeTruthy();
-  expect(screen.getByText(t.passportSingleNameHint)).toBeVisible();
+  expect(t.passportNameHint).toBeTruthy();
+  expect(screen.getByText(t.passportNameHint)).toBeVisible();
+});
+
+it('requires explicit confirmation of a legacy half-name before accepting it as a single name', () => {
+  const change = vi.fn();
+  render(<PassportFields locale="zh-Hant" labels={labels} value={{...passport, passportGivenName:''}} change={change} />);
+  expect(screen.getByLabelText(labels.passportName)).toHaveValue('TEST');
+  expect(screen.getByLabelText(labels.passportName)).toBeInvalid();
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', {name: labels.confirmPassportName}));
+  expect(change).toHaveBeenCalledWith({...passport, passportName:'TEST', passportGivenName:'', passportFamilyName:''});
 });
