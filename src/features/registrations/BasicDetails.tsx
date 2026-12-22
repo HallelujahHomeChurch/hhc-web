@@ -23,7 +23,7 @@ export function BasicDetails({
   labels: t, person, editing, disabled, allowed, closed, delegated, onEdit, basic, needs, change,
 }: Props) {
   const readOnly = !editing || disabled || !allowed;
-  const fullName = person.basic && !person.basic.singleName && (!person.basic.familyName.trim() || !person.basic.givenName.trim())
+  const fullName = person.basic && !person.registrationNameEnabled && !person.basic.singleName && (!person.basic.familyName.trim() || !person.basic.givenName.trim())
     ? person.name : undefined;
   const reason = person.identityLockReason;
   const lock = reason === 'downloaded' ? t.basicDownloaded : reason === 'booked' ? t.basicBooked : t.ticketLocked;

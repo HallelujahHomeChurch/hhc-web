@@ -27,7 +27,7 @@ export function ReceiptBasic({
   change: (value: Editable) => void;
 }) {
   const {gender, birthDate, mobile, email} = value;
-  const legacy = !value.singleName && (!value.familyName || !value.givenName);
+  const legacy = !person.registrationNameEnabled && !value.singleName && (!value.familyName || !value.givenName);
   const genders: Record<string, string> = {
     male: t.male,
     female: t.female,

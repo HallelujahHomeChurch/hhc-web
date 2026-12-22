@@ -1,5 +1,5 @@
 import {FamilyProgress, FamilyReports, useFamilyReports} from './FamilyProgress';
-import {SharedEntries} from './SharedEntries';
+import {SharedEntries,type SharedRooms} from './SharedEntries';
 import {CancellationContext, noActivePeople, unresolved} from './cancellation';
 import {Button} from '@hallelujahhomechurch/ui';
 import {Supplement} from './Supplement';
@@ -12,13 +12,14 @@ import {AnnualPeople, nameScope, type ParticipantNames} from './AnnualPeople';
 import {StayRecord, StayInvitationDraft} from './Stay';
 import {FamilyGroup} from './FamilyGroup';
 import {AnnualRegistration} from './AnnualRegistration';
-import {stayDeadlineOf} from './stayDeadline';
+import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {annualForm, currentWindow, canApply} from './annual';
 import {GeneralRegistration} from './GeneralRegistration';
 import {PassportFollowUp} from './PassportFields';
 import {useAccountAuthorization} from '@/components/layout/AccountControl';
 import {useContext, useState, useEffect, useLayoutEffect, useRef, useMemo, useImperativeHandle, type Ref} from 'react';
 import {AddFamily,FamilyInvites} from './FamilyInvites';
+import {AppendChoices,type AppendChoice} from './FamilyChoices';
 import {mayAppend,useHousehold} from './household';
 import {AnnualDates} from './AnnualDates';
 import {ArrowLeft, CalendarDays, MapPin} from 'lucide-react';
@@ -68,7 +69,7 @@ export function EventRegistration({
   const [receipt, setReceipt] = useState<RegistrationWindowReceipt>();
   const [busy, setBusy] = useState(false);
   const [reports, report] = useFamilyReports();
-  const [appendMode,setAppendMode]=useState<'manual'|'saved'>();
+  const [appendMode,setAppendMode]=useState<AppendChoice>();
   const [append, setAppend] = useState(false);
   useEffect(() => {
     if (!append && !receipt) return;
@@ -117,6 +118,7 @@ export function EventRegistration({
   });
   // A successful append can arrive before the refreshed member projection.
   const [added, setAdded] = useState<string>();
+  const [lastAdded, setLastAdded] = useState<string>();
   if (added && (receipt?.entryId !== saved?.entryId || participants?.some((p) => p.subjectId === added))) {
     setAdded(undefined);
   }
@@ -207,8 +209,15 @@ export function EventRegistration({
     }
   }
   const family=useHousehold(auth,row,resume,!expired && !fromInvitation && row.annualHousehold===true && currentWindow(row));
+  const [sharedRooms,reportRooms]=useState<SharedRooms>({});
   const sharing=family.retained?.items.some(i=>i.state==='active');
-  const canAppend=mayAppend(family.data)&&canApply(row)&&row.form?.ID===annualForm&&!stayPending&&(saved?.state==='confirmed'||saved?.state==='pending');
+  const intakeClosed=useStayDeadline(row.closesAt);
+  const hasAppendPending=participants?.some(p=>p.state==='append_pending');
+  const appendBlocked=stayPending?t.familyAdd.stayPending:hasAppendPending?t.familyAdd.appendPending:
+    !completeList||!family.data?.supported?t.co.incomplete:
+    !mayAppend(family.data)||!canApply(row)||row.form?.ID!==annualForm||
+      (saved?.state!=='confirmed'&&saved?.state!=='pending')?t.co.blocked:undefined;
+  const addedMember=lastAdded&&participants?.find(p=>p.subjectId===lastAdded);
   if (expired || !currentWindow(row) || (saved && saved.mode !== 'live'))
     return (
       <main className="shell py-8">
@@ -249,8 +258,23 @@ export function EventRegistration({
       </header>
       {saved&&!append&&!added&&<FamilyProgress family={family} entry={saved.entryId} reports={reports} labels={t} busy={busy}/>}
       {(!append||!mayAppend(family.data))&&<FamilyInvites busy={busy} family={family} labels={t} locale={locale}/>}
-      {family.enabled&&saved&&!append&&!added&&<AddFamily family={family} labels={t} canAdd={canAppend} disabled={busy||!family.data}
-        onAppend={canAppend?mode=>{if(editor.release()){setAppendMode(mode);confirmCancellation(undefined);setNames(undefined);setAppend(true);}}:undefined}/>}
+      {family.enabled&&saved&&!append&&!added&&<>
+        {addedMember&&bySubject?.has(addedMember.subjectId)&&
+          (addedMember.state==='active'||addedMember.state==='append_pending')&&<p role="status">
+            {bySubject.get(addedMember.subjectId)} · {addedMember.state==='append_pending'?t.familyAdd.appendPending:t.familyAdd.added}{' '}
+            <button type="button" className="min-h-11 text-primary underline" onClick={()=>{
+              const card=document.getElementById('person-'+saved.entryId+'-'+addedMember.subjectId);
+              card?.focus({preventScroll:true});
+              card?.scrollIntoView?.({block:'start'});
+            }}>{t.familyAdd.view}</button>
+          </p>}
+        <AddFamily key={resume} family={family} labels={t} closed={intakeClosed} blocked={appendBlocked} disabled={busy||!family.data}>
+          {close=><AppendChoices auth={auth} labels={t} row={row} locale={locale} choose={mode=>{
+            if(appendBlocked||intakeClosed||!editor.release())return;
+            close();setAppendMode(mode);confirmCancellation(undefined);setNames(undefined);setAppend(true);
+          }}/>}
+        </AddFamily>
+      </>}
       {!fromInvitation && !append && !added && row.delegations?.map((p) => (
         <AnnualPeople
           locale={locale}
@@ -307,7 +331,7 @@ export function EventRegistration({
           )}
         </section>
       )}
-      {family.enabled&&saved&&!added&&!append&&<SharedEntries family={family} labels={t} row={row}
+      {family.enabled&&saved&&!added&&!append&&<SharedEntries reportRooms={reportRooms} family={family} labels={t} row={row}
         auth={auth} api={api} resume={resume} locale={locale}/>}
       {/* Query in parallel, revealing the actions once all member rows settle. */}
       {added ? (
@@ -318,7 +342,9 @@ export function EventRegistration({
       ) : saved && !append ? (
         <div hidden={!fromInvitation && !!participants?.length && !bySubject} className="space-y-4">
           {usesStay && (!fromInvitation || bySubject) && (
-              <StayRecord locale={locale} integrated={activeParticipants.some(p=>p.position===1 && !!p.stay)}
+              <StayRecord locale={locale}
+                sharedPeople={Object.values(sharedRooms).flatMap(r=>family.data && family.data===r.generation?r.people:[])}
+                people={activeParticipants.map(p=>({...p,name:bySubject?.get(p.subjectId)??''}))} integrated={activeParticipants.some(p=>p.position===1 && !!p.stay)}
                 key={[resume, saved.entryId, saved.entryVersion, row.stayLocked].join('/')}
                 stayChangeUntil={stayDeadlineOf(row)}
                 onStatus={setStayStatus}
@@ -433,7 +459,8 @@ export function EventRegistration({
         </section>
       ) : canApply(row) && row.form?.ID === annualForm ? (
         <AnnualRegistration
-          family={family} appendMode={appendMode}
+          family={family} appendMode={appendMode} appendStay={append?stayStatus:undefined}
+          returnToEntry={()=>setAppend(false)}
           key={row.mode + (append ? saved?.entryId : '')}
           append={append ? saved?.entryId : undefined}
           locale={locale}
@@ -445,6 +472,7 @@ export function EventRegistration({
           done={(value, subjectId) => {
             setReceipt(value);
             setAdded(subjectId);
+            setLastAdded(subjectId);
             setAppend(false);
             refresh();
           }}

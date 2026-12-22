@@ -6,6 +6,7 @@ import type {Snapshot} from './participantChanges';
 export function originalFields(source: Snapshot) {
   if (!source.basic) return;
   const fields = asInput({...source.basic, email: source.registrationEmail ?? ''});
+  if (source.registrationNameEnabled) return {...fields, registrationName: fields.registrationName || source.name};
   if (fields.singleName || (fields.familyName.trim() && fields.givenName.trim())) return fields;
   // A single legacy name is not evidence about its individual components.
   return {...fields, familyName: '', givenName: ''};
@@ -19,7 +20,11 @@ export function basicChange(source: Snapshot, value: Editable, rawNeeds: string)
   const after = asProfile(value);
   const {familyName, givenName, mobile, gender, birthDate} = after;
   const needs = rawNeeds.trim();
-  if (after.singleName !== before.singleName || familyName !== before.familyName || givenName !== before.givenName ||
+  if (source.registrationNameEnabled) {
+    const registrationName = after.registrationName ?? '';
+    if (registrationName !== before.registrationName || gender !== before.gender || birthDate !== before.birthDate)
+      return {basic: {registrationName, mobile, gender, birthDate, needs}};
+  } else if (after.singleName !== before.singleName || familyName !== before.familyName || givenName !== before.givenName ||
       gender !== before.gender || birthDate !== before.birthDate) {
     const name = after.singleName !== undefined || before.singleName !== undefined
       ? {singleName: after.singleName ?? ''} : {};
@@ -35,6 +40,8 @@ export function basicChange(source: Snapshot, value: Editable, rawNeeds: string)
 export function basicIssue(change: NonNullable<ReturnType<typeof basicChange>>, labels: Labels) {
   if (!change.contactOnly) {
     const basic = change.basic;
+    if ('registrationName' in basic && basic.registrationName !== undefined)
+      return firstApplicantIssue({...basic, familyName: '', givenName: '', email: ''}, labels);
     return firstApplicantIssue({...basic, singleName: basic.singleName || undefined, email: ''}, labels);
   }
   if (change.basic.mobile !== undefined && !validMobile(change.basic.mobile)) return labels.profileFields.phone;

@@ -3,6 +3,7 @@ import type {RegistrationStayResult} from '@hallelujahhomechurch/operations-clie
 import type {Labels} from './PassportFields';
 
 type Props = {
+  canInvite?: boolean; canRevoke?: boolean;
   current: RegistrationStayResult;
   eventId: string;
   labels: Labels;
@@ -12,7 +13,7 @@ type Props = {
 const action = 'min-h-11 font-semibold underline text-primary';
 const primary = 'min-h-11 min-w-0 rounded-full bg-primary-solid px-4 py-2 font-semibold text-primary-foreground';
 
-export function StayInvitation({current, labels, eventId, submit}: Props) {
+export function StayInvitation({current, labels, eventId, submit,canInvite=true,canRevoke=true}: Props) {
   const t = labels.party;
   const [confirm, setConfirm] = useState<'invite' | 'revoke'>();
   const [notice, setNotice] = useState('');
@@ -65,14 +66,14 @@ export function StayInvitation({current, labels, eventId, submit}: Props) {
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-x-4 text-sm">
-          <button
+          {canInvite && <button
             type="button"
             className={action}
             onClick={() => hasInvite ? setConfirm('invite') : void submit('invite')}
           >
             {t.invite}
-          </button>
-          {hasInvite && (
+          </button>}
+          {hasInvite && canRevoke && (
             <button type="button" className={action} onClick={() => setConfirm('revoke')}>{t.revoke}</button>
           )}
         </div>

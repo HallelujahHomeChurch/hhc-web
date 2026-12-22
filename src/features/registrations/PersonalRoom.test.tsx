@@ -1,0 +1,58 @@
+import {fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {expect,it,vi} from 'vitest';
+import type {createRegistrationWindowsClient} from '@hallelujahhomechurch/operations-client';
+import {getMessages} from '@/i18n/messages';
+import {RoomCode,RoomGroups} from './PersonalRoom';
+import type {Person} from './participantChanges';
+
+const labels=getMessages('zh-Hant').registrations;
+const eventId=crypto.randomUUID(),entryId=crypto.randomUUID(),groupId=crypto.randomUUID();
+const stay={choice:'friends' as const,groupId,effective:true,people:3};
+const subjectId=crypto.randomUUID(),revision=crypto.randomUUID();
+const member={subjectId,revision,position:2,stay} as unknown as Person;
+
+it('counts each effective group once, including external guests without exposing their names',()=>{
+  const {rerender}=render(<RoomGroups labels={labels} people={[
+    {name:'家人甲',stay},{name:'家人乙',stay},{name:'等待中',stay:{...stay,awaitingHost:true}},
+    {name:'家人丙',stay:{...stay,groupId:crypto.randomUUID(),people:2}},
+  ]}/>);
+  expect(screen.getAllByText(/同房組目前/)).toHaveLength(2);
+  expect(screen.getByText(/同房組目前有 3 人 · 另有 1 位/)).toBeVisible();
+  expect(screen.queryByText(/等待中/)).toBeNull();
+  rerender(<RoomGroups labels={labels} people={[{name:'甲',stay:{...stay,people:1}},
+    {name:'乙',stay:{...stay,effective:undefined}}]}/>);
+  expect(screen.queryByText(labels.room.title)).toBeNull();
+});
+function setup(query:ReturnType<typeof vi.fn>){
+  const api={query} as unknown as ReturnType<typeof createRegistrationWindowsClient>['me'];
+  const refresh=vi.fn();
+  const ui=render(<RoomCode {...{api,eventId,entryId,member,labels,refresh}}/>);
+  expect(query).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText(labels.room.manage));
+  return {...ui,refresh};
+}
+it('requests an individual code only on demand and confirms a rotation against the displayed revision',async()=>{
+  const status={groupId,revision,people:2,canInvite:true,canRevoke:true,code:'ABCDEFGHIJKLMNOP'};
+  const query=vi.fn().mockResolvedValueOnce(status).mockResolvedValueOnce({...status,revision:crypto.randomUUID(),code:'PONMLKJIHGFEDCBA'});
+  const {refresh}=setup(query);
+  expect(await screen.findByText(status.code)).toBeVisible();
+  fireEvent.click(screen.getByText(labels.party.invite));
+  expect(query).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText(labels.party.confirmInvite));
+  await waitFor(()=>expect(refresh).toHaveBeenCalledOnce());
+  expect(query.mock.calls.map(([q])=>q)).toEqual(['stayStatus','stayInvite'].map(action=>({eventId,entryId,person:{subjectId,revision,action}})));
+  expect(screen.queryByText(status.code)).toBeNull();
+});
+it('does not show a mismatched invitation or retry a write on a failed read',async()=>{
+  const query=vi.fn().mockResolvedValue({revision,people:1,groupId:crypto.randomUUID(),code:'ABCDEFGHIJKLMNOP',canInvite:true,canRevoke:false});
+  const {refresh}=setup(query);
+  fireEvent.click(await screen.findByText(labels.retry));
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(screen.queryByText('ABCDEFGHIJKLMNOP')).toBeNull();
+  expect(query).toHaveBeenCalledOnce();
+});
+it('keeps inherited and withdrawn permissions read only',async()=>{
+  setup(vi.fn().mockResolvedValue({revision,people:2,groupId,canInvite:false,canRevoke:false}));
+  expect(await screen.findByText(labels.room.following)).toBeVisible();
+  expect(screen.queryByText(labels.party.invite)).toBeNull();
+});

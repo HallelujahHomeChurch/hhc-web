@@ -5,6 +5,7 @@ import {accountSiteUrlForBrowser} from '@/lib/account-origin';
 import {Input} from '@hallelujahhomechurch/ui';
 import type {Editable} from './annual';
 import type {Labels} from './PassportFields';
+import {validRegistrationName} from './registrationName';
 
 const label = 'grid min-w-0 content-start gap-1.5 text-sm font-semibold text-muted';
 const profileKeys = ['familyName', 'givenName', 'mobile', 'gender', 'birthDate'] as const;
@@ -12,13 +13,19 @@ export function asInput(profile: Editable): Editable {
   return {...profile};
 }
 export function asProfile(fields: Editable): Editable {
+  if (fields.registrationName !== undefined) return {...fields,
+    registrationName:validRegistrationName(fields.registrationName) ? fields.registrationName.trim() : fields.registrationName};
   return {...fields, ...(fields.singleName !== undefined ? {singleName: fields.singleName.trim()} : {}), familyName: fields.familyName.trim(), givenName: fields.givenName.trim()};
 }
 export const changed = (source: Editable, edited: Editable) =>
-  source.singleName !== edited.singleName || profileKeys.some((key) => edited[key] !== source[key]);
+  source.registrationName !== undefined
+    ? source.mobile !== edited.mobile || source.gender !== edited.gender || source.birthDate !== edited.birthDate
+    : source.singleName !== edited.singleName || profileKeys.some((key) => edited[key] !== source[key]);
 export const validMobile = (mobile: string) => /^\+[1-9]\d{1,14}$/.test(mobile);
 export function firstApplicantIssue(profile: Editable, t: Labels) {
-  if (profile.singleName !== undefined) {
+  if (profile.registrationName !== undefined) {
+    if (!validRegistrationName(profile.registrationName)) return t.profileFields.name;
+  } else if (profile.singleName !== undefined) {
     if (!profile.singleName.trim() || profile.familyName || profile.givenName) return t.singleName;
   } else {
     if (!profile.familyName.trim()) return t.familyName;
@@ -59,7 +66,7 @@ export function ApplicantFields({
     <fieldset className="grid min-w-0 grid-cols-2 items-start gap-3 sm:gap-4">
       <legend className={eventOnly ? 'sr-only' : 'pb-3 text-lg font-bold'}>{eventOnly ? t.basicTitle : t.applicant}</legend>
       {signupDeadline && <div className="col-span-full">{signupDeadline}</div>}
-      {originalFullName && (
+      {value.registrationName === undefined && originalFullName && (
         <div className="col-span-full">
           <p className="font-semibold">{t.profileFields.name} · {originalFullName}</p>
           {!identityLocked && !disabled && value.singleName === undefined && (
@@ -67,11 +74,12 @@ export function ApplicantFields({
           )}
         </div>
       )}
-      {(!originalFullName || (!identityLocked && !disabled)) && (
+      {(value.registrationName !== undefined || !originalFullName || (!identityLocked && !disabled)) && (
         <NameFields labels={t} value={value} enabled={singleNameEnabled} legacy={!!originalFullName}
-          disabled={disabled || identityLocked} change={name => change({...value,
+          disabled={disabled || identityLocked} change={name => change(name.registrationName !== undefined ? {...value, ...name} : {...value,
             familyName: name.familyName ?? '', givenName: name.givenName ?? '', singleName: name.singleName})} />
       )}
+      {!eventOnly && value.registrationName !== undefined && <p className="col-span-full text-sm text-muted">{t.familyAdd.eventName}</p>}
       <div className="col-span-full min-w-0 min-[390px]:col-span-1">
         <RegistrationDate
           labels={t}

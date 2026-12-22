@@ -9,7 +9,7 @@ import {RegistrationPhone} from './RegistrationPhone';
 import type {Labels} from './PassportFields';
 import {person, type Person} from './annual';
 
-export const newGuest = (types = guestPolicy({}).types): Person => {
+export const newGuest = (types = guestPolicy({}).types, registrationNameEnabled = false): Person => {
   const p:Person = {
   ...person({
     kind: 'child',
@@ -19,11 +19,12 @@ export const newGuest = (types = guestPolicy({}).types): Person => {
     additionalVersion: '',
   }),
   local: true,
+  ...(registrationNameEnabled && {registrationName:''}),
   };
   return {...p,...selectType(p,types.find(t=>t.typeId==="child")??types[0])};
 };
 export const guestName = (p: Person) =>
-  p.profile.name || p.guest?.singleName || [p.guest?.familyName, p.guest?.givenName].filter(Boolean).join(' ');
+  p.registrationName?.trim() ?? (p.profile.name || p.guest?.singleName || [p.guest?.familyName, p.guest?.givenName].filter(Boolean).join(' '));
 export function GuestFields({
   singleNameEnabled, types = guestPolicy({}).types, locale = "zh-Hant", disabled,
   value: p, remove,
@@ -53,7 +54,10 @@ export function GuestFields({
       {!masked && selected?.remindMembership && <GuestMembershipHint labels={t} disabled={disabled} person={p} remove={remove} proceed={()=>change({proceed:true})} />}
       {!selected && <p className="col-span-full" role="alert">{t.party.unavailable}</p>}
       {!awaitingChoice(p,types) && <>
-      {(p.local || missing?.includes('name')) && (
+      {p.registrationName !== undefined ? (
+        <NameFields labels={t} disabled={disabled} value={{registrationName:p.registrationName}}
+          change={({registrationName})=>change({registrationName})} />
+      ) : (p.local || missing?.includes('name')) && (
         <NameFields labels={t} enabled={singleNameEnabled} disabled={disabled} value={p.guest ?? {}}
           change={name => {
             const guest = {...p.guest};

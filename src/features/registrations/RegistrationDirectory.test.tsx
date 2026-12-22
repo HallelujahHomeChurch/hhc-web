@@ -3426,6 +3426,109 @@ it.each([true, false])('never falls back to reading full records from an invitat
   expect(await screen.findByText('合成會員',{selector:'h3, [data-person-toggle] span'})).toBeVisible();
 });
 
+it.each([false,true])('N01 N06 N07 N08 N09 sends only the event name to Account (also updating phone=%s)',async changePhone=>{
+  const {review,submit}=start();
+  const updated=crypto.randomUUID();
+  const mobile='+886923456789';
+  let synced=false;
+  const requests=vi.mocked(annualRequest).mockImplementation(async b=>{
+    if(b.action==='annual_self')return {subjectId:id};
+    if(b.action==='annual_review')return {...source,registrationNameEnabled:true,singleNameEnabled:true,
+      basicVersion:synced?updated:source.basicVersion,
+      ...(changePhone?{registrationName:'John García López'}:{missingFields:['name']}),
+      editable:{...source.editable,mobile:synced?mobile:source.editable.mobile}};
+    if(b.action==='annual_profile_update'){
+      synced=true;
+      return {subjectId:id,basicVersion:updated,additionalVersion:source.additionalVersion};
+    }
+    if(b.action==='annual_authorize')return {operationId:(b.submission as {operationId:string}).operationId,expiresAt:newExpiry()};
+    throw Error();
+  });
+  fireEvent.click(await screen.findByText('報名'));
+  const input=await screen.findByLabelText('姓名');
+  expect(input).toHaveValue(changePhone?'John García López':'');
+  expect(screen.queryByLabelText('我的姓名不分姓氏與名字')).toBeNull();
+  expect(screen.queryByLabelText('姓氏')).toBeNull();
+  fireEvent.click(screen.getByLabelText('否'));
+  fireEvent.click(screen.getByLabelText('自行購票或有特殊情況'));
+  acknowledge();
+  const confirm=screen.getByText('確認報名');
+  for (const value of ['   ','王'.repeat(201),'王\u0001明','\ufeff王','王\u202e明','\t王明']){
+    fireEvent.change(input,{target:{value}});
+    expect(input).toHaveValue(value);
+    expect(input).toHaveAttribute('aria-invalid','true');
+    expect(confirm).toBeDisabled();
+  }
+  fireEvent.change(input,{target:{value:'𠀀'.repeat(198)+'\u200c\u200d'}});
+  expect(confirm).toBeEnabled();
+  const name='王  José García-López';
+  fireEvent.change(input,{target:{value:'  '+name+'  '}});
+  expect(confirm).toBeEnabled();
+  if(changePhone){
+    fireEvent.change(screen.getByLabelText('手機'),{target:{value:'0923456789'}});
+    expect(screen.getByText('將同步至會員資料 · 手機')).toBeVisible();
+  }
+  fireEvent.click(screen.getByText(changePhone?'更新會員資料並報名':'確認報名'));
+  expect(await screen.findByText('報名已送出')).toBeVisible();
+  const calls=requests.mock.calls.map(([body])=>body);
+  const profileUpdates=calls.filter(b=>b.action==='annual_profile_update');
+  expect(profileUpdates).toHaveLength(changePhone?1:0);
+  if(changePhone)expect(profileUpdates[0].editable).toEqual({mobile,gender:'female',birthDate:'1990-03-11'});
+  expect(calls.find(b=>b.action==='annual_authorize')?.participants).toEqual([
+    expect.objectContaining({registrationName:name}),
+  ]);
+  expect(JSON.stringify([review.mock.calls,submit.mock.calls,profileUpdates])).not.toContain(name);
+});
+
+it.each([false,true])('N02 N13 N17 keeps the same snapshot name in the editor and protects contact-only changes (phone=%s)',async phone=>{
+  participantFixture(['active']);
+  const basicVersion=crypto.randomUUID(),name='Mary-Jane O’Connor';
+  const basic={familyName:'',givenName:'',registrationName:name,mobile:source.editable.mobile,gender:'female',birthDate:'1990-03-11',needs:''};
+  const send=vi.fn();
+  vi.mocked(annualRequest).mockImplementation(async b=>{
+    if(b.action==='annual_self')return {subjectId:id};
+    if(b.action==='annual_people')return {people:[{subjectId:id,name,kind:'self',registrationNameEnabled:true,
+      singleNameEnabled:true,basic,basicVersion,identityLocked:phone}]};
+    send(b);
+    return {saved:true};
+  });
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByRole('button',{name:'更正 · '+name+' · 基本資料'}));
+  expect(screen.queryByText(getMessages('zh-Hant').registrations.legacyFullName)).toBeNull();
+  expect(screen.queryByLabelText('我的姓名不分姓氏與名字')).toBeNull();
+  expect(send).not.toHaveBeenCalled();
+  if(phone){
+    expect(screen.queryByLabelText('姓名')).toBeNull();
+    fireEvent.change(screen.getByLabelText('手機'),{target:{value:'0923456789'}});
+  }else{
+    expect(screen.getByLabelText('姓名')).toHaveValue(name);
+    expect(screen.getByText('儲存')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('姓名'),{target:{value:' 歐陽美玲 '}});
+  }
+  fireEvent.click(screen.getByText('儲存'));
+  await waitFor(()=>expect(send).toHaveBeenCalledOnce());
+  const body=send.mock.calls[0][0];
+  expect(body).toMatchObject({action:'annual_basic_update',basicVersion});
+  expect(body.basic).toEqual(phone?{mobile:'+886923456789'}:{registrationName:'歐陽美玲',mobile:basic.mobile,gender:'female',birthDate:basic.birthDate,needs:''});
+});
+
+it('N16 asks for verification when My Family already has a possible match',async()=>{
+  const {participants}=participantFixture(['active','active']);
+  const calls=vi.mocked(annualRequest).mockImplementation(async b=>{
+    if(b.action==='annual_self')return {subjectId:id};
+    if(b.action==='annual_people')return {people:participants.map((p,i)=>({subjectId:p.subjectId,kind:i?'child':'self',name:'合成'+i,canSave:!!i}))};
+    if(b.action==='annual_save_guest')return {saved:false,checkGuests:true};
+    throw Error();
+  });
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByRole('button',{name:'合成1'}));
+  fireEvent.click(await screen.findByLabelText('儲存到我的家庭'));
+  fireEvent.click(screen.getByText('確認儲存'));
+  expect(await screen.findByText(getMessages('zh-Hant').registrations.familyAdd.checkFamily)).toBeVisible();
+  expect(screen.queryByText('已儲存到家庭')).toBeNull();
+  expect(calls.mock.calls.filter(([b])=>b.action==='annual_save_guest')).toHaveLength(1);
+});
+
 it('shows single name only on capable servers and rechecks the saved name before authorizing', async () => {
   const {review, submit} = start();
   const version = crypto.randomUUID();
@@ -3622,7 +3725,7 @@ it('shows the signup deadlines on each person, including the compact and editabl
   const {page} = familyFixture();
   fireEvent.click(await screen.findByText('報名'));
   fireEvent.click(await screen.findByRole('button', {name:'＋ 新增家人'}));
-  fireEvent.click(screen.getByText('手動新增無會員家人'));
+  fireEvent.click(screen.getByText('＋ 手動新增'));
   const cards = page.container.querySelectorAll<HTMLElement>('[data-annual-person]');
   expect(cards).toHaveLength(2);
   for (const card of cards) {
@@ -3701,21 +3804,130 @@ it('shows all three paths, omits permanent linking for existing links and uses a
   fireEvent.click(await screen.findByText('報名'));
   const add=await screen.findByRole('button',{name:'＋ 新增家人'});
   fireEvent.click(add);
-  expect(screen.getByText('手動新增無會員家人')).toBeEnabled();
-  fireEvent.click(screen.getByText('已綁定會員或已儲存家人'));
+  expect(screen.getByText('＋ 手動新增')).toBeEnabled();
+  expect(screen.getByRole('region',{name:'有會員帳號'})).toBeVisible();
+  expect(screen.getByRole('region',{name:'無會員帳號'})).toBeVisible();
+  expect(screen.getByLabelText('搜尋暱稱或信箱')).toBeVisible();
   fireEvent.click(await screen.findByText('已連結'));
   expect(screen.queryByRole('checkbox',{name:'同時建立會員家庭關係'})).toBeNull();
-  fireEvent.click(add);
-  fireEvent.click(add);
-  fireEvent.click(screen.getByText('邀請其他會員'));
+  fireEvent.click(screen.getByRole('button',{name:'← 返回'}));
   fireEvent.change(screen.getByLabelText('搜尋暱稱或信箱'),{target:{value:'搜尋'}});
   fireEvent.click(screen.getByRole('button',{name:'搜尋'}));
   fireEvent.click(await screen.findByText(/搜尋對象 · s\*\*\*/));
   fireEvent.change(screen.getByLabelText('對方是我的'),{target:{value:'spouse'}});
   fireEvent.click(screen.getByRole('checkbox',{name:'同時建立會員家庭關係'}));
+  expect(screen.getByRole('button',{name:'送出邀請'})).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox',{name:'我同意上述共管範圍'}));
   fireEvent.click(screen.getByRole('button',{name:'送出邀請'}));
   await waitFor(()=>expect(calls.find(c=>c.task==='invite')).toMatchObject({permanent:true,consent:true,relationship:'spouse',token:expect.any(String)}));
   expect(submit).not.toHaveBeenCalled();
+});
+
+function addFamilyFixture(scenario:'open'|'empty'|'unavailable'|'locked'|'blocked'|'stale'|'signup'='open'){
+  const entryId=crypto.randomUUID(), subjectId=crypto.randomUUID(), second=crypto.randomUUID();
+  const receipt={entryId,entryVersion:crypto.randomUUID(),mode:'live',state:'confirmed'};
+  const owner={subjectId:id,position:1,choice:'independent',firstTime:true,state:'active',revision:crypto.randomUUID(),
+    stay:{choice:'office'},...(scenario==='blocked'&&{pendingStay:{choice:'friends'}})};
+  const view={...event,...sharedDates,mode:'live',phase:'open',annualConsent:true,form:splitForm,stayEnabled:true,stayLocked:scenario==='locked',
+    ...(scenario==='signup'?{}:{receipt,participants:[owner]})};
+  const review=vi.fn(async body=>({operationId:body.operationId,state:'pending',mode:'live'}));
+  const submit=vi.fn(async ()=>{
+    api.query.mockResolvedValue({rows:[{...view,participants:[owner,{...owner,position:2,subjectId,requiresCare:true}]}]});
+    return receipt;
+  });
+  const stay=vi.fn(async ({stay})=>stay.action==='family'?{members:[],familyLocked:false,suggestFamily:false}:
+    {choice:'office',people:1,locked:scenario==='locked',revision:crypto.randomUUID()});
+  api.client.mockReturnValue({me:{query:api.query,stay,review,submit}});
+  api.group.mockResolvedValue({joined:false});
+  api.query.mockResolvedValue({rows:[view]});
+  const saved=(subjectId:string)=>({subjectId,kind:'child',name:'同姓名',registrationName:'同姓名',basicVersion:source.basicVersion,
+    additionalVersion:source.additionalVersion});
+  const lookup=vi.mocked(annualRequest).mockImplementation(async body=>{
+    if(body.action==='annual_self')return {subjectId:id};
+    if(body.action==='annual_people')return {people:(body.subjects as string[]).map(person=>({subjectId:person,kind:person===id?'self':'child',name:person===id?'已報會員':'同姓名'}))};
+    if(body.action==='annual_review'){
+      if(scenario==='unavailable')throw {status:503};
+      return {...source,registrationNameEnabled:true,guestEnabled:true,needsEnabled:true,registrationName:'已報會員',
+        dependents:scenario==='empty'?[]:scenario==='stale'&&body.includePassport?[saved(second)]:[saved(subjectId),saved(second)]};
+    }
+    if(body.action==='annual_household'&&(body.command as {task:string}).task==='list')
+      return {items:[],linked:[{linkId:crypto.randomUUID(),displayName:'原有會員'}],open:true,registered:scenario!=='signup',supported:true};
+    if(body.action==='annual_authorize')return {operationId:(body.submission as {operationId:string}).operationId,expiresAt:newExpiry()};
+    throw Error('unexpected command');
+  });
+  const page=render(directory());
+  return {lookup,review,submit,page,subjectId,second};
+}
+
+async function openFamilyPanel(){
+  fireEvent.click(await screen.findByText('管理'));
+  await screen.findByText('已報會員');
+  const add=await screen.findByRole('button',{name:'＋ 新增家人'});
+  await waitFor(()=>expect(add).toBeEnabled());
+  fireEvent.click(add);
+  return within(await screen.findByRole('dialog'));
+}
+
+it('A01 A12 A13 N01 selects saved family directly, submits one person and reopens the approved card',async()=>{
+  const {lookup,review,submit,subjectId}=addFamilyFixture();
+  const panel=await openFamilyPanel();
+  expect(panel.getByRole('button',{name:/原有會員.*邀請/})).toBeVisible();
+  expect(panel.getByText('已綁定家人')).toBeVisible();
+  expect(panel.getByRole('searchbox')).toBeVisible();
+  const saved=await panel.findAllByRole('button',{name:/同姓名.*帶入/});
+  expect(saved).toHaveLength(2);
+  expect(saved[0]).toHaveTextContent('來自我的家庭 · 1');
+  expect(saved[1]).toHaveTextContent('來自我的家庭 · 2');
+  expect(lookup.mock.calls.filter(([q])=>q.action==='annual_review')).toHaveLength(1);
+  expect(lookup.mock.calls.find(([q])=>q.action==='annual_review')![0]).not.toHaveProperty('includePassport');
+  fireEvent.click(saved[0]);
+  expect(await screen.findByLabelText('姓名')).toHaveValue('同姓名');
+  expect(screen.getByText(/核准後預設沿用.*由辦公室安排/)).toBeVisible();
+  expect(screen.getByText(/其他成人的獨立住宿不變/)).toBeVisible();
+  fireEvent.click(screen.getByLabelText('否'));
+  fireEvent.click(screen.getByLabelText(overseasLabel));
+  acknowledge();
+  fireEvent.click(screen.getByRole('button',{name:'新增家人'}));
+  await waitFor(()=>expect(submit).toHaveBeenCalledOnce());
+  expect(review.mock.calls[0][0]).not.toHaveProperty('stay');
+  const auth=lookup.mock.calls.find(([q])=>q.action==='annual_authorize')![0];
+  expect(auth.participants).toEqual([expect.objectContaining({useCurrentProfile:true}),
+    expect.objectContaining({subjectId,registrationName:'同姓名'})]);
+  expect(auth.participants).not.toContainEqual(expect.objectContaining({guest:expect.anything()}));
+  fireEvent.click(await screen.findByRole('button',{name:'查看成員卡'}));
+  expect(document.activeElement?.id).toContain(subjectId);
+});
+
+it.each(['empty','unavailable','blocked','stale','locked'] as const)('A12 A13 C05 distinguishes %s family choices before append',async scenario=>{
+  const {lookup,submit}=addFamilyFixture(scenario);
+  const panel=await openFamilyPanel();
+  const t=getMessages('zh-Hant').registrations;
+  if(scenario==='empty'){
+    fireEvent.click(await panel.findByText('＋ 手動新增'));
+    expect(await screen.findByLabelText('姓名')).toHaveValue('');
+  }else if(scenario==='unavailable'||scenario==='blocked'){
+    expect(await panel.findByText(scenario==='blocked'?t.familyAdd.stayPending:t.familyAdd.failed)).toBeVisible();
+    expect(panel.queryByText('＋ 手動新增')).toBeNull();
+    expect(panel.getByRole('searchbox')).toBeEnabled();
+    if(scenario==='blocked')expect(lookup.mock.calls.some(([q])=>q.action==='annual_review')).toBe(false);
+  }else{
+    fireEvent.click((await panel.findAllByRole('button',{name:/同姓名.*帶入/}))[0]);
+    expect(await screen.findByText(scenario==='stale'?t.familyAdd.reselect:t.familyAdd.locked)).toBeVisible();
+    if(scenario==='stale')expect(screen.queryByLabelText('姓名')).toBeNull();
+  }
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('A01 B12 N01 allows both same-name guests, keeping first signup lodging separate from room assignment',async()=>{
+  addFamilyFixture('signup');
+  fireEvent.click(await screen.findByText('報名'));
+  const open=await screen.findByRole('button',{name:'＋ 新增家人'});
+  fireEvent.click(open);
+  fireEvent.click((await screen.findAllByRole('button',{name:/同姓名.*帶入/}))[0]);
+  expect(await screen.findByText(getMessages('zh-Hant').registrations.familyAdd.firstStay)).toBeVisible();
+  fireEvent.click(open);
+  expect(await screen.findAllByRole('button',{name:/同姓名.*帶入/})).toHaveLength(1);
+  expect(screen.getByText('孩子 · 來自我的家庭')).toBeVisible();
 });
 
 function sharedFixture(ownSize=1,others=3,passport=false,stayPending=false,unavailable=false){
@@ -3791,6 +4003,35 @@ it.each([[1,3],[2,2],[3,1]])('handles %i + %i across two original receipts and r
     expect(screen.queryByText(/全家報名進度/)).toBeNull();
     expect(screen.queryByText(/另一組/)).toBeNull();
   }finally{hidden.mockRestore();}
+});
+
+it('N15 edits a shared guest name with its own snapshot version through the grant only',async()=>{
+  const {entryId,scopeId,child,apiChange}=sharedFixture(1,2);
+  const basicVersion=crypto.randomUUID();
+  const saved=vi.fn();
+  const transport=vi.mocked(annualRequest);
+  const prior=transport.getMockImplementation()!;
+  transport.mockImplementation(async(b,...rest)=>{
+    const cmd=b.command as Record<string,unknown>|undefined;
+    if(cmd?.task==='basic'){saved(cmd);return {saved:true};}
+    if(cmd?.task==='person'&&cmd.subjectId===child.subjectId){
+      const basic={...source.editable,registrationName:'另一組1',needs:''};
+      return {person:{subjectId:child.subjectId,kind:'child',name:'另一組1',registrationNameEnabled:true,basicVersion,basic}};
+    }
+    return prior(b,...rest);
+  });
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByText('另一組1',{selector:'[data-person-toggle] span'}));
+  fireEvent.click(await screen.findByRole('button',{name:'更正 · 另一組1 · 基本資料'}));
+  fireEvent.change(screen.getByLabelText('姓名'),{target:{value:' 王 David '}});
+  fireEvent.click(screen.getByText('儲存'));
+  await waitFor(()=>expect(saved).toHaveBeenCalledOnce());
+  const cmd=saved.mock.calls[0][0];
+  expect(cmd).toMatchObject({entryId,scopeId,subjectId:child.subjectId});
+  expect(cmd.data).toEqual({previous:basicVersion,basic:{registrationName:'王 David',birthDate:source.editable.birthDate,
+    gender:source.editable.gender,mobile:source.editable.mobile,needs:''}});
+  expect(apiChange).not.toHaveBeenCalled();
+  expect(transport.mock.calls.some(([q])=>q.action==='annual_profile_update'||q.action==='annual_basic_update')).toBe(false);
 });
 
 it('changes the third child flight through the grant without invoking self or agent writes',async()=>{
@@ -3913,6 +4154,88 @@ function protectedStore(){
   return {requests,fail:(status:number)=>{error=status;}};
 }
 
+it('P06 N17 isolates same-name append drafts by chosen subject and keeps the name out of storage',async()=>{
+  sessionStorage.clear();
+  const {page,subjectId,second}=addFamilyFixture();
+  const {requests}=protectedStore();
+  const d=getMessages('zh-Hant').registrations.drafts;
+  const panel=await openFamilyPanel();
+  fireEvent.click((await panel.findAllByRole('button',{name:/同姓名.*帶入/}))[0]);
+  fireEvent.change(await screen.findByLabelText('姓名'),{target:{value:'第一位年會名'}});
+  fireEvent.change(screen.getByLabelText('聯絡人姓名'),{target:{value:'原聯絡人'}});
+  await screen.findByText(d.saved,{},{timeout:4500});
+  expect(JSON.stringify(sessionStorage)).not.toContain(subjectId);
+  expect(JSON.stringify(sessionStorage)).not.toContain('第一位年會名');
+  page.unmount();
+  history.replaceState(null,'',location.pathname);
+  const next=render(directory());
+  const secondPanel=await openFamilyPanel();
+  fireEvent.click((await secondPanel.findAllByRole('button',{name:/同姓名.*帶入/}))[1]);
+  expect(await screen.findByLabelText('姓名')).toHaveValue('同姓名');
+  expect(screen.getByLabelText('聯絡人姓名')).toHaveValue('');
+  fireEvent.change(screen.getByLabelText('姓名'),{target:{value:'第二位年會名'}});
+  await screen.findByText(d.saved,{},{timeout:4500});
+  expect(screen.queryByText(d.resume)).toBeNull();
+  expect(JSON.stringify(sessionStorage)).not.toContain(second);
+  expect(Object.keys(sessionStorage).filter(k=>k.startsWith('annual.v1.'))).toHaveLength(2);
+  expect(requests.filter(q=>q.task==='draftSave')).toHaveLength(2);
+  next.unmount();
+  sessionStorage.clear();
+},14000);
+
+it('N17 preserves an event name through protected signup recovery without importing profile consent',async()=>{
+  sessionStorage.clear();
+  const {page}=addFamilyFixture('signup');
+  protectedStore();
+  const d=getMessages('zh-Hant').registrations.drafts;
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByRole('button',{name:/編輯.*基本資料|修改.*基本資料|更正.*基本資料/}));
+  fireEvent.change(await screen.findByLabelText('姓名'),{target:{value:'另填年會名'}});
+  await screen.findByText(d.saved,{},{timeout:4500});
+  expect(JSON.stringify(sessionStorage)).not.toContain('另填年會名');
+  page.unmount();
+  history.replaceState(null,'',location.pathname);
+  const next=render(directory());
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByText(d.resume));
+  expect(await screen.findByText('另填年會名')).toBeVisible();
+  expect(screen.getByRole('checkbox',{name:/我已閱讀並同意/})).not.toBeChecked();
+  next.unmount();
+  sessionStorage.clear();
+},10000);
+
+it('N17 preserves a manually edited legacy draft name across a server upgrade',async()=>{
+  sessionStorage.clear();
+  const {page}=familyFixture();
+  const requests=vi.mocked(annualRequest);
+  const prior=requests.getMockImplementation()!;
+  let upgraded=false;
+  requests.mockImplementation(async(b,...rest)=>{
+    if(upgraded&&b.action==='annual_review')return {...source,guestEnabled:true,needsEnabled:true,registrationNameEnabled:true,
+      registrationName:'測試會員'};
+    return prior(b,...rest);
+  });
+  protectedStore();
+  const d=getMessages('zh-Hant').registrations.drafts;
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByRole('button',{name:'更正 · 基本資料'}));
+  fireEvent.change(screen.getByLabelText('名字'),{target:{value:'舊稿'}});
+  await screen.findByText(d.saved,{},{timeout:4500});
+  page.unmount();
+  upgraded=true;
+  history.replaceState(null,'',location.pathname);
+  const next=render(directory());
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByText(d.resume));
+  expect(await screen.findByText('測試 舊稿')).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'更正 · 基本資料'}));
+  expect(screen.getByLabelText('姓名')).toHaveValue('測試 舊稿');
+  expect(screen.queryByLabelText('姓氏')).toBeNull();
+  expect(screen.queryByText('更新會員資料並報名')).toBeNull();
+  next.unmount();
+  sessionStorage.clear();
+},10000);
+
 it('keeps only an opaque pointer, rechecks the signup draft and requires fresh consent after reload',async()=>{
   sessionStorage.clear();
   const {page,submit}=familyFixture();
@@ -3989,8 +4312,8 @@ it('blocks both invitation paths when the original receipt has split authority',
   fireEvent.click(await screen.findByText('管理'));
   await screen.findByText(getMessages('zh-Hant').registrations.co.incomplete);
   fireEvent.click(await screen.findByText('＋ 新增家人'));
-  expect(screen.getByText('邀請其他會員')).toBeDisabled();
-  fireEvent.click(screen.getByText('已綁定會員或已儲存家人'));
+  expect(screen.queryByLabelText('搜尋暱稱或信箱')).toBeNull();
+  expect(screen.queryByText('＋ 手動新增')).toBeNull();
   expect(screen.queryByText('已連結')).toBeNull();
   expect(calls.every(q=>q.task==='list')).toBe(true);
 });
@@ -4019,12 +4342,12 @@ it('retains invitation scope and operation during a failed Send and checks deliv
   });
   fireEvent.click(await screen.findByText('報名'));
   fireEvent.click(await screen.findByText('＋ 新增家人'));
-  fireEvent.click(await screen.findByText('邀請其他會員'));
   fireEvent.change(screen.getByLabelText('搜尋暱稱或信箱'),{target:{value:'搜尋'}});
   fireEvent.click(screen.getByRole('button',{name:'搜尋'}));
   fireEvent.click(await screen.findByText(/搜尋對象 · s\*\*\*/));
   fireEvent.change(screen.getByLabelText('對方是我的'),{target:{value:'spouse'}});
   fireEvent.click(screen.getByRole('checkbox',{name:'同時建立會員家庭關係'}));
+  fireEvent.click(screen.getByRole('checkbox',{name:'我同意上述共管範圍'}));
   fireEvent.click(screen.getByRole('button',{name:'送出邀請'}));
   await waitFor(()=>expect(calls.filter(c=>c.task==='list').length).toBeGreaterThan(1));
   await waitFor(()=>expect(screen.getByRole('button',{name:'送出邀請'})).toBeEnabled());

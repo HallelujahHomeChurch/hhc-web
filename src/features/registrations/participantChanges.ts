@@ -52,6 +52,7 @@ export function officeBooking(member: Person) {
   return member.choice === 'office' || member.choice === 'pending';
 }
 export type Snapshot = {
+  registrationNameEnabled?: boolean;
   peerTicket?: import('./PassportFields').Status;
   singleNameEnabled?: boolean;
   basic?: Omit<Editable, 'email'> & {needs: string};

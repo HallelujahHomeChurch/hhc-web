@@ -40,14 +40,15 @@ function clean(auth:Auth,event:AnnualScope,key:string,ids:string[]=[]){
 
 // The tab holds only random operation IDs, never input values or photo bytes.
 // A new encrypted envelope replaces the previous one only after acknowledgement.
-export function useProtectedDraft<T extends object>({auth,target,version,values,enabled,paused=false,restore}:{
+export function useProtectedDraft<T extends object>({auth,target,partition,version,values,enabled,paused=false,restore}:{
+  partition?:string;
   auth:Auth;target:Target;version:unknown;values?:T;enabled:boolean;paused?:boolean;restore:(values:T)=>boolean|null;
 }){
   const owner=useAccountIdentity();
   const masked=useContext(RegistrationMasked);
   const active=!!owner&&enabled;
   const {eventId,eventVersion,scopeId,entryId,subjectId,kind}=target;
-  const source=JSON.stringify([owner,eventId,eventVersion,scopeId,entryId,subjectId,kind]);
+  const source=JSON.stringify([owner,eventId,eventVersion,scopeId,entryId,subjectId,kind,...(partition?[partition]:[])]);
   const tag=JSON.stringify([source,version]);
   const content=values?JSON.stringify(values):undefined;
   const [place,setPlace]=useState<Slot>();
