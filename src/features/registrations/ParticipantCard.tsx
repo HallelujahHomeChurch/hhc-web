@@ -1004,7 +1004,7 @@ export function ParticipantCard({
                     {('invitationInvalid' in stayStatus.pending && stayStatus.pending.invitationInvalid===true) && ' · '+t.party.pendingInvalid}
                     {household.length>0 && ' · '+household.filter(p=>p.required||!p.stay||p.stay.groupId===member.stay?.groupId).map(p=>p.name).join('、')}
                   </p>}
-                  {!editing && !masked && !peer && !delegated && !heldRoom && (personalAllowed||sharedAllowed) &&
+                  {!editing && !masked && !peer && !delegated && (personalAllowed||sharedAllowed) &&
                     member.stay.choice==='friends' && (member.stay.groupId && !details?.invitationInvalid && !details?.awaitingHost &&
                     !(isFirst && stayStatus?.awaitingHost) ? (
                       (isFirst ? stayStatus?.groupId===member.stay.groupId : flexible) &&
