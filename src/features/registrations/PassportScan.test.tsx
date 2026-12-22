@@ -154,7 +154,7 @@ it('replaces prefilled values only and respects a cleared or manually edited val
   rerender(<PassportScan {...props} value={{...original, passportNumber:'MANUAL', nationality:''}} replaceable={original}/>);
   await screen.findByText(/Check your passport/);
   expect(props.onPhoto).toHaveBeenCalledWith('_9j_2Q', {
-    passportName: 'SAMPLE DEMO', passportFamilyName:'SAMPLE', passportGivenName:'DEMO', passportExpiry:'2033-03-04', issuingCountry:'US',
+    passportExpiry:'2033-03-04', issuingCountry:'US',
   });
 });
 
@@ -288,4 +288,19 @@ it('keeps an explicitly cleared full name empty when scanning another photo', as
   const fields = props.onPhoto.mock.calls[0][1];
   expect(fields).toHaveProperty('passportNumber', sample.number);
   for (const key of Object.keys(cleared)) expect(fields).not.toHaveProperty(key);
+});
+
+it.each([
+  {passportName:'LEE, YI-EN',passportFamilyName:'',passportGivenName:''},
+  {passportName:'LEE YI-EN',passportFamilyName:'LEE',passportGivenName:'YI-EN'},
+  {passportFamilyName:'LEE',passportGivenName:'YI-EN'},
+])('preserves a saved printed name when the MRZ normalizes punctuation on initial signup', async name => {
+  const original = {...saved, ...name};
+  vi.mocked(scanPassport).mockResolvedValueOnce({...sample,family:'LEE',given:'YI EN'});
+  render(<PassportScan {...props} value={original} replaceable={original}/>);
+  choose();
+  await screen.findByText(/Check your passport/);
+  const fields = props.onPhoto.mock.calls[0][1];
+  expect(fields).toHaveProperty('passportNumber', sample.number);
+  for (const key of ['passportName','passportFamilyName','passportGivenName']) expect(fields).not.toHaveProperty(key);
 });

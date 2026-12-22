@@ -85,8 +85,10 @@ export function needsNameReview(p: Passport) {
 export function manualName(p: Passport, passportName: string): Passport {
   return {...p, passportName, passportFamilyName: '', passportGivenName: ''};
 }
-export function keepScannedName(fields: Passport) {
-  if (!fields.passportFamilyName || !fields.passportGivenName || !fields.passportName)
+// The MRZ normalizes punctuation. Preserve the saved printed name as
+// one unit unless the member explicitly chooses a proposed correction.
+export function keepScannedName(fields: Passport, preserve?: Passport) {
+  if (passportNameOf(preserve) || !fields.passportFamilyName || !fields.passportGivenName || !fields.passportName)
     for (const key of passportNameKeys) delete fields[key];
 }
 export type Person = {

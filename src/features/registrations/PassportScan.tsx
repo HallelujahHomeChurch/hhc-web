@@ -143,7 +143,7 @@ export function PassportScan(props: Props) {
             fields[key] = values[key];
         }
       }
-      keepScannedName(fields);
+      keepScannedName(fields, latest.current.local ? undefined : latest.current.replaceable);
       if (latest.current.local) {
         const {value = {}, replaceable, hidden, labels, onFields} = latest.current;
         if (!result || hidden) {
@@ -172,7 +172,7 @@ export function PassportScan(props: Props) {
         if (active.current !== job) return;
         // Encoding is asynchronous, so also honor edits made after recognition.
         for (const key of job.edited) delete fields[key];
-        keepScannedName(fields);
+        keepScannedName(fields, latest.current.replaceable);
         latest.current.onPhoto(base64url.encode(bytes), result ? fields : undefined);
         attached.current = true;
         setStatus(result ? 'ready' : 'manual');

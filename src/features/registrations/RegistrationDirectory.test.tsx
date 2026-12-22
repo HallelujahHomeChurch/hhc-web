@@ -2102,8 +2102,30 @@ it('dismisses an open country search while the registration draft is masked', as
   expect(screen.queryByDisplayValue('TWN')).toBeNull();
 });
 
+it('keeps the printed name in a photo submission when the scan suggests another name', async () => {
+  const travelVersion = crypto.randomUUID();
+  start(travelVersion);
+  const name = {passportName:'LEE, YI-EN', passportFamilyName:'', passportGivenName:''};
+  const directory = {...source, travelVersion, passport:{...examplePassport, ...name},
+    passportSync:{version:travelVersion,photoUpload:true,photoVersion:crypto.randomUUID()}};
+  const prime = () => vi.mocked(annualRequest).mockResolvedValueOnce({subjectId:id}).mockResolvedValueOnce(directory);
+  prime();
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByText('scan'));
+  expect(screen.getByLabelText('護照英文姓名')).toHaveValue(name.passportName);
+  expect(screen.getByLabelText('護照號碼')).toHaveValue('DOC9999');
+  fireEvent.click(screen.getByLabelText('是'));
+  acknowledge();
+  prime();
+  fireEvent.click(screen.getByRole('button',{name:'更新會員資料並報名'}));
+  await screen.findByText('報名已送出');
+  expect(vi.mocked(annualRequest).mock.calls.at(-1)![0]).toMatchObject({
+    action:'annual_authorize_photo',participants:[{passport:{...name,passportNumber:'DOC9999'}}],
+  });
+});
+
 it.each(['correct', 'revert', 'independent', 'photo-remove'])(
-  'shows the six self passport values and keeps the original document when appropriate (%s)', async (mode) => {
+  'shows the self passport values and keeps the original document when appropriate (%s)', async (mode) => {
     const travelVersion = crypto.randomUUID();
     const {review, submit} = start(travelVersion);
     const photoVersion = crypto.randomUUID();
@@ -2131,6 +2153,7 @@ it.each(['correct', 'revert', 'independent', 'photo-remove'])(
     if (mode === 'photo-remove') {
       fireEvent.click(screen.getByText('scan'));
       expect(number).toHaveValue('DOC9999');
+      expect(screen.getByLabelText('護照英文姓名')).toHaveValue('EXAMPLE SAMPLE');
       fireEvent.click(screen.getByText('remove'));
       expect(number).toHaveValue('DEMO321');
     } else {

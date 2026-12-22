@@ -191,7 +191,7 @@ export function AnnualRegistration({
       if (!current || current === previous[key] || current === directory?.passport?.[key])
         suggested[key] = values?.[key];
     }
-    keepScannedName(suggested);
+    keepScannedName(suggested, directory?.passport);
     recognized.current = suggested;
     setPhoto(image);
     setParty((current) =>
