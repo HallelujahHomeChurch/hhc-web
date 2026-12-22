@@ -16,7 +16,7 @@ import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {complete, self, validId} from './annual';
 import {StayFields, useStaySelection, sameStay, familyNotice} from './Stay';
 import {annualRequest} from './annualTransport';
-import {PassportFollowUp, type TicketSave, type Labels} from './PassportFields';
+import {PassportFields, PassportFollowUp, type TicketSave, type Labels} from './PassportFields';
 import {
   saveParticipant,
   currentFlight,
@@ -277,7 +277,14 @@ export function ParticipantCard({
     member.canChangeFlight &&
     member.ticketChange !== 'pending';
   const canContact = active && person.canEditEmergency;
-  const showPassport =
+  const eventOnly = person.passportMode === 'event' && !officeBooking(member);
+  const eventClosed = useStayDeadline(person.passportUntil);
+  const eventEditable = eventOnly && person.canEditEventPassport && !eventClosed;
+  const eventProvided = !!person.eventPassportVersion || !!person.eventPassportProvided;
+  useEffect(() => {
+    if (eventOnly) onTicket(subjectId, eventProvided ? 'ready' : eventEditable ? 'missing' : eventClosed ? 'closed' : 'failed', person.passportUntil);
+  }, [eventOnly, eventProvided, eventEditable, eventClosed, subjectId, person.passportUntil, onTicket]);
+  const showPassport = (eventOnly && active && member.ticketChange !== 'pending') ||
     active &&
     officeBooking(member) &&
     member.ticketChange !== 'pending' &&
@@ -342,7 +349,7 @@ export function ParticipantCard({
     scanBusy ||
     saveError === t.partialSave ||
     (ticketChanged &&
-      (!showPassport || flightChanged || (!!draft?.ticket.passport && !complete(draft.ticket.passport)))) ||
+      (!showPassport || (eventOnly && !eventEditable) || flightChanged || (!!draft?.ticket.passport && !complete(draft.ticket.passport)))) ||
     (flightChanged && target === 'assisted' && ((flightClosed || member.canDelegateFlight === false) || !draft?.delegate)) ||
     (stayChanged &&
       ((shared && (needsSelection || familyUI.locked)) ||
@@ -354,7 +361,7 @@ export function ParticipantCard({
     paused:masked||busy||scanBusy||stale||saveError===t.partialSave,
     version:[row.receipt?.entryVersion,revision,state,member.returnId,member.bookingState,member.ticketChange,
       person.basicVersion,person.activityVersion,person.emergencyVersion,person.identityLocked,person.canEditEmergency,
-      person.peerTicket?.revision,person.peerTicket?.returnId,stayStatus?.revision,row.stayLocked],
+      person.eventPassportVersion, person.passportMode, person.peerTicket?.revision,person.peerTicket?.returnId,stayStatus?.revision,row.stayLocked],
     values:dirty&&draft&&(!passportEdit||draft.ticket.passport)&&(!stayEdit||room?.choice!=='friends')?{section:draft.section,values:{
       ...(section==='basic'?{basic:draft.basic}:{}),
       ...(activityEdit?{needs:draft.needs,firstTime:draft.firstTime}:{}),
@@ -491,7 +498,21 @@ export function ParticipantCard({
       setSaveError(t.emergency.hint);
       return;
     }
-    const ticket = ticketChanged ? ticketSave.current : undefined;
+    const eventDocument = draft.ticket.passport;
+    const ticket = ticketChanged ? (eventOnly ? {
+      ready: !!eventEditable && !!eventDocument && complete(eventDocument),
+      submit: async () => {
+        if (peer) return (await peer.update('eventPassport', subjectId, {
+          previous: person.eventPassportVersion, dataUseConsent: true, passport: eventDocument,
+        }, signal)).saved;
+        const result = await annualRequest({
+          action: 'annual_event_passport', subjectId: await self(auth, signal), eventId, entryId,
+          participantId: subjectId, eventPassportVersion: person.eventPassportVersion,
+          dataUseConsent: true, passport: eventDocument,
+        }, auth, signal) as {saved: boolean};
+        return result.saved;
+      },
+    } : ticketSave.current) : undefined;
     if (ticketChanged && !ticket?.ready) {
       setSaveError(t.party.reconnect);
       return;
@@ -884,7 +905,25 @@ export function ParticipantCard({
             'passport',
             t.passportTitle,
             undefined,
-            <PassportFollowUp
+            eventOnly ? (
+              <div className="space-y-3">
+                <p className="font-semibold">{eventProvided ? t.passportProvided : person.eventPassportUnverified ? t.passportUnavailable :
+                  eventEditable || eventClosed ? t.party.missingDocument : member.contactPending ? t.party.pendingContact : t.eventPassportLocked}</p>
+                <SectionDeadline until={person.passportUntil} locale={locale} labels={t} closedLabel={t.passportClosed} />
+                {eventEditable && (passportEdit ? (
+                  <>
+                    <PassportFields locale={locale} labels={t} disabled={busy}
+                      value={draft?.ticket.passport ?? {}}
+                      change={(passport) => patch({ticket: {passport}})} />
+                    <p className="text-sm text-muted">{t.eventPassportConsent}</p>
+                  </>
+                ) : (
+                  <Button variant="outline" onPress={() => open('passport')}>
+                    {eventProvided ? t.party.edit : t.party.fill} · {t.passportTitle}
+                  </Button>
+                ))}
+              </div>
+            ) : <PassportFollowUp
               card={{
                 editing: passportEdit,
                 open: () => open('passport'),

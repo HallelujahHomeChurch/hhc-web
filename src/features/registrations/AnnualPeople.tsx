@@ -99,7 +99,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const tasks = members.filter(
     (p) =>
       p.state === 'active' &&
-      officeBooking(p) &&
+      (officeBooking(p) || people?.some(person => person.subjectId === p.subjectId && person.passportMode === 'event')) &&
       p.ticketChange !== 'pending' &&
       ['missing', 'returned', 'closed', 'failed'].includes(ticketStates[p.subjectId]),
   );

@@ -286,6 +286,8 @@
     "applyScan": "Apply scanned details",
     "skipScan": "Keep original details",
     "scanUnchanged": "No new details to apply. Your entries are unchanged.",
+    "eventPassportConsent": "By saving, you agree to use these passport details to verify this registration. They are retained for 30 days after the event. Saving does not request a flight or update your profile.",
+    "eventPassportLocked": "Passport editing is locked. Please contact the office.",
     "passportTitle": "Passport",
     "optionalPassport": "Can be added later",
     "usePassport": "Use saved passport",

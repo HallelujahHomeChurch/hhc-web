@@ -286,6 +286,8 @@
     "applyScan": "套用掃描結果",
     "skipScan": "保留原資料",
     "scanUnchanged": "沒有可套用的新資料，已保留原欄位。",
+    "eventPassportConsent": "儲存即同意將護照資料用於本次年會報名核對，活動結束後保留 30 天。此操作不會委託訂票或更新會員資料。",
+    "eventPassportLocked": "護照目前無法修改，請聯絡辦公室。",
     "passportTitle": "護照",
     "optionalPassport": "可後補",
     "usePassport": "使用會員護照",

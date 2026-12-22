@@ -46,7 +46,7 @@ export function peerClient(auth:Auth,event:AnnualScope,scopeId:string,entryId:st
       verify(result.receipt);
       return result;
     },
-    update(task:'basic'|'emergency',subjectId:string,data:unknown,signal:AbortSignal){
+    update(task:'basic'|'emergency'|'eventPassport',subjectId:string,data:unknown,signal:AbortSignal){
       return request<{saved:boolean}>(task,{subjectId,data},signal);
     },
     passport(subjectId:string,data:unknown,signal:AbortSignal){

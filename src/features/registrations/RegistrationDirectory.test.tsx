@@ -4102,3 +4102,38 @@ it.each(['ready','review'])('keeps decline but hides ineffective actions on a tr
   fireEvent.click(screen.getByRole('button',{name:c.decline}));
   await waitFor(()=>expect(calls.some(q=>q.task==='decline')).toBe(true));
 });
+
+it('saves a non-booking passport after the basic deadline without asking for a ticket', async () => {
+  const entryId = crypto.randomUUID();
+  const until = new Date(Date.now()+86400000*10).toISOString();
+  api.query.mockResolvedValue({rows: [{
+    ...event, mode:'live', phase:'closed', basicUntil:new Date(Date.now()-1000).toISOString(),activityUntil:until,
+    receipt:{entryId,mode:'live',state:'confirmed',submittedAt:new Date().toISOString()},
+    participants:[{subjectId:id,firstTime:true,state:'active',choice:'independent',flightOptionId:overseasId,revision:crypto.randomUUID()}],
+  }]});
+  api.group.mockResolvedValue({people:[]});
+  let saved = false;
+  vi.mocked(annualRequest).mockImplementation(async body => {
+    if(body.action==='annual_self') return {subjectId:id};
+    if(body.action==='annual_people') return {people:[{subjectId:id,name:'合成會員',kind:'self',
+      passportMode:'event',passportUntil:until,canEditEventPassport:true,
+      eventPassportVersion:saved?crypto.randomUUID():undefined}]};
+    if(body.action==='annual_event_passport'){saved=true;return {saved};}
+    throw Error();
+  });
+  render(directory());
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByRole('button',{name:'補填 · 護照'}));
+  expect(screen.getByText(/此操作不會委託訂票/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('護照號碼'),{target:{value:'SYNTH'}});
+  fireEvent.change(screen.getByLabelText('護照英文姓'),{target:{value:'TEST'}});
+  fireEvent.change(screen.getByLabelText('護照英文名'),{target:{value:'MINOR'}});
+  await enterDate('護照效期','2033-09-22');
+  await chooseCountry('國籍','Japan','日本');
+  await chooseCountry('核發國','美國','美國');
+  fireEvent.click(screen.getByText('儲存'));
+  expect(await screen.findByText('護照已提供')).toBeVisible();
+  const calls=vi.mocked(annualRequest).mock.calls.map(([body])=>body);
+  expect(calls.some(b=>String(b.action).startsWith('annual_ticket'))).toBe(false);
+  expect(calls.find(b=>b.action==='annual_event_passport')).toMatchObject({entryId,participantId:id,dataUseConsent:true,passport:{passportNumber:'SYNTH'}});
+});
