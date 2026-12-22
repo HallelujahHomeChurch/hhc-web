@@ -739,7 +739,7 @@ export function AnnualRegistration({
         <nav aria-label={t.applicant} className="flex flex-wrap gap-2">
           {party.map((p, i) => (
             <button type="button" key={p.profile.subjectId} className={pill} onClick={() => focusPerson(i)}>
-              {nameOf(p, i)} · {isMissing(p, i) ? t.missingAnswer : p.ticket === 'pending' ? t.passportLater : t.personComplete}
+              {nameOf(p, i)} · {isMissing(p, i) ? t.missingAnswer : p.ticket === 'pending' || isIndependent(p.ticket) ? t.passportLater : t.personComplete}
             </button>
           ))}
         </nav>
@@ -873,7 +873,11 @@ export function AnnualRegistration({
                 </fieldset>
               }
               passport={
-                assisted && (
+                isIndependent(p.ticket) ? <div className="space-y-2 border-t border-line pt-4">
+                  <h4 className="font-semibold">{t.passportLater}</h4>
+                  <SectionDeadline labels={t} locale={locale} until={row.activityUntil} signup />
+                  <p className="text-sm text-muted">{t.eventPassportConsent}</p>
+                </div> : assisted && (
                   <fieldset className="min-w-0 space-y-3 border-t border-line pt-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h4 className="text-lg font-bold">{t.passportTitle}</h4>
