@@ -270,7 +270,7 @@
     "overseas": "从海外飞行（请洽办公室）",
     "specialCircumstances": "特殊状况者（请洽办公室）",
     "legacyContact": "有特殊情况，希望另行联系",
-    "independent": "自行购票或有特殊情况",
+    "flightUnknown": "机票安排待确认",
     "savedPassport": "沿用会员护照",
     "replaceFields": "选择新照片将替换已填的护照资料，确定继续？",
     "passportUnavailable": "暂时无法读取本次护照。请刷新，仍无法查看请联系办公室。",

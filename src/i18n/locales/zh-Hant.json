@@ -270,7 +270,7 @@
     "overseas": "從海外飛行（請洽辦公室）",
     "specialCircumstances": "特殊狀況者（請洽辦公室）",
     "legacyContact": "有特殊情況，希望另行聯絡",
-    "independent": "自行購票或有特殊情況",
+    "flightUnknown": "機票安排待確認",
     "savedPassport": "沿用會員護照",
     "replaceFields": "選擇新照片會取代已填的護照欄位，確定繼續？",
     "passportUnavailable": "暫時讀不到本次護照。請重新整理，仍無法查看請聯絡辦公室。",

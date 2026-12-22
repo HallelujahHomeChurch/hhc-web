@@ -32,7 +32,6 @@ import {
   first,
   flight,
   office,
-  independent,
   independentFlights,
   isIndependent,
   splitFlights,
@@ -189,7 +188,7 @@ export function AnnualRegistration({
     setPhoto(image);
     setParty((current) =>
       current.map((person, i) => {
-        if (i !== 0 || isIndependent(person.ticket)) return person;
+        if (i !== 0 || person.ticket === 'unselected' || isIndependent(person.ticket)) return person;
         const original = directory?.passport;
         const passport = {...(person.passport ?? original)};
         if (!image) {
@@ -216,20 +215,18 @@ export function AnnualRegistration({
   const questions = row.form?.Pages.flatMap((p) => p.Questions) ?? [];
   const initial = questions.find((q) => q.ID === first);
   const travel = questions.find((q) => q.ID === flight);
-  const options: readonly IndependentFlight[] = splitFlights.every((key) =>
-    travel?.Options?.some((o) => o.ID === independentFlights[key]),
-  ) ? splitFlights : ['independent'];
+  const options = splitFlights;
   const valid =
     enabled &&
     initial?.Options?.length === 2 &&
-    [office, independent].every((id) => travel?.Options?.some((o) => o.ID === id));
+    [office, ...Object.values(independentFlights)].every((id) => travel?.Options?.some((o) => o.ID === id));
   const [verifiedResume, verified] = useState(resume);
   const [checkedAttempt, setCheckedAttempt] = useState(0);
   const accept = useEffectEvent((data: Awaited<ReturnType<typeof profiles>>) => {
     if (party.length === 0) {
       const applicant = person(data.family[0]);
       setParty([
-        append ? {...applicant, ticket: 'independent', firstTime: initial?.Options?.[1].ID} : applicant,
+        applicant,
         ...(append&&appendMode==='manual'&&data.guestEnabled&&choices.length?[newGuest(choices)]:[]),
       ]);
       setFields(asInput(data.editable));
@@ -265,7 +262,7 @@ export function AnnualRegistration({
               firstTime: p.firstTime,
               emergencyContact: p.emergencyContact,
               needs: data.needsEnabled ? p.needs : undefined,
-              ...(isIndependent(p.ticket) ? {ticket: p.ticket} : {}),
+              ...(isIndependent(p.ticket) || p.ticket === 'unselected' ? {ticket: p.ticket} : {}),
             },
           ];
         }
@@ -310,7 +307,7 @@ export function AnnualRegistration({
     (index === 0 ? !!applicantIssue : awaitingChoice(p,policy.types) || !guestReady(p) ||
       !optionsFor(index).some(t=>t.typeId===category(p)) ||
       (p.profile.kind==='eventGuest' && ruleFor(p)==='adultOnly' && !adult(p.guest?.birthDate))) ||
-    !emergencyValue(p.emergencyContact) ||
+    p.ticket === 'unselected' || !emergencyValue(p.emergencyContact) ||
     incompletePassport(p) || !p.firstTime;
   const missingPerson = party.findIndex(isMissing);
   const intakeClosed=useStayDeadline(row.closesAt);
@@ -342,7 +339,9 @@ export function AnnualRegistration({
         const type=policy.types.find(t=>t.typeId===saved.typeId);
         if(!validId(subjectId)||(local&&(!type||!directory.guestEnabled)))return false;
         const profile=local&&type?{...newGuest([type]).profile,subjectId}:directory.family.find(f=>f.subjectId===subjectId);
-        if(!profile||(!directory.needsEnabled&&edits.needs)||!['manual','saved','pending','independent',...options].includes(edits.ticket))return false;
+        if(!profile||(!directory.needsEnabled&&edits.needs))return false;
+        if(append && !next.length) { next.push(person(profile)); continue; }
+        else if(!['manual','saved','pending',...options].includes(edits.ticket)) edits.ticket='unselected';
         next.push({...edits,profile,local});
       }
       if(!canRefresh(policy.types,policy.types,next,row.participants??[]))return false;
@@ -486,7 +485,7 @@ export function AnnualRegistration({
         ...(append ? {entryId: append} : {}),
         mode: 'live' as const,
         subjects: people.map((p) => p.profile.subjectId),
-        application: {programRevision, surfaceRevision, common: [], people: people.map(answers)},
+        application: {programRevision, surfaceRevision, common: [], people: people.map((p, i) => append && i === 0 ? [] : answers(p))},
       };
       // Room invites are used only by Operations. No invitation is needed to freeze contact or travel data.
       // Event-only guests receive permanent event subjects after the selection.
@@ -749,10 +748,7 @@ export function AnnualRegistration({
         if (append && index === 0) return null;
         const update = (patch: Partial<Person>) =>
           setParty((current) => current.map((v, i) => (i === index ? {...v, ...patch} : v)));
-        const assisted = !isIndependent(p.ticket);
-        // A same-version refresh can add the new options while a legacy answer is selected.
-        const visibleOptions =
-          isIndependent(p.ticket) && !options.includes(p.ticket) ? [...options, p.ticket] : options;
+        const assisted = p.ticket !== 'unselected' && !isIndependent(p.ticket);
         const original = index === 0 ? directory.passport : undefined;
         const documentFields = p.passport ?? original;
         const savedWithoutValues = p.ticket === 'saved' && !documentFields;
@@ -825,9 +821,9 @@ export function AnnualRegistration({
                 deadline: basicDeadline,
                 items: [
                   {id: 'assisted', label: t.assisted},
-                  ...visibleOptions.map((id) => ({id, label: t[id]})),
+                  ...options.map((id) => ({id, label: t[id]})),
                 ],
-                value: assisted ? 'assisted' : p.ticket,
+                value: assisted ? 'assisted' : p.ticket === 'unselected' ? undefined : p.ticket,
                 change: (id) => {
                   if (id === 'assisted') update({ticket: p.profile.travelVersion ? 'saved' : 'pending'});
                   else {

@@ -270,7 +270,7 @@
     "overseas": "Flying from overseas (please contact the office)",
     "specialCircumstances": "Special circumstances (please contact the office)",
     "legacyContact": "I have special circumstances. Please contact me separately.",
-    "independent": "Booking independently or special circumstances",
+    "flightUnknown": "Flight arrangements pending confirmation",
     "savedPassport": "Use saved passport",
     "replaceFields": "Replace the passport details you entered with a new photo?",
     "passportUnavailable": "We can’t load this passport. Refresh or contact the office if the problem continues.",
