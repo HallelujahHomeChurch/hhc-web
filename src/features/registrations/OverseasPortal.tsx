@@ -20,6 +20,18 @@ function PassportStatus({person, until, labels: t}: {person?: Person | null; unt
   return person?.Provided ? t.passportProvided : closed && person ? t.passportOverdue : t.passportPending;
 }
 
+function PersonEdit({person, page, busy, open, labels}: {
+  person: Person; page: Page; busy: boolean; open: () => void; labels: Labels;
+}) {
+  const basicClosed = useStayDeadline(page.BasicUntil);
+  const activityClosed = useStayDeadline(page.ActivityUntil);
+  const passportClosed = useStayDeadline(person.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil);
+  const allowed = (page.EditBasic && !basicClosed) || (page.EditActivity && !activityClosed) ||
+    (person.EditPassport && !passportClosed);
+  if (!allowed || person.IdentityLocked) return null;
+  return <Button variant="ghost" isDisabled={busy} onPress={open}>{labels.editPerson}</Button>;
+}
+
 export function OverseasPortal({locale, labels: t}: Props) {
   const c = overseasCopy(locale);
   const [page, setPage] = useState<Page>();
@@ -256,18 +268,10 @@ export function OverseasPortal({locale, labels: t}: Props) {
                   {p.PassportUntil && p.PassportUntil !== page.PassportUntil && (
                     <SectionDeadline labels={t} locale={locale} until={p.PassportUntil} label={t.due} closedLabel={t.passportClosed} />
                   )}
-                  {!p.IdentityLocked && (page.EditBasic || page.EditActivity || p.EditPassport) && (
-                    <Button
-                      variant="ghost"
-                      isDisabled={busy}
-                      onPress={() => {
-                        tell('');
-                        setEdit(p);
-                      }}
-                    >
-                      {t.editPerson}
-                    </Button>
-                  )}
+                  <PersonEdit person={p} page={page} busy={busy} labels={t} open={() => {
+                    tell('');
+                    setEdit(p);
+                  }} />
                 </article>
               ))}
             </>
