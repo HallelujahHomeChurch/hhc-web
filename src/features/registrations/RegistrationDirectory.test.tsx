@@ -235,7 +235,8 @@ it('shows schedule and location directly above the participant cards', async () 
   expect(screen.queryByText('我的報名')).toBeNull();
   expect(screen.queryByText('活動詳情')).toBeNull();
   for (const block of layout) expect(screen.getByText(block.Text)).toBeVisible();
-  expect(screen.getByText('已核准')).toBeVisible();
+  expect(screen.getByRole('heading', {name: '已報名'})).toBeVisible();
+  expect(screen.queryByText('已核准')).toBeNull();
 });
 
 it('waits for current names before showing stay and cancellation on entry, return and resume', async () => {
@@ -1704,8 +1705,8 @@ it('allows the family organizer to revise existing selections without excluding 
   fireEvent.click(await screen.findByRole('button',{name:'申請變更 · 合成0 · 住宿安排'}));
   expect(await screen.findByLabelText(peerA.name)).toBeChecked();
   expect(screen.getByLabelText(peerB.name)).not.toBeChecked();
-  expect(screen.getByLabelText('合成1')).toBeDisabled();
-  expect(screen.getByLabelText('合成2')).not.toBeChecked();
+  expect(screen.getByRole('checkbox', {name: '合成1'})).toBeDisabled();
+  expect(screen.getByRole('checkbox', {name: '合成2'})).not.toBeChecked();
   expect(screen.getByText('送出申請')).toBeDisabled();
   fireEvent.click(screen.getByLabelText(peerB.name));
   fireEvent.click(screen.getByLabelText(peerA.name));
@@ -2218,7 +2219,7 @@ it('keeps special requests and family choices separate when a guest is added or 
   expect(guest).toHaveValue('');
   fireEvent.change(guest, {target: {value:'個人\n第二行'}});
   expect(selfNeeds).toHaveValue(long);
-  fireEvent.click(screen.getByRole('button', {name:/合成 同行 · 尚未填寫/}));
+  fireEvent.click(screen.getByRole('button', {name:/合成 同行\s*·\s*尚未填寫 · 報名人資料/}));
   expect(dateSegments('生日', 1)[0]).toHaveFocus();
   fireEvent.click(screen.getByRole('button', {name:'移除'}));
   expect(screen.queryByDisplayValue('個人\n第二行')).toBeNull();
@@ -2398,13 +2399,15 @@ it('focuses missing birthday and gender before the guest and clears both hints a
   fireEvent.click(screen.getByRole('button', {name: /新增家屬/}));
   fillEmergency();
   const progress = () => screen.getByRole('navigation', {name: '報名人資料'}).querySelector('button');
-  expect(progress()).toHaveTextContent('尚未填寫');
+  expect(progress()).toHaveTextContent('尚未填寫 · 生日');
+  fireEvent.click(progress()!);
+  expect(dateSegments('生日')[0]).toHaveFocus();
   fireEvent.click(screen.getByRole('button', {name: /請先填寫.*生日/}));
   expect(dateSegments('生日')[0]).toHaveFocus();
   await enterDate('生日', '1990-03-11');
   expect(progress()).toHaveTextContent('尚未填寫');
   fireEvent.click(screen.getByRole('button', {name: /請先填寫.*性別/}));
-  const gender = screen.getAllByRole('button', {name: /性別/})[0];
+  const gender = screen.getAllByRole('button', {name: '未提供 性別', expanded: false})[0];
   expect(gender).toHaveFocus();
   await userEvent.click(gender);
   await userEvent.click(await screen.findByRole('option', {name: '女'}));
@@ -3701,6 +3704,25 @@ function familyFixture(existing=false,match=false,unsupported=false,failure=0,st
   return {page,scopeId,calls,review,submit,entryId};
 }
 
+it('jumps from the single signup summary to the first missing field without submitting', async () => {
+  const {review, submit} = familyFixture();
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByRole('button', {name: '尚未填寫 · 緊急聯絡人'}));
+  expect(screen.getByLabelText('聯絡人姓名')).toHaveFocus();
+  fillEmergency();
+  expect(screen.queryByRole('button', {name: '尚未填寫 · 緊急聯絡人'})).toBeNull();
+  expect(review).not.toHaveBeenCalled();
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('keeps the confirmed annual label on the list and receipt after intake removes the form', async () => {
+  familyFixture(true);
+  expect(await screen.findByText('已報名')).toBeVisible();
+  fireEvent.click(screen.getByText('管理'));
+  expect(await screen.findByRole('heading', {name: '已報名'})).toBeVisible();
+  expect(screen.queryByText('已核准')).toBeNull();
+});
+
 it('shows the signup deadlines on each person, including the compact and editable applicant', async () => {
   const {page} = familyFixture();
   fireEvent.click(await screen.findByText('報名'));
@@ -3952,18 +3974,21 @@ function sharedFixture(ownSize=1,others=3,passport=false,stayPending=false,unava
     throw Error();
   });
   const page=render(directory());
-  return {page,entryId,scopeId,child,apiChange,calls,revision,participants,append:()=>participants.push(person(others)),stop:()=>{active=false;}};
+  return {page,own,entryId,scopeId,child,apiChange,calls,revision,participants,append:()=>participants.push(person(others)),stop:()=>{active=false;}};
 }
 
 it.each([[1,3],[2,2],[3,1]])('handles %i + %i across two original receipts and refreshes after append and revocation',async(a,b)=>{
-  const {append,stop,calls,entryId}=sharedFixture(a,b);
+  const {append,stop,calls,entryId,own}=sharedFixture(a,b);
   fireEvent.click(await screen.findByText('管理'));
   const cards=()=>document.querySelectorAll('fieldset[id^="person-"]');
   await waitFor(()=>expect(cards()).toHaveLength(4));
   expect(await screen.findByText(/全家報名進度 · 4/)).toBeTruthy();
-  for (const card of cards()) {
-    const toggle = card.querySelector('[data-person-toggle]');
-    expect(toggle).toHaveAccessibleDescription(/^[0-9A-F]{8} · [1-3]$/);
+  for (const [order, prefix, count, role] of [[own, '本人組', a, '本人'], [entryId, '另一組', b, '共管會員']] as const) {
+    for (let index = 0; index < count; index++) {
+      const toggle = screen.getByRole('button', {name: prefix + index});
+      const personRole = index ? '孩子' : role;
+      expect(toggle).toHaveAccessibleDescription(`${personRole} ${order.slice(0, 8).toUpperCase()} · ${index + 1} 已報名`);
+    }
   }
   append();
   const retry=getMessages('zh-Hant').registrations.retry;

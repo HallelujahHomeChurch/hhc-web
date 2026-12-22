@@ -1,3 +1,4 @@
+import {ChevronDown} from 'lucide-react';
 import {RoomCode,type RoomInfo} from './PersonalRoom';
 import {SectionDeadline} from './SectionDeadline';
 import {familyIssue} from './household';
@@ -16,7 +17,7 @@ import {CancellationDialog, dangerButton} from './CancellationDialog';
 import {savedType, guestLabel} from './GuestPolicy';
 import {useEditor, EditScope} from './RegistrationField';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
-import {complete, isPassportDraft, self, validId} from './annual';
+import {complete, isPassportDraft, receiptLabel, self, validId} from './annual';
 import {StayFields, useStaySelection, sameStay, familyNotice} from './Stay';
 import {annualRequest} from './annualTransport';
 import {PassportFollowUp, type TicketSave, type Labels} from './PassportFields';
@@ -237,7 +238,7 @@ export function ParticipantCard({
         : state && state !== 'active'
           ? t.party[state]
           : row.receipt && !delegated
-            ? t[row.receipt.state]
+            ? t[receiptLabel(row, row.receipt.state)]
             : '';
   const cardRef = useRef<HTMLFieldSetElement>(null);
   const section = draft?.section;
@@ -703,6 +704,8 @@ export function ParticipantCard({
       </section>
     );
   }
+  const positionId = 'position-' + entryId + '-' + subjectId;
+  const position = entryId.slice(0, 8).toUpperCase() + ' · ' + (member.position ?? members.indexOf(member) + 1);
   const snapshot = savedType(member);
   const identity = delegated
     ? undefined
@@ -721,29 +724,43 @@ export function ParticipantCard({
       disabled={busy}
       className={'scroll-mt-24 ' + (compactFamily&&!expanded?'min-w-0 rounded-xl border border-line bg-paper px-3 py-2 [&_[data-participant-form]]:hidden':participantCardClass)}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {compactFamily || delegated || members.length > 1 ? (
           <button
             type="button"
-            className="min-h-11 flex items-center gap-2 text-left text-primary"
-            aria-describedby={'position-' + entryId + '-' + subjectId}
+            className="flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-3 rounded-lg py-1 text-start hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary"
+            aria-labelledby={positionId + '-name'}
+            aria-describedby={positionId + '-role ' + positionId + (status ? ' ' + positionId + '-status' : '')}
             data-person-toggle
             aria-expanded={expanded}
             onClick={() => {
               if (scope?.release() !== false) expand(!expanded);
             }}
           >
-            <span aria-hidden>{expanded ? '⌃' : '⌄'}</span>
-            <span className="font-bold text-lg">{person.name}</span>
+            <span className="min-w-0 flex-1">
+              <span className="flex flex-wrap items-baseline gap-x-2">
+                <span id={positionId + '-name'} className={'min-w-0 text-lg font-bold text-ink wrap-anywhere' + (expanded ? '' : ' line-clamp-2')}>
+                  {person.name}
+                </span>
+                <span id={positionId + '-role'} className="text-sm text-muted">{identity}</span>
+              </span>
+              <span id={positionId} className={compactFamily ? 'block text-xs tabular-nums text-muted' : 'sr-only'}>
+                {position}
+              </span>
+            </span>
+            {status && <span id={positionId + '-status'} className="max-w-[42%] text-end text-sm font-semibold">{status}</span>}
+            <ChevronDown size={20} aria-hidden="true" className={'shrink-0 text-primary' + (expanded ? ' rotate-180' : '')} />
           </button>
         ) : (
-          <h3 className="text-lg font-bold">{person.name}</h3>
+          <>
+            <h3 className="text-lg font-bold">{person.name}</h3>
+            <span className="text-sm text-muted">{identity}</span>
+            {status && <span className="ms-auto text-sm font-semibold">{status}</span>}
+            <span id={positionId} className="sr-only">{position}</span>
+          </>
         )}
-        <span className="text-sm font-semibold">{identity}</span>
         {outcome && outcome.phase !== 'unknown' && <p role="status" data-sentry-mask>{person.name} · {resultMessage(outcome, t)}</p>}
-        {status && <span className="rounded-full bg-primary-soft px-2 py-1 text-sm">{status}</span>}
       </div>
-      <span className={compactFamily?"block text-xs text-muted":"sr-only"} id={'position-'+entryId+'-'+subjectId}>{entryId.slice(0,8).toUpperCase()+' · '+(member.position ?? members.indexOf(member)+1)}</span>
       <DraftNotice draft={recovery} labels={t}/>
       <ParticipantSections
         basic={expanded &&

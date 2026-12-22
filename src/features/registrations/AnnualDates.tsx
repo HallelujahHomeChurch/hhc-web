@@ -18,7 +18,7 @@ function Cutoff({title,until,closed,locale}:{title:string;until:string;closed:st
 }
 export function AnnualDates({row,labels:t,locale}:{row:AnnualWindow;labels:Labels;locale:Locale}){
   if(!row.basicUntil||!row.activityUntil)return null;
-  return <details className="text-sm">
+  return <details className="min-w-0 text-sm open:basis-full">
     <summary className="min-h-11 cursor-pointer py-3 font-semibold text-primary">{t.annualDates.title}</summary>
     <dl className="divide-y divide-line text-ink">
       <Cutoff title={t.annualDates.registration} until={row.closesAt} locale={locale} closed={t.closed}/>

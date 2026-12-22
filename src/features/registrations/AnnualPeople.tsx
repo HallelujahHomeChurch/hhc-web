@@ -310,8 +310,11 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         </p>
       )}
       {waiting > 0 && (
-        <details open={!props.compactFamily || undefined}>
-        <summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">{t.actionNeeded} · {waiting} {t.party.count}{!props.compactFamily&&deadline&&' · '+deadline}</summary>
+        <details open={!props.compactFamily || (!peer && waiting <= 3) || undefined}>
+        <summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">
+          {t.actionNeeded} · {waiting} {t.party.count}
+          {deadline && <span className="ms-2 inline-block text-sm font-normal text-muted">{deadline}</span>}
+        </summary>
         <nav id={props.delegated ? undefined : 'waiting-'+entryId} aria-label={t.pendingJump} className="divide-y divide-line rounded-xl border border-line bg-primary-soft px-3">
           {pendingTasks.flatMap((p) => {
             const actions=tasksFor(p);

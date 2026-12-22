@@ -358,6 +358,7 @@
     "closed": "終了",
     "pending": "審査中",
     "confirmed": "承認済み",
+    "annualConfirmed": "申込済み",
     "rejected": "却下",
     "cancel_pending": "取消申請中",
     "canceled": "取消済み",

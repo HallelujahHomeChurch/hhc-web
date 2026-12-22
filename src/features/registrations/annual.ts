@@ -9,6 +9,13 @@ import {validRegistrationName} from './registrationName';
 export {validId} from './registrationId';
 
 export const annualForm = '3d487a41-0ad0-4264-84cc-634274037b16';
+
+export function receiptLabel(row: RegistrationWindowMember | undefined, state: NonNullable<RegistrationWindowMember['receipt']>['state']) {
+  // Closed annual windows can retain the household contract without an intake form.
+  const annual = row?.form?.ID === annualForm || row?.annualHousehold === true;
+  return state === 'confirmed' && annual ? 'annualConfirmed' : state;
+}
+
 export const first = 'bedd2c71-49df-45bd-9ecf-c471d0bd5e58';
 export const flight = '0b362ae9-b152-4a93-ba38-569d04ce0dd6';
 export const office = 'b1d58d80-b1d7-4066-83e5-1f7d2d4d5500';

@@ -358,6 +358,7 @@
     "closed": "마감",
     "pending": "심사 중",
     "confirmed": "승인",
+    "annualConfirmed": "신청 완료",
     "rejected": "반려",
     "cancel_pending": "취소 대기",
     "canceled": "취소됨",

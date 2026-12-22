@@ -10,7 +10,7 @@ import {awaitingChoice,canRefresh,guestPolicy,possibleGuests,category,adult,gues
 import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
-import {Check} from 'lucide-react';
+import {ArrowRight, Check} from 'lucide-react';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {SectionDeadline} from './SectionDeadline';
 import {Choices, NeedsField, participantCardClass, ParticipantForm} from './ParticipantForm';
@@ -317,13 +317,17 @@ export function AnnualRegistration({
     ? firstApplicantIssue(fields, t) ?? (!verifiedEmail ? t.profileFields.email : undefined)
     : undefined;
   const incompletePassport = (p: Person) => p.ticket === 'manual' && !complete(p.passport);
-  const isMissing = (p: Person, index: number) => append && index === 0 ? false :
-    (index === 0 ? !!applicantIssue : awaitingChoice(p,policy.types) || !guestReady(p) ||
-      !optionsFor(index).some(t=>t.typeId===category(p)) ||
-      (p.profile.kind==='eventGuest' && ruleFor(p)==='adultOnly' && !adult(p.guest?.birthDate))) ||
-    !emergencyValue(p.emergencyContact) ||
-    incompletePassport(p) || !p.firstTime;
-  const missingPerson = party.findIndex(isMissing);
+  const missingFields = party.map((p, index) => {
+    if (index === 0 && append) return undefined;
+    if (index === 0 && applicantIssue) return applicantIssue;
+    if (index > 0 && (awaitingChoice(p, policy.types) || !guestReady(p) ||
+      !optionsFor(index).some(t => t.typeId === category(p)) ||
+      (p.profile.kind === 'eventGuest' && ruleFor(p) === 'adultOnly' && !adult(p.guest?.birthDate)))) return t.applicant;
+    if (!emergencyValue(p.emergencyContact)) return t.emergency.title;
+    if (incompletePassport(p)) return t.passportTitle;
+    if (!p.firstTime) return initial?.Label || t.party.first;
+  });
+  const missingPerson = missingFields.findIndex(field => field !== undefined);
   const intakeClosed=useStayDeadline(row.closesAt);
   const stayClosed=useStayDeadline(stayDeadlineOf(appendStay)??stayDeadlineOf(row)??row.activityUntil);
   const rechecking = resume !== verifiedResume || attempt !== checkedAttempt;
@@ -733,20 +737,31 @@ export function AnnualRegistration({
       }}
     >
       <DraftNotice draft={recovery} labels={t}/>
-      {family.enabled&&!append&&<AddFamily key={resume} family={family} labels={t} closed={intakeClosed}
-        blocked={party.length>=100?t.party.unavailable:undefined} disabled={busy}>
-        {close=>directory.familyUnavailable?<p role="alert">{t.party.familyError}{' '}
-          <button className={link} type="button" onClick={()=>{close();retry(n=>n+1);}}>{t.retry}</button></p>:
-          <FamilyChoices labels={t} locale={locale} available={available} choices={choices} manual={!!canAdd}
-            choose={mode=>{
-              close();
-              if(mode==='manual')createGuest();
-              else {
-                const selected=available.find(p=>p.subjectId===mode.subjectId);
-                if(selected)addPerson(person(selected));
-              }
-            }}/>}
-      </AddFamily>}
+      {family.enabled && !append && <div className="flex flex-wrap items-center justify-between gap-3 border-y border-line py-3">
+        <div className="min-w-0 flex-1 basis-40">
+          <h2 className="text-lg font-bold">{t.applicant}{party.length > 1 && ` · ${party.length} ${t.party.count}`}</h2>
+          {party.length === 1 && missingPerson === 0 && (
+            <button type="button" onClick={() => focusPerson(0)}
+              className="flex min-h-11 cursor-pointer items-center gap-2 text-start text-sm font-semibold text-primary hover:underline">
+              {t.missingAnswer} · {missingFields[0]} <ArrowRight size={16} aria-hidden="true" className="shrink-0" />
+            </button>
+          )}
+        </div>
+        <AddFamily key={resume} family={family} labels={t} closed={intakeClosed}
+          blocked={party.length >= 100 ? t.party.unavailable : undefined} disabled={busy}>
+          {close => directory.familyUnavailable ? <p role="alert">{t.party.familyError}{' '}
+            <button className={link} type="button" onClick={() => {close(); retry(n => n + 1);}}>{t.retry}</button></p> :
+            <FamilyChoices labels={t} locale={locale} available={available} choices={choices} manual={!!canAdd}
+              choose={mode => {
+                close();
+                if (mode === 'manual') createGuest();
+                else {
+                  const selected = available.find(p => p.subjectId === mode.subjectId);
+                  if (selected) addPerson(person(selected));
+                }
+              }}/>}
+        </AddFamily>
+      </div>}
       {family.chosen&&!append&&<div className="rounded-xl bg-primary-soft p-3">
         <p>{family.chosen.name} · {t.co.selected}</p>
         {family.chosen.flightOptionId&&<div>{t.co.option} · {family.chosen.flightOptionId===office?t.assisted:
@@ -781,10 +796,15 @@ export function AnnualRegistration({
           apply={async ids=>setParty(current=>current.map(p=>ids.includes(p.profile.subjectId)&&emptyContact(p.emergencyContact)
             ?{...p,emergencyContact:emergencyValue(current[0].emergencyContact)}:p))}/>}
       {!append && party.length > 1 && (
-        <nav aria-label={t.applicant} className="flex flex-wrap gap-2">
+        <nav aria-label={t.applicant} className="divide-y divide-line">
           {party.map((p, i) => (
-            <button type="button" key={p.profile.subjectId} className={pill} onClick={() => focusPerson(i)}>
-              {nameOf(p, i)} · {isMissing(p, i) ? t.missingAnswer : p.ticket === 'pending' ? t.passportLater : t.personComplete}
+            <button type="button" key={p.profile.subjectId} onClick={() => focusPerson(i)}
+              className="flex min-h-12 w-full cursor-pointer items-center gap-3 py-2 text-start hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary">
+              <span className="line-clamp-2 min-w-0 flex-1 font-semibold">{nameOf(p, i)}<span className="sr-only"> · </span></span>
+              <span className={'max-w-[65%] text-end text-sm ' + (missingFields[i] ? 'font-semibold text-primary' : 'text-muted')}>
+                {missingFields[i] ? `${t.missingAnswer} · ${missingFields[i]}` : p.ticket === 'pending' ? t.passportLater : t.personComplete}
+              </span>
+              <ArrowRight size={18} aria-hidden="true" className="shrink-0 text-primary" />
             </button>
           ))}
         </nav>
@@ -1112,15 +1132,7 @@ export function AnnualRegistration({
       {missingPerson >= 0 && (
         <button className={link} type="button" onClick={() => focusPerson(missingPerson)}>
           {t.completeFirst} · {nameOf(party[missingPerson], missingPerson)} ·{' '}
-          {missingPerson === 0 && applicantIssue
-            ? applicantIssue
-            : missingPerson > 0 && !guestReady(party[missingPerson])
-              ? t.applicant
-              : !emergencyValue(party[missingPerson].emergencyContact)
-                ? t.emergency.title
-                : incompletePassport(party[missingPerson])
-                  ? t.passportTitle
-                  : initial?.Label ?? t.party.first}
+          {missingFields[missingPerson]}
         </button>
       )}
       {(!append || party.length > 1) && (

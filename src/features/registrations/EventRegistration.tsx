@@ -13,7 +13,7 @@ import {StayRecord, StayInvitationDraft} from './Stay';
 import {FamilyGroup} from './FamilyGroup';
 import {AnnualRegistration} from './AnnualRegistration';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
-import {annualForm, currentWindow, canApply} from './annual';
+import {annualForm, currentWindow, canApply, receiptLabel} from './annual';
 import {GeneralRegistration} from './GeneralRegistration';
 import {PassportFollowUp} from './PassportFields';
 import {useAccountAuthorization} from '@/components/layout/AccountControl';
@@ -244,20 +244,41 @@ export function EventRegistration({
       <header className={compact ? 'text-sm sm:text-base' : 'space-y-1.5 text-sm sm:space-y-3 sm:text-base'}>
         <h1 ref={title} tabIndex={-1} className="text-2xl font-bold text-ink sm:text-3xl">{row.title}</h1>
         {eventFacts}
-        {<AnnualDates row={row} labels={t} locale={locale}/> }
-        {notes.length > 0 && (
-          <details>
-            <summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">{t.eventDetails}</summary>
-            {notes.map((b, i) => (
-              <p key={i} className="whitespace-pre-wrap py-1">
-                {b.Text}
-              </p>
-            ))}
-          </details>
-        )}
+        <div className="flex flex-wrap items-center gap-x-5 text-sm empty:hidden">
+          <AnnualDates row={row} labels={t} locale={locale} />
+          {notes.length > 0 && (
+            <details className="min-w-0 open:basis-full">
+              <summary className="min-h-11 cursor-pointer py-3 font-semibold text-primary">{t.eventDetails}</summary>
+              {notes.map((b, i) => (
+                <p key={i} className="whitespace-pre-wrap py-1 text-base">
+                  {b.Text}
+                </p>
+              ))}
+            </details>
+          )}
+        </div>
       </header>
       {saved&&!append&&!added&&<FamilyProgress family={family} entry={saved.entryId} reports={reports} labels={t} busy={busy}/>}
       {(!append||!mayAppend(family.data))&&<FamilyInvites busy={busy} family={family} labels={t} locale={locale}/>}
+      {saved && !append && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-y border-line py-3">
+          <div role="status">
+            <h2 className="text-lg font-bold text-ink">
+              {saved.state === 'pending' ? <><span>{t.registered}</span> · {t.pending}</> :
+                noActivePeople(row) ? t.noActivePeople : t[receiptLabel(row, saved.state)]}
+            </h2>
+            <p className="text-sm text-muted">{t.number} · {saved.entryId.slice(0, 8).toUpperCase()}</p>
+          </div>
+          {family.enabled && !added && (
+            <AddFamily key={resume} family={family} labels={t} closed={intakeClosed} blocked={appendBlocked} disabled={busy||!family.data}>
+              {close => <AppendChoices auth={auth} labels={t} row={row} locale={locale} choose={mode => {
+                if (appendBlocked || intakeClosed || !editor.release()) return;
+                close(); setAppendMode(mode); confirmCancellation(undefined); setNames(undefined); setAppend(true);
+              }}/>}
+            </AddFamily>
+          )}
+        </div>
+      )}
       {family.enabled&&saved&&!append&&!added&&<>
         {addedMember&&bySubject?.has(addedMember.subjectId)&&
           (addedMember.state==='active'||addedMember.state==='append_pending')&&<p role="status">
@@ -268,12 +289,6 @@ export function EventRegistration({
               card?.scrollIntoView?.({block:'start'});
             }}>{t.familyAdd.view}</button>
           </p>}
-        <AddFamily key={resume} family={family} labels={t} closed={intakeClosed} blocked={appendBlocked} disabled={busy||!family.data}>
-          {close=><AppendChoices auth={auth} labels={t} row={row} locale={locale} choose={mode=>{
-            if(appendBlocked||intakeClosed||!editor.release())return;
-            close();setAppendMode(mode);confirmCancellation(undefined);setNames(undefined);setAppend(true);
-          }}/>}
-        </AddFamily>
       </>}
       {!fromInvitation && !append && !added && row.delegations?.map((p) => (
         <AnnualPeople
@@ -292,12 +307,6 @@ export function EventRegistration({
       ))}
       {saved && !append && (
         <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-x-4 border-y border-line py-2">
-            <div role="status" className="flex flex-wrap items-center gap-x-3">
-              <h2 className="font-bold text-ink">{saved.state === "pending" ? <><span>{t.registered}</span> · {t.pending}</> : noActivePeople(row) ? t.noActivePeople : t[saved.state]}</h2>
-              <p className="text-sm text-muted">{t.number} · {saved.entryId.slice(0, 8).toUpperCase()}</p>
-            </div>
-          </div>
           {!fromInvitation && !added && saved.mode === 'live' && (saved.state === 'confirmed' || saved.state === 'pending') &&
             row.form?.ID !== annualForm && 'studioEnabled' in row && row.studioEnabled === true &&
             <Supplement key={[row.eventId, saved.entryId, saved.entryVersion, resume].join('/')}
@@ -409,9 +418,9 @@ export function EventRegistration({
               <>
                 {stayPending ? <p>{t.cancelStayBlocked}</p> : bySubject && !completeList &&
                   <p>{t.cancelListBlocked} <button className="underline" onClick={()=>retryNames(n=>n+1)}>{t.retry}</button></p>}
-                <div ref={requestButton}><Button variant="outline"
+                <div ref={requestButton} className="flex justify-end border-t border-line pt-3"><Button variant="outline"
                   type="button"
-                  className={dangerButton+' w-full'}
+                  className={dangerButton+' registration-cancel-entry'}
                   aria-haspopup="dialog"
                   isDisabled={busy || checking || !cancellation || confirm}
                   aria-expanded={confirm}

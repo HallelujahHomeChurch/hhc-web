@@ -105,7 +105,7 @@ export function AddFamily({family,labels:t,blocked,children,disabled,closed}:Pro
   const sent=data?.items.filter(item=>item.direction==='sent'&&item.state==='pending');
   const names=data?.linked.map(({displayName})=>displayName||t.party.familyMember)??[];
   return <div>
-    <button type="button" aria-haspopup="dialog" aria-expanded={open} className={link} disabled={disabled||family.pending}
+    <button type="button" aria-haspopup="dialog" aria-expanded={open} className={link+' rounded-full bg-primary-soft px-4 hover:bg-primary-soft-hover disabled:opacity-60'} disabled={disabled||family.pending}
       onClick={()=>show(true)}>＋ {t.party.append}</button>
     {open&&!masked&&<Dialog isOpen title={t.party.append} closeLabel={t.cancelSection}
       onOpenChange={value=>{if(!value&&!family.pending)close();}}>

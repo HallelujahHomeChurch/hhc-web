@@ -358,6 +358,7 @@
     "closed": "Closed",
     "pending": "Pending",
     "confirmed": "Approved",
+    "annualConfirmed": "Registered",
     "rejected": "Rejected",
     "cancel_pending": "Cancellation pending",
     "canceled": "Canceled",

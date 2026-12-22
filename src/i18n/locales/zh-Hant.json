@@ -358,6 +358,7 @@
     "closed": "已截止",
     "pending": "待審核",
     "confirmed": "已核准",
+    "annualConfirmed": "已報名",
     "rejected": "未通過",
     "cancel_pending": "取消待審",
     "canceled": "已取消",
