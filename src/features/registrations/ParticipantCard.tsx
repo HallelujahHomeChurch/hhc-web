@@ -1,7 +1,5 @@
 import {familyIssue} from './household';
 import {DraftNotice,useProtectedDraft} from './ProtectedDraft';
-import {SurveyTarget} from './AnnualDates';
-import {createPortal} from 'react-dom';
 import {CancellationContext, resultMessage, unresolved} from './cancellation';
 import {Button, Checkbox, Radio} from '@hallelujahhomechurch/ui';
 import {useState, useEffect, useRef, useContext, useLayoutEffect, type ReactNode} from 'react';
@@ -55,7 +53,7 @@ export function ParticipantCard({
   refresh,
   person,
   member,
-  peer,peerOrder,reportCancel,compactFamily,surveyOrder=0,
+  peer,peerOrder,reportCancel,compactFamily,
   delegated,
   stayStatus,
   household = [],
@@ -175,7 +173,6 @@ export function ParticipantCard({
       }
     }
   }
-  const surveyName=members.length>1?person.name+' · '+(member.position ?? members.indexOf(member)+1):person.name;
   const active = state === 'active';
   const caregiver = members.find((p) => p.position === 1);
   const needsCaregiver =
@@ -233,8 +230,6 @@ export function ParticipantCard({
           : row.receipt && !delegated
             ? t[row.receipt.state]
             : '';
-  const survey=useContext(SurveyTarget);
-  const surveyRef=useRef<HTMLFieldSetElement>(null);
   const cardRef = useRef<HTMLFieldSetElement>(null);
   const section = draft?.section;
   const passportEdit = section === 'passport';
@@ -414,7 +409,7 @@ export function ParticipantCard({
   }
   function focusSection(key: ReceiptSection | 'contact', edit = false) {
     requestAnimationFrame(() => {
-      const area = (key==='activity' ? surveyRef.current : cardRef.current)?.querySelector<HTMLElement>(`[data-section="${key}"]`);
+      const area = cardRef.current?.querySelector<HTMLElement>(`[data-section="${key}"]`);
       if (!area || document.hidden) return;
       const control =
         edit && key !== 'passport' && key !== 'contact'
@@ -603,7 +598,7 @@ export function ParticipantCard({
           onPress={() => {
             if (editor.back())
               requestAnimationFrame(() =>
-                (section==='activity'?surveyRef.current:cardRef.current)
+                cardRef.current
                   ?.querySelector<HTMLButtonElement>(`[data-section="${section}"] [data-section-action]`)
                   ?.focus(),
               );
@@ -633,7 +628,7 @@ export function ParticipantCard({
       >
         {key !== 'passport' && (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-lg font-bold">{key==='activity'? <>{surveyName} <span className="font-normal text-sm text-muted">· {entryId.slice(0,8).toUpperCase()}</span></> : title}</h4>
+            <h4 className="text-lg font-bold">{title}</h4>
             {current ? (
               <strong className="text-primary">{t.editingCard}</strong>
             ) : (
@@ -681,6 +676,7 @@ export function ParticipantCard({
           <button
             type="button"
             className="min-h-11 flex items-center gap-2 text-left text-primary"
+            aria-describedby={'position-' + entryId + '-' + subjectId}
             data-person-toggle
             aria-expanded={expanded}
             onClick={() => {
@@ -779,9 +775,8 @@ export function ParticipantCard({
               <p>{t.emergency.waiting}</p>
             ),
           )}
-        activity={survey && !masked && createPortal(
-          <fieldset ref={surveyRef} style={{order:surveyOrder*101+(member.position??members.indexOf(member)+1)}} disabled={busy} id={'survey-'+entryId+'-'+subjectId} className="min-w-0">
-          {area(
+        activity={expanded && !masked &&
+          area(
             'activity',
             t.activityDetails,
             canFirst || canNeeds ? t.party.edit : undefined,
@@ -824,7 +819,7 @@ export function ParticipantCard({
                 )
               )}
             </>,
-          )}</fieldset>,survey)}
+          )}
         flight={expanded &&
           area(
             'flight',
