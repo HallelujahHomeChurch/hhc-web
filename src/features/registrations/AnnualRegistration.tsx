@@ -901,14 +901,16 @@ export function AnnualRegistration({
               identity={
                 <>
                   {index===0 && fields && family.enabled && !editProfile && !applicantIssue && !dirty ? (
-                    <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex items-start gap-3">
                       <MemberMark name={nameOf(p,0)} />
-                      <div className="min-w-0 flex-1 basis-32 space-y-1">
-                        <h3 className="text-lg font-bold">{nameOf(p,0)}</h3>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-x-2">
+                          <h3 className="min-w-0 flex-1 basis-20 text-lg font-bold">{nameOf(p,0)}</h3>
+                          <button type="button" className="min-h-11 text-start text-sm font-semibold text-primary" onClick={()=>showProfile(true)}>{t.party.edit} · {t.basicTitle}</button>
+                        </div>
                         {basicDeadline}
-                        <p className="text-sm text-muted">{fields.mobile} · {fields.birthDate}</p>
+                        <p className="text-sm text-muted">{fields.mobile} · <span className="inline-block">{fields.birthDate}</span></p>
                       </div>
-                      <button type="button" className="min-h-11 text-sm font-semibold text-primary" onClick={()=>showProfile(true)}>{t.party.edit} · {t.basicTitle}</button>
                     </div>
                   ) : index === 0 && fields && (
                     <ApplicantFields
