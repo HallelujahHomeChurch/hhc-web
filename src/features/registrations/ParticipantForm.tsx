@@ -6,6 +6,7 @@ import type {Labels} from './PassportFields';
 type Answer = {id: string; label: string; disabled?: boolean};
 type Question = {
   title: string;
+  deadline?: ReactNode;
   items: Answer[];
   value?: string;
   change: (value: string) => void;
@@ -17,6 +18,7 @@ export function Choices({question, compact = false}: {question: Question; compac
   return (
     <fieldset disabled={question.disabled} className="min-w-0 space-y-2">
       <legend className="font-semibold">{question.title}</legend>
+      {question.deadline}
       <div className={compact ? 'grid grid-cols-2 gap-2' : 'grid gap-2 sm:grid-cols-2'}>
         {question.items.map(({id, label, disabled}) => (
           <label

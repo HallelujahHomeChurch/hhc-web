@@ -318,7 +318,7 @@ export function EventRegistration({
       ) : saved && !append ? (
         <div hidden={!fromInvitation && !!participants?.length && !bySubject} className="space-y-4">
           {usesStay && (!fromInvitation || bySubject) && (
-              <StayRecord integrated={activeParticipants.some(p=>p.position===1 && !!p.stay)}
+              <StayRecord locale={locale} integrated={activeParticipants.some(p=>p.position===1 && !!p.stay)}
                 key={[resume, saved.entryId, saved.entryVersion, row.stayLocked].join('/')}
                 stayChangeUntil={stayDeadlineOf(row)}
                 onStatus={setStayStatus}
@@ -350,7 +350,7 @@ export function EventRegistration({
           {!fromInvitation && saved.mode === 'live' && !participants?.length &&
             (saved.state === 'confirmed' || saved.state === 'pending') &&
             (row.form?.ID === annualForm || row.ticketFollowUp || !!row.dependentTicketSubjects?.length || 'annualConsent' in row && row.annualConsent === true) && (
-              <LegacyBasic key={saved.entryId} auth={auth} eventId={row.eventId} entryId={saved.entryId} labels={t}/>
+              <LegacyBasic locale={locale} key={saved.entryId} auth={auth} eventId={row.eventId} entryId={saved.entryId} labels={t}/>
           )}
           {!fromInvitation && saved.mode === 'live' && !participants?.length && row.ticketFollowUp && (
             <PassportFollowUp

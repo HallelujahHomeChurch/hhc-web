@@ -50,7 +50,6 @@ export function ReceiptBasic({
       ) : (
         <>
           <Value label={t.profileFields.name} value={person.name} />
-          {legacy && !editing && <p className="text-sm text-muted">{t.legacyLockedName}</p>}
           <Value label={t.profileFields.birthday} value={birthDate} />
           <Value label={t.profileFields.gender} value={genders[gender]} />
           {editing ? (

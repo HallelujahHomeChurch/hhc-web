@@ -1,3 +1,4 @@
+import {SectionDeadline} from './SectionDeadline';
 import {RegistrationField, useEditor} from './RegistrationField';
 import {Checkbox, Field, passportCountryName} from '@hallelujahhomechurch/ui';
 import {
@@ -522,6 +523,9 @@ function Ticket({
           )}
         </div>
       )}
+      {card && (missing || (existing && canChange)) && !expired && (
+        <SectionDeadline labels={t} locale={locale} until={current.until} label={missing ? t.due : undefined} />
+      )}
       <div className={card?.editing && existing ? 'sr-only' : card && missing ? 'rounded-xl border border-amber-500 bg-amber-500/10 p-3' : ''}>
         <RegistrationField
           label={card ? '' : t.passportTitle}
@@ -542,7 +546,7 @@ function Ticket({
                   : t.party.missingDocument
               : t.passportProvided}
           </p>
-          {current.until && !expired && !card?.editing && (
+          {!card && current.until && !expired && (
             <p className="text-sm text-muted">
               {missing ? t.due : t.party.editUntil} ·{' '}
               {new Date(Date.parse(current.until)-1).toLocaleString(locale, {timeZone: 'Asia/Taipei',hourCycle:'h23'})} (UTC+8)

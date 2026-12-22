@@ -1,3 +1,5 @@
+import type {Locale} from '@/i18n/locales';
+import {SectionDeadline} from './SectionDeadline';
 import {Checkbox,Radio,Input} from '@hallelujahhomechurch/ui';
 import {RegistrationField,useEditor} from './RegistrationField';
 import {createContext, useContext, useEffect, useEffectEvent, useState, useRef, useId} from 'react';
@@ -127,6 +129,7 @@ export function stayRequest({choice, code, create, checked, familySubjects}: Sel
   };
 }
 export function StayFields({
+  signupDeadline,
   eventId,
   api,
   labels,
@@ -138,6 +141,7 @@ export function StayFields({
   personal = false,
   confirmed = false,
 }: {
+  signupDeadline?: React.ReactNode;
   value: Selection;
   change: (v: Selection) => void;
   names: string[];
@@ -186,6 +190,7 @@ export function StayFields({
   return (
     <fieldset disabled={familyUI?.locked} className="min-w-0 space-y-3">
       <legend className="pb-2 text-lg font-bold">{t.stay}</legend>
+      {!familyUI?.locked && !familyUI?.loading && !familyUI?.unavailable && signupDeadline}
       {familyUI?.loading && <p role="status">{labels.loading}</p>}
       {familyUI?.unavailable && (
         <p role="alert">
@@ -315,6 +320,7 @@ export function StayFields({
 }
 
 export function StayRecord({
+  locale,
   receipt,
   multiple,
   ownerName,
@@ -327,6 +333,7 @@ export function StayRecord({
   refresh,
   ...props
 }: Props & {
+  locale: Locale;
   receipt: RegistrationWindowReceipt;
   multiple: boolean;
   ownerName?: string;
@@ -474,20 +481,24 @@ export function StayRecord({
     setEdit(true);
   }
   const invalid = current && 'invitationInvalid' in current && current.invitationInvalid === true;
+  const deadline = current && (closed || (!blocked && !current.locked && !current.familyLocked &&
+    !familyUI.locked && !current.pending && !personalPending)) && (
+    <SectionDeadline labels={labels} locale={locale} until={until} label={labels.stayCutoff} closedLabel={labels.stayClosed} />
+  );
   return (
     <fieldset disabled={busy} onChangeCapture={editor.change} className="min-w-0 w-full space-y-3 rounded-2xl border border-line bg-paper p-4 sm:p-6">
       {integrated && <h3 className="text-lg font-bold">{multiple ? t.sharedStay : t.stay}</h3>}
       {!current && !status && <p role="status">{labels.loading}</p>}
-      {until && <p role="status" className="text-sm text-muted">{closed ? labels.stayClosed : labels.stayCutoff.replace('{time}', new Date(Date.parse(until)-1).toLocaleString('sv-SE', {timeZone: 'Asia/Taipei'}))}</p>}
       {current && (
         <>
           {integrated ? (
-            <p>{t[current.choice]}</p>
+            <>{deadline}<p>{t[current.choice]}</p></>
           ) : (
             <RegistrationField label={multiple ? t.sharedStay : t.stay} name={ownerName}
               action={t.edit} trigger={editor.trigger} expanded={editing}
               open={!current.familyLocked && !familyUI.locked && !current.locked && !blocked &&
                 !current.pending && !personalPending ? () => editing ? leaveEditor() : open() : undefined}>
+              {deadline}
               {t[current.choice]}
             </RegistrationField>
           )}
