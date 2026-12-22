@@ -1,4 +1,5 @@
-import {ChevronDown} from 'lucide-react';
+import {BedDouble, CalendarDays, ChevronDown, Phone, Plane, UserRound} from 'lucide-react';
+import {MemberMark} from './AnnualVisuals';
 import {RoomCode,type RoomInfo} from './PersonalRoom';
 import {SectionDeadline} from './SectionDeadline';
 import {familyIssue} from './household';
@@ -671,8 +672,12 @@ export function ParticipantCard({
     }
     return null;
   }
+  const [disclosed, disclose] = useState<Partial<Record<ReceiptSection, boolean>>>({});
   function area(key: ReceiptSection, title: string, action: string | undefined, content: ReactNode) {
     const current = section === key;
+    const fold = row.annualHousehold && !current && !compactFamily && !delegated && !peer && members.length === 1 && active &&
+      ((key === 'basic' && canBasic && !person.identityLocked) || (key === 'emergency' && !!person.emergencyContact));
+    const Icon = {basic: UserRound, emergency: Phone, flight: Plane, activity: CalendarDays, stay: BedDouble, passport: null}[key];
     return (
       <section
         key={key}
@@ -684,7 +689,15 @@ export function ParticipantCard({
         {key !== 'passport' && (
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-lg font-bold">{title}</h4>
+              <h4 className="min-w-0 flex-1 text-lg font-bold">
+                {fold ? <button type="button" aria-expanded={!!disclosed[key]}
+                  className="flex min-h-11 w-full items-center gap-2 text-start"
+                  onClick={() => disclose(old => ({...old, [key]: !old[key]}))}>
+                  {Icon && <Icon aria-hidden="true" size={19} className="shrink-0 text-primary" />}
+                  {title}
+                  <ChevronDown aria-hidden="true" size={17} className={disclosed[key] ? 'rotate-180' : ''} />
+                </button> : <>{Icon && <Icon aria-hidden="true" size={19} className="me-2 inline text-primary" />}{title}</>}
+              </h4>
               {current ? (
                 <strong className="text-primary">{t.editingCard}</strong>
               ) : (
@@ -704,9 +717,9 @@ export function ParticipantCard({
             {deadline(key, !!action)}
           </div>
         )}
-        <fieldset className="min-w-0 space-y-3" disabled={current && (stale || saveError === t.partialSave)}>
+        {(!fold || disclosed[key]) && <fieldset className="min-w-0 space-y-3" disabled={current && (stale || saveError === t.partialSave)}>
           {content}
-        </fieldset>
+        </fieldset>}
         {current && controls}
       </section>
     );
@@ -744,6 +757,7 @@ export function ParticipantCard({
               if (scope?.release() !== false) expand(!expanded);
             }}
           >
+            <MemberMark name={person.name} />
             <span className="min-w-0 flex-1">
               <span className="flex flex-wrap items-baseline gap-x-2">
                 <span id={positionId + '-name'} className={'min-w-0 text-lg font-bold text-ink wrap-anywhere' + (expanded ? '' : ' line-clamp-2')}>
@@ -755,12 +769,13 @@ export function ParticipantCard({
                 {position}
               </span>
             </span>
-            {status && <span id={positionId + '-status'} className="max-w-[42%] text-end text-sm font-semibold">{status}</span>}
+            {status && <span id={positionId + '-status'} className={'max-w-[37%] rounded-lg px-2 py-1 text-end text-sm font-semibold ' + (status === t.annualConfirmed ? 'bg-emerald-600/10 text-ink' : 'bg-primary-soft')}>{status}</span>}
             <ChevronDown size={20} aria-hidden="true" className={'shrink-0 text-primary' + (expanded ? ' rotate-180' : '')} />
           </button>
         ) : (
           <>
-            <h3 className="text-lg font-bold">{person.name}</h3>
+            <MemberMark name={person.name} />
+            <h3 className="min-w-0 text-lg font-bold wrap-anywhere">{person.name}</h3>
             <span className="text-sm text-muted">{identity}</span>
             {status && <span className="ms-auto text-sm font-semibold">{status}</span>}
             <span id={positionId} className="sr-only">{position}</span>

@@ -324,6 +324,8 @@
     "profileFailed": "申し込み情報を読み込めません。再読み込みしてからやり直してください。",
     "updatePassport": "旅券情報を追加",
     "passportProvided": "パスポート情報は提出済みです",
+    "revealPassport": "パスポート情報を表示",
+    "concealPassport": "パスポート情報を閉じる",
     "originalEntry": "元の申込を更新しました",
     "passportName": "旅券の氏名（英字）",
     "passportNameHint": "旅券の表記どおりに、順序や記号も含めて英字で入力してください。単名も入力できます。",

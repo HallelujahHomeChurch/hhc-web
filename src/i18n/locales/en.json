@@ -324,6 +324,8 @@
     "profileFailed": "Unable to load the registration details. Refresh and try again.",
     "updatePassport": "Add passport details",
     "passportProvided": "Passport details provided",
+    "revealPassport": "View passport details",
+    "concealPassport": "Hide passport details",
     "originalEntry": "Original registration updated",
     "passportName": "Name on passport",
     "passportNameHint": "Enter the full name exactly as printed on the passport, including punctuation. A single name is fine.",

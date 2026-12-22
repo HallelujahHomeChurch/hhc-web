@@ -324,6 +324,8 @@
     "profileFailed": "无法加载报名资料，请刷新后再试。",
     "updatePassport": "补填护照资料",
     "passportProvided": "护照已提供",
+    "revealPassport": "查看护照明细",
+    "concealPassport": "收起护照明细",
     "originalEntry": "已更新原报名",
     "passportName": "护照英文姓名",
     "passportNameHint": "请按护照上的顺序填写完整英文姓名，保留标点。只有单名也可以。",

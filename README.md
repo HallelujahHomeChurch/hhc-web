@@ -732,7 +732,15 @@ their own registration requests the document with viewPassport over the
 existing encrypted channel. Require matching event, entry, subject, revision
 and status. Keep household and directory reads status-only. Never substitute
 a profile document or an empty edit form after an unsuccessful read.
-The participant card shows this registration's copy before the other fields.
+Opening a participant card reads only passport status. The applicant must
+explicitly reveal this registration's copy before correcting it. Closing the
+view or collapsing the card discards the revealed document. A refreshed
+status does not inherit permission to display the previous response.
+
+Household signup keeps each participant's input mounted while only the
+selected person is visible. The original applicant owns the shared lodging
+choice. Review and missing-field links must select the right subject before
+moving focus. Never identify a person by their name or decorative initial.
 A manual change back to the same values does not submit a passport update.
 
 Opening a roommate invitation keeps the recipient on a separate screen until

@@ -356,7 +356,12 @@ function Ticket({
   useEffect(()=>()=>{pending.current?.abort();pending.current=null;},[peer]);
   const hidden = masked || resume !== lastResume;
   const existing = !dependent && (current?.state === 'ready' || current?.state === 'review');
-  const view = useDocumentView(!hidden && !summary && existing ? current : undefined, eventId, auth);
+  // An expanded receipt is not a request to read a document. Never carry a
+  // reveal across an authorization refresh, a collapsed card or a new status.
+  const [revealed, reveal] = useState<CurrentStatus>();
+  if (revealed && (hidden || summary || revealed !== current)) reveal(undefined);
+  const requested = !card || revealed === current || card.editing;
+  const view = useDocumentView(!hidden && !summary && existing && requested ? current : undefined, eventId, auth);
   const passport = view?.passport;
   const canChange = !existing || !!passport;
   const version =
@@ -514,7 +519,13 @@ function Ticket({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-lg font-bold">{t.passportTitle}</h4>
           {card.editing && <strong className="text-primary">{t.editingCard}</strong>}
-          {!expired && !card.editing && (missing || existing) && (
+          {existing && !summary && !card.editing && (
+            <button type="button" className="min-h-11 font-semibold text-primary" aria-expanded={requested}
+              onClick={() => reveal(requested ? undefined : current)}>
+              {requested ? t.concealPassport : t.revealPassport}
+            </button>
+          )}
+          {!expired && !card.editing && (missing || (existing && requested)) && (
             <button type="button" data-section-action
               className="min-h-11 min-w-12 font-semibold text-primary disabled:opacity-50"
               disabled={!summary && !canChange} onClick={card.open}
@@ -524,7 +535,7 @@ function Ticket({
           )}
         </div>
       )}
-      {card && (missing || (existing && canChange)) && !expired && (
+      {card && (missing || existing) && !expired && (
         <SectionDeadline labels={t} locale={locale} until={current.until} label={missing ? t.due : undefined} />
       )}
       <div className={card?.editing && existing ? 'sr-only' : card && missing ? 'rounded-xl border border-amber-500 bg-amber-500/10 p-3' : ''}>
@@ -555,7 +566,7 @@ function Ticket({
           )}
         </RegistrationField>
       </div>
-      {existing && !summary && !hidden && !passport && (
+      {existing && requested && !summary && !hidden && !passport && (
         view ? (
           <div role="alert">
             {view.restricted ? t.passportRestricted : t.passportUnavailable}{' '}

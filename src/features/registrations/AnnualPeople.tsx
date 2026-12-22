@@ -258,7 +258,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const cards = (
     <div className={props.compactFamily?"space-y-2":"space-y-3"} hidden={hideCards}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 aria-live="polite" className="font-bold text-lg">
+        <h2 aria-live="polite" className={props.row.annualHousehold && !props.compactFamily && !props.delegated && !peer && members.length === 1 ? 'sr-only' : 'font-bold text-lg'}>
           {props.delegated ? t.party.delegatedRecords : peer ? t.co.peer : t.party.members} ·{' '}
           {(props.delegated||peer) && <span className="text-sm">{entryId.slice(0, 8).toUpperCase()} · </span>}
           {members.filter((p) => p.state !== 'canceled' && p.state !== 'rejected').length} {t.party.count}
@@ -300,23 +300,23 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         </p>
       )}
       {waiting > 0 && (
-        <details className="group/tasks" open={!props.compactFamily || (!peer && waiting <= 3) || undefined}>
+        <details className="group/tasks rounded-2xl border border-primary/20 bg-primary-soft px-4 py-1" open={!props.compactFamily || (!peer && waiting <= 3) || undefined}>
         <summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">
           {t.actionNeeded} · {waiting} {t.party.count}
           {Number.isFinite(nextAt) && <span className={'ms-2 inline-block text-sm font-normal text-muted' + (pendingTasks.length > 1 ? ' group-open/tasks:hidden' : '')}>
             {deadline(nextAt, pendingTasks.length > 1 ? t.earliestDeadline : t.deadline)}
           </span>}
         </summary>
-        <nav id={props.delegated ? undefined : 'waiting-'+entryId} aria-label={t.pendingJump} className="divide-y divide-line rounded-xl border border-line bg-primary-soft px-3">
+        <nav id={props.delegated ? undefined : 'waiting-'+entryId} aria-label={t.pendingJump} className="divide-y divide-primary/15 border-t border-primary/15">
           {pendingTasks.map(({subject, target, name, label, at}, index) => (
             <button key={subject + target} type="button" aria-label={`${name} · ${label}`}
               aria-describedby={Number.isFinite(at) ? `${deadlinePrefix}-${index}` : undefined}
               className="flex min-h-12 w-full cursor-pointer items-center justify-between gap-2 py-3 text-start font-semibold text-primary hover:underline"
               onClick={() => tasksByPerson.open(subject, target)}>
-              <span className="min-w-0 wrap-anywhere">
+              <span className="min-w-0 text-ink wrap-anywhere">
                 {name} · {label}
                 {Number.isFinite(at) && (
-                  <span id={`${deadlinePrefix}-${index}`} className={pendingTasks.length > 1 ? 'block text-sm font-normal text-ink' : 'sr-only'}>{deadline(at)}</span>
+                  <span id={`${deadlinePrefix}-${index}`} className={pendingTasks.length > 1 ? 'mt-1 block text-sm font-normal text-muted' : 'sr-only'}>{deadline(at)}</span>
                 )}
               </span>
               <ArrowRight size={18} className="shrink-0" aria-hidden="true" />

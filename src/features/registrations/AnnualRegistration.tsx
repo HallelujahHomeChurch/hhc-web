@@ -1,6 +1,7 @@
 import {DraftNotice,useProtectedDraft} from './ProtectedDraft';
 import {AddFamily} from './FamilyInvites';
 import {SignupReview} from './SignupReview';
+import {MemberMark} from './AnnualVisuals';
 import {availableFamily,FamilyChoices,type AppendChoice} from './FamilyChoices';
 import {restoredName} from './registrationName';
 import {mayAppend,sameInvite,familyRequest,type FamilyAccess} from './household';
@@ -11,13 +12,13 @@ import {awaitingChoice,canRefresh,guestPolicy,possibleGuests,category,adult,gues
 import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
-import {ArrowRight, Check} from 'lucide-react';
+import {ArrowRight, CalendarDays, Check} from 'lucide-react';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {SectionDeadline} from './SectionDeadline';
 import {Choices, NeedsField, participantCardClass, ParticipantForm} from './ParticipantForm';
 import {GuestFields, guestName, newGuest} from './GuestFields';
 import {useStaySelection, StayFields, stayRequest, type Selection} from './Stay';
-import {useEffect, useEffectEvent, useRef, useState} from 'react';
+import {useEffect, useEffectEvent, useLayoutEffect, useRef, useState} from 'react';
 import type {
   createRegistrationWindowsClient,
   RegistrationWindowMember,
@@ -106,6 +107,22 @@ export function AnnualRegistration({
   const ruleFor = (p:Person) => policy.types.find(t=>t.typeId===category(p))?.rule;
   const form = useRef<HTMLFormElement>(null);
   const focusAfterChange = useRef<number | null>(null);
+  const [selectedSubject, selectSubject] = useState<string>();
+  const switching = family.enabled && !append && party.length > 1;
+  const activePerson = switching ? Math.max(0, party.findIndex(p => p.profile.subjectId === selectedSubject)) : 0;
+  const afterSwitch = useRef<(() => void) | null>(null);
+  // Keep all controlled editors mounted (including photo and recovery state),
+  // but move focus only after the requested participant becomes visible.
+  function activate(index: number, focus: () => void) {
+    if (!switching || activePerson === index) return focus();
+    afterSwitch.current = focus;
+    selectSubject(party[index].profile.subjectId);
+  }
+  useLayoutEffect(() => {
+    const focus = afterSwitch.current;
+    afterSwitch.current = null;
+    focus?.();
+  }, [activePerson]);
   const reviewRef = useRef<HTMLDivElement>(null);
   const stayRef = useRef<HTMLDivElement>(null);
   function jumpTo(element: HTMLElement | null) {
@@ -113,9 +130,12 @@ export function AnnualRegistration({
     element?.scrollIntoView?.({block: 'start'});
   }
   function revisit(index: number) {
-    jumpTo(form.current?.querySelector<HTMLElement>(`[data-annual-person="${index}"]`) ?? null);
+    activate(index, () => jumpTo(form.current?.querySelector<HTMLElement>(`[data-annual-person="${index}"]`) ?? null));
   }
   function focusPerson(id: number) {
+    activate(id, () => focusField(id));
+  }
+  function focusField(id: number) {
     const section = form.current?.querySelector<HTMLElement>('[data-annual-person="' + id + '"]');
     if (!section) return;
     // Checking :invalid can dispatch validation events on the date picker's hidden input.
@@ -722,7 +742,7 @@ export function AnnualRegistration({
     : stay.create ? t.party.create : stay.checked ? t.signupReview.join : t.party.later;
   const stayPrompt = stayBlocked && !familyUI.loading && (
     <button type="button" disabled={busy} className={link}
-      onClick={() => jumpTo(stayRef.current?.querySelector<HTMLElement>(familyUI.unavailable ? '[role="alert"] button' : 'input[autocapitalize="characters"]') ?? stayRef.current)}>
+      onClick={() => activate(0, () => jumpTo(stayRef.current?.querySelector<HTMLElement>(familyUI.unavailable ? '[role="alert"] button' : 'input[autocapitalize="characters"]') ?? stayRef.current))}>
       {t.party.stay} · {familyUI.unavailable ? t.retry : t.party.joinFirst}
     </button>
   );
@@ -755,14 +775,20 @@ export function AnnualRegistration({
     <form
       ref={form}
       hidden={rechecking}
-      className="min-w-0 space-y-5 wrap-anywhere [&_input]:scroll-mt-24 [&_textarea]:scroll-mt-24"
+      className={'min-w-0 wrap-anywhere [&_input]:scroll-mt-24 [&_textarea]:scroll-mt-24 ' + (family.enabled && !append ? 'grid items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:gap-7' : 'space-y-5')}
+      onInvalidCapture={event => {
+        const input = event.target as HTMLElement;
+        const card = input.closest<HTMLElement>('[data-annual-person]');
+        if (card?.hidden) activate(Number(card.dataset.annualPerson), () => jumpTo(input));
+      }}
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
       }}
     >
+      <div className="min-w-0 space-y-4">
       <DraftNotice draft={recovery} labels={t}/>
-      {family.enabled && !append && <div className="flex flex-wrap items-center justify-between gap-3 border-y border-line py-3">
+      {family.enabled && !append && <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1 basis-40">
           <h2 className="text-lg font-bold">{t.applicant}{party.length > 1 && ` · ${party.length} ${t.party.count}`}</h2>
           {reviewing && <button type="button" className={link} disabled={busy} onClick={() => jumpTo(reviewRef.current)}>
@@ -824,18 +850,28 @@ export function AnnualRegistration({
           apply={async ids=>setParty(current=>current.map(p=>ids.includes(p.profile.subjectId)&&emptyContact(p.emergencyContact)
             ?{...p,emergencyContact:emergencyValue(current[0].emergencyContact)}:p))}/>}
       {!append && party.length > 1 && (
-        <nav aria-label={t.applicant} className="divide-y divide-line">
+        <nav aria-label={t.applicant} className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-paper">
           {party.map((p, i) => (
             <button type="button" key={p.profile.subjectId} onClick={() => focusPerson(i)}
-              className="flex min-h-12 w-full cursor-pointer items-center gap-3 py-2 text-start hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary">
+              aria-current={switching && activePerson === i ? 'step' : undefined}
+              className="flex min-h-14 w-full cursor-pointer items-center gap-2 px-3 py-2 text-start hover:bg-primary-soft focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary aria-current:bg-primary-soft">
+              <MemberMark name={nameOf(p,i)} />
               <span className="line-clamp-2 min-w-0 flex-1 font-semibold">{i + 1} · {nameOf(p, i)}<span className="sr-only"> · </span></span>
-              <span className={'max-w-[65%] text-end text-sm ' + (missingFields[i] ? 'font-semibold text-primary' : 'text-muted')}>
+              <span className={'max-w-[49%] text-end text-sm ' + (missingFields[i] ? 'font-semibold text-primary' : 'text-muted')}>
                 {missingFields[i] ? `${t.missingAnswer} · ${missingFields[i]}` : p.ticket === 'pending' ? t.passportLater : t.signupReview.ready}
               </span>
               <ArrowRight size={18} aria-hidden="true" className="shrink-0 text-primary" />
             </button>
           ))}
         </nav>
+      )}
+      {switching && activePerson !== 0 && showStay && (
+        <div className="flex flex-wrap items-center justify-between gap-x-2 rounded-xl bg-primary-soft px-3 text-sm">
+          <p>{stayClosed ? t.stayClosed : familyUI.locked ? t.party.familyLocked : t.familyAdd.firstStay}</p>
+          <button type="button" className={link} onClick={() => activate(0, () => jumpTo(stayRef.current))}>
+            {t.party.stay} · {t.party[stay.choice]}
+          </button>
+        </div>
       )}
       {party.map((p, index) => {
         if (append && index === 0) return null;
@@ -855,6 +891,7 @@ export function AnnualRegistration({
             disabled={busy}
             key={p.profile.subjectId}
             data-annual-person={index}
+            hidden={switching && activePerson !== index}
             tabIndex={-1}
             className={participantCardClass + ' scroll-mt-24'}
           >
@@ -864,13 +901,14 @@ export function AnnualRegistration({
               identity={
                 <>
                   {index===0 && fields && family.enabled && !editProfile && !applicantIssue && !dirty ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <MemberMark name={nameOf(p,0)} />
+                      <div className="min-w-0 flex-1 basis-32 space-y-1">
                         <h3 className="text-lg font-bold">{nameOf(p,0)}</h3>
                         {basicDeadline}
                         <p className="text-sm text-muted">{fields.mobile} · {fields.birthDate}</p>
                       </div>
-                      <button type="button" className={link} onClick={()=>showProfile(true)}>{t.party.edit} · {t.basicTitle}</button>
+                      <button type="button" className="min-h-11 text-sm font-semibold text-primary" onClick={()=>showProfile(true)}>{t.party.edit} · {t.basicTitle}</button>
                     </div>
                   ) : index === 0 && fields && (
                     <ApplicantFields
@@ -945,7 +983,7 @@ export function AnnualRegistration({
                     familyUI={familyUI}
                     names={party.map(nameOf)}
                   />
-                  {party.length>1 && <p className="text-sm text-muted">{stayClosed?t.stayClosed:
+                  {party.length>1 && activePerson===0 && <p className="text-sm text-muted">{stayClosed?t.stayClosed:
                     familyUI.locked?t.party.familyLocked:t.familyAdd.firstStay}</p>}
                   </div>
                 )
@@ -953,7 +991,7 @@ export function AnnualRegistration({
               activity={
                 <fieldset data-survey-person={index} className="min-w-0 space-y-3 border-t border-line pt-4">
                   <legend className="pe-3 text-lg font-bold">
-                    {t.activityDetails}<span className="sr-only"> · {nameOf(p, index)}</span>
+                    <CalendarDays size={19} aria-hidden="true" className="me-2 inline text-primary" />{t.activityDetails}<span className="sr-only"> · {nameOf(p, index)}</span>
                   </legend>
                   <SectionDeadline labels={t} locale={locale} until={row.activityUntil} signup />
                   <Choices compact question={{
@@ -974,7 +1012,7 @@ export function AnnualRegistration({
               }
               passport={
                 assisted && (
-                  <fieldset className="min-w-0 space-y-3 border-t border-line pt-4">
+                  <fieldset className={family.enabled && p.ticket === 'pending' ? 'flex min-w-0 flex-wrap items-center justify-between gap-x-3 rounded-xl bg-primary-soft px-3 py-1' : 'min-w-0 space-y-3 border-t border-line pt-4'}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h4 className="text-lg font-bold">{t.passportTitle}</h4>
                       {p.ticket === 'saved' ? (
@@ -990,7 +1028,7 @@ export function AnnualRegistration({
                         </span>
                       )}
                     </div>
-                    {basicDeadline}
+                    {family.enabled && p.ticket === 'pending' ? <div className="sr-only">{basicDeadline}</div> : basicDeadline}
                     {original && p.ticket === 'saved' && sync && (
                       <p className="text-sm text-muted">{t.passportPrefilled}</p>
                     )}
@@ -1133,10 +1171,12 @@ export function AnnualRegistration({
           )}
         </>
       )}
+      </div>
+      <div className={family.enabled && !append ? 'min-w-0 space-y-4 rounded-2xl border border-line bg-paper p-4 sm:p-5' : 'space-y-4 empty:hidden'}>
       {intakeClosed && row.mode==='live' && <p role="status">{t.closed}</p>}
       {!append && row.stayEnabled && locked && <p>{t.party.locked}</p>}
       {(!append || party.length > 1) && (
-        <div ref={reviewRef} tabIndex={-1} className="scroll-mt-24 space-y-3 border-t border-line pt-4">
+        <div ref={reviewRef} tabIndex={-1} className="scroll-mt-24 space-y-3">
           {append&&party[1]&&family.enabled&&<section className="space-y-2 rounded-xl bg-primary-soft p-3">
             <h3 className="font-bold">{t.familyAdd.confirm} · {nameOf(party[1],1)}</h3>
             <p>{t.number} · {append.slice(0,8).toUpperCase()} · {t.familyAdd.original}</p>
@@ -1154,7 +1194,7 @@ export function AnnualRegistration({
             </p>}
           </div>}
           {reviewing && <SignupReview labels={t} busy={busy} preference={preference}
-            revisitStay={familyUI.locked ? undefined : () => jumpTo(stayRef.current?.querySelector<HTMLElement>('input:checked') ?? stayRef.current)}
+            revisitStay={familyUI.locked ? undefined : () => activate(0, () => jumpTo(stayRef.current?.querySelector<HTMLElement>('input:checked') ?? stayRef.current))}
             rows={party.slice(append ? 1 : 0).map((p, i) => ({
               name: nameOf(p, append ? i + 1 : i), ticket: p.ticket,
               firstTime: initial?.Options?.find(option => option.ID === p.firstTime)?.Label,
@@ -1201,6 +1241,7 @@ export function AnnualRegistration({
                 : t.confirmRegistration}
         </Button>
       )}
+      </div>
     </form>
   );
   return (

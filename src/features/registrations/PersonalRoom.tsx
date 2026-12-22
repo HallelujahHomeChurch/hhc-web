@@ -1,4 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
+import {BedDouble} from 'lucide-react';
+import {MemberMark} from './AnnualVisuals';
 import type {RegistrationStayResult} from '@hallelujahhomechurch/operations-client';
 import type {AnnualPeopleProps} from './AnnualPeople';
 import type {Person} from './participantChanges';
@@ -39,11 +41,12 @@ export function RoomGroups({people,labels}:{people:{name:string;stay?:RoomInfo}[
   }
   if(!groups.size)return null;
   return <section className="space-y-3 rounded-2xl border border-line bg-paper p-4 sm:p-6">
-    <h3 className="text-lg font-bold">{labels.room.title}</h3>
-    {[...groups].map(([id,{names,size}])=><div key={id}>
-      <p className="font-semibold">{names.join('、')}</p>
+    <h3 className="text-lg font-bold"><BedDouble aria-hidden="true" size={20} className="me-2 inline text-primary" />{labels.room.title}</h3>
+    {[...groups].map(([id,{names,size}])=><div key={id} className="flex flex-wrap items-center gap-3 border-b border-line pb-3">
+      <div className="flex -space-x-2 empty:hidden">{names.slice(0,3).map((name,index)=><MemberMark key={index} name={name} />)}</div>
+      <div className="min-w-0 flex-1 basis-36 wrap-anywhere"><p className="font-semibold">{names.join('、')}</p>
       <p className="text-sm text-muted">{labels.party.stayGroupSize.replace('{count}',String(size))}
-        {size>names.length && ' · '+labels.room.others.replace('{count}',String(size-names.length))}</p>
+        {size>names.length && ' · '+labels.room.others.replace('{count}',String(size-names.length))}</p></div>
     </div>)}
     <p className="text-sm text-muted">{labels.room.preference}</p>
   </section>;

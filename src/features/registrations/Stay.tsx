@@ -1,3 +1,4 @@
+import {BedDouble} from 'lucide-react';
 import {RoomGroups,type RoomInfo} from './PersonalRoom';
 import type {Person} from './participantChanges';
 import type {Locale} from '@/i18n/locales';
@@ -195,7 +196,7 @@ export function StayFields({
   }
   return (
     <fieldset disabled={familyUI?.locked} className="min-w-0 space-y-3">
-      <legend className={inline?"sr-only":"pb-2 text-lg font-bold"}>{t.stay}</legend>
+      <legend className={inline?"sr-only":"pb-2 text-lg font-bold"}><BedDouble aria-hidden="true" size={19} className="me-2 inline text-primary" />{t.stay}</legend>
       {!familyUI?.locked && !familyUI?.loading && !familyUI?.unavailable && signupDeadline}
       {familyUI?.loading && <p role="status">{labels.loading}</p>}
       {familyUI?.unavailable && (

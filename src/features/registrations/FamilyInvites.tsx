@@ -105,7 +105,7 @@ export function AddFamily({family,labels:t,blocked,children,disabled,closed}:Pro
   const sent=data?.items.filter(item=>item.direction==='sent'&&item.state==='pending');
   const names=data?.linked.map(({displayName})=>displayName||t.party.familyMember)??[];
   return <div>
-    <button type="button" aria-haspopup="dialog" aria-expanded={open} className={link+' rounded-full bg-primary-soft px-4 hover:bg-primary-soft-hover disabled:opacity-60'} disabled={disabled||family.pending}
+    <button type="button" aria-haspopup="dialog" aria-expanded={open} className={link+' rounded-xl px-2 text-sm hover:bg-primary-soft disabled:opacity-60'} disabled={disabled||family.pending}
       onClick={()=>show(true)}>＋ {t.party.append}</button>
     {open&&!masked&&<Dialog isOpen title={t.party.append} closeLabel={t.cancelSection}
       onOpenChange={value=>{if(!value&&!family.pending)close();}}>
@@ -186,7 +186,7 @@ export function FamilyInvites({family,labels:t,locale,busy}:Props&{locale:Locale
     {family.uncertain&&<p role="alert">{c.separate} <button type="button" disabled={busy} className={link} onClick={()=>{family.refresh();family.setUncertain(false);}}>{t.retry}</button></p>}
     {family.issue&&<p role="alert">{family.unknown?t.unknownSections:c[family.issue]}{' '}
       <button type="button" className={link} disabled={busy||family.pending} onClick={()=>{family.ack();family.refresh();}}>{t.retry}</button></p>}
-    {(items.length>0||history.length>0)&&<section aria-label={c.manage} className="border-b border-line pb-2">
+    {(items.length>0||history.length>0)&&<section aria-label={c.manage} className="min-w-0 rounded-2xl border border-line bg-paper px-4 py-3 wrap-anywhere">
       <div className="flex flex-wrap items-center justify-between gap-x-3"><h2 className="font-bold text-lg">{c.manage}</h2>
         <button type="button" disabled={busy||family.pending} className={link} onClick={family.refresh}>{t.retry}</button></div>
       {items.some(i=>i.state==='active'&&i.linkResult!=='failed')&&<details><summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">{c.active}</summary>
