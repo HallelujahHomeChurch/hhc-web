@@ -359,6 +359,8 @@
     "pending": "待审核",
     "confirmed": "已核准",
     "annualConfirmed": "已报名",
+    "earliestDeadline": "最早截止",
+    "signupReview": {"title": "提交前核对", "jump": "核对报名内容", "next": "下一位", "stay": "同房意愿", "join": "使用邀请码加入", "sent": "本次报名", "invited": "另有邀请", "later": "护照后补", "ready": "资料已填妥"},
     "rejected": "未通过",
     "cancel_pending": "取消待审",
     "canceled": "已取消",

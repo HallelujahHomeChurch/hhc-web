@@ -359,6 +359,8 @@
     "pending": "심사 중",
     "confirmed": "승인",
     "annualConfirmed": "신청 완료",
+    "earliestDeadline": "가장 이른 마감일",
+    "signupReview": {"title": "제출 전 확인", "jump": "신청 내용 확인", "next": "다음 참가자", "stay": "동실 희망 사항", "join": "초대 코드로 참여", "sent": "이번 신청", "invited": "초대 내역", "later": "여권은 추후 제출", "ready": "입력 완료"},
     "rejected": "반려",
     "cancel_pending": "취소 대기",
     "canceled": "취소됨",

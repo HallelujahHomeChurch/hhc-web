@@ -70,6 +70,7 @@ export function ParticipantCard({
   registerTask,
   restore,
   onTicket,
+  onActivity,
 }: AnnualPeopleProps & {
   reloadBasic: (saved: boolean, section?: ReceiptSection) => void;
   registerTask: (open: (task: Task) => void) => () => void;
@@ -78,6 +79,7 @@ export function ParticipantCard({
   person: Snapshot;
   member: Person;
   onTicket: (id: string, state: string, until?: string) => void;
+  onActivity: (id: string, until: string) => () => void;
 }) {
   const {eventId} = row;
   const {subjectId, state, revision, agentVersion} = member;
@@ -282,6 +284,11 @@ export function ParticipantCard({
   const flightClosed=useStayDeadline(person.basicUntil ?? row.basicUntil);
   const canFirst = validId(revision) && (surveyUntil ? !surveyClosed :
     !heldRoom && row.phase === 'open') && (active || state === 'append_pending');
+  useLayoutEffect(() => {
+    if (active && canFirst && surveyUntil && member.firstTime === undefined) {
+      return onActivity(subjectId, surveyUntil);
+    }
+  }, [active, canFirst, surveyUntil, member.firstTime, onActivity, subjectId]);
   const canFlight =
     validId(revision) &&
     canCancel &&

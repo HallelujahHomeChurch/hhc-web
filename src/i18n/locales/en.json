@@ -359,6 +359,8 @@
     "pending": "Pending",
     "confirmed": "Approved",
     "annualConfirmed": "Registered",
+    "earliestDeadline": "Earliest deadline",
+    "signupReview": {"title": "Review before submitting", "jump": "Review registration", "next": "Next person", "stay": "Room preference", "join": "Join with a code", "sent": "Registering now", "invited": "Invitations", "later": "Passport to follow", "ready": "Details complete"},
     "rejected": "Rejected",
     "cancel_pending": "Cancellation pending",
     "canceled": "Canceled",

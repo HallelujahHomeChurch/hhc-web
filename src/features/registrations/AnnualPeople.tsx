@@ -1,9 +1,9 @@
-import {useStayDeadline} from './stayDeadline';
+import {ArrowRight} from 'lucide-react';
 import {useReportCounts} from './FamilyProgress';
 import {RegistrationMasked} from './RegistrationControls';
 import {EmergencyBatch} from './EmergencyBatch';
 import {Button} from '@hallelujahhomechurch/ui';
-import {useContext, useEffect, useState, useCallback, useLayoutEffect, useRef} from 'react';
+import {useContext, useEffect, useId, useState, useCallback, useLayoutEffect, useRef} from 'react';
 import {guestPolicy, possibleGuests} from './GuestPolicy';
 import {EditScope} from './RegistrationField';
 import type {
@@ -96,50 +96,43 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const pendingContacts = new Set(
     people?.filter((p) => p.canEditEmergency && !p.emergencyContact).map((p) => p.subjectId),
   );
-  const tasks = members.filter(
-    (p) =>
-      p.state === 'active' &&
-      officeBooking(p) &&
-      p.ticketChange !== 'pending' &&
-      ['missing', 'returned', 'closed', 'failed'].includes(ticketStates[p.subjectId]),
-  );
+  // The card knows the individual's effective deadline and whether its editor can open.
+  const [activities, setActivities] = useState<Record<string, string>>({});
+  const onActivity = useCallback((id: string, until: string) => {
+    setActivities(old => ({...old, [id]: until}));
+    return () => setActivities(old => {
+      const remaining = {...old};
+      delete remaining[id];
+      return remaining;
+    });
+  }, []);
   const canConfirm = (p: Person) => !peer && p.contactPending && validId(p.agentVersion);
-  const surveyUntil=props.row.activityUntil;
-  const surveyClosed=useStayDeadline(surveyUntil);
-  const surveyDue=(p:Person)=>!!surveyUntil&&!surveyClosed&&p.firstTime===undefined&&validId(p.revision);
-  function taskDeadline(p:Person,task:Task) {
-    const until=task==='emergency'?props.row.endsAt:task==='activity'?surveyUntil:
-      task==='ticket'?ticketEnds[p.subjectId]??props.row.basicUntil:undefined;
-    const stamp=Date.parse(until??'');
-    return Number.isFinite(stamp)?stamp:Infinity;
-  }
-  const pendingTasks = members.filter(
-    (p) =>
-      p.state === 'active' &&
-      (pendingContacts.has(p.subjectId) ||
-        canConfirm(p) || surveyDue(p) ||
-        (tasks.includes(p) && ['missing', 'returned'].includes(ticketStates[p.subjectId]))),
-  );
-  const waiting = pendingTasks.length;
-  function tasksFor(p:Person) {
-    const actions: [Task, string][] = [];
-    if (pendingContacts.has(p.subjectId)) actions.push(['emergency', t.party.fill + ' · ' + t.emergency.title]);
-    if (canConfirm(p)) actions.push(['contact', t.party.pendingContact]);
-    if (tasks.includes(p)) {
-      const state = ticketStates[p.subjectId];
-      if (['missing', 'returned'].includes(state))
-        actions.push(['ticket', state === 'returned' ? t.party.returned : t.passportTitle + ' · ' + t.party.missingDocument]);
+  const deadlinePrefix = useId();
+  const pendingTasks = members.flatMap((p) => {
+    const person = people?.find(item => item.subjectId === p.subjectId);
+    if (p.state !== 'active' || !person) return [];
+    const actions: {target: Task; label: string; until?: string}[] = [];
+    if (pendingContacts.has(p.subjectId)) actions.push({target: 'emergency', label: t.party.fill + ' · ' + t.emergency.title, until: props.row.endsAt});
+    if (canConfirm(p)) actions.push({target: 'contact', label: t.party.pendingContact});
+    const state = ticketStates[p.subjectId];
+    if (officeBooking(p) && p.ticketChange !== 'pending' && (state === 'missing' || state === 'returned')) {
+      actions.push({target: 'ticket', label: state === 'returned' ? t.party.returned : t.passportTitle + ' · ' + t.party.missingDocument,
+        until: ticketEnds[p.subjectId] ?? props.row.basicUntil});
     }
-    if(surveyDue(p))actions.push(['activity',t.party.first]);
-    return actions.sort(([a],[b])=>taskDeadline(p,a)-taskDeadline(p,b));
+    if (activities[p.subjectId]) actions.push({target: 'activity', label: t.party.first, until: activities[p.subjectId]});
+    const position = props.compactFamily ? ` · ${entryId.slice(0, 8).toUpperCase()} / ${p.position}` : '';
+    return actions.map(({target, label, until}) => {
+      const stamp = Date.parse(until ?? '');
+      return {target, label, subject: p.subjectId, name: person.name + position, at: Number.isFinite(stamp) ? stamp : Infinity};
+    });
+  }).sort((a, b) => a.at - b.at);
+  const waiting = new Set(pendingTasks.map(task => task.subject)).size;
+  const firstTask = pendingTasks[0];
+  const nextAt = firstTask?.at;
+  function deadline(at: number, label: string = t.deadline) {
+    return Number.isFinite(at) ? label + ' ' + new Date(at - 1).toLocaleString(props.locale, {timeZone: 'Asia/Taipei', hourCycle: 'h23'}) + ' (UTC+8)' : '';
   }
-  const firstDeadline=(p:Person)=>taskDeadline(p,tasksFor(p)[0][0]);
-  pendingTasks.sort((a,b)=>firstDeadline(a)-firstDeadline(b));
-  const firstTask=pendingTasks[0];
-  const nextAt=firstTask&&firstDeadline(firstTask);
-  const deadline=Number.isFinite(nextAt)?t.deadline+' '+new Date(nextAt-1).toLocaleString(props.locale,{timeZone:'Asia/Taipei',hourCycle:'h23'})+' (UTC+8)':'';
-  const next=firstTask && people?.find(p=>p.subjectId===firstTask.subjectId)?.name;
-  const nextLabel=next&&[next,tasksFor(firstTask)[0][1],deadline].filter(Boolean).join(' · ');
+  const nextLabel = firstTask && [firstTask.name, firstTask.label, deadline(firstTask.at)].filter(Boolean).join(' · ');
   const [savedPerson, showSaved] = useState<string>();
   const [tasksByPerson] = useState(createTaskRegistry);
   const [savedSection, setSavedSection] = useState<ReceiptSection>();
@@ -272,11 +265,8 @@ export function AnnualPeople(props: AnnualPeopleProps) {
           {!props.compactFamily && waiting > 0 && (
             <span className="ml-2 text-sm font-normal text-muted">
               {waiting} {t.party.count}
-              {pendingContacts.size
-                ? t.emergency.waiting
-                : pendingTasks.some((p) => p.contactPending)
-                  ? t.actionNeeded
-                  : t.party.wait}
+              {pendingTasks.every(task => task.target === 'ticket') ? t.party.wait :
+                pendingTasks.some(task => task.target === 'contact') ? t.actionNeeded : t.emergency.waiting}
             </span>
           )}
         </h2>
@@ -310,26 +300,28 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         </p>
       )}
       {waiting > 0 && (
-        <details open={!props.compactFamily || (!peer && waiting <= 3) || undefined}>
+        <details className="group/tasks" open={!props.compactFamily || (!peer && waiting <= 3) || undefined}>
         <summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">
           {t.actionNeeded} · {waiting} {t.party.count}
-          {deadline && <span className="ms-2 inline-block text-sm font-normal text-muted">{deadline}</span>}
+          {Number.isFinite(nextAt) && <span className={'ms-2 inline-block text-sm font-normal text-muted' + (pendingTasks.length > 1 ? ' group-open/tasks:hidden' : '')}>
+            {deadline(nextAt, pendingTasks.length > 1 ? t.earliestDeadline : t.deadline)}
+          </span>}
         </summary>
         <nav id={props.delegated ? undefined : 'waiting-'+entryId} aria-label={t.pendingJump} className="divide-y divide-line rounded-xl border border-line bg-primary-soft px-3">
-          {pendingTasks.flatMap((p) => {
-            const actions=tasksFor(p);
-            return actions.map(([target, label]) => (
-              <button
-                key={p.subjectId + target}
-                type="button"
-                className="flex min-h-12 w-full items-center justify-between gap-2 py-2 text-start font-semibold text-primary"
-                onClick={() => tasksByPerson.open(p.subjectId, target)}
-              >
-                <span>{people.find((x) => x.subjectId === p.subjectId)?.name} · {label}{props.compactFamily&&' · '+entryId.slice(0,8).toUpperCase()+' / '+p.position}</span>
-                <span aria-hidden="true">→</span>
-              </button>
-            ));
-          })}
+          {pendingTasks.map(({subject, target, name, label, at}, index) => (
+            <button key={subject + target} type="button" aria-label={`${name} · ${label}`}
+              aria-describedby={Number.isFinite(at) ? `${deadlinePrefix}-${index}` : undefined}
+              className="flex min-h-12 w-full cursor-pointer items-center justify-between gap-2 py-3 text-start font-semibold text-primary hover:underline"
+              onClick={() => tasksByPerson.open(subject, target)}>
+              <span className="min-w-0 wrap-anywhere">
+                {name} · {label}
+                {Number.isFinite(at) && (
+                  <span id={`${deadlinePrefix}-${index}`} className={pendingTasks.length > 1 ? 'block text-sm font-normal text-ink' : 'sr-only'}>{deadline(at)}</span>
+                )}
+              </span>
+              <ArrowRight size={18} className="shrink-0" aria-hidden="true" />
+            </button>
+          ))}
         </nav>
         </details>
       )}
@@ -371,6 +363,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
               retry((n) => n + 1);
             }}
             onTicket={onTicket}
+            onActivity={onActivity}
             childNames={members
               .filter((m) => m.requiresCare && m.state === 'active')
               .map((m) => people.find((p) => p.subjectId === m.subjectId)?.name)

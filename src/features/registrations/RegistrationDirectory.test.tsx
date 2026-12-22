@@ -3619,6 +3619,34 @@ it('keeps the party locked across a lost response and reloads the individual wit
   expect(api.cancel).not.toHaveBeenCalled();
 });
 
+it('routes missing attendance by each card’s effective deadline and skips the closed person', async () => {
+  const {participants, person} = participantFixture(['active', 'active', 'active'], {
+    closedSurveyFixture: {activityUntil: '2099-03-31T16:00:00Z', basicUntil: '2000-01-01'},
+  });
+  participants.forEach(p => Reflect.deleteProperty(p, 'firstTime'));
+  vi.mocked(annualRequest).mockImplementation(async b => {
+    if (b.action === 'annual_self') return {subjectId: id};
+    if (b.action !== 'annual_people') throw Error();
+    return {people: participants.map(({subjectId}, i) => ({
+      subjectId, name: `合成${i}`, kind: i ? 'child' : 'self',
+      activityUntil: ['2000-01-01', undefined, '2099-02-28T16:00:00Z'][i],
+    }))};
+  });
+  fireEvent.click(await screen.findByText('管理'));
+  const tasks = within(await screen.findByRole('navigation', {name: '前往處理'})).getAllByRole('button');
+  expect(tasks).toHaveLength(2);
+  expect(tasks[0]).toHaveAccessibleName('合成2 · 首次參加');
+  expect(tasks[0]).toHaveAccessibleDescription(/2099.*2.*28.*23:59:59/);
+  expect(tasks[1]).toHaveAccessibleName('合成1 · 首次參加');
+  expect(tasks[1]).toHaveAccessibleDescription(/2099.*3.*31.*23:59:59/);
+  fireEvent.click(tasks[0]);
+  const selected = screen.getByRole('button', {name: '合成2'}).closest('fieldset')!;
+  const attendance = within(selected).getByRole('radio', {name: '是'});
+  await waitFor(() => expect(attendance).toHaveFocus());
+  expect(attendance).not.toBeChecked();
+  expect(person).not.toHaveBeenCalled();
+});
+
 it('keeps survey answers in the bottom section after ticket closing and room lock', async () => {
   const activityVersion = crypto.randomUUID();
   const activityUntil = new Date(Date.now()+86400000).toISOString();
@@ -3889,6 +3917,14 @@ it('A01 A12 A13 N01 selects saved family directly, submits one person and reopen
   fireEvent.click(screen.getByLabelText('否'));
   fireEvent.click(screen.getByLabelText(overseasLabel));
   acknowledge();
+  const summary = within(screen.getByRole('region', {name: '送出前核對'}));
+  const [added] = summary.getAllByRole('button');
+  expect(summary.getAllByRole('button')).toHaveLength(1);
+  expect(added).toHaveTextContent('1 · 同姓名');
+  expect(added).toHaveTextContent(overseasLabel);
+  fireEvent.click(added);
+  expect(document.activeElement).toHaveAttribute('data-annual-person', '1');
+  expect(submit).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:'新增家人'}));
   await waitFor(()=>expect(submit).toHaveBeenCalledOnce());
   expect(review.mock.calls[0][0]).not.toHaveProperty('stay');
@@ -3917,6 +3953,54 @@ it.each(['empty','unavailable','blocked','stale','locked'] as const)('A12 A13 C0
     expect(await screen.findByText(scenario==='stale'?t.familyAdd.reselect:t.familyAdd.locked)).toBeVisible();
     if(scenario==='stale')expect(screen.queryByLabelText('姓名')).toBeNull();
   }
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('takes a blocked signup to the invitation input and reviews only the current accommodation intent', async () => {
+  const {review, submit} = addFamilyFixture('signup');
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByLabelText('自行找同住人'));
+  fireEvent.click(screen.getByLabelText('我有邀請碼'));
+  fireEvent.click(screen.getByLabelText('是'));
+  acknowledge();
+  expect(screen.getByText('確認報名')).toBeDisabled();
+  expect(screen.queryByRole('region', {name: '送出前核對'})).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: /住宿安排 · 請先確認/}));
+  expect(screen.getByLabelText('同房邀請碼')).toHaveFocus();
+  fireEvent.change(screen.getByLabelText('同房邀請碼'), {target: {value: 'ABCDEFGHIJKLMNOP'}});
+  fireEvent.click(screen.getByLabelText('稍後再找'));
+  const summary = screen.getByRole('region', {name: '送出前核對'});
+  expect(summary).toHaveTextContent('同房意願 · 稍後再找');
+  expect(summary).toHaveTextContent('護照後補');
+  expect(summary).not.toHaveTextContent(/ABCDEFGHIJKLMNOP|合成聯絡人|已報名/);
+  fireEvent.click(within(summary).getByRole('button', {name: /同房意願/}));
+  expect(screen.getByLabelText('自行找同住人')).toHaveFocus();
+  expect(screen.getByText('確認報名')).toBeEnabled();
+  expect(review).not.toHaveBeenCalled();
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('reviews same-name participants separately and returns to the selected person without submitting', async () => {
+  const {review, submit} = addFamilyFixture('signup');
+  fireEvent.click(await screen.findByText('報名'));
+  const open = await screen.findByRole('button', {name: '＋ 新增家人'});
+  for (let i = 0; i < 2; i++) {
+    fireEvent.click(open);
+    fireEvent.click((await screen.findAllByRole('button', {name: /同姓名.*帶入/}))[0]);
+  }
+  fillEmergency();
+  fireEvent.click(screen.getAllByLabelText('是')[0]);
+  fireEvent.click(screen.getByRole('button', {name: /下一位 · 2 · 同姓名/}));
+  expect(document.activeElement?.closest('[data-annual-person]')).toHaveAttribute('data-annual-person', '1');
+  fireEvent.click(screen.getAllByLabelText('否')[1]);
+  fireEvent.click(screen.getAllByLabelText('是')[2]);
+  const summary = within(await screen.findByRole('region', {name: '送出前核對'}));
+  expect(summary.getByRole('button', {name: /2 · 同姓名/})).toHaveTextContent('首次參加 · 否');
+  const last = summary.getByRole('button', {name: /3 · 同姓名/});
+  expect(last).toHaveTextContent('首次參加 · 是');
+  fireEvent.click(last);
+  expect(document.activeElement).toHaveAttribute('data-annual-person', '2');
+  expect(review).not.toHaveBeenCalled();
   expect(submit).not.toHaveBeenCalled();
 });
 

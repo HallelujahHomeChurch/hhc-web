@@ -359,6 +359,8 @@
     "pending": "審査中",
     "confirmed": "承認済み",
     "annualConfirmed": "申込済み",
+    "earliestDeadline": "最も早い締切",
+    "signupReview": {"title": "送信前の確認", "jump": "申込内容を確認", "next": "次の参加者", "stay": "同室の希望", "join": "招待コードで参加", "sent": "今回の申込", "invited": "招待中", "later": "パスポートは後日提出", "ready": "入力済み"},
     "rejected": "却下",
     "cancel_pending": "取消申請中",
     "canceled": "取消済み",
