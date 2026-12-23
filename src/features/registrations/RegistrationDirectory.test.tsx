@@ -4575,7 +4575,7 @@ it.each(['ready','review'])('keeps decline but hides ineffective actions on a tr
   await waitFor(()=>expect(calls.some(q=>q.task==='decline')).toBe(true));
 });
 
-it('saves a non-booking passport after the basic deadline without asking for a ticket', async () => {
+it.each([false, true])('saves a non-booking passport after the basic deadline only if unchanged (concurrent edit %s)', async (concurrent) => {
   const entryId = crypto.randomUUID();
   const until = new Date(Date.now()+86400000*10).toISOString();
   api.query.mockResolvedValue({rows: [{
@@ -4602,6 +4602,20 @@ it('saves a non-booking passport after the basic deadline without asking for a t
   await enterDate('護照效期','2033-09-22');
   await chooseCountry('國籍','Japan','日本');
   await chooseCountry('核發國','美國','美國');
+  if (concurrent) {
+    const hidden=vi.spyOn(document,'hidden','get');
+    try {
+      hidden.mockReturnValue(true);
+      fireEvent(document,new Event('visibilitychange'));
+      saved=true;
+      hidden.mockReturnValue(false);
+      fireEvent(document,new Event('visibilitychange'));
+      expect(await screen.findByText('資料已變更，請重新核對。')).toBeVisible();
+      expect(screen.getByText('儲存')).toBeDisabled();
+      expect(vi.mocked(annualRequest).mock.calls.some(([b])=>b.action==='annual_event_passport')).toBe(false);
+    } finally {hidden.mockRestore();}
+    return;
+  }
   fireEvent.click(screen.getByText('儲存'));
   expect(await screen.findByText('護照已提供')).toBeVisible();
   const calls=vi.mocked(annualRequest).mock.calls.map(([body])=>body);
