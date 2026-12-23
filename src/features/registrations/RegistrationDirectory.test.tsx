@@ -2081,9 +2081,11 @@ it('writes only the selected country codes with the reviewed self passport and p
   prime();
   fireEvent.click(await screen.findByText('報名'));
   expect(await screen.findByRole('button', {name: /國籍.*中華民國/})).toBeVisible();
+  expect(screen.getByText(/請核對護照上的姓名順序、逗號及連字號/)).toBeVisible();
   await chooseCountry('核發國', 'US', '美國');
   expect(screen.getByRole('button', {name: /國籍.*中華民國/})).toBeVisible();
   await chooseCountry('國籍', '日本', '日本');
+  expect(screen.getByText(/護照姓名僅用於本場，其他護照資料會同步至會員資料/)).toBeVisible();
   fireEvent.click(screen.getByLabelText('是'));
   acknowledge();
   prime();
