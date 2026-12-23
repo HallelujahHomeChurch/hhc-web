@@ -413,10 +413,12 @@ function Editor({
   const activityClosed = useStayDeadline(page.ActivityUntil);
   const locked = busy || (!!p && (!page.EditBasic || basicClosed));
   const activity = busy || (!!p && (!page.EditActivity || activityClosed));
-  const staleBasic = p && basicClosed && (emergency !== p.Emergency ||
+  const changedBasic = p && (emergency.name !== p.Emergency.name || emergency.phone !== p.Emergency.phone ||
     b.registrationName !== p.Basic.registrationName || b.mobile !== p.Basic.mobile ||
     b.gender !== p.Basic.gender || b.birthDate !== p.Basic.birthDate);
-  const staleActivity = p && activityClosed && (first !== String(p.First) || b.needs !== p.Basic.needs);
+  const changedActivity = p && (first !== String(p.First) || b.needs !== p.Basic.needs);
+  const staleBasic = basicClosed && changedBasic;
+  const staleActivity = activityClosed && changedActivity;
   const child = p ? !p.Adult : minor(b.birthDate);
   const [distinct, verify] = useState('');
   const same = page.People.find(
@@ -428,6 +430,7 @@ function Editor({
         b.registrationName.trim().normalize('NFKC').toLowerCase(),
   );
   const valid =
+    (!p || changedBasic || changedActivity || provide) &&
     !staleBasic && !staleActivity && !expiredEdit &&
     (!same || distinct === same.Entry) &&
     validRegistrationName(b.registrationName, p?.Basic.registrationName) &&

@@ -144,6 +144,8 @@ it('reopens only the extended passport after both group deadlines have passed', 
     BasicUntil: past, ActivityUntil: past, PassportUntil: past,
     People: people.slice(0, 3).map((p, i) => ({
       ...p, Provided: i === 1, EditPassport: i === 0, PassportUntil: i === 0 ? later : past,
+      First: true, Emergency: {name: "Demo", phone: "+886912345678"},
+      Basic: {...p.Basic, registrationName: "Guest " + i, birthDate: "1990-01-01", mobile: "+886912345679", gender: "female"},
     })),
   };
   vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
@@ -155,6 +157,8 @@ it('reopens only the extended passport after both group deadlines have passed', 
   expect(screen.queryByText('調整同住組')).toBeNull();
   fireEvent.click(screen.getByText('編輯'));
   const toggle = screen.getByLabelText('填寫或更新護照');
+  fireEvent.click(screen.getByLabelText(/我已取得/));
+  expect(screen.getByText("儲存變更")).toBeDisabled();
   fireEvent.click(toggle);
   const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(later));
   try {
