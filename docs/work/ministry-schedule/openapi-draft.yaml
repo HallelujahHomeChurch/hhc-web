@@ -1,0 +1,1130 @@
+openapi: 3.1.0
+info:
+  title: HHC Ministry Schedule API (draft)
+  version: 0.1.0-draft
+  description: |
+    狀態：提案，尚未由 Operations 維護者審查，也沒有任何實作。
+
+    範圍是 spec.md Q72 的第一條流程：編輯者建立崗位與草稿、預覽、單場發布，
+    有效會員在發布後查看。批次發布、發布歷程列表、Checklist、不可服事時段、
+    歷史補登、統計、通知紀錄及編輯權委派留待後續版本。
+
+    產品規則以 spec.md 為準。所有「本教會」均指台北家教會，由服務端判斷，
+    不接受前端指定教會。
+
+    待 Operations 維護者確認：
+    1. 回應外層採平台標準的 data/meta/error。現有 Operations 錯誤只有 error 字串。
+    2. occurrenceId 在改期後不變，且已結束場次的時間不受聚會規則修改影響。
+    3. processing 的最長時限。逾時須由後端判定為 published 或 failed，不能一直鎖定。
+    4. 會員短碼與手機末三碼的來源。兩者在現有 Operations 契約中都不存在。
+x-hhc-service: operations-api
+x-hhc-owner: HHC Platform
+x-hhc-repository: HallelujahHomeChurch/operations-api
+servers:
+  - url: https://www.alive.org.tw
+    description: 經 Gateway 的正式入口。路由尚未註冊。
+security:
+  - gatewayPrincipal: []
+tags:
+  - name: Member
+    description: 有效台北會籍會員的查詢。
+  - name: Editor
+    description: 台北家教會管理者與受委派編輯者的操作。
+
+paths:
+  /api/operations/ministry/me/access:
+    get:
+      tags: [Member]
+      operationId: getMyMinistryAccess
+      summary: 取得登入者的服事表權限
+      description: 只供畫面決定顯示內容，不取代各端點的授權。沒有權限時仍回 200，各值為 false。
+      x-hhc-visibility: authenticated
+      responses:
+        '200':
+          description: 目前權限
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, meta, error]
+                properties:
+                  data: { $ref: '#/components/schemas/MinistryAccess' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+                  error: { type: 'null' }
+              examples:
+                editor:
+                  value:
+                    data: { canRead: true, canEdit: true, canDelegate: false }
+                    meta: { requestId: req_001 }
+                    error: null
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /api/operations/ministry/schedules:
+    get:
+      tags: [Member]
+      operationId: listPublishedMinistrySchedules
+      summary: 查詢已發布的服事安排
+      description: |
+        只回生效中的發布版本，依開始時間排序。草稿、待發布變更及已取消場次一律不回傳，
+        也不透露其存在。mineOnly 由服務端以登入者比對，不接受指定其他會員。
+      x-hhc-visibility: authenticated
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/MeetingIdFilter'
+        - name: view
+          in: query
+          description: list 依開始時間落在範圍內查詢。calendar 依場次與範圍有交集查詢，跨日場次只回一筆。
+          schema: { type: string, enum: [list, calendar], default: list }
+        - name: mineOnly
+          in: query
+          schema: { type: boolean, default: false }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 已發布安排
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, meta, error]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/PublishedSchedule' }
+                  meta: { $ref: '#/components/schemas/PagedMeta' }
+                  error: { type: 'null' }
+              examples:
+                beforePublish:
+                  summary: 發布前查無資料
+                  value:
+                    data: []
+                    meta: { requestId: req_010, pagination: { page: 1, pageSize: 50, totalItems: 0, totalPages: 0 } }
+                    error: null
+                afterPublish:
+                  summary: 發布後可見，另一位服事者已失去會籍
+                  value:
+                    data:
+                      - occurrence:
+                          occurrenceId: occ_20270103_sunday
+                          meetingId: 3f0c1c1e-1111-4111-8111-000000000001
+                          meetingName: 主日聚會
+                          startsAt: '2027-01-03T10:00:00+08:00'
+                          endsAt: '2027-01-03T12:00:00+08:00'
+                        positions:
+                          - positionId: 3f0c1c1e-2222-4222-8222-000000000001
+                            name: 音控
+                            servants:
+                              - { status: assigned, displayName: 王小明, isMe: true }
+                              - { status: to_be_rearranged, isMe: false }
+                    meta: { requestId: req_011, pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 } }
+                    error: null
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /api/operations/ministry/meetings/{meetingId}/positions:
+    parameters:
+      - $ref: '#/components/parameters/MeetingId'
+    get:
+      tags: [Editor]
+      operationId: listMinistryPositions
+      summary: 列出聚會目前可選用的服事崗位
+      x-hhc-visibility: authenticated
+      x-hhc-authorization: 台北家教會服事表編輯權
+      responses:
+        '200':
+          description: 有效崗位，不含已刪除者
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, meta, error]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Position' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+                  error: { type: 'null' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    post:
+      tags: [Editor]
+      operationId: createMinistryPosition
+      summary: 新增服事崗位
+      description: 名稱去除首尾空白後，在同一聚會的有效崗位中須唯一。重複時回 409。
+      x-hhc-visibility: authenticated
+      x-hhc-authorization: 台北家教會服事表編輯權
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+            examples:
+              sound: { value: { name: 音控 } }
+      responses:
+        '201':
+          description: 已建立
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, meta, error]
+                properties:
+                  data: { $ref: '#/components/schemas/Position' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+                  error: { type: 'null' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /api/operations/ministry/member-candidates:
+    get:
+      tags: [Editor]
+      operationId: searchMinistryMemberCandidates
+      summary: 依姓名搜尋可指派的會員
+      description: |
+        只列目前具有效台北會籍者。回應不含 Email 與完整手機。
+        maskedPhoneSuffix 與 memberShortCode 只在同名同組時回傳。
+        同名判斷以全部符合條件者為準，不以目前頁面為準。
+      x-hhc-visibility: authenticated
+      x-hhc-authorization: 台北家教會服事表編輯權
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 100 }
+        - name: occurrenceId
+          in: query
+          required: true
+          description: 要排班的場次，用來檢查不可服事與撞期。第一版只接受未結束場次，已結束回 409。
+          schema: { $ref: '#/components/schemas/OccurrenceId' }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 候選會員
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, meta, error]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/MemberCandidate' }
+                  meta: { $ref: '#/components/schemas/PagedMeta' }
+                  error: { type: 'null' }
+              examples:
+                sameName:
+                  summary: 兩位同名同組會員
+                  value:
+                    data:
+                      - { memberId: 3f0c1c1e-3333-4333-8333-000000000001, displayName: 王小明, groupNames: [信義小家], maskedPhoneSuffix: '***678', selectable: true }
+                      - { memberId: 3f0c1c1e-3333-4333-8333-000000000002, displayName: 王小明, groupNames: [信義小家], memberShortCode: K7Q2, selectable: true }
+                    meta: { requestId: req_020, pagination: { page: 1, pageSize: 50, totalItems: 2, totalPages: 1 } }
+                    error: null
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /api/operations/ministry/manage/schedules:
+    get:
+      tags: [Editor]
+      operationId: listManagedMinistrySchedules
+      summary: 查詢管理用場次清單
+      description: 從聚會場次查起，包含尚未排班與已取消的場次。查詢不會建立草稿。已取消場次只在未指定 status 時列出。
+      x-hhc-visibility: authenticated
+      x-hhc-authorization: 台北家教會服事表編輯權
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/MeetingIdFilter'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ArrangementStatus' }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 場次摘要
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, meta, error]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ManagedScheduleSummary' }
+                  meta: { $ref: '#/components/schemas/PagedMeta' }
+                  error: { type: 'null' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /api/operations/ministry/manage/occurrences/{occurrenceId}:
+    parameters:
+      - $ref: '#/components/parameters/OccurrenceId'
+    get:
+      tags: [Editor]
+      operationId: getManagedMinistryArrangement
+      summary: 取得單一場次的草稿與發布版本
+      x-hhc-visibility: authenticated
+      x-hhc-authorization: 台北家教會服事表編輯權
+      responses:
+        '200': { $ref: '#/components/responses/ManagedArrangement' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /api/operations/ministry/manage/occurrences/{occurrenceId}/draft:
+    parameters:
+      - $ref: '#/components/parameters/OccurrenceId'
+      - $ref: '#/components/parameters/IfMatch'
+    put:
+      tags: [Editor]
+      operationId: saveMinistryDraft
+      summary: 儲存整份共用草稿
+      description: |
+        以完整內容取代草稿，不寄通知，會員看不到。positions 可以是空陣列，
+        已選崗位在草稿中可以暫時沒有人，但發布時每個崗位至少一人。
+        內容與生效發布版本相同時清除變更草稿，回應中的 draft 為 null。
+        撞期列為 warning，仍可儲存。新增或換入的會員有不可服事重疊或沒有有效會籍時拒絕。
+        第一版不接受已結束場次。
+      x-hhc-visibility: authenticated
+      x-hhc-authorization: 台北家教會服事表編輯權
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DraftInput' }
+            examples:
+              firstDraft:
+                value:
+                  positions:
+                    - positionId: 3f0c1c1e-2222-4222-8222-000000000001
+                      memberIds: [3f0c1c1e-3333-4333-8333-000000000001]
+      responses:
+        '200': { $ref: '#/components/responses/ManagedArrangement' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    delete:
+      tags: [Editor]
+      operationId: deleteMinistryDraft
+      summary: 刪除首次草稿或放棄變更
+      description: 有生效發布版本時回到該版本，否則回到尚未排班。版本號仍會增加，避免舊畫面復原草稿。
+      x-hhc-visibility: authenticated
+      x-hhc-authorization: 台北家教會服事表編輯權
+      responses:
+        '200': { $ref: '#/components/responses/ManagedArrangement' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /api/operations/ministry/manage/publication-preview:
+    post:
+      tags: [Editor]
+      operationId: previewMinistryPublication
+      summary: 預覽發布內容並取得操作識別
+      description: |
+        比對草稿與生效發布版本，不發布、不寄信、不改動草稿。
+        服務端產生 operationId 並保存 30 分鐘，因此前端在送出發布前就有可回查的識別。
+        同一編輯者對同一場次再次預覽時，先前尚未送出的操作立即作廢，
+        之後即使延遲抵達也會被拒絕。這就是 Q48「確定未受理且不會再生效」的判定方式。
+        30 分鐘比照現有 Operations 批次授權的預覽期限。
+        第一版一次只接受一場，批次發布時放寬 maxItems。
+      x-hhc-visibility: authenticated
+      x-hhc-authorization: 台北家教會服事表編輯權
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 1
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [occurrenceId, version]
+                    properties:
+                      occurrenceId: { $ref: '#/components/schemas/OccurrenceId' }
+                      version: { $ref: '#/components/schemas/Version' }
+            examples:
+              single: { value: { items: [{ occurrenceId: occ_20270103_sunday, version: 1 }] } }
+      responses:
+        '200':
+          description: 預覽結果。有阻擋項目時仍回 200，publishable 為 false。
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, meta, error]
+                properties:
+                  data: { $ref: '#/components/schemas/PublicationPreview' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+                  error: { type: 'null' }
+              examples:
+                firstPublication:
+                  value:
+                    data:
+                      operationId: 3f0c1c1e-4444-4444-8444-000000000001
+                      expiresAt: '2026-12-24T09:30:00+08:00'
+                      items:
+                        - occurrenceId: occ_20270103_sunday
+                          previewId: 3f0c1c1e-5555-4555-8555-000000000001
+                          version: 1
+                          publishable: true
+                          changes:
+                            - positionId: 3f0c1c1e-2222-4222-8222-000000000001
+                              positionName: 音控
+                              added: [{ memberId: 3f0c1c1e-3333-4333-8333-000000000001, displayName: 王小明, membershipActive: true }]
+                              removed: []
+                          issues: []
+                          notifyMembers: [{ memberId: 3f0c1c1e-3333-4333-8333-000000000001, displayName: 王小明, membershipActive: true }]
+                    meta: { requestId: req_030 }
+                    error: null
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /api/operations/ministry/manage/occurrences/{occurrenceId}/publish:
+    parameters:
+      - $ref: '#/components/parameters/OccurrenceId'
+    post:
+      tags: [Editor]
+      operationId: publishMinistryArrangement
+      summary: 確認並發布單一場次
+      description: |
+        Idempotency-Key 必須等於預覽取得的 operationId。相同鍵與相同內容回原操作結果，不重複發布。
+        發布前重新檢查權限、版本、場次時間、會籍、不可服事時段及實際通知對象。
+        與預覽不同時回 409 repreview_required，場次與草稿不變。
+        發布版本、指派差異、稽核與通知意圖在同一交易內寫入。
+        通知投遞失敗不影響發布結果。
+      x-hhc-visibility: authenticated
+      x-hhc-authorization: 台北家教會服事表編輯權
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 預覽回傳的 operationId。
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [previewId]
+              properties:
+                previewId: { type: string, format: uuid }
+            examples:
+              confirm: { value: { previewId: 3f0c1c1e-5555-4555-8555-000000000001 } }
+      responses:
+        '200': { $ref: '#/components/responses/PublicationResult' }
+        '202':
+          description: 已受理但尚未完成。以 operationId 回查，不要重新發布。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicationOperationEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /api/operations/ministry/manage/publications/{operationId}:
+    get:
+      tags: [Editor]
+      operationId: getMinistryPublication
+      summary: 回查發布結果
+      description: 只讀，不會觸發發布。本教會所有有效編輯者都可查詢，每次重新檢查權限。
+      x-hhc-visibility: authenticated
+      x-hhc-authorization: 台北家教會服事表編輯權
+      parameters:
+        - name: operationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { $ref: '#/components/responses/PublicationResult' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+components:
+  securitySchemes:
+    gatewayPrincipal:
+      type: apiKey
+      in: header
+      name: X-HHC-User-ID
+      description: Gateway 驗證登入後注入的帳號識別。瀏覽器不得自行傳送。
+
+  parameters:
+    MeetingId:
+      name: meetingId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    MeetingIdFilter:
+      name: meetingId
+      in: query
+      schema: { type: string, format: uuid }
+    OccurrenceId:
+      name: occurrenceId
+      in: path
+      required: true
+      description: 不透明字串，須先做 URL 編碼。
+      schema: { $ref: '#/components/schemas/OccurrenceId' }
+    From:
+      name: from
+      in: query
+      required: true
+      description: 範圍起點，包含。畫面以台北時間換算。
+      schema: { type: string, format: date-time }
+    To:
+      name: to
+      in: query
+      required: true
+      description: 範圍終點，不包含。與 from 相距最多 62 天，超過回 422。
+      schema: { type: string, format: date-time }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: 管理端回傳的 version。從未排班的場次為 "0"。缺少時回 428，過期回 412。
+      schema: { type: string, pattern: '^"(0|[1-9][0-9]*)"$' }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 200 }
+
+  responses:
+    ManagedArrangement:
+      description: 場次目前的管理資料
+      headers:
+        ETag:
+          description: 與 version 相同，供下次 If-Match 使用。
+          schema: { type: string }
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [data, meta, error]
+            properties:
+              data: { $ref: '#/components/schemas/ManagedArrangement' }
+              meta: { $ref: '#/components/schemas/Meta' }
+              error: { type: 'null' }
+          examples:
+            unscheduled:
+              summary: 尚未排班
+              value:
+                data:
+                  occurrence: { occurrenceId: occ_20270103_sunday, meetingId: 3f0c1c1e-1111-4111-8111-000000000001, meetingName: 主日聚會, startsAt: '2027-01-03T10:00:00+08:00', endsAt: '2027-01-03T12:00:00+08:00', cancelled: false }
+                  version: 0
+                  status: unscheduled
+                  publicationPending: false
+                  published: null
+                  draft: null
+                  issues: []
+                meta: { requestId: req_040 }
+                error: null
+            firstDraft:
+              summary: 已儲存首次草稿，有撞期警告
+              value:
+                data:
+                  occurrence: { occurrenceId: occ_20270103_sunday, meetingId: 3f0c1c1e-1111-4111-8111-000000000001, meetingName: 主日聚會, startsAt: '2027-01-03T10:00:00+08:00', endsAt: '2027-01-03T12:00:00+08:00', cancelled: false }
+                  version: 1
+                  status: draft
+                  publicationPending: false
+                  published: null
+                  draft:
+                    updatedBy: { displayName: 編輯者甲 }
+                    updatedAt: '2026-12-24T09:00:00+08:00'
+                    positions:
+                      - positionId: 3f0c1c1e-2222-4222-8222-000000000001
+                        name: 音控
+                        deleted: false
+                        members: [{ memberId: 3f0c1c1e-3333-4333-8333-000000000001, displayName: 王小明, membershipActive: true }]
+                  issues:
+                    - severity: warning
+                      code: servant_time_conflict
+                      positionId: 3f0c1c1e-2222-4222-8222-000000000001
+                      memberId: 3f0c1c1e-3333-4333-8333-000000000001
+                      conflictingAssignment:
+                        meetingName: 青年聚會
+                        startsAt: '2027-01-03T11:30:00+08:00'
+                        endsAt: '2027-01-03T13:00:00+08:00'
+                        positionName: 招待
+                        state: draft
+                meta: { requestId: req_041 }
+                error: null
+    PublicationResult:
+      description: 發布操作的目前結果
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/PublicationOperationEnvelope' }
+          examples:
+            published:
+              value:
+                data:
+                  operationId: 3f0c1c1e-4444-4444-8444-000000000001
+                  createdBy: { displayName: 編輯者甲 }
+                  submittedAt: '2026-12-24T09:05:00+08:00'
+                  items: [{ occurrenceId: occ_20270103_sunday, status: published, publishedRevision: 1, version: 2 }]
+                meta: { requestId: req_050 }
+                error: null
+            awaitingConfirmation:
+              summary: 服務端沒有收到發布請求，可重新預覽
+              value:
+                data:
+                  operationId: 3f0c1c1e-4444-4444-8444-000000000001
+                  createdBy: { displayName: 編輯者甲 }
+                  submittedAt: null
+                  items: [{ occurrenceId: occ_20270103_sunday, status: awaiting_confirmation }]
+                meta: { requestId: req_051 }
+                error: null
+    BadRequest:
+      description: 請求格式錯誤，代碼 bad_request
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Unauthenticated:
+      description: 未登入或登入失效，代碼 unauthenticated
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Forbidden:
+      description: 沒有有效台北會籍或編輯權，代碼 forbidden
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          examples:
+            notEditor:
+              value:
+                data: null
+                meta: { requestId: req_060 }
+                error: { code: forbidden, message: Ministry editor permission is required }
+    NotFound:
+      description: 資源不存在，或不屬於登入者可知的範圍，代碼 not_found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Conflict:
+      description: |
+        業務狀態衝突。代碼：
+        - conflict：名稱重複等一般衝突
+        - duplicate_assignment：同一崗位重複指派同一人
+        - assignment_not_allowed：會員沒有有效會籍、有不可服事重疊或無法辨識
+        - occurrence_cancelled：場次已取消
+        - occurrence_ended：場次已結束，第一版不支援
+        - no_draft：沒有可預覽或刪除的草稿
+        - publication_pending：該場有結果未明的發布
+        - publication_blocked：仍有阻擋項目
+        - repreview_required：內容與預覽不同、預覽過期或已作廢
+        - idempotency_conflict：同一鍵對應不同內容
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          examples:
+            repreview:
+              value:
+                data: null
+                meta: { requestId: req_061 }
+                error:
+                  code: repreview_required
+                  message: The arrangement changed after preview
+                  details: { reasons: [occurrence_time_changed] }
+            unavailable:
+              value:
+                data: null
+                meta: { requestId: req_062 }
+                error:
+                  code: assignment_not_allowed
+                  message: One or more members cannot be assigned
+                  details:
+                    issues:
+                      - { severity: blocking, code: member_unavailable, positionId: 3f0c1c1e-2222-4222-8222-000000000001, memberId: 3f0c1c1e-3333-4333-8333-000000000001 }
+    PreconditionFailed:
+      description: 版本已過期，代碼 precondition_failed。須重新載入，不自動覆寫。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          examples:
+            stale:
+              value:
+                data: null
+                meta: { requestId: req_063 }
+                error: { code: precondition_failed, message: The arrangement was changed by another editor }
+    PreconditionRequired:
+      description: 缺少 If-Match，代碼 precondition_required
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    ValidationFailed:
+      description: 欄位內容不符規則，代碼 validation_failed，details.fields 指出欄位
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          examples:
+            blankName:
+              value:
+                data: null
+                meta: { requestId: req_064 }
+                error:
+                  code: validation_failed
+                  message: Request validation failed
+                  details: { fields: [{ path: name, code: required, message: name is required }] }
+    DependencyUnavailable:
+      description: 必要服務暫時不可用，代碼 dependency_unavailable。不得顯示成查無資料。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+
+  schemas:
+    OccurrenceId:
+      type: string
+      minLength: 1
+      maxLength: 200
+    Version:
+      type: integer
+      minimum: 0
+      description: 該場安排的版本。每次儲存、刪除草稿或發布都增加，不重複使用。
+    Meta:
+      type: object
+      required: [requestId]
+      properties:
+        requestId: { type: string }
+    PagedMeta:
+      type: object
+      required: [requestId, pagination]
+      properties:
+        requestId: { type: string }
+        pagination:
+          type: object
+          additionalProperties: false
+          required: [page, pageSize, totalItems, totalPages]
+          properties:
+            page: { type: integer, minimum: 1 }
+            pageSize: { type: integer, minimum: 1 }
+            totalItems: { type: integer, minimum: 0 }
+            totalPages: { type: integer, minimum: 0 }
+    ErrorEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta, error]
+      properties:
+        data: { type: 'null' }
+        meta: { $ref: '#/components/schemas/Meta' }
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: { type: string, description: 穩定代碼。前端依代碼選擇翻譯文案，不直接顯示 message。 }
+            message: { type: string }
+            details:
+              type: object
+              additionalProperties: false
+              properties:
+                fields:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [path, code, message]
+                    properties:
+                      path: { type: string }
+                      code: { type: string }
+                      message: { type: string }
+                issues:
+                  type: array
+                  items: { $ref: '#/components/schemas/ArrangementIssue' }
+                reasons:
+                  type: array
+                  items: { $ref: '#/components/schemas/RepreviewReason' }
+    MinistryAccess:
+      type: object
+      additionalProperties: false
+      required: [canRead, canEdit, canDelegate]
+      properties:
+        canRead: { type: boolean, description: 具有效台北會籍，可查看已發布安排。 }
+        canEdit: { type: boolean, description: 可排班與發布。首批啟用期間受委派編輯者為 false。 }
+        canDelegate: { type: boolean, description: 台北家教會管理者，可委派編輯者。 }
+    Occurrence:
+      type: object
+      additionalProperties: false
+      required: [occurrenceId, meetingId, meetingName, startsAt, endsAt]
+      properties:
+        occurrenceId: { $ref: '#/components/schemas/OccurrenceId' }
+        meetingId: { type: string, format: uuid }
+        meetingName: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+    ManagedOccurrence:
+      type: object
+      additionalProperties: false
+      required: [occurrenceId, meetingId, meetingName, startsAt, endsAt, cancelled]
+      properties:
+        occurrenceId: { $ref: '#/components/schemas/OccurrenceId' }
+        meetingId: { type: string, format: uuid }
+        meetingName: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        cancelled: { type: boolean, description: true 時只能查看，不能儲存草稿或發布。 }
+    PublishedSchedule:
+      type: object
+      additionalProperties: false
+      required: [occurrence, positions]
+      properties:
+        occurrence: { $ref: '#/components/schemas/Occurrence' }
+        positions:
+          type: array
+          description: 空陣列表示已發布無崗位。mineOnly 時只列本人擔任的崗位。
+          items:
+            type: object
+            additionalProperties: false
+            required: [positionId, name, servants]
+            properties:
+              positionId: { type: string, format: uuid }
+              name: { type: string, description: 未結束場次為目前名稱，已結束場次為當時名稱。 }
+              servants:
+                type: array
+                items: { $ref: '#/components/schemas/PublicServant' }
+    PublicServant:
+      description: 會員端看到的服事者。不含會員識別與會籍狀態。
+      oneOf:
+        - type: object
+          title: AssignedServant
+          additionalProperties: false
+          required: [status, displayName, isMe]
+          properties:
+            status: { type: string, const: assigned }
+            displayName: { type: string }
+            isMe: { type: boolean }
+        - type: object
+          title: ServantToBeRearranged
+          description: 未結束場次的服事者已失去會籍。不回傳姓名與原因。
+          additionalProperties: false
+          required: [status, isMe]
+          properties:
+            status: { type: string, const: to_be_rearranged }
+            isMe: { type: boolean, const: false }
+        - type: object
+          title: DeletedServant
+          description: 已結束場次的服事者已刪除帳號，畫面顯示「已刪除的會員」。
+          additionalProperties: false
+          required: [status, isMe]
+          properties:
+            status: { type: string, const: deleted_member }
+            isMe: { type: boolean, const: false }
+    Position:
+      type: object
+      additionalProperties: false
+      required: [positionId, meetingId, name, version]
+      properties:
+        positionId: { type: string, format: uuid }
+        meetingId: { type: string, format: uuid }
+        name: { type: string }
+        version: { type: integer, minimum: 1 }
+    MemberCandidate:
+      type: object
+      additionalProperties: false
+      required: [memberId, displayName, groupNames, selectable]
+      properties:
+        memberId: { type: string, format: uuid }
+        displayName: { type: string }
+        groupNames:
+          type: array
+          description: 編輯者有權查看的小家或小組。
+          items: { type: string }
+        maskedPhoneSuffix: { type: string, pattern: '^\*{3}[0-9]{3}$' }
+        memberShortCode: { type: string }
+        selectable: { type: boolean }
+        unselectableReason:
+          type: string
+          description: selectable 為 false 時必填。
+          enum: [member_unavailable, identity_ambiguous]
+      if:
+        properties: { selectable: { const: false } }
+      then:
+        required: [unselectableReason]
+    ManagedMember:
+      type: object
+      additionalProperties: false
+      required: [memberId, displayName, membershipActive]
+      properties:
+        memberId: { type: string, format: uuid }
+        displayName: { type: string }
+        membershipActive: { type: boolean, description: false 時管理頁標示「會籍已失效」。 }
+    EditorRef:
+      type: object
+      additionalProperties: false
+      required: [displayName]
+      properties:
+        displayName: { type: string }
+    ArrangementStatus:
+      type: string
+      enum: [unscheduled, draft, published, pending_changes, published_empty]
+      description: 五種互斥狀態，對應尚未排班、草稿、已發布、有待發布變更、已發布（無崗位）。
+    ManagedScheduleSummary:
+      type: object
+      additionalProperties: false
+      required: [occurrence, version, status, publicationPending, blockingCount, warningCount]
+      properties:
+        occurrence: { $ref: '#/components/schemas/ManagedOccurrence' }
+        version: { $ref: '#/components/schemas/Version' }
+        status: { $ref: '#/components/schemas/ArrangementStatus' }
+        publicationPending: { type: boolean }
+        blockingCount: { type: integer, minimum: 0 }
+        warningCount: { type: integer, minimum: 0 }
+    ManagedPosition:
+      type: object
+      additionalProperties: false
+      required: [positionId, name, deleted, members]
+      properties:
+        positionId: { type: string, format: uuid }
+        name: { type: string }
+        deleted: { type: boolean, description: true 時管理頁標示「崗位已刪除」。 }
+        members:
+          type: array
+          items: { $ref: '#/components/schemas/ManagedMember' }
+    ManagedArrangement:
+      type: object
+      additionalProperties: false
+      required: [occurrence, version, status, publicationPending, published, draft, issues]
+      properties:
+        occurrence: { $ref: '#/components/schemas/ManagedOccurrence' }
+        version: { $ref: '#/components/schemas/Version' }
+        status: { $ref: '#/components/schemas/ArrangementStatus' }
+        publicationPending:
+          type: boolean
+          description: 已受理的發布尚無結果。true 時拒絕草稿寫入、刪除及發布。
+        published:
+          description: 生效中的發布版本。從未發布，或取消後恢復尚未重新發布時為 null。
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [revision, publishedAt, publishedBy, positions]
+              properties:
+                revision: { type: integer, minimum: 1 }
+                publishedAt: { type: string, format: date-time }
+                publishedBy: { $ref: '#/components/schemas/EditorRef' }
+                positions:
+                  type: array
+                  items: { $ref: '#/components/schemas/ManagedPosition' }
+            - type: 'null'
+        draft:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [updatedAt, updatedBy, positions]
+              properties:
+                updatedAt: { type: string, format: date-time }
+                updatedBy: { $ref: '#/components/schemas/EditorRef' }
+                positions:
+                  type: array
+                  items: { $ref: '#/components/schemas/ManagedPosition' }
+            - type: 'null'
+        issues:
+          type: array
+          items: { $ref: '#/components/schemas/ArrangementIssue' }
+    DraftInput:
+      type: object
+      additionalProperties: false
+      required: [positions]
+      properties:
+        positions:
+          type: array
+          maxItems: 100
+          description: 同一 positionId 只能出現一次。
+          items:
+            type: object
+            additionalProperties: false
+            required: [positionId, memberIds]
+            properties:
+              positionId: { type: string, format: uuid }
+              memberIds:
+                type: array
+                maxItems: 100
+                description: 同一會員重複時回 409 duplicate_assignment。
+                items: { type: string, format: uuid }
+    ArrangementIssue:
+      type: object
+      additionalProperties: false
+      required: [severity, code]
+      properties:
+        severity: { type: string, enum: [blocking, warning] }
+        code:
+          type: string
+          description: |
+            servant_time_conflict 一律為 warning。member_unavailable 與 membership_inactive
+            對新指派為 blocking，對未變更的已發布指派為 warning。其餘均為 blocking。
+          enum: [servant_time_conflict, member_unavailable, membership_inactive, identity_ambiguous, position_empty, position_deleted]
+        positionId: { type: string, format: uuid }
+        memberId: { type: string, format: uuid }
+        conflictingAssignment:
+          type: object
+          description: 只在 servant_time_conflict 時提供。
+          additionalProperties: false
+          required: [meetingName, startsAt, endsAt, positionName, state]
+          properties:
+            meetingName: { type: string }
+            startsAt: { type: string, format: date-time }
+            endsAt: { type: string, format: date-time }
+            positionName: { type: string }
+            state: { type: string, enum: [draft, published] }
+    PublicationPreview:
+      type: object
+      additionalProperties: false
+      required: [operationId, expiresAt, items]
+      properties:
+        operationId: { type: string, format: uuid, description: 發布時作為 Idempotency-Key，也用於回查。 }
+        expiresAt: { type: string, format: date-time }
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [occurrenceId, previewId, version, publishable, changes, issues, notifyMembers]
+            properties:
+              occurrenceId: { $ref: '#/components/schemas/OccurrenceId' }
+              previewId: { type: string, format: uuid }
+              version: { $ref: '#/components/schemas/Version' }
+              publishable: { type: boolean, description: 有 blocking 項目時為 false。 }
+              changes:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [positionId, positionName, added, removed]
+                  properties:
+                    positionId: { type: string, format: uuid }
+                    positionName: { type: string }
+                    added: { type: array, items: { $ref: '#/components/schemas/ManagedMember' } }
+                    removed: { type: array, items: { $ref: '#/components/schemas/ManagedMember' } }
+              issues:
+                type: array
+                items: { $ref: '#/components/schemas/ArrangementIssue' }
+              notifyMembers:
+                type: array
+                description: 預計收到 Email 的會員，已依人合併。寄送前仍會重驗會籍。
+                items: { $ref: '#/components/schemas/ManagedMember' }
+    RepreviewReason:
+      type: string
+      enum: [preview_expired, preview_superseded, occurrence_time_changed, occurrence_ended, membership_changed, availability_changed, position_changed, recipients_changed]
+    PublicationOperationEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta, error]
+      properties:
+        data: { $ref: '#/components/schemas/PublicationOperation' }
+        meta: { $ref: '#/components/schemas/Meta' }
+        error: { type: 'null' }
+    PublicationOperation:
+      type: object
+      additionalProperties: false
+      required: [operationId, createdBy, submittedAt, items]
+      properties:
+        operationId: { type: string, format: uuid }
+        createdBy: { $ref: '#/components/schemas/EditorRef' }
+        submittedAt:
+          type: [string, 'null']
+          format: date-time
+          description: 服務端受理發布的時間。尚未收到時為 null。
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [occurrenceId, status]
+            properties:
+              occurrenceId: { $ref: '#/components/schemas/OccurrenceId' }
+              status:
+                type: string
+                description: |
+                  - awaiting_confirmation：只完成預覽，服務端沒有收到發布。重新預覽即可安全重試。
+                  - processing：已受理，結果未明，該場鎖定。
+                  - published：已發布。
+                  - failed：確定失敗，草稿保留。
+                  - repreview_required：未發布，須重新預覽。
+                  - not_accepted：未受理且已作廢，不會再生效。
+                enum: [awaiting_confirmation, processing, published, failed, repreview_required, not_accepted]
+              publishedRevision: { type: integer, minimum: 1, description: 只在 published 時提供。 }
+              version: { $ref: '#/components/schemas/Version' }
+              reasons:
+                type: array
+                items: { $ref: '#/components/schemas/RepreviewReason' }
+              issues:
+                type: array
+                items: { $ref: '#/components/schemas/ArrangementIssue' }

@@ -43,6 +43,11 @@ it does not authorize implementation or deployment.
 - When a published `MeetingOccurrence` is rescheduled or cancelled, notify all
   affected assigned servants; a cancelled occurrence is hidden from member
   schedules and excluded from service counts.
+- Superseded on 2026-12-23 by decisions D1-D7 in
+  `docs/work/ministry-schedule/spec.md`: the first release has no archive
+  operation, positions are deleted with history retained, and occurrences are
+  cancelled or restored only through existing Meeting management. The original
+  decision follows for the record.
 - Deleting a published occurrence or position means cancel/archive while
   retaining history, notification evidence, and audit identity. Cancelled
   occurrences are hidden and excluded from counts; archived positions cannot
