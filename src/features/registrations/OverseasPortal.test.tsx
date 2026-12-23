@@ -30,7 +30,7 @@ const people = [
   IdentityLocked: false,
   Emergency: {name: '', phone: ''},
   ...p,
-  Basic: {familyName: 'Test', givenName: 'Person', mobile: '', birthDate: '', gender: '', needs: ''},
+  Basic: {registrationName: 'Test Person', mobile: '', birthDate: '', gender: '', needs: ''},
 })) satisfies Person[];
 it('partitions editable people only, keeps caregivers and returns singles to office', () => {
   const next = roomNumbers(people);
@@ -116,7 +116,7 @@ it('filters only the current group by name and missing passport, without sending
   const page = {
     Revision: crypto.randomUUID(),
     Label: 'Demo',
-    People: people.map((p, i) => ({...p, Provided: i === 1, Basic: {...p.Basic, givenName: 'Name' + i}})),
+    People: people.map((p, i) => ({...p, Provided: i === 1, Basic: {...p.Basic, registrationName: 'Test Name' + i}})),
     Create: true,
     EditStay: true,
     Expires: until,

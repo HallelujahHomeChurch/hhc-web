@@ -40,14 +40,15 @@ function clean(auth:Auth,event:AnnualScope,key:string,ids:string[]=[]){
 
 // The tab holds only random operation IDs, never input values or photo bytes.
 // A new encrypted envelope replaces the previous one only after acknowledgement.
-export function useProtectedDraft<T extends object>({auth,target,version,values,enabled,paused=false,restore}:{
+export function useProtectedDraft<T extends object>({auth,target,partition,version,previousNameEditor,values,enabled,paused=false,restore}:{
+  partition?:string;previousNameEditor?:boolean;
   auth:Auth;target:Target;version:unknown;values?:T;enabled:boolean;paused?:boolean;restore:(values:T)=>boolean|null;
 }){
   const owner=useAccountIdentity();
   const masked=useContext(RegistrationMasked);
   const active=!!owner&&enabled;
   const {eventId,eventVersion,scopeId,entryId,subjectId,kind}=target;
-  const source=JSON.stringify([owner,eventId,eventVersion,scopeId,entryId,subjectId,kind]);
+  const source=JSON.stringify([owner,eventId,eventVersion,scopeId,entryId,subjectId,kind,...(partition?[partition]:[])]);
   const tag=JSON.stringify([source,version]);
   const content=values?JSON.stringify(values):undefined;
   const [place,setPlace]=useState<Slot>();
@@ -186,9 +187,17 @@ export function useProtectedDraft<T extends object>({auth,target,version,values,
     setStatus('reading');
     try{
       for(const operationId of pointers(slot.key)){
+        const read=(stamp:string)=>familyRequest<Loaded<T>>(auth,target,'draftLoad',
+          {scopeId,entryId,subjectId,operationId,stamp},work.signal);
         let response:Loaded<T>;
         try{
-          response=await familyRequest<Loaded<T>>(auth,target,'draftLoad',{scopeId,entryId,subjectId,operationId,stamp:slot.stamp},work.signal);
+          response=await read(slot.stamp).catch(async(error)=>{
+            if(error?.status!==412||!previousNameEditor||kind==='person'||!Array.isArray(version)||version.at(-1)!==true)throw error;
+            const stamp=await digest(JSON.stringify([source,[...version.slice(0,-1),false]]));
+            if(work.signal.aborted||document.hidden||latest.current.paused||latest.current.masked||
+              latest.current.content!==content||!pointers(slot.key).includes(operationId))throw error;
+            return read(stamp);
+          });
         }catch(e){
           if((e as {status?:number}).status===412)continue;
           throw e;

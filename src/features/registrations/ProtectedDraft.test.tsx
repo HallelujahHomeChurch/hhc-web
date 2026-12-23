@@ -73,3 +73,36 @@ it('isolates owners and rejects a stale or revoked draft before restoring any va
   expect(restore).not.toHaveBeenCalled();
   sessionStorage.clear();
 });
+
+it.each(['same','changed','revoked'])('N17 reads an old name-editor stamp only for the same live revisions (%s)',async(mode)=>{
+  let previous='';
+  const reads:string[]=[];
+  vi.mocked(annualRequest).mockImplementation(async b=>{
+    const q=b.command as {task:string;stamp:string};
+    if(q.task==='draftSave'){previous=q.stamp;return response;}
+    if(q.task==='draftLoad'){
+      reads.push(q.stamp);
+      if(mode==='revoked')throw {status:403};
+      if(q.stamp!==previous)throw {status:412};
+      return {...response,values:{field:'prior'}};
+    }
+    return {removed:true};
+  });
+  const original=renderHook(()=>useProtectedDraft({target,auth,version:['revision',false],values:{field:'prior'},enabled:true,restore}));
+  await waitFor(()=>expect(original.result.current.status).toBe('saved'),{timeout:3500});
+  original.unmount();
+  const next=renderHook(()=>useProtectedDraft({target,auth,version:[mode==='changed'?'other':'revision',true],
+    previousNameEditor:true,enabled:true,restore}));
+  await waitFor(()=>expect(next.result.current.offered).toBe(true));
+  await act(async()=>next.result.current.load());
+  expect(reads).toHaveLength(mode==='revoked'?1:2);
+  if(mode==='same'){
+    expect(reads[1]).toBe(previous);
+    expect(restore).toHaveBeenCalledWith({field:'prior'});
+  }else{
+    expect(reads).not.toContain(previous);
+    expect(restore).not.toHaveBeenCalled();
+    expect(next.result.current.status).toBe('changed');
+  }
+  next.unmount();
+},8000);

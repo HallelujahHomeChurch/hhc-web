@@ -8,7 +8,9 @@ import {RegistrationDate} from './RegistrationControls';
 import {RegistrationPhone} from './RegistrationPhone';
 import {SectionDeadline} from './SectionDeadline';
 import {PassportFields, type Labels} from './PassportFields';
-import {complete, type Passport} from './annual';
+import {NameFields} from './NameFields';
+import {validRegistrationName} from './registrationName';
+import {complete, passportWire, type Passport} from './annual';
 import {overseasCopy} from './overseasCopy';
 import {fullName, minor, roomNumbers, partition, type Page, type Person} from './overseas';
 type Props = {locale: Locale; labels: Labels};
@@ -375,7 +377,7 @@ function Editor({
 }: FormProps & {person: Person | null}) {
   const c = overseasCopy(locale);
   const [b, update] = useState(
-    p?.Basic ?? {familyName: '', givenName: '', gender: '', mobile: '', birthDate: '', needs: ''},
+    p?.Basic ?? {registrationName: '', gender: '', mobile: '', birthDate: '', needs: ''},
   );
   const [emergency, contact] = useState(p?.Emergency ?? {name: '', phone: ''});
   const [mobile, phone] = useState<PhoneDraft>();
@@ -396,12 +398,11 @@ function Editor({
       b.birthDate &&
       x.Basic.birthDate === b.birthDate &&
       fullName(x).normalize('NFKC').toLowerCase() ===
-        (b.familyName + ' ' + b.givenName).normalize('NFKC').toLowerCase(),
+        b.registrationName.trim().normalize('NFKC').toLowerCase(),
   );
   const valid =
     (!same || distinct === same.Entry) &&
-    b.familyName.trim() &&
-    b.givenName.trim() &&
+    validRegistrationName(b.registrationName, p?.Basic.registrationName) &&
     b.birthDate &&
     b.mobile &&
     b.gender &&
@@ -421,8 +422,9 @@ function Editor({
       Guardian: child ? guardian : undefined,
       Passport: provide
         ? {
-            Family: doc.passportFamilyName,
-            Given: doc.passportGivenName,
+            PassportName: passportWire(doc).passportName,
+            Family: doc.passportFamilyName ?? '',
+            Given: doc.passportGivenName ?? '',
             Nationality: doc.nationality,
             IssuingCountry: doc.issuingCountry,
             Number: doc.passportNumber,
@@ -439,16 +441,8 @@ function Editor({
       <h2 className="text-xl font-semibold">{p ? fullName(p) : c.add}</h2>
       {!p && (!page.EditBasic || !page.EditActivity) && <p>{c.late}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
-        {(['familyName', 'givenName'] as const).map((k) => (
-          <Field
-            key={k}
-            label={t[k]}
-            value={b[k]}
-            isRequired
-            isDisabled={locked}
-            onChange={(v) => update({...b, [k]: v})}
-          />
-        ))}
+        <NameFields labels={t} disabled={locked} original={p?.Basic.registrationName}
+          value={b.registrationName} change={(registrationName) => update({...b, registrationName})} />
         <RegistrationDate
           labels={t}
           label={t.profileFields.birthday}

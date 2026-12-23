@@ -633,15 +633,49 @@ applicant's subject. Account verifies the exact field set and mode with Operatio
 The website receives availability only. Revalidate after a lost response or a
 change of event, version or mode.
 
+### Annual registration name
+
+Use one event name per participant on signup, append and member or household
+corrections. Account returns `registrationName` on the encrypted annual review
+and each dependent, and `basic.registrationName` for an editable receipt.
+Deploy these Account contracts before this build. Older editors cannot safely
+infer this name from membership fields. Rehearse the cutover with both browser
+versions and require a fresh review before a new authorization.
+
+Names accept 1–200 Unicode code points after trimming. Preserve spelling and
+order, including a one-word name. An existing longer receipt name may stay
+unchanged when correcting other details. Each new participant sends the name
+directly in the authorization. Appending a guest preserves the existing
+applicant through `useCurrentProfile`. Profile updates carry mobile, gender and
+birth date only. Corrections limited to contact details use `contactOnly`.
+Passport names and the member's profile name remain separate.
+
+Read older encrypted drafts only after the usual owner, scope and version checks.
+Convert historical name fields once on restore. New drafts store a single name,
+and the browser keeps only the existing opaque draft references. Verify signup,
+a saved dependent, manual entry, an identity-locked correction and draft reload
+with synthetic profiles before enabling the updated flow.
+
 ### Annual form corrections
 
 Deploy the Account changes supporting encrypted annual_review with includePassport
 before this website build. Only the applicant's own passport text is returned.
 Unedited or reverted values use the existing travel version. For an edit, send
-all six fields, the member section version and the photo version in the same
+all seven fields, the member section version and the photo version in the same
 encrypted authorization. This also works when the current photo is retained.
 The server verifies versions before applying the change. The self-service ticket
 option excludes unused document fields. No new registration permission is needed.
+
+Require the Account transition release (#363) with passportName on all
+instances before this website. Verify manual applications, corrections and
+shared amendments with a seven-field synthetic document. Keep that reader on
+rollback so recently saved passports remain accessible. Read encrypted
+six-field documents and drafts without rewriting them. For display, prefer the
+original full name. Join two legacy parts in family-then-given order with one
+space. One legacy part requires explicit confirmation or correction. Preserve
+punctuation and internal spacing. A manually changed name sends both legacy
+keys empty. Scanned parts stay together only when both are available and match
+the reviewed document. Never infer parts by splitting a full name.
 
 The multiline special request belongs to one participant in this event. Recheck
 the current account and event before resuming a temporarily unavailable form.
@@ -661,6 +695,11 @@ OAuth transaction temporarily keeps the return URL, including its fragment, in
 the same tab's session storage until the sign-in callback consumes it. A link
 requires preview and explicit submission before joining. These invitations are
 separate from companion invitations.
+
+The household stay summary links to the participant on the original entry by
+entry and subject IDs, never by name or list position. Opening a link navigates
+without editing. Roommate preferences are not published room assignments. If
+reported group sizes disagree, refresh rather than inferring outside roommates.
 
 An active legacy code may still work without being readable. Require confirmation
 before replacing or withdrawing an active invitation. When no invitation exists,
@@ -694,11 +733,19 @@ write, display a warning and re-read the registration before retrying. Never
 replay the entire draft automatically. Test with synthetic multi-person data.
 
 Deploy the Account annual self-view contract first. Only the applicant viewing
-their own registration requests the six fields with viewPassport over the
+their own registration requests the document with viewPassport over the
 existing encrypted channel. Require matching event, entry, subject, revision
 and status. Keep household and directory reads status-only. Never substitute
 a profile document or an empty edit form after an unsuccessful read.
-The participant card shows this registration's copy before the other fields.
+Opening a participant card reads only passport status. The applicant must
+explicitly reveal this registration's copy before correcting it. Closing the
+view or collapsing the card discards the revealed document. A refreshed
+status does not inherit permission to display the previous response.
+
+Household signup keeps each participant's input mounted while only the
+selected person is visible. The original applicant owns the shared lodging
+choice. Review and missing-field links must select the right subject before
+moving focus. Never identify a person by their name or decorative initial.
 A manual change back to the same values does not submit a passport update.
 
 Opening a roommate invitation keeps the recipient on a separate screen until
