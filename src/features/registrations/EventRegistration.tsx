@@ -413,6 +413,7 @@ export function EventRegistration({
               resume={resume}
               eventId={row.eventId}
               entryId={saved.entryId}
+              scopeVersion={[row.eventVersion, saved.entryVersion].join('/')}
               auth={auth}
               labels={t}
             />
