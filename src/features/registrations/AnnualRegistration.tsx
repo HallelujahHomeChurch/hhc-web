@@ -12,7 +12,7 @@ import {awaitingChoice,canRefresh,guestPolicy,possibleGuests,category,adult,gues
 import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
-import {ArrowRight, CalendarDays, Check} from 'lucide-react';
+import {ArrowRight, CalendarDays} from 'lucide-react';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {SectionDeadline} from './SectionDeadline';
 import {Choices, NeedsField, participantCardClass, ParticipantForm} from './ParticipantForm';
@@ -1017,23 +1017,9 @@ export function AnnualRegistration({
                   <fieldset className={family.enabled && p.ticket === 'pending' ? 'flex min-w-0 flex-wrap items-center justify-between gap-x-3 rounded-xl bg-primary-soft px-3 py-1' : 'min-w-0 space-y-3 border-t border-line pt-4'}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h4 className="text-lg font-bold">{t.passportTitle}</h4>
-                      {p.ticket === 'saved' ? (
-                        <span className="inline-flex items-center gap-1 text-sm text-muted">
-                          <Check size={16} aria-hidden="true" />
-                          {t.savedPassport}
-                        </span>
-                      ) : p.ticket === 'pending' ? (
-                        <span className="text-sm text-muted">{t.optionalPassport}</span>
-                      ) : (
-                        <span className="text-sm text-muted">
-                          {index === 0 && syncTravel ? t.savedSync : t.savedOnly}
-                        </span>
-                      )}
+                      {p.ticket === 'pending' && <span className="text-sm text-muted">{t.optionalPassport}</span>}
                     </div>
                     {family.enabled && p.ticket === 'pending' ? <div className="sr-only">{basicDeadline}</div> : basicDeadline}
-                    {original && p.ticket === 'saved' && sync && (
-                      <p className="text-sm text-muted">{t.passportPrefilled}</p>
-                    )}
                     {p.ticket === 'pending' && documentFields && Object.values(documentFields).some(Boolean) && (
                       <p role="alert" className="rounded-lg border border-amber-500 bg-amber-500/10 p-3">
                         {t.passportNotUsed}

@@ -307,11 +307,11 @@ it('cancels stale reads when moving to another registration', async () => {
   expect(document.body).not.toHaveTextContent(passport.passportNumber);
 });
 
-it.each(['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'] as const)('shows single-name passport guidance in %s', locale => {
+it.each(['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'] as const)('keeps the passport name input labelled without extra instructions in %s', locale => {
   const t = getMessages(locale).registrations;
   render(<PassportFields locale={locale} labels={t} value={passport} change={vi.fn()} />);
-  expect(t.passportNameHint).toBeTruthy();
-  expect(screen.getByText(t.passportNameHint)).toBeVisible();
+  expect(screen.getByLabelText(t.passportName)).toBeVisible();
+  expect(screen.queryByText(t.passportNameHint)).toBeNull();
 });
 
 it('requires explicit confirmation of a legacy half-name before accepting it as a single name', () => {

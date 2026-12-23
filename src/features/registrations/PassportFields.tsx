@@ -49,7 +49,6 @@ export function PassportFields({
           isInvalid={!optional && nameIssue(value)}
           onChange={(text) => change(manualName(value, text))}
         />
-        {!disabled && <p className="text-sm text-muted">{t.passportNameHint}</p>}
         {!disabled && !optional && !!passportNameOf(value) && nameIssue(value) && !needsNameReview(value) && (
           <p role="alert" className="text-sm text-danger">{t.passportNameError}</p>
         )}
@@ -658,7 +657,6 @@ function Ticket({
               {subject && subject + ' · '}
               {editing ? t.amendPassport : returned ? t.party.returned : t.updatePassport}
             </legend>
-            {!manual && missing && current.travelVersion && <p>{t.savedPassport}</p>}
             <PassportScan
               key={[current.revision, current.agentVersion, current.returnId, current.travelVersion].join(
                 '/',

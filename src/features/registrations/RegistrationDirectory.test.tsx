@@ -485,7 +485,7 @@ it.each(['pending', 'office', 'independent'])(
     const {submit} = start(travelVersion);
     fireEvent.click(await screen.findByRole('button', {name: '報名'}));
     expect(await screen.findByDisplayValue('測試會員')).toBeVisible();
-    if (travelVersion) expect(screen.getByText('沿用會員護照')).toBeVisible();
+    if (travelVersion) expect(screen.queryByText('沿用會員護照')).toBeNull();
     if (choice === 'independent') fireEvent.click(screen.getByLabelText('自行購票或有特殊情況'));
     fireEvent.click(screen.getByLabelText('是'));
     acknowledge();
@@ -839,7 +839,7 @@ it.each(['unchanged', 'new', 'replace', 'remove', 'independent', 'later'])(
     }
     if (mode === 'remove') {
       fireEvent.click(screen.getByText('remove'));
-      expect(screen.getByText('沿用會員護照')).toBeVisible();
+      expect(screen.queryByText('沿用會員護照')).toBeNull();
       expect(screen.queryByLabelText('護照號碼')).toBeNull();
     }
     if (mode === 'later') fireEvent.click(screen.getByText('先報名，稍後補件'));
@@ -2081,9 +2081,11 @@ it('writes only the selected country codes with the reviewed self passport and p
   prime();
   fireEvent.click(await screen.findByText('報名'));
   expect(await screen.findByRole('button', {name: /國籍.*中華民國/})).toBeVisible();
+  expect(screen.queryByText(/已帶入會員護照|姓名只用於本屆報名/)).toBeNull();
   await chooseCountry('核發國', 'US', '美國');
   expect(screen.getByRole('button', {name: /國籍.*中華民國/})).toBeVisible();
   await chooseCountry('國籍', '日本', '日本');
+  expect(screen.queryByText(/^(同步至會員資料|僅用於本場)$/)).toBeNull();
   fireEvent.click(screen.getByLabelText('是'));
   acknowledge();
   prime();

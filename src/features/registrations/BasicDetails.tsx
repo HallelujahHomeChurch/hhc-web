@@ -36,9 +36,7 @@ export function BasicDetails({
         <p className="text-sm text-muted">{delegated ? t.basicRestricted : closed ? t.expiredBasic : t.basicUnavailable}</p>
       ) : person.identityLocked ? (
         <p className="rounded-xl bg-primary-soft p-3 text-sm">{lock} {t.contactOnly}</p>
-      ) : (
-        <p className="text-sm text-muted">{t.basicScope}</p>
-      )}
+      ) : null}
       <ApplicantFields
         labels={t} eventOnly originalName={person.basic?.registrationName} originalGender={person.basic?.gender}
         verifiedEmail={!!basic.email} value={basic} disabled={readOnly}
@@ -51,7 +49,6 @@ export function BasicDetails({
         </p>
       )}
       <NeedsField labels={t} needs={{name: person.name, disabled: readOnly, value: needs, change: (needs) => change({needs})}}/>
-      {editing && <p className="text-sm text-muted">{t.savedOnly}</p>}
     </div>
   );
 }
