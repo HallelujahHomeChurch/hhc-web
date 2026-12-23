@@ -11,7 +11,7 @@ import {emergencyValue} from './EmergencyFields';
 
 const labels = getMessages('zh-Hant').registrations;
 function Harness() {
-  const [p, set] = useState<Person>(() => ({...newGuest(), ticket: 'overseas',
+  const [p, set] = useState<Person>(() => ({...newGuest(), ticket:'pending', independent: 'overseas',
     emergencyContact: {name: 'Demo', phone: '+61293744000'},
     registrationName: 'Example Test', guest: { birthDate: '2018-01-01', gender: 'female'}}));
   return <>
@@ -79,7 +79,7 @@ it('keeps an unchanged long historical name when correcting a birthday but rejec
 });
 
 it('sends the event name only on the participant, even when guest demographics are present', () => {
-  const p:Person = {...newGuest(), ticket:'overseas', emergencyContact:{name:'Test',phone:'+819012345678'},
+  const p:Person = {...newGuest(), ticket:'pending', independent:'overseas', emergencyContact:{name:'Test',phone:'+819012345678'},
     registrationName:'Single',guest:{gender:'other',birthDate:'2019-01-01'}};
   expect(guestReady(p)).toBe(true);
   expect(approval(p).registrationName).toBe('Single');

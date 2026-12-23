@@ -321,6 +321,8 @@
     "passportTitle": "Passport",
     "optionalPassport": "Can be added later",
     "usePassport": "Use saved passport",
+    "fillPassport": "Fill in now",
+    "discardPassport": "Discard unsent passport changes and photos for this person?",
     "deferPassport": "Add later",
     "addPerson": "Add a participant",
     "removePerson": "Remove",

@@ -369,6 +369,9 @@ function fillEmergency() {
   screen.queryAllByLabelText('聯絡人電話').forEach((input, i) =>
     fireEvent.change(input, {target: {value: '+886 912 345 67' + i}}));
 }
+function deferPassports() {
+  for (const radio of screen.getAllByLabelText('稍後補件')) fireEvent.click(radio);
+}
 function acknowledge() {
   fillEmergency();
   const consent = screen.getByRole('checkbox', {name: /我已閱讀並同意/});
@@ -394,7 +397,7 @@ function start(travelVersion?: string, stay?: ReturnType<typeof vi.fn>, opensAt 
   return {review, submit};
 }
 it.each([[overseasLabel, overseasId], [specialLabel, specialId]])(
-  'records %s separately without sending a passport or changing special requests', async (label, option) => {
+  'records %s separately with an event passport but without booking or profile changes', async (label, option) => {
     const version = crypto.randomUUID();
     const {review, submit} = start(version, undefined, undefined, extendedForm);
     const prime = () => vi.mocked(annualRequest)
@@ -408,14 +411,14 @@ it.each([[overseasLabel, overseasId], [specialLabel, specialId]])(
     const assisted = await screen.findByLabelText('請辦公室協助訂票');
     expect(assisted).toBeChecked();
     expect(screen.queryByLabelText('自行購票或有特殊情況')).toBeNull();
-    expect(screen.getAllByRole('radio')).toHaveLength(5);
+    expect(screen.getAllByRole('radio')).toHaveLength(7);
     fireEvent.click(screen.getByLabelText('是'));
     fireEvent.click(screen.getByLabelText(overseasLabel));
     fireEvent.click(assisted);
     fireEvent.click(screen.getByText('scan'));
     expect(screen.getByLabelText('護照號碼')).toHaveValue('DOC9999');
     fireEvent.click(screen.getByLabelText(label));
-    expect(screen.queryByLabelText('護照號碼')).toBeNull();
+    expect(screen.getByLabelText('護照號碼')).toHaveValue('DOC9999');
     const needs = '餐食需求\n行動協助';
     fireEvent.change(screen.getByLabelText(/測試會員 特殊需求/), {target: {value: needs}});
     acknowledge();
@@ -428,7 +431,8 @@ it.each([[overseasLabel, overseasId], [specialLabel, specialId]])(
       participants: [{choice: 'independent', delegateToOffice: false, needs,
         emergencyContact: {name: '合成聯絡人0', phone: '+886912345670'}}],
     });
-    expect(JSON.stringify(request)).not.toMatch(/passport|travelVersion|photoVersion|imageBase64/i);
+    expect(request.participants).toMatchObject([{passport:{passportNumber:'DOC9999'}}]);
+    expect(JSON.stringify(request)).not.toMatch(/passportConfirmed|updatePassport|travelVersion|photoVersion|imageBase64/i);
     for (const call of [review, submit]) {
       expect(call).toHaveBeenCalledOnce();
       expect(JSON.stringify(call.mock.calls[0][0])).not.toMatch(/emergency|合成聯絡人|912345670/);
@@ -466,9 +470,10 @@ it('requires only the three active choices on early admission', async () => {
   fireEvent.click(await screen.findByText('活動詳情'));
   expect(screen.getByText('活動細節')).toBeVisible();
   expect(await screen.findByLabelText('請辦公室協助訂票')).toBeChecked();
-  expect(screen.getAllByRole('radio')).toHaveLength(5);
+  expect(screen.getAllByRole('radio')).toHaveLength(7);
   fireEvent.click(screen.getByLabelText(overseasLabel));
   fireEvent.click(screen.getByLabelText('是'));
+  deferPassports();
   acknowledge();
   fireEvent.click(screen.getByRole('button', {name: '確認報名'}));
   expect(await screen.findByText('報名已送出')).toBeVisible();
@@ -499,6 +504,7 @@ it.each(['pending', 'office', 'independent'])(
     if (travelVersion) expect(screen.queryByText('沿用會員護照')).toBeNull();
     if (choice === 'independent') fireEvent.click(screen.getByLabelText(overseasLabel));
     fireEvent.click(screen.getByLabelText('是'));
+    if(choice==='pending') deferPassports();
     acknowledge();
     fireEvent.click(screen.getByRole('button', {name: '確認報名'}));
     expect(await screen.findByText('報名已送出')).toBeVisible();
@@ -508,7 +514,8 @@ it.each(['pending', 'office', 'independent'])(
       dataUseConsent: true,
       participants: [{subjectId: id, choice, delegateToOffice: choice !== 'independent'}],
     });
-    if (choice !== 'office') expect(JSON.stringify(body)).not.toContain('travelVersion');
+    if (choice === 'pending') expect(JSON.stringify(body)).not.toContain('travelVersion');
+    else expect(body.participants).toMatchObject([{travelVersion}]);
     expect(vi.mocked(annualRequest).mock.calls.some(([r]) => r.action === 'annual_profile_update')).toBe(
       false,
     );
@@ -604,6 +611,7 @@ it('does not treat another tab’s existing receipt as proof that this submissio
   });
   fireEvent.click(await screen.findByText('報名'));
   fireEvent.click(await screen.findByLabelText('否'));
+  deferPassports();
   acknowledge();
   fireEvent.click(screen.getByText('確認報名'));
   const labels = getMessages('zh-Hant').registrations;
@@ -674,9 +682,9 @@ it('keeps contact fields inline and removes the passport explainer and footer', 
   expect(screen.queryByText(/沒有護照也可以先報名|送出即同意|選擇代訂即委託/)).toBeNull();
   expect(screen.queryByText('填寫護照')).toBeNull();
   expect(screen.getByLabelText('護照號碼')).toBeVisible();
-  expect(screen.getByLabelText('護照號碼')).not.toBeRequired();
+  expect(screen.getByLabelText('護照號碼')).toBeRequired();
   fireEvent.click(screen.getByLabelText(overseasLabel));
-  expect(screen.queryByLabelText('護照號碼')).toBeNull();
+  expect(screen.getByLabelText('護照號碼')).toBeRequired();
   fireEvent.change(screen.getByLabelText('姓名'), {target: {value: '新名字'}});
   expect(annualRequest).toHaveBeenCalledTimes(2);
   expect(screen.getByRole('button', {name: '確認報名'})).toBeVisible();
@@ -719,6 +727,7 @@ it('creates incomplete sections in one submit and registers with verified new ve
   await userEvent.click(choices.getByRole('option', {name: '女'}));
   fireEvent.click(screen.getByLabelText('否'));
   fireEvent.click(screen.getByLabelText(overseasLabel));
+  deferPassports();
   acknowledge();
   fireEvent.click(screen.getByText('更新會員資料並報名'));
   expect(await screen.findByText('報名已送出')).toBeVisible();
@@ -756,6 +765,7 @@ it.each([true, false])(
         additionalVersion: source.additionalVersion,
       });
     vi.mocked(annualRequest).mockRejectedValueOnce({status: 412});
+    deferPassports();
     acknowledge();
     fireEvent.click(screen.getByText('更新會員資料並報名'));
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -853,7 +863,12 @@ it.each(['unchanged', 'new', 'replace', 'remove', 'independent', 'later'])(
       expect(screen.queryByText('沿用會員護照')).toBeNull();
       expect(screen.queryByLabelText('護照號碼')).toBeNull();
     }
-    if (mode === 'later') fireEvent.click(screen.getByText('先報名，稍後補件'));
+    if (mode === 'later') {
+      const confirm = vi.spyOn(window,'confirm').mockReturnValue(true);
+      fireEvent.click(screen.getByLabelText('稍後補件'));
+      expect(confirm).toHaveBeenCalledOnce();
+      confirm.mockRestore();
+    }
     if (mode === 'independent') fireEvent.click(screen.getByLabelText(overseasLabel));
     const send = ['replace', 'new'].includes(mode);
     fireEvent.click(screen.getByLabelText('否'));
@@ -885,9 +900,11 @@ it.each(['unchanged', 'new', 'replace', 'remove', 'independent', 'later'])(
     else {
       expect(write.action).toBe('annual_authorize');
       expect(JSON.stringify(write)).not.toMatch(
-        /imageBase64|photoVersion|SyntheticImage|DOC9999|updatePassport/,
+        /imageBase64|photoVersion|SyntheticImage|updatePassport/,
       );
     }
+    if (mode === 'independent') expect(write.participants).toMatchObject([{passport:{passportNumber:'DOC9999'}}]);
+    else if (!send) expect(JSON.stringify(write)).not.toContain('DOC9999');
     if (send) expect(write.participants).toMatchObject([{passportConfirmed: true}]);
     else expect(JSON.stringify(write)).not.toContain('passportConfirmed');
     expect(JSON.stringify([review.mock.calls, submit.mock.calls])).not.toMatch(/SyntheticImage|DOC9999/);
@@ -902,6 +919,12 @@ it('blocks partially filled passport but permits clearing and submitting for lat
   acknowledge();
   expect(screen.getByText('確認報名')).toBeDisabled();
   fireEvent.change(field, {target: {value: ''}});
+  expect(screen.getByText('確認報名')).toBeDisabled();
+  const confirm = vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  deferPassports();
+  expect(screen.getByLabelText('填寫')).toBeChecked();
+  deferPassports();
+  confirm.mockRestore();
   fireEvent.click(screen.getByText('確認報名'));
   expect(await screen.findByText('報名已送出')).toBeVisible();
   expect(vi.mocked(annualRequest).mock.calls.at(-1)![0].participants).toMatchObject([{choice: 'pending'}]);
@@ -957,6 +980,7 @@ it('allows a household lookup outage to fall back to a single applicant with a r
   expect(vi.mocked(annualRequest).mock.calls[2][0]).not.toHaveProperty('includeDependents');
   expect(screen.queryByText(/新增家屬/)).toBeNull();
   fireEvent.click(screen.getByLabelText('是'));
+  deferPassports();
   acknowledge();
   fireEvent.click(screen.getByText('確認報名'));
   expect(await screen.findByText('報名已送出')).toBeVisible();
@@ -1173,6 +1197,7 @@ it.each([false, true])('appends a dependent on the original entry after a lost r
   fireEvent.change(screen.getByLabelText('電子信箱'), {target: {value: 'child@example.invalid'}});
   fireEvent.click(screen.getByLabelText('否'));
   if (split) fireEvent.click(screen.getByLabelText(specialLabel));
+  deferPassports();
   acknowledge();
   fireEvent.click(screen.getByRole('button', {name: '新增家人'}));
   await screen.findByRole('button', {name: '重新整理'});
@@ -1568,6 +1593,7 @@ it.each(['2020-01-01', '2098-01-01'])(
     expect(vi.mocked(annualRequest).mock.calls).toHaveLength(before);
     expect(review).not.toHaveBeenCalled();
     expect(submit).not.toHaveBeenCalled();
+    deferPassports();
     acknowledge();
     expect(button).toBeEnabled();
     fireEvent.click(button);
@@ -1591,6 +1617,7 @@ it('checks all available family members by default, keeps a manual exclusion and
   fireEvent.click(screen.getByLabelText('與家人同住'));
   expect(screen.getByLabelText(peerB.name)).not.toBeChecked();
   fireEvent.click(screen.getByLabelText('否'));
+  deferPassports();
   acknowledge();
   fireEvent.click(screen.getByText('確認報名'));
   expect(await screen.findByText('報名已送出')).toBeVisible();
@@ -1614,6 +1641,7 @@ it('locks an invited family member, ignores a conflicting room code, and sends n
   expect(screen.getByLabelText('自行找同住人')).toBeDisabled();
   expect(screen.queryByLabelText('同房邀請碼')).toBeNull();
   fireEvent.click(screen.getByLabelText('否'));
+  deferPassports();
   acknowledge();
   fireEvent.click(screen.getByText('確認報名'));
   expect(await screen.findByText('報名已送出')).toBeVisible();
@@ -2023,6 +2051,7 @@ it.each(['review', 'receipt'])('rejects a retired annual %s even with a matching
   const {review, submit} = start();
   fireEvent.click(await screen.findByText('報名'));
   fireEvent.click(await screen.findByLabelText('是'));
+  deferPassports();
   acknowledge();
   const receipt = {mode:'trial', state:'pending', entryId:crypto.randomUUID()};
   if (stage === 'review') {
@@ -2059,6 +2088,7 @@ it('warns when the visible member document is not submitted and permits later co
   expect(await screen.findByText(getMessages('zh-Hant').registrations.passportNotUsed)).toBeVisible();
   expect(screen.getByLabelText('護照號碼')).toHaveValue(expired.passportNumber);
   fireEvent.click(screen.getByLabelText('是'));
+  deferPassports();
   acknowledge();
   fireEvent.click(screen.getByText('確認報名'));
   expect(await screen.findByText('報名已送出')).toBeVisible();
@@ -2203,7 +2233,8 @@ it.each(['correct', 'revert', 'independent', 'photo-remove'])(
       });
     } else {
       expect(request.participants).toMatchObject([mode === 'independent' ? {choice:'independent'} : {travelVersion}]);
-      expect(JSON.stringify(request)).not.toMatch(/photoVersion|passportNumber|updatePassport/);
+      expect(JSON.stringify(request)).not.toMatch(/photoVersion|updatePassport/);
+      if(mode==='independent')expect(request.participants).toMatchObject([{passport:{passportNumber:'FIX123'}}]);
     }
     expect(JSON.stringify([review.mock.calls,submit.mock.calls])).not.toMatch(/FIX123|DEMO321|餐食需求|行動協助/);
   },
@@ -2320,7 +2351,7 @@ it.each([true, false])('keeps the selected ticket on a same-version refresh (spl
   expect(screen.getByLabelText('是')).toBeChecked();
   expect(screen.getByLabelText(split ? specialLabel : overseasLabel)).toBeChecked();
   expect(screen.getByLabelText(split ? overseasLabel : specialLabel)).not.toBeChecked();
-  expect(screen.queryByLabelText('護照號碼')).toBeNull();
+  expect(screen.getByLabelText('填寫')).toBeChecked();
 });
 
 it.each(['revoked', 'version', 'removed'])('discards the draft on %s during a directory retry', async (reason) => {
@@ -2372,6 +2403,7 @@ it('does not advance a late preview after the directory was interrupted and reco
     review.mockImplementationOnce(() => pending.promise);
     fireEvent.click(await screen.findByText('報名'));
     fireEvent.click(await screen.findByLabelText('是'));
+    deferPassports();
     acknowledge();
     await act(async () => { fireEvent.click(screen.getByText('確認報名')); });
     expect(review).toHaveBeenCalledOnce();
@@ -2417,6 +2449,7 @@ it('focuses missing birthday and gender before the guest and clears both hints a
   fireEvent.click(await screen.findByText('報名'));
   fireEvent.click(await screen.findByLabelText('是'));
   fireEvent.click(screen.getByRole('button', {name: /新增家屬/}));
+  deferPassports();
   fillEmergency();
   const progress = () => screen.getByRole('navigation', {name: '報名人資料'}).querySelector('button');
   expect(progress()).toHaveTextContent('尚未填寫 · 生日');
@@ -2454,6 +2487,7 @@ it('reports the first incomplete applicant field and focuses it even with a gues
   fireEvent.click(await screen.findByText('報名'));
   fireEvent.click(await screen.findByLabelText('是'));
   fireEvent.click(screen.getByRole('button', {name: /新增家屬/}));
+  deferPassports();
   fillEmergency();
   const progress = () => screen.getByRole('navigation', {name: '報名人資料'}).querySelector('button');
   expect(progress()).toHaveTextContent('報名後待補護照');
@@ -2484,6 +2518,7 @@ it.each(['later', 'create', 'join'])('registers only the chosen roommate intent 
   expect(screen.getByLabelText('稍後再找')).toBeChecked();
   expect(screen.queryByLabelText('同房邀請碼')).toBeNull();
   fireEvent.click(screen.getByLabelText('否'));
+  deferPassports();
   acknowledge();
   const confirm = screen.getByRole('button', {name: '確認報名'});
   if (intent === 'create') fireEvent.click(screen.getByLabelText('我來邀請同住人'));
@@ -2745,6 +2780,7 @@ it('requires a valid emergency contact before each participant’s first attenda
   fireEvent.change(phone, {target: {value: '+819012345678'}});
   expect(phone).toBeValid();
   fireEvent.change(phone, {target: {value: '+60 12 345 6789'}});
+  deferPassports();
   expect(screen.getByRole('button', {name: /請先填寫.*是否首次/})).toBeVisible();
 });
 
@@ -2853,6 +2889,7 @@ it.each([true, false])('rechecks annual consent (%s) before registering an adult
   await userEvent.click(screen.getAllByRole('button',{name:/性別/})[1]);
   await userEvent.click(await screen.findByRole('option',{name:'男'}));
   fireEvent.click(screen.getAllByLabelText('否')[1]);
+  deferPassports();
   acknowledge();
   expect(screen.queryByRole('button',{name:'確認報名'})).toBeDisabled();
   fireEvent.click(screen.getByRole('checkbox',{name:/我確認配偶/}));
@@ -3486,6 +3523,7 @@ it.each([false,true])('N01 N06 N07 N08 N09 sends only the event name to Account 
   expect(screen.queryByLabelText('姓氏')).toBeNull();
   fireEvent.click(screen.getByLabelText('否'));
   fireEvent.click(screen.getByLabelText(overseasLabel));
+  deferPassports();
   acknowledge();
   const confirm=screen.getByText('確認報名');
   for (const value of ['   ','王'.repeat(201),'王\u0001明','\ufeff王','王\u202e明','\t王明']){
@@ -3797,7 +3835,7 @@ it('shows the signup deadlines on each person, including the compact and editabl
     for (const hint of hints.slice(0, 3)) expect(hint).toHaveTextContent('報名後可修改至 1/31 23:59');
     expect(hints[3]).toHaveTextContent('報名後可修改至 3/31 23:59');
     expect(hints[1].closest('fieldset')?.querySelector('legend')).toHaveTextContent('機票');
-    expect(hints[2].closest('fieldset')?.querySelector('h4')).toHaveTextContent('護照');
+    expect(hints[2].closest('fieldset')?.querySelector('legend')).toHaveTextContent('護照');
     expect(hints[3].closest('[data-survey-person]')).not.toBeNull();
   }
   const navigation = within(screen.getByRole('navigation', {name: '報名人資料'}));
@@ -3810,8 +3848,8 @@ it('shows the signup deadlines on each person, including the compact and editabl
   fireEvent.click(navigation.getAllByRole('button')[1]);
   expect(cards[1]).toBeVisible();
   fireEvent.click(within(cards[1]).getByLabelText(overseasLabel));
-  expect(within(cards[1]).queryByText('護照')).toBeNull();
-  expect(within(cards[1]).getByText('報名後待補護照', {selector: 'h4'})).toBeVisible();
+  expect(within(cards[1]).getByLabelText('填寫')).toBeChecked();
+  expect(within(cards[1]).getByLabelText('護照號碼')).toBeVisible();
   expect(within(cards[1]).getByText('報名後可修改至 2/15 23:59')).toBeVisible();
   expect(within(cards[1]).getByText('報名後可修改至 3/31 23:59')).toBeVisible();
 });
@@ -3840,7 +3878,7 @@ it.each(['editable', 'inherited', 'locked'])('keeps the activity deadline indepe
 it('points to the incomplete passport before the last activity question', async () => {
   familyFixture();
   fireEvent.click(await screen.findByText('報名'));
-  fireEvent.click(await screen.findByText('現在填寫護照'));
+  expect(await screen.findByLabelText('填寫')).toBeChecked();
   fillEmergency();
   fireEvent.click(screen.getByRole('button', {name:/請先填寫.*護照/}));
   expect(document.activeElement?.closest('fieldset')?.textContent).toContain('護照');
@@ -3854,6 +3892,7 @@ it('uses a single consent after registration succeeds, without reserving an invi
   expect(submit).not.toHaveBeenCalled();
   expect(calls.filter(c=>c.task==='accept')).toHaveLength(0);
   fireEvent.click(await screen.findByLabelText('是'));
+  deferPassports();
   acknowledge();
   fireEvent.click(screen.getByText('確認報名'));
   await waitFor(()=>expect(calls.filter(c=>c.task==='accept')).toEqual([expect.objectContaining({scopeId,consent:true})]));
@@ -3957,6 +3996,7 @@ it('A01 A12 A13 N01 selects saved family directly, submits one person and reopen
   expect(screen.getByText(/其他成人的獨立住宿不變/)).toBeVisible();
   fireEvent.click(screen.getByLabelText('否'));
   fireEvent.click(screen.getByLabelText(overseasLabel));
+  deferPassports();
   acknowledge();
   const summary = within(screen.getByRole('region', {name: '送出前核對'}));
   const [added] = summary.getAllByRole('button');
@@ -4003,6 +4043,7 @@ it('takes a blocked signup to the invitation input and reviews only the current 
   fireEvent.click(await screen.findByLabelText('自行找同住人'));
   fireEvent.click(screen.getByLabelText('我有邀請碼'));
   fireEvent.click(screen.getByLabelText('是'));
+  deferPassports();
   acknowledge();
   expect(screen.getByText('確認報名')).toBeDisabled();
   expect(screen.queryByRole('region', {name: '送出前核對'})).toBeNull();
@@ -4031,6 +4072,7 @@ it('reviews same-name participants separately and returns to the selected person
   }
   const navigation = within(screen.getByRole('navigation', {name: '報名人資料'}));
   fireEvent.click(navigation.getAllByRole('button')[0]);
+  deferPassports();
   fillEmergency();
   fireEvent.click(screen.getByRole('radio', {name: '是'}));
   fireEvent.click(screen.getByRole('button', {name: /下一位 · 2 · 同姓名/}));
@@ -4450,6 +4492,7 @@ it('preserves other fields but requires a fresh flight choice after restoring a 
   fireEvent.click(screen.getByRole('checkbox',{name:/我已閱讀並同意/}));
   expect(screen.getByRole('button',{name:'確認報名'})).toBeDisabled();
   fireEvent.click(screen.getByLabelText(specialLabel));
+  deferPassports();
   expect(screen.getByRole('button',{name:'確認報名'})).toBeEnabled();
   expect(submit).not.toHaveBeenCalled();
   next.unmount();

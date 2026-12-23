@@ -8,6 +8,7 @@ import {RegistrationDate} from './RegistrationControls';
 import {RegistrationPhone} from './RegistrationPhone';
 import {useStayDeadline} from './stayDeadline';
 import {SectionDeadline} from './SectionDeadline';
+import {Choices} from './ParticipantForm';
 import {PassportFields, type Labels} from './PassportFields';
 import {NameFields} from './NameFields';
 import {validRegistrationName} from './registrationName';
@@ -403,7 +404,7 @@ function Editor({
   const until = p?.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil;
   const closed = useStayDeadline(until);
   const canEditPassport = !closed && (p?.EditPassport ?? page.EditPassport ?? page.EditActivity);
-  const [optionalPassport, toggle] = useState(false);
+  const [optionalPassport, toggle] = useState(!p);
   const expiredEdit = !!p && optionalPassport && !canEditPassport;
   const provide = optionalPassport || (!p && !canEditPassport);
   const [doc, passport] = useState<Passport>({});
@@ -602,7 +603,16 @@ function Editor({
       {staleBasic && <p role="alert">{t.expiredBasic}</p>}
       {staleActivity && <p role="alert">{t.annualDates.survey} · {t.closed}</p>}
       {expiredEdit && <p role="alert">{t.passportClosed}</p>}
-      {(canEditPassport || expiredEdit) && (
+      {!p && canEditPassport && <Choices compact question={{
+        title:t.passportTitle,disabled:busy,value:provide?'fill':'later',
+        items:[{id:'fill',label:t.fillPassport},{id:'later',label:t.deferPassport}],
+        change:id=>{
+          if(id==='later' && Object.keys(doc).length && !window.confirm(t.discardPassport))return;
+          toggle(id==='fill');
+          passport({});
+        },
+      }}/>}
+      {p && (canEditPassport || expiredEdit) && (
         <label>
           <input
             type="checkbox"
