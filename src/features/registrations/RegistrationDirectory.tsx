@@ -22,7 +22,7 @@ import type {Locale} from '@/i18n/locales';
 
 import {RegistrationMasked} from './RegistrationControls';
 import {EventRegistration, type InvitationGuard} from './EventRegistration';
-import {annualForm, currentWindow, canApply} from './annual';
+import {annualForm, currentWindow, canApply, receiptLabel} from './annual';
 import {publicClient} from './client';
 
 const RegistrationHistory = dynamic(() => import('./RegistrationHistory'));
@@ -385,7 +385,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
                   )}
                   {receipt && (
                     <div className="text-sm">
-                      <strong>{row && noActivePeople(row) ? t.noActivePeople : t[receipt.state]}</strong>
+                      <strong>{row && noActivePeople(row) ? t.noActivePeople : t[receiptLabel(row, receipt.state)]}</strong>
                       <details key={receipt.entryId}>
                         <summary className="cursor-pointer py-2 font-semibold underline">
                           {receipt.state === 'confirmed' ? t.receipt : t.progress}

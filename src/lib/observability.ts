@@ -25,7 +25,8 @@ function sanitizeText(value: string) {
 }
 
 const privateRegistrationFields = new Set([
-  'singleName', 'familyName', 'givenName', 'mobile', 'phone', 'mobileDraft', 'guestPhone', 'emergencyContact',
+  'passport', 'passportName', 'passportFamilyName', 'passportGivenName', 'passportAlias', 'passportNumber',
+  'passportExpiry', 'nationality', 'issuingCountry', 'registrationName', 'singleName', 'familyName', 'givenName', 'mobile', 'phone', 'mobileDraft', 'guestPhone', 'emergencyContact',
 ])
 
 function sanitizeValue(value: unknown, depth = 0): unknown {

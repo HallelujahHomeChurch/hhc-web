@@ -1,5 +1,9 @@
 import {DraftNotice,useProtectedDraft} from './ProtectedDraft';
 import {AddFamily} from './FamilyInvites';
+import {SignupReview} from './SignupReview';
+import {MemberMark} from './AnnualVisuals';
+import {availableFamily,FamilyChoices,type AppendChoice} from './FamilyChoices';
+import {restoredName} from './registrationName';
 import {mayAppend,sameInvite,familyRequest,type FamilyAccess} from './household';
 import {Button, Checkbox} from '@hallelujahhomechurch/ui';
 import {EmergencyBatch,emptyContact} from './EmergencyBatch';
@@ -8,18 +12,19 @@ import {awaitingChoice,canRefresh,guestPolicy,possibleGuests,category,adult,gues
 import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
-import {Check} from 'lucide-react';
+import {ArrowRight, CalendarDays} from 'lucide-react';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {eventPassportDeadline} from './AnnualDates';
 import {SectionDeadline} from './SectionDeadline';
 import {Choices, NeedsField, participantCardClass, ParticipantForm} from './ParticipantForm';
 import {GuestFields, guestName, newGuest} from './GuestFields';
 import {useStaySelection, StayFields, stayRequest, type Selection} from './Stay';
-import {useEffect, useEffectEvent, useRef, useState} from 'react';
+import {useEffect, useEffectEvent, useLayoutEffect, useRef, useState} from 'react';
 import type {
   createRegistrationWindowsClient,
   RegistrationWindowMember,
   RegistrationWindowReceipt,
+  RegistrationStayResult,
 } from '@hallelujahhomechurch/operations-client';
 import {
   answers,validId,
@@ -40,6 +45,9 @@ import {
   person,
   passportEdit,
   passportKeys,
+  passportNameKeys,
+  isPassportDraft,
+  keepScannedName,
   profiles,
   saveProfile,
   type Editable,
@@ -52,7 +60,9 @@ import {PassportFields, type Labels} from './PassportFields';
 
 type Props = {
   family:FamilyAccess;
-  appendMode?:'saved'|'manual';
+  appendMode?:AppendChoice;
+  returnToEntry?:()=>void;
+  appendStay?: Pick<RegistrationStayResult,'choice'|'locked'|'familyLocked'|'stayChangeUntil'|'pending'>;
   append?: string;
   locale: Locale;
   resume: number;
@@ -70,7 +80,7 @@ const pill =
   'flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-line px-3 py-2 text-[0.9375rem] accent-primary-solid has-checked:border-primary has-checked:bg-primary-soft';
 
 export function AnnualRegistration({
-  family,appendMode,
+  family,appendMode,appendStay,returnToEntry,
   locale,
   append,
   resume,
@@ -97,7 +107,35 @@ export function AnnualRegistration({
   const ruleFor = (p:Person) => policy.types.find(t=>t.typeId===category(p))?.rule;
   const form = useRef<HTMLFormElement>(null);
   const focusAfterChange = useRef<number | null>(null);
+  const [selectedSubject, selectSubject] = useState<string>();
+  const switching = family.enabled && !append && party.length > 1;
+  const activePerson = switching ? Math.max(0, party.findIndex(p => p.profile.subjectId === selectedSubject)) : 0;
+  const afterSwitch = useRef<(() => void) | null>(null);
+  // Keep all controlled editors mounted (including photo and recovery state),
+  // but move focus only after the requested participant becomes visible.
+  function activate(index: number, focus: () => void) {
+    if (!switching || activePerson === index) return focus();
+    afterSwitch.current = focus;
+    selectSubject(party[index].profile.subjectId);
+  }
+  useLayoutEffect(() => {
+    const focus = afterSwitch.current;
+    afterSwitch.current = null;
+    focus?.();
+  }, [activePerson]);
+  const reviewRef = useRef<HTMLDivElement>(null);
+  const stayRef = useRef<HTMLDivElement>(null);
+  function jumpTo(element: HTMLElement | null) {
+    element?.focus({preventScroll: true});
+    element?.scrollIntoView?.({block: 'start'});
+  }
+  function revisit(index: number) {
+    activate(index, () => jumpTo(form.current?.querySelector<HTMLElement>(`[data-annual-person="${index}"]`) ?? null));
+  }
   function focusPerson(id: number) {
+    activate(id, () => focusField(id));
+  }
+  function focusField(id: number) {
     const section = form.current?.querySelector<HTMLElement>('[data-annual-person="' + id + '"]');
     if (!section) return;
     // Checking :invalid can dispatch validation events on the date picker's hidden input.
@@ -119,6 +157,7 @@ export function AnnualRegistration({
     setParty([...party, p]);
   }
   function removePerson(index: number) {
+    if(appendMode&&returnToEntry){recovery.discard();returnToEntry();return;}
     focusAfterChange.current = index + 1 < party.length ? index : index - 1;
     setParty(party.filter((_, i) => i !== index));
   }
@@ -147,6 +186,7 @@ export function AnnualRegistration({
   const [notice, setNotice] = useState('');
   const edits = fields && asProfile(fields);
   const dirty = !append && !!(directory && edits && changed(directory.editable, edits));
+  const nameEdited = !append && !!directory && edits?.registrationName !== directory.editable.registrationName;
   const recognized = useRef<Passport>({});
   const [photo, setPhoto] = useState<string>();
   const [picking, onPicking] = useState(false);
@@ -181,10 +221,7 @@ export function AnnualRegistration({
       if (!current || current === previous[key] || current === directory?.passport?.[key])
         suggested[key] = values?.[key];
     }
-    if (!suggested.passportFamilyName || !suggested.passportGivenName) {
-      delete suggested.passportFamilyName;
-      delete suggested.passportGivenName;
-    }
+    keepScannedName(suggested, directory?.passport);
     recognized.current = suggested;
     setPhoto(image);
     setParty((current) =>
@@ -193,10 +230,9 @@ export function AnnualRegistration({
         const original = directory?.passport;
         const passport = {...(person.passport ?? original)};
         if (!image) {
-          const nameEdited = passport.passportFamilyName !== previous.passportFamilyName ||
-            passport.passportGivenName !== previous.passportGivenName;
+          const nameEdited = passportNameKeys.some(key => passport[key] !== previous[key]);
           for (const key of Object.keys(previous) as (keyof Passport)[]) {
-            if (nameEdited && (key === 'passportFamilyName' || key === 'passportGivenName')) continue;
+            if (nameEdited && passportNameKeys.some(part => part === key)) continue;
             if (passport[key] !== previous[key]) continue;
             if (original) passport[key] = original[key];
             else delete passport[key];
@@ -226,9 +262,13 @@ export function AnnualRegistration({
   const accept = useEffectEvent((data: Awaited<ReturnType<typeof profiles>>) => {
     if (party.length === 0) {
       const applicant = person(data.family[0]);
+      const selected = append && appendMode && appendMode !== 'manual'
+        ? availableFamily(data.family,choices,row).find(p=>p.subjectId===appendMode.subjectId)
+        : undefined;
       setParty([
         applicant,
-        ...(append&&appendMode==='manual'&&data.guestEnabled&&choices.length?[newGuest(choices)]:[]),
+        ...(selected?[person(selected)]:append&&appendMode==='manual'&&data.guestEnabled&&choices.length
+          ?[newGuest(choices)]:[]),
       ]);
       setFields(asInput(data.editable));
     } else {
@@ -255,11 +295,12 @@ export function AnnualRegistration({
           changed = true;
           if (index === 0) {
             clearPhoto();
-            setFields(asInput(data.editable));
+            setFields({...asInput(data.editable),...(nameEdited&&fields&&{registrationName:fields.registrationName})});
           }
           return [
             {
               ...person(profile),
+              ...(p.registrationName !== p.profile.registrationName && {registrationName:p.registrationName}),
               firstTime: p.firstTime,
               emergencyContact: p.emergencyContact,
               needs: data.needsEnabled ? p.needs : undefined,
@@ -304,53 +345,74 @@ export function AnnualRegistration({
     ? firstApplicantIssue(fields, t) ?? (!verifiedEmail ? t.profileFields.email : undefined)
     : undefined;
   const incompletePassport = (p: Person) => p.ticket === 'manual' && !complete(p.passport);
-  const isMissing = (p: Person, index: number) => append && index === 0 ? false :
-    (index === 0 ? !!applicantIssue : awaitingChoice(p,policy.types) || !guestReady(p) ||
-      !optionsFor(index).some(t=>t.typeId===category(p)) ||
-      (p.profile.kind==='eventGuest' && ruleFor(p)==='adultOnly' && !adult(p.guest?.birthDate))) ||
-    p.ticket === 'unselected' || !emergencyValue(p.emergencyContact) ||
-    incompletePassport(p) || !p.firstTime;
-  const missingPerson = party.findIndex(isMissing);
+  const missingFields = party.map((p, index) => {
+    if (index === 0 && append) return undefined;
+    if (index === 0 && applicantIssue) return applicantIssue;
+    if (index > 0 && (awaitingChoice(p, policy.types) || !guestReady(p) ||
+      !optionsFor(index).some(t => t.typeId === category(p)) ||
+      (p.profile.kind === 'eventGuest' && ruleFor(p) === 'adultOnly' && !adult(p.guest?.birthDate)))) return t.applicant;
+    if (p.ticket === 'unselected') return travel?.Label ?? t.party.flight;
+    if (!emergencyValue(p.emergencyContact)) return t.emergency.title;
+    if (incompletePassport(p)) return t.passportTitle;
+    if (!p.firstTime) return initial?.Label || t.party.first;
+  });
+  const missingPerson = missingFields.findIndex(field => field !== undefined);
   const intakeClosed=useStayDeadline(row.closesAt);
+  const stayClosed=useStayDeadline(stayDeadlineOf(appendStay)??stayDeadlineOf(row)??row.activityUntil);
   const rechecking = resume !== verifiedResume || attempt !== checkedAttempt;
-  const started=!!(dirty||party.length>1||(!append&&applicant&&(
+  const started=!!(nameEdited||dirty||party.length>1||(!append&&applicant&&(
     applicant.firstTime||applicant.needs||applicant.emergencyContact||applicant.passport||
     applicant.ticket!==person(applicant.profile).ticket)));
   // Resolve every saved subject against the new directory. Do not restore
   // consent, a passport image, saved credentials or an invitation code.
-  const inputs=party.map(({profile,local,typeId,guest,guestPhone,needs,firstTime,emergencyContact,ticket,passport})=>({
-    subjectId:profile.subjectId,local,typeId,guest,guestPhone,needs,firstTime,emergencyContact,ticket,passport,
+  const inputs=party.map(({profile,registrationName,local,typeId,guest,guestPhone,needs,firstTime,emergencyContact,ticket,passport})=>({
+    subjectId:profile.subjectId,...(profile.kind!=='self'&&{registrationName}),local,typeId,guest,guestPhone,needs,firstTime,emergencyContact,ticket,passport,
   }));
   type SavedSignup={inputs:typeof inputs;fields?:Editable;stay?:Selection};
+  const draftVersion=[programRevision,surfaceRevision,row.receipt?.entryVersion,row.closesAt,policy.revision,locked,
+    directory?.family.map(f=>[f.subjectId,f.basicVersion,f.additionalVersion,f.travelVersion,f.kind,f.missingFields]),
+    sync?.version,sync?.photoVersion,directory?.guestEnabled,directory?.needsEnabled];
   const recovery=useProtectedDraft<SavedSignup>({
     auth,target:{eventId,eventVersion,entryId:append,subjectId:append?applicant?.profile.subjectId:undefined,kind:append?'append':'signup'},
+    partition:append&&appendMode ? (appendMode==='manual'?'manual':appendMode.subjectId):undefined,
     enabled:family.enabled&&valid&&!!directory&&!!applicant,
     paused:busy||rechecking||!!error||intakeClosed||picking||scanning||!!guestScans.length,
-    version:[programRevision,surfaceRevision,row.receipt?.entryVersion,row.closesAt,policy.revision,locked,
-      directory?.family.map(f=>[f.subjectId,f.basicVersion,f.additionalVersion,f.travelVersion,f.kind,f.missingFields]),
-      sync?.version,sync?.photoVersion,directory?.guestEnabled,directory?.needsEnabled,directory?.singleNameEnabled],
-    values:started?{inputs,fields:dirty?fields:undefined,stay:showStay&&stay.choice!=='friends'?{choice:stay.choice,familySubjects:stay.familySubjects}:undefined}:undefined,
+    // The old draft digest ended with a boolean for the retired name editor.
+    // All scope, consent and record revisions remain identical on both reads.
+    version:[...draftVersion,true], previousNameEditor:true,
+    values:started?{inputs,fields:dirty||nameEdited?fields:undefined,stay:showStay&&stay.choice!=='friends'?{choice:stay.choice,familySubjects:stay.familySubjects}:undefined}:undefined,
     restore(value){
       if(!directory||!Array.isArray(value.inputs)||!value.inputs.length||value.inputs.length>(append?2:100)||
         value.inputs[0].subjectId!==directory.family[0].subjectId||value.inputs[0].local||
         new Set(value.inputs.map(p=>p.subjectId)).size!==value.inputs.length)return false;
+      const guest=value.inputs[1];
+      if(append&&appendMode&&(!guest||(appendMode==='manual'?!guest.local:guest.local||guest.subjectId!==appendMode.subjectId)))return false;
       const next:Person[]=[];
       for(const saved of value.inputs){
         const {subjectId,local,...edits}=saved;
+        if(edits.passport!==undefined&&!isPassportDraft(edits.passport))return false;
         const type=policy.types.find(t=>t.typeId===saved.typeId);
         if(!validId(subjectId)||(local&&(!type||!directory.guestEnabled)))return false;
         const profile=local&&type?{...newGuest([type]).profile,subjectId}:directory.family.find(f=>f.subjectId===subjectId);
         if(!profile||(!directory.needsEnabled&&edits.needs))return false;
         if(append && !next.length) { next.push(person(profile)); continue; }
         else if(!['manual','saved','pending',...options].includes(edits.ticket)) edits.ticket='unselected';
-        next.push({...edits,profile,local});
+        const registrationName = profile.kind==='self' ? profile.registrationName :
+          edits.registrationName ?? restoredName(edits.guest??{},profile);
+        if(edits.guest){
+          const {gender,birthDate,mobile,email}=edits.guest;
+          edits.guest=gender||birthDate||mobile!==undefined?{
+            ...(gender&&{gender}),...(birthDate&&{birthDate}),...(mobile!==undefined&&{mobile,email})}:undefined;
+        }
+        next.push({...edits,profile,local,registrationName});
       }
       if(!canRefresh(policy.types,policy.types,next,row.participants??[]))return false;
       if(started&&!window.confirm(t.drafts.replace))return null;
       clearPhoto();
       consent(false);
       family.select(undefined);
-      setFields(!append&&value.fields?{...value.fields,email:directory.editable.email}:asInput(directory.editable));
+      setFields(asInput(!append&&value.fields?{...value.fields,email:directory.editable.email,
+        registrationName:restoredName(value.fields,directory.editable)}:directory.editable));
       setParty(next);
       if(!familyUI.locked&&value.stay&&value.stay.choice!=='friends'){
         changeStay({choice:value.stay.choice});
@@ -362,13 +424,14 @@ export function AnnualRegistration({
       return true;
     },
   });
-  const ready = (!family.enabled||(append?mayAppend(family.data):(!family.data?.registered&&!family.confirmAgain)))&&!family.pending&&(!intakeClosed || row.mode!=='live') &&
+  const stayBlocked = showStay && (needsSelection || (stay.code !== undefined && !stay.checked));
+  const ready = (!family.enabled||(append?mayAppend(family.data)&&family.data?.supported:(!family.data?.registered&&!family.confirmAgain)))&&!family.pending&&(!intakeClosed || row.mode!=='live') &&
     dataUseConsent &&
     !picking &&
     !scanning &&
     guestScans.length === 0 &&
     (!append || party.length === 2) &&
-    (!showStay || (!needsSelection && (stay.code === undefined || stay.checked))) &&
+    !stayBlocked &&
     (!photo || (syncTravel && sync?.photoUpload)) &&
     party.length > 0 &&
     missingPerson === -1;
@@ -396,7 +459,7 @@ export function AnnualRegistration({
     try {
       if(append&&family.enabled){
         const updated=await familyRequest<import('./household').FamilyData>(auth,family.scope,'list',{},signal).catch(()=>undefined);
-        if(!mayAppend(updated)){
+        if(!mayAppend(updated)||!updated?.supported){
           family.refresh();
           setNotice(!updated?t.co.unavailable:!updated.open?t.co.late:t.co.stopHelp);
           return;
@@ -420,13 +483,16 @@ export function AnnualRegistration({
       const operationId = crypto.randomUUID();
       let people = party;
       let allocationRow: RegistrationWindowMember = row;
-      if (party.some(p=>p.local && p.profile.kind==='eventGuest')) {
+      if ((append&&family.enabled)||party.some(p=>p.local && p.profile.kind==='eventGuest')) {
         const {rows}=await api.query({},signal);
         signal.throwIfAborted();
         const latest=rows.find(r=>currentWindow(r) && r.eventId===eventId &&
           r.eventVersion===eventVersion && r.programRevision===programRevision && r.surfaceRevision===surfaceRevision);
         if (!latest || !('annualConsent' in latest) || latest.annualConsent !== true ||
           !canApply(latest) || (latest.receipt?.entryId || undefined)!==(append || undefined) ||
+          (append&&family.enabled&&(latest.receipt?.entryVersion!==row.receipt?.entryVersion||
+            latest.stayLocked!==row.stayLocked||!latest.participants?.length||
+            latest.participants.some(p=>p.pendingStay||p.state==='append_pending'||p.subjectId===party[1]?.profile.subjectId)))||
           !canRefresh(policy.types,guestPolicy(latest).types,party,latest.participants??[])) {
           setNotice(t.groupChanged);
           return;
@@ -455,7 +521,7 @@ export function AnnualRegistration({
           );
           if (
             !updated ||
-            (index === 0 && !append && updated.missingFields?.length) ||
+            (index === 0 && !append && updated.missingFields?.some(field=>field!=='name')) ||
             (index !== 0 &&
               JSON.stringify(updated.missingFields) !== JSON.stringify(p.profile.missingFields)) ||
             ((!dirty || index !== 0) &&
@@ -475,7 +541,7 @@ export function AnnualRegistration({
         });
         setParty(people);
         setDirectory(fresh);
-        setFields(asInput(fresh.editable));
+        setFields({...asInput(fresh.editable),registrationName:fields?.registrationName ?? edits.registrationName});
       }
       people = await allocateGuests(allocationRow, people, auth, signal);
       added = append ? people[1]?.profile.subjectId : undefined;
@@ -515,7 +581,7 @@ export function AnnualRegistration({
               delegateToOffice: false,
             }
           : {
-              ...approval(p),
+              ...approval(index===0&&edits?{...p,registrationName:edits.registrationName}:p),
               ...(index === 0 && confirmPassport ? {passportConfirmed: true} : {}),
               ...(index === 0 && syncTravel && directory?.passportSync
                 ? {updatePassport: true, passportProfileVersion: directory.passportSync.version}
@@ -656,15 +722,31 @@ export function AnnualRegistration({
     <SectionDeadline labels={t} locale={locale} until={row.basicUntil} signup />
   );
   const nameOf = (p: Person, index: number) =>
-    index === 0 ? fields?.singleName || [fields?.familyName, fields?.givenName].filter(Boolean).join(' ') || t.applicant
+    index === 0 ? fields?.registrationName.trim() || t.applicant
       : guestName(p) || t.party.familyMember + ' ' + index;
-  const available =
-    directory?.family.filter(
-      (f) =>
-        choices.some(t=>t.typeId===f.kind) &&
-        !party.some((p) => p.profile.subjectId === f.subjectId) &&
-        !row.participants?.some((p) => p.subjectId === f.subjectId),
-    ) ?? [];
+  const available = availableFamily(directory.family, choices, row, party);
+  const primary = row.participants?.find(p=>p.position===1);
+  const currentStay = primary?.stay?.choice ?? appendStay?.choice;
+  const external = primary?.familyLocked || appendStay?.familyLocked;
+  const syncFields = dirty && edits
+    ? (['mobile','gender','birthDate'] as const).filter(key=>edits[key]!==directory.editable[key])
+      .map(key=>t.profileFields[key==='mobile'?'phone':key==='birthDate'?'birthday':'gender'])
+    : [];
+  const createGuest = () => addPerson(newGuest(choices));
+  const pendingInvites = family.data?.items.filter(item => item.direction === 'sent' && item.state === 'pending') ?? [];
+  const reviewing = family.enabled && missingPerson === -1 && !stayBlocked;
+  const selectedFamily = familyUI.relatives.map((member, i) =>
+    member.checked ? member.name || `${t.party.familyMember} ${i + 1}` : undefined).filter(Boolean);
+  const preference = !showStay ? undefined : stay.choice === 'family' && !familyUI.locked
+    ? [t.party.family, ...selectedFamily].join(' · ')
+    : stay.choice !== 'friends' ? t.party[stay.choice]
+    : stay.create ? t.party.create : stay.checked ? t.signupReview.join : t.party.later;
+  const stayPrompt = stayBlocked && !familyUI.loading && (
+    <button type="button" disabled={busy} className={link}
+      onClick={() => activate(0, () => jumpTo(stayRef.current?.querySelector<HTMLElement>(familyUI.unavailable ? '[role="alert"] button' : 'input[autocapitalize="characters"]') ?? stayRef.current))}>
+      {t.party.stay} · {familyUI.unavailable ? t.retry : t.party.joinFirst}
+    </button>
+  );
   const familyOptions = (
       <div className="flex flex-wrap gap-2">
         {available.map((f) => (
@@ -675,7 +757,7 @@ export function AnnualRegistration({
             className={pill}
             onClick={() => addPerson(person(f))}
           >
-            {f.name || guestLabel(choices.find(t=>t.typeId===f.kind)!,locale,f.kind==='elder'?t.party.elder:t.party.child)}
+            {f.registrationName || guestLabel(choices.find(t=>t.typeId===f.kind)!,locale,f.kind==='elder'?t.party.elder:t.party.child)}
           </button>
         ))}
         {canAdd && (!family.enabled||append) && (
@@ -683,7 +765,7 @@ export function AnnualRegistration({
             className={pill}
             type="button"
             disabled={busy}
-            onClick={() => addPerson(newGuest(choices))}
+            onClick={createGuest}
           >
             ＋ {append ? (dynamic ? t.party.newDynamic : t.party.newGuest) : t.party.guest}
           </button>
@@ -694,17 +776,47 @@ export function AnnualRegistration({
     <form
       ref={form}
       hidden={rechecking}
-      className="min-w-0 space-y-5 wrap-anywhere [&_input]:scroll-mt-24 [&_textarea]:scroll-mt-24"
+      className={'min-w-0 wrap-anywhere [&_input]:scroll-mt-24 [&_textarea]:scroll-mt-24 ' + (family.enabled && !append ? 'grid items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:gap-7' : 'space-y-5')}
+      onInvalidCapture={event => {
+        const input = event.target as HTMLElement;
+        const card = input.closest<HTMLElement>('[data-annual-person]');
+        if (card?.hidden) activate(Number(card.dataset.annualPerson), () => jumpTo(input));
+      }}
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
       }}
     >
+      <div className="min-w-0 space-y-4">
       <DraftNotice draft={recovery} labels={t}/>
-      {family.enabled&&!append&&party.length<100&&<AddFamily family={family} labels={t} canAdd={!intakeClosed} saved={available.length?familyOptions:undefined}
-        manual={canAdd?()=>addPerson(newGuest(choices)):undefined} disabled={busy}/>}
-      {family.enabled&&!append&&directory.familyUnavailable&&<p role="alert">{t.party.familyError}{' '}
-        <button className={link} disabled={busy} type="button" onClick={()=>retry(n=>n+1)}>{t.retry}</button></p>}
+      {family.enabled && !append && <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-40">
+          <h2 className="text-lg font-bold">{t.applicant}{party.length > 1 && ` · ${party.length} ${t.party.count}`}</h2>
+          {reviewing && <button type="button" className={link} disabled={busy} onClick={() => jumpTo(reviewRef.current)}>
+            {t.signupReview.jump} <ArrowRight size={16} aria-hidden="true" className="inline" />
+          </button>}
+          {party.length === 1 && missingPerson === 0 && (
+            <button type="button" onClick={() => focusPerson(0)}
+              className="flex min-h-11 cursor-pointer items-center gap-2 text-start text-sm font-semibold text-primary hover:underline">
+              {t.missingAnswer} · {missingFields[0]} <ArrowRight size={16} aria-hidden="true" className="shrink-0" />
+            </button>
+          )}
+        </div>
+        <AddFamily key={resume} family={family} labels={t} closed={intakeClosed}
+          blocked={party.length >= 100 ? t.party.unavailable : undefined} disabled={busy}>
+          {close => directory.familyUnavailable ? <p role="alert">{t.party.familyError}{' '}
+            <button className={link} type="button" onClick={() => {close(); retry(n => n + 1);}}>{t.retry}</button></p> :
+            <FamilyChoices labels={t} locale={locale} available={available} choices={choices} manual={!!canAdd}
+              choose={mode => {
+                close();
+                if (mode === 'manual') createGuest();
+                else {
+                  const selected = available.find(p => p.subjectId === mode.subjectId);
+                  if (selected) addPerson(person(selected));
+                }
+              }}/>}
+        </AddFamily>
+      </div>}
       {family.chosen&&!append&&<div className="rounded-xl bg-primary-soft p-3">
         <p>{family.chosen.name} · {t.co.selected}</p>
         {family.chosen.flightOptionId&&<div>{t.co.option} · {family.chosen.flightOptionId===office?t.assisted:
@@ -720,7 +832,9 @@ export function AnnualRegistration({
       {append && (
         <div className="space-y-1">
           <h2 className="text-xl font-bold">{t.party.append}</h2>
-          {party.length === 1 && (
+          {party.length === 1 && appendMode ? (
+            <p role="alert">{directory.familyUnavailable?t.familyAdd.failed:t.familyAdd.reselect}</p>
+          ) : party.length === 1 && (
             <p className="text-sm text-muted">
               {available.length || canAdd
                 ? dynamic
@@ -737,19 +851,36 @@ export function AnnualRegistration({
           apply={async ids=>setParty(current=>current.map(p=>ids.includes(p.profile.subjectId)&&emptyContact(p.emergencyContact)
             ?{...p,emergencyContact:emergencyValue(current[0].emergencyContact)}:p))}/>}
       {!append && party.length > 1 && (
-        <nav aria-label={t.applicant} className="flex flex-wrap gap-2">
+        <nav aria-label={t.applicant} className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-paper">
           {party.map((p, i) => (
-            <button type="button" key={p.profile.subjectId} className={pill} onClick={() => focusPerson(i)}>
-              {nameOf(p, i)} · {isMissing(p, i) ? t.missingAnswer : p.ticket === 'pending' || isIndependent(p.ticket) ? t.passportLater : t.personComplete}
+            <button type="button" key={p.profile.subjectId} onClick={() => focusPerson(i)}
+              aria-current={switching && activePerson === i ? 'step' : undefined}
+              className="flex min-h-14 w-full cursor-pointer items-center gap-2 px-3 py-2 text-start hover:bg-primary-soft focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary aria-current:bg-primary-soft">
+              <MemberMark name={nameOf(p,i)} />
+              <span className="line-clamp-2 min-w-0 flex-1 font-semibold">{i + 1} · {nameOf(p, i)}<span className="sr-only"> · </span></span>
+              <span className={'max-w-[49%] text-end text-sm ' + (missingFields[i] ? 'font-semibold text-primary' : 'text-muted')}>
+                {missingFields[i] ? `${t.missingAnswer} · ${missingFields[i]}` : p.ticket === 'pending' || isIndependent(p.ticket) ? t.passportLater : t.signupReview.ready}
+              </span>
+              <ArrowRight size={18} aria-hidden="true" className="shrink-0 text-primary" />
             </button>
           ))}
         </nav>
+      )}
+      {switching && activePerson !== 0 && showStay && (
+        <div className="flex flex-wrap items-center justify-between gap-x-2 rounded-xl bg-primary-soft px-3 text-sm">
+          <p>{stayClosed ? t.stayClosed : familyUI.locked ? t.party.familyLocked : t.familyAdd.firstStay}</p>
+          <button type="button" className={link} onClick={() => activate(0, () => jumpTo(stayRef.current))}>
+            {t.party.stay} · {t.party[stay.choice]}
+          </button>
+        </div>
       )}
       {party.map((p, index) => {
         if (append && index === 0) return null;
         const update = (patch: Partial<Person>) =>
           setParty((current) => current.map((v, i) => (i === index ? {...v, ...patch} : v)));
         const assisted = p.ticket !== 'unselected' && !isIndependent(p.ticket);
+        const nextMissing = missingFields.findIndex((field, i) => i > index && field !== undefined);
+        const nextPerson = nextMissing < 0 ? missingPerson : nextMissing;
         const original = index === 0 ? directory.passport : undefined;
         const documentFields = p.passport ?? original;
         const savedWithoutValues = p.ticket === 'saved' && !documentFields;
@@ -758,8 +889,9 @@ export function AnnualRegistration({
             disabled={busy}
             key={p.profile.subjectId}
             data-annual-person={index}
+            hidden={switching && activePerson !== index}
             tabIndex={-1}
-            className={participantCardClass}
+            className={participantCardClass + ' scroll-mt-24'}
           >
             <ParticipantForm
               identityOnly={index > 0 && awaitingChoice(p, policy.types)}
@@ -767,18 +899,20 @@ export function AnnualRegistration({
               identity={
                 <>
                   {index===0 && fields && family.enabled && !editProfile && !applicantIssue && !dirty ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="min-w-0 space-y-1">
-                        <h3 className="text-lg font-bold">{nameOf(p,0)}</h3>
+                    <div className="flex items-start gap-3">
+                      <MemberMark name={nameOf(p,0)} />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-x-2">
+                          <h3 className="min-w-0 flex-1 basis-20 text-lg font-bold">{nameOf(p,0)}</h3>
+                          <button type="button" className="min-h-11 text-start text-sm font-semibold text-primary" onClick={()=>showProfile(true)}>{t.party.edit} · {t.basicTitle}</button>
+                        </div>
                         {basicDeadline}
-                        <p className="text-sm text-muted">{fields.mobile} · {fields.birthDate}</p>
+                        <p className="text-sm text-muted">{fields.mobile} · <span className="inline-block">{fields.birthDate}</span></p>
                       </div>
-                      <button type="button" className={link} onClick={()=>showProfile(true)}>{t.party.edit} · {t.basicTitle}</button>
                     </div>
                   ) : index === 0 && fields && (
                     <ApplicantFields
                       signupDeadline={basicDeadline}
-                      singleNameEnabled={directory.singleNameEnabled}
                       disabled={busy}
                       labels={t}
                       verifiedEmail={verifiedEmail}
@@ -800,7 +934,6 @@ export function AnnualRegistration({
                   )}
                   {index > 0 && (
                     <GuestFields
-                      singleNameEnabled={directory.singleNameEnabled}
                       remove={() => removePerson(index)}
                       types={optionsFor(index)}
                       locale={locale}
@@ -837,6 +970,7 @@ export function AnnualRegistration({
               stay={
                 index === 0 &&
                 showStay && (
+                  <div ref={stayRef} tabIndex={-1} className="scroll-mt-24 space-y-2 [&_input]:scroll-mt-24 [&_button]:scroll-mt-24">
                   <StayFields
                     signupDeadline={
                       <SectionDeadline labels={t} locale={locale} until={stayDeadlineOf(row) ?? row.activityUntil} signup />
@@ -849,12 +983,15 @@ export function AnnualRegistration({
                     familyUI={familyUI}
                     names={party.map(nameOf)}
                   />
+                  {party.length>1 && activePerson===0 && <p className="text-sm text-muted">{stayClosed?t.stayClosed:
+                    familyUI.locked?t.party.familyLocked:t.familyAdd.firstStay}</p>}
+                  </div>
                 )
               }
               activity={
                 <fieldset data-survey-person={index} className="min-w-0 space-y-3 border-t border-line pt-4">
                   <legend className="pe-3 text-lg font-bold">
-                    {t.activityDetails}<span className="sr-only"> · {nameOf(p, index)}</span>
+                    <CalendarDays size={19} aria-hidden="true" className="me-2 inline text-primary" />{t.activityDetails}<span className="sr-only"> · {nameOf(p, index)}</span>
                   </legend>
                   <SectionDeadline labels={t} locale={locale} until={row.activityUntil} signup />
                   <Choices compact question={{
@@ -879,26 +1016,12 @@ export function AnnualRegistration({
                   <SectionDeadline labels={t} locale={locale} until={eventPassportDeadline(row)} signup />
                   <p className="text-sm text-muted">{t.eventPassportConsent}</p>
                 </div> : assisted && (
-                  <fieldset className="min-w-0 space-y-3 border-t border-line pt-4">
+                  <fieldset className={family.enabled && p.ticket === 'pending' ? 'flex min-w-0 flex-wrap items-center justify-between gap-x-3 rounded-xl bg-primary-soft px-3 py-1' : 'min-w-0 space-y-3 border-t border-line pt-4'}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h4 className="text-lg font-bold">{t.passportTitle}</h4>
-                      {p.ticket === 'saved' ? (
-                        <span className="inline-flex items-center gap-1 text-sm text-muted">
-                          <Check size={16} aria-hidden="true" />
-                          {t.savedPassport}
-                        </span>
-                      ) : p.ticket === 'pending' ? (
-                        <span className="text-sm text-muted">{t.optionalPassport}</span>
-                      ) : (
-                        <span className="text-sm text-muted">
-                          {index === 0 && syncTravel ? t.savedSync : t.savedOnly}
-                        </span>
-                      )}
+                      {p.ticket === 'pending' && <span className="text-sm text-muted">{t.optionalPassport}</span>}
                     </div>
-                    {basicDeadline}
-                    {original && p.ticket === 'saved' && sync && (
-                      <p className="text-sm text-muted">{t.passportPrefilled}</p>
-                    )}
+                    {family.enabled && p.ticket === 'pending' ? <div className="sr-only">{basicDeadline}</div> : basicDeadline}
                     {p.ticket === 'pending' && documentFields && Object.values(documentFields).some(Boolean) && (
                       <p role="alert" className="rounded-lg border border-amber-500 bg-amber-500/10 p-3">
                         {t.passportNotUsed}
@@ -992,10 +1115,20 @@ export function AnnualRegistration({
                 )
               }
             />
+            {family.enabled && !append && party.length > 1 && !missingFields[index] && (
+              <div className="flex justify-end border-t border-line pt-2">
+                {nextPerson >= 0 ? (
+                  <button type="button" className={link} onClick={() => focusPerson(nextPerson)}>
+                    {t.signupReview.next} · {nextPerson + 1} · {nameOf(party[nextPerson], nextPerson)} · {missingFields[nextPerson]}
+                  </button>
+                ) : index < party.length - 1 && (stayPrompt || (reviewing &&
+                  <button type="button" className={link} onClick={() => jumpTo(reviewRef.current)}>{t.signupReview.jump}</button>))}
+              </div>
+            )}
           </fieldset>
         );
       })}
-      {(!family.enabled||append)&&(!append || party.length === 1) && party.length < 100 && (
+      {(!family.enabled||append)&&(!append || (!appendMode&&party.length === 1)) && party.length < 100 && (
         <>
           {directory?.familyUnavailable && (
             <p role="alert">
@@ -1020,7 +1153,7 @@ export function AnnualRegistration({
                 className={link}
                 type="button"
                 disabled={busy}
-                onClick={() => addPerson(newGuest(choices))}
+                onClick={createGuest}
               >
                 ＋ {append ? (dynamic ? t.party.newDynamic : t.party.newGuest) : t.party.guest}
               </button>
@@ -1028,13 +1161,36 @@ export function AnnualRegistration({
           )}
         </>
       )}
+      </div>
+      <div className={family.enabled && !append ? 'min-w-0 space-y-4 rounded-2xl border border-line bg-paper p-4 sm:p-5' : 'space-y-4 empty:hidden'}>
       {intakeClosed && row.mode==='live' && <p role="status">{t.closed}</p>}
       {!append && row.stayEnabled && locked && <p>{t.party.locked}</p>}
       {(!append || party.length > 1) && (
-        <div className="space-y-2 border-t border-line pt-4">
-          {family.enabled&&<p className="font-semibold">{t.applicant} · {append?1:party.length} {t.party.count}
-            {family.data?.items.some(p=>p.direction==='sent'&&p.state==='pending')&& <span className="block text-sm font-normal">{family.data.items.filter(p=>p.direction==='sent'&&p.state==='pending').length} {t.party.count} · {t.co.pending} · {family.data.items.filter(p=>p.direction==='sent'&&p.state==='pending').map(p=>p.name).join('、')}</span>}
-          </p>}
+        <div ref={reviewRef} tabIndex={-1} className="scroll-mt-24 space-y-3">
+          {append&&party[1]&&family.enabled&&<section className="space-y-2 rounded-xl bg-primary-soft p-3">
+            <h3 className="font-bold">{t.familyAdd.confirm} · {nameOf(party[1],1)}</h3>
+            <p>{t.number} · {append.slice(0,8).toUpperCase()} · {t.familyAdd.original}</p>
+            {row.stayEnabled&&<p>{locked||appendStay?.locked?t.familyAdd.locked:stayClosed?t.familyAdd.stayClosed:
+              <>
+                {t.familyAdd.inherit}{currentStay&&<> · {t.party[currentStay]}</>}{' '}
+                {external?t.party.familyLocked:t.familyAdd.firstStay}
+              </>}</p>}
+            <p className="text-sm">{t.familyAdd.unaffected}</p>
+          </section>}
+          {family.enabled && <div className="space-y-1">
+            <p className="font-semibold">{t.signupReview.sent} · {append ? 1 : party.length}</p>
+            {pendingInvites.length > 0 && <p className="text-sm text-muted">
+              {t.signupReview.invited} · {pendingInvites.length} · {t.co.pending} · {pendingInvites.map(p => p.name).join('、')}
+            </p>}
+          </div>}
+          {reviewing && <SignupReview labels={t} busy={busy} preference={preference}
+            revisitStay={familyUI.locked ? undefined : () => activate(0, () => jumpTo(stayRef.current?.querySelector<HTMLElement>('input:checked') ?? stayRef.current))}
+            rows={party.slice(append ? 1 : 0).map((p, i) => ({
+              name: nameOf(p, append ? i + 1 : i), ticket: p.ticket,
+              firstTime: initial?.Options?.find(option => option.ID === p.firstTime)?.Label,
+            }))}
+            revisit={i => revisit(append ? i + 1 : i)} />}
+          {syncFields.length>0&&<p className="text-sm">{t.familyAdd.sync} · {syncFields.join('、')}</p>}
           <p id="annual-data-use" className="text-sm leading-relaxed text-muted">
             {t.party.dataUse}
           </p>
@@ -1053,18 +1209,11 @@ export function AnnualRegistration({
         </div>
       )}
       {notice && <p role="alert">{notice}</p>}
+      {missingPerson < 0 && (familyUI.loading ? <p role="status">{t.loading}</p> : stayPrompt)}
       {missingPerson >= 0 && (
         <button className={link} type="button" onClick={() => focusPerson(missingPerson)}>
           {t.completeFirst} · {nameOf(party[missingPerson], missingPerson)} ·{' '}
-          {missingPerson === 0 && applicantIssue
-            ? applicantIssue
-            : missingPerson > 0 && !guestReady(party[missingPerson])
-              ? t.applicant
-              : !emergencyValue(party[missingPerson].emergencyContact)
-                ? t.emergency.title
-                : incompletePassport(party[missingPerson])
-                  ? t.passportTitle
-                  : initial?.Label ?? t.party.first}
+          {missingFields[missingPerson]}
         </button>
       )}
       {(!append || party.length > 1) && (
@@ -1082,6 +1231,7 @@ export function AnnualRegistration({
                 : t.confirmRegistration}
         </Button>
       )}
+      </div>
     </form>
   );
   return (

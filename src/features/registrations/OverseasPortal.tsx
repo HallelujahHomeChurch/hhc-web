@@ -9,7 +9,9 @@ import {RegistrationPhone} from './RegistrationPhone';
 import {useStayDeadline} from './stayDeadline';
 import {SectionDeadline} from './SectionDeadline';
 import {PassportFields, type Labels} from './PassportFields';
-import {complete, type Passport} from './annual';
+import {NameFields} from './NameFields';
+import {validRegistrationName} from './registrationName';
+import {complete, passportWire, type Passport} from './annual';
 import {overseasCopy} from './overseasCopy';
 import {fullName, minor, roomNumbers, partition, type Page, type Person} from './overseas';
 type Props = {locale: Locale; labels: Labels};
@@ -145,6 +147,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
       (p) => (!missing || !p.Provided) && normalize(fullName(p)).includes(normalize(search)),
     ) ?? [];
   const numbers = roomNumbers(page?.People ?? []);
+  const stayClosed = useStayDeadline(page?.ActivityUntil);
   const idle = edit === undefined && !rooms;
   return (
     <main
@@ -234,7 +237,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
                     ＋ {c.add}
                   </Button>
                 )}
-                {page.EditStay && page.People.some((p) => !p.Locked) && (
+                {page.EditStay && !stayClosed && page.People.some((p) => !p.Locked) && (
                   <Button
                     isDisabled={busy}
                     onPress={() => {
@@ -276,7 +279,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
               ))}
             </>
           )}
-          {rooms && (
+          {rooms && stayClosed && <div role="status">{t.stayClosed} <Button onPress={dismiss}>{t.cancelEdit}</Button></div>}
+          {rooms && !stayClosed && (
             <Rooms
               page={page}
               locale={locale}
@@ -389,7 +393,7 @@ function Editor({
 }: FormProps & {person: Person | null}) {
   const c = overseasCopy(locale);
   const [b, update] = useState(
-    p?.Basic ?? {familyName: '', givenName: '', gender: '', mobile: '', birthDate: '', needs: ''},
+    p?.Basic ?? {registrationName: '', gender: '', mobile: '', birthDate: '', needs: ''},
   );
   const [emergency, contact] = useState(p?.Emergency ?? {name: '', phone: ''});
   const [mobile, phone] = useState<PhoneDraft>();
@@ -405,8 +409,14 @@ function Editor({
   const [doc, passport] = useState<Passport>({});
   const [consent, agree] = useState(false);
   const operation = useRef<{key: string; id: string} | null>(null);
-  const locked = busy || (!!p && !page.EditBasic);
-  const activity = busy || (!!p && !page.EditActivity);
+  const basicClosed = useStayDeadline(page.BasicUntil);
+  const activityClosed = useStayDeadline(page.ActivityUntil);
+  const locked = busy || (!!p && (!page.EditBasic || basicClosed));
+  const activity = busy || (!!p && (!page.EditActivity || activityClosed));
+  const staleBasic = p && basicClosed && (emergency !== p.Emergency ||
+    b.registrationName !== p.Basic.registrationName || b.mobile !== p.Basic.mobile ||
+    b.gender !== p.Basic.gender || b.birthDate !== p.Basic.birthDate);
+  const staleActivity = p && activityClosed && (first !== String(p.First) || b.needs !== p.Basic.needs);
   const child = p ? !p.Adult : minor(b.birthDate);
   const [distinct, verify] = useState('');
   const same = page.People.find(
@@ -415,13 +425,12 @@ function Editor({
       b.birthDate &&
       x.Basic.birthDate === b.birthDate &&
       fullName(x).normalize('NFKC').toLowerCase() ===
-        (b.familyName + ' ' + b.givenName).normalize('NFKC').toLowerCase(),
+        b.registrationName.trim().normalize('NFKC').toLowerCase(),
   );
   const valid =
-    !expiredEdit &&
+    !staleBasic && !staleActivity && !expiredEdit &&
     (!same || distinct === same.Entry) &&
-    b.familyName.trim() &&
-    b.givenName.trim() &&
+    validRegistrationName(b.registrationName, p?.Basic.registrationName) &&
     b.birthDate &&
     b.mobile &&
     b.gender &&
@@ -442,8 +451,9 @@ function Editor({
       Guardian: child ? guardian : undefined,
       Passport: provide
         ? {
-            Family: doc.passportFamilyName,
-            Given: doc.passportGivenName,
+            PassportName: passportWire(doc).passportName,
+            Family: doc.passportFamilyName ?? '',
+            Given: doc.passportGivenName ?? '',
             Nationality: doc.nationality,
             IssuingCountry: doc.issuingCountry,
             Number: doc.passportNumber,
@@ -458,18 +468,10 @@ function Editor({
   return (
     <section className={card}>
       <h2 className="text-xl font-semibold">{p ? fullName(p) : c.add}</h2>
-      {!p && (!page.EditBasic || !page.EditActivity || !canEditPassport) && <p>{c.late}</p>}
+      {!p && (basicClosed || activityClosed || !page.EditBasic || !page.EditActivity || !canEditPassport) && <p>{c.late}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
-        {(['familyName', 'givenName'] as const).map((k) => (
-          <Field
-            key={k}
-            label={t[k]}
-            value={b[k]}
-            isRequired
-            isDisabled={locked}
-            onChange={(v) => update({...b, [k]: v})}
-          />
-        ))}
+        <NameFields labels={t} disabled={locked} original={p?.Basic.registrationName}
+          value={b.registrationName} change={(registrationName) => update({...b, registrationName})} />
         <RegistrationDate
           labels={t}
           label={t.profileFields.birthday}
@@ -594,6 +596,8 @@ function Editor({
       </label>
       <h3><PassportStatus person={p} until={until} labels={t} /></h3>
       {canEditPassport && <SectionDeadline labels={t} locale={locale} until={until} label={t.due} />}
+      {staleBasic && <p role="alert">{t.expiredBasic}</p>}
+      {staleActivity && <p role="alert">{t.annualDates.survey} · {t.closed}</p>}
       {expiredEdit && <p role="alert">{t.passportClosed}</p>}
       {(canEditPassport || expiredEdit) && (
         <label>

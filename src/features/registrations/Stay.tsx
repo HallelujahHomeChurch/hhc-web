@@ -1,3 +1,6 @@
+import {BedDouble} from 'lucide-react';
+import {RoomGroups,type RoomInfo,type RoomPerson} from './PersonalRoom';
+import type {Person} from './participantChanges';
 import type {Locale} from '@/i18n/locales';
 import {SectionDeadline} from './SectionDeadline';
 import {Checkbox,Radio,Input} from '@hallelujahhomechurch/ui';
@@ -139,6 +142,8 @@ export function StayFields({
   familyUI,
   currentGroup,
   personal = false,
+  flexible = false,
+  inline = false,
   confirmed = false,
 }: {
   signupDeadline?: React.ReactNode;
@@ -148,6 +153,8 @@ export function StayFields({
   familyUI?: ReturnType<typeof useStaySelection>['familyUI'];
   currentGroup?: string;
   personal?: boolean;
+  flexible?:boolean;
+  inline?:boolean;
   confirmed?: boolean;
 } & Props) {
   const t = labels.party;
@@ -189,7 +196,7 @@ export function StayFields({
   }
   return (
     <fieldset disabled={familyUI?.locked} className="min-w-0 space-y-3">
-      <legend className="pb-2 text-lg font-bold">{t.stay}</legend>
+      <legend className={inline?"sr-only":"pb-2 text-lg font-bold"}><BedDouble aria-hidden="true" size={19} className="me-2 inline text-primary" />{t.stay}</legend>
       {!familyUI?.locked && !familyUI?.loading && !familyUI?.unavailable && signupDeadline}
       {familyUI?.loading && <p role="status">{labels.loading}</p>}
       {familyUI?.unavailable && (
@@ -251,14 +258,14 @@ export function StayFields({
               <span>{labels.retainStay}</span>
             </label>
           )}
-          {personal && currentGroup && (
+          {personal && !flexible && currentGroup && (
             <label className="flex min-h-11 items-center gap-2">
               <Radio name={radioName + '-friends'} checked={!value.keepGroup}
                 onChange={() => update({choice:'friends',code:''})} />
               {labels.switchStay}
             </label>
           )}
-          {!personal && (
+          {(!personal || flexible) && (
             <>
               <p className="text-sm text-muted">{t.friendsHint}</p>
               <div className="flex flex-wrap gap-x-4">
@@ -280,7 +287,7 @@ export function StayFields({
               {value.create && <p className="text-sm text-muted">{confirmed ? t.createAfterApproval : t.createHint}</p>}
             </>
           )}
-          {((personal && !value.keepGroup) || value.code !== undefined) && (
+          {((personal && !flexible && !value.keepGroup) || value.code !== undefined) && (
             <>
               <div className="flex min-w-0 flex-wrap items-end gap-x-4 gap-y-1">
                 <label className="min-w-0">
@@ -328,6 +335,8 @@ export function StayRecord({
   blocked: restricted,
   stayChangeUntil,
   integrated=false,
+  people=[],
+  sharedPeople=[],
   personalPending = false,
   onStatus,
   refresh,
@@ -341,6 +350,8 @@ export function StayRecord({
   blocked: boolean;
   stayChangeUntil?: string;
   integrated?:boolean;
+  sharedPeople?:RoomPerson[];
+  people?:(Person & {name:string})[];
   personalPending?: boolean;
   onStatus: (s: StayStatus | undefined) => void;
   refresh: () => void;
@@ -349,6 +360,12 @@ export function StayRecord({
   const {entryId} = receipt;
   const t = labels.party;
   const invitation = useContext(StayInvitationDraft);
+  const [joining,selectJoining]=useState('');
+  const picking=invitation!==undefined && multiple && people.length>0;
+  const candidates=people.filter(p=>p.name && p.revision && !p.requiresCare && !p.familyLocked &&
+    !p.pendingStay && p.ticketChange!=='pending' && (p.stay as RoomInfo)?.canInvite===true &&
+    (p.position!==1 || p.stay?.choice!=='family'));
+  const target=candidates.find(p=>p.subjectId+'/'+p.revision===joining);
   const [edit, setEdit] = useState(invitation !== undefined);
   const [current, setCurrent] = useState<StayStatus>();
   const until = stayDeadlineOf(current) ?? stayChangeUntil;
@@ -364,7 +381,7 @@ export function StayRecord({
   } = useStaySelection(
     api,
     eventId,
-    editing,
+    editing && !picking,
     household,
     0,
     current,
@@ -402,7 +419,7 @@ export function StayRecord({
       });
     return () => controller.abort();
   }, [api, eventId, entryId, receipt, attempt, labels.failed, t.revoked, onStatus]);
-  const unchanged = sameStay(selection,current);
+  const unchanged = picking ? !target || !selection.checked : sameStay(selection,current);
   const needsCode = selection.code !== undefined && !selection.checked;
   async function submit(action: 'invite' | 'revoke' | 'change') {
     if (
@@ -422,6 +439,12 @@ export function StayRecord({
     setBusy(true);
     setStatus('');
     try {
+      if(picking && action==='change'){
+        if(!target?.revision || !selection.code || !selection.checked)throw Error();
+        await api.person({eventId,entryId,person:{action:'stay',subjectId:target.subjectId,revision:target.revision,...stayRequest(selection)}},controller.signal);
+        if(!controller.signal.aborted){setEdit(false);setStatus(labels.originalEntry);refresh()}
+        return;
+      }
       const {revision} = current;
       const stay =
         action === 'change' ? ({action, revision, ...stayRequest(selection)} as const) : {action, revision};
@@ -480,6 +503,17 @@ export function StayRecord({
     if (next) change(next);
     setEdit(true);
   }
+  if(integrated && invitation===undefined && current){
+    return <>
+      {current.familyLocked && <label className="flex items-center gap-2">
+        <Radio checked readOnly disabled aria-label={t.family}/>
+        {familyNotice(t,current.familyHostName,current.locked)}
+      </label>}
+      {personalPending && current.code && !current.locked && !blocked &&
+        <StayInvitation current={current} labels={labels} eventId={eventId}/>}
+      <RoomGroups people={[...people.map(({name,stay,subjectId,position}) => ({name,stay,entryId,subjectId,position})),...sharedPeople]} labels={labels}/>
+    </>;
+  }
   const invalid = current && 'invitationInvalid' in current && current.invitationInvalid === true;
   const deadline = current && (closed || (!blocked && !current.locked && !current.familyLocked &&
     !familyUI.locked && !current.pending && !personalPending)) && (
@@ -523,15 +557,24 @@ export function StayRecord({
           ) : blocked ? null : editing ? (
             <>
               <p className="font-semibold">{[ownerName, multiple ? t.sharedStay : t.stay].filter(Boolean).join(' · ')}</p>
-              <StayFields currentGroup={current.choice === 'friends' ? current.groupId : undefined}
+              {picking && <fieldset className="space-y-1">
+                <legend>{labels.room.choose}</legend>
+                {candidates.map(p=><label key={p.subjectId} className="flex min-h-11 gap-2 items-center">
+                  <Radio checked={target===p} onChange={()=>{selectJoining(p.subjectId+'/'+p.revision);change({choice:'friends',code:invitation})}}/>
+                  {p.position} · {p.name}
+                  {p.position===1 && people.some(m=>m.requiresCare) && ' · '+t.childStay+' '+people.filter(m=>m.requiresCare).map(m=>m.name).join('、')}
+                </label>)}
+                {!candidates.length && <p>{t.locked}</p>}
+              </fieldset>}
+              {(!picking || target) && <StayFields key={joining} personal={picking} currentGroup={!picking && current.choice === 'friends' ? current.groupId : undefined}
                 {...props}
                 value={selection}
                 change={change}
                 names={[]}
                 familyUI={familyUI}
                 confirmed={receipt.state === 'confirmed'}
-              />
-              {multiple && selection.choice !== 'family' && (
+              />}
+              {!picking && multiple && selection.choice !== 'family' && (
                 <div className="text-sm text-muted">
                   <p>{t.sharedChange}</p>
                   <ul>{household.map(({subjectId,name,required,stay})=>(

@@ -11,7 +11,7 @@ it('distinguishes old schedules, invalid policy, no intake and active types',()=
   expect(guestPolicy({guestPolicy:{revision,types:[adult]}}).types).toEqual([adult]);
 });
 it('counts existing, pending and unsent people, and clears proxy consent on category change',()=>{
-  const guest={...newGuest(),...selectType(newGuest(),adult),emergencyContact:{name:'王',phone:'+886912345678'},guest:{familyName:'王',givenName:'安',birthDate:'1980-01-01',gender:'female'}};
+  const guest={...newGuest(),...selectType(newGuest(),adult),emergencyContact:{name:'王',phone:'+886912345678'},registrationName:'王安',guest:{birthDate:'1980-01-01',gender:'female'}};
   expect(guestReady(guest)).toBe(false);
   expect(()=>approval(guest)).toThrow();
   const ready={...guest,proxyConfirmed:true};

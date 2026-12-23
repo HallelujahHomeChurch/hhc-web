@@ -30,7 +30,7 @@ const people = [
   IdentityLocked: false,
   Emergency: {name: '', phone: ''},
   ...p,
-  Basic: {familyName: 'Test', givenName: 'Person', mobile: '', birthDate: '', gender: '', needs: ''},
+  Basic: {registrationName: 'Test Person', mobile: '', birthDate: '', gender: '', needs: ''},
 })) satisfies Person[];
 it('partitions editable people only, keeps caregivers and returns singles to office', () => {
   const next = roomNumbers(people);
@@ -116,7 +116,7 @@ it('filters only the current group by name and missing passport, without sending
   const page = {
     Revision: crypto.randomUUID(),
     Label: 'Demo',
-    People: people.map((p, i) => ({...p, Provided: i === 1, Basic: {...p.Basic, givenName: 'Name' + i}})),
+    People: people.map((p, i) => ({...p, Provided: i === 1, Basic: {...p.Basic, registrationName: 'Test Name' + i}})),
     Create: true,
     EditStay: true,
     Expires: until,
@@ -184,4 +184,32 @@ it('requires a passport at intake even if lodging is still open', async () => {
   expect(screen.queryByLabelText('填寫或更新護照')).toBeNull();
   expect(screen.getByText(/已截止的資料須在新增時填完/)).toBeTruthy();
   expect(screen.getByText(/護照號碼/)).toBeTruthy();
+});
+
+it('closes an open room editor at the lodging cutoff without closing intake', async () => {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const at = Date.now() + 60000;
+  const later = new Date(at + 3600000).toISOString();
+  const page = {
+    Revision: crypto.randomUUID(), Label: 'Demo', People: people, Create: true, EditStay: true,
+    Expires: later, BasicUntil: later, ActivityUntil: new Date(at).toISOString(), PassportUntil: later,
+  };
+  const mock = vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  const labels = getMessages('zh-Hant').registrations;
+  render(<OverseasPortal locale="zh-Hant" labels={labels} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.click(await screen.findByText('調整同住組'));
+  fireEvent.click(screen.getByRole('checkbox'));
+  expect(screen.getByText(labels.saveChanges)).toBeEnabled();
+  const now = vi.spyOn(Date, 'now').mockReturnValue(at);
+  try {
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.queryByText(labels.saveChanges)).toBeNull();
+    fireEvent.click(screen.getByText(labels.cancelEdit));
+    expect(screen.queryByText('調整同住組')).toBeNull();
+    expect(screen.getByText(/新增報名人/)).toBeEnabled();
+    expect(mock).toHaveBeenCalledTimes(2);
+  } finally {
+    now.mockRestore();
+  }
 });

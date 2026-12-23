@@ -1,7 +1,6 @@
 import {validId} from './registrationId';
 export type Basic = {
-  familyName: string;
-  givenName: string;
+  registrationName: string;
   gender: string;
   birthDate: string;
   mobile: string;
@@ -32,7 +31,7 @@ export type Page = PassportWindow & {
   EditStay: boolean;
   People: Person[];
 };
-export const fullName = (p: Person) => p.Basic.familyName + ' ' + p.Basic.givenName;
+export const fullName = (p: Person) => p.Basic.registrationName;
 export function minor(day: string, now = Date.now()) {
   if (!day) return false;
   const birthday = new Date(day);

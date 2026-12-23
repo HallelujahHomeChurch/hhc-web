@@ -42,9 +42,10 @@ export function FamilyProgress({family, entry, reports, labels: t, busy}: {
       {waiting > 0 && <p>{waiting} {t.party.count} {t.actionNeeded}</p>}
       {entries.some(id => reports[id].uncertain) && <p className="text-sm">{t.taskIssue}</p>}
     </div>
-    {next && <button aria-label={t.pendingJump} type="button" disabled={busy} className="min-h-11 font-bold text-primary"
+    {next && <button aria-label={t.pendingJump} aria-describedby={'next-' + entry} type="button" disabled={busy}
+      className="min-h-11 min-w-0 cursor-pointer text-start font-bold text-primary wrap-anywhere hover:underline"
       onClick={() => document.getElementById('waiting-' + next)?.querySelector('button')?.click()}>
-      {reports[next].nextLabel || t.pendingJump} <span aria-hidden="true">→</span>
+      <span id={'next-' + entry}>{reports[next].nextLabel || t.pendingJump}</span> <span aria-hidden="true">→</span>
     </button>}
   </section>;
 }
