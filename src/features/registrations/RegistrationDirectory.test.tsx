@@ -4593,11 +4593,10 @@ it('saves a non-booking passport after the basic deadline without asking for a t
   });
   render(directory());
   fireEvent.click(await screen.findByText('管理'));
-  fireEvent.click(await screen.findByRole('button',{name:'補填 · 護照'}));
+  fireEvent.click(await screen.findByRole('button',{name:'合成會員 · 護照 · 待補填'}));
   expect(screen.getByText(/此操作不會委託訂票/)).toBeVisible();
   fireEvent.change(screen.getByLabelText('護照號碼'),{target:{value:'SYNTH'}});
-  fireEvent.change(screen.getByLabelText('護照英文姓'),{target:{value:'TEST'}});
-  fireEvent.change(screen.getByLabelText('護照英文名'),{target:{value:'MINOR'}});
+  fireEvent.change(screen.getByLabelText('護照英文姓名'),{target:{value:'TEST MINOR'}});
   await enterDate('護照效期','2033-09-22');
   await chooseCountry('國籍','Japan','日本');
   await chooseCountry('核發國','美國','美國');
@@ -4605,5 +4604,5 @@ it('saves a non-booking passport after the basic deadline without asking for a t
   expect(await screen.findByText('護照已提供')).toBeVisible();
   const calls=vi.mocked(annualRequest).mock.calls.map(([body])=>body);
   expect(calls.some(b=>String(b.action).startsWith('annual_ticket'))).toBe(false);
-  expect(calls.find(b=>b.action==='annual_event_passport')).toMatchObject({entryId,participantId:id,dataUseConsent:true,passport:{passportNumber:'SYNTH'}});
+  expect(calls.find(b=>b.action==='annual_event_passport')).toMatchObject({entryId,participantId:id,dataUseConsent:true,passport:{passportNumber:'SYNTH',passportName:'TEST MINOR'}});
 });

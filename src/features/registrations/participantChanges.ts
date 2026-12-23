@@ -81,11 +81,11 @@ export type Snapshot = {
 // During the Account cutover a receipt can contain additional profile
 // attributes. Keep only event fields in memory on both original and peer reads.
 export function eventSnapshot(person: Snapshot): Snapshot {
-  const {peerTicket, registrationEmail, registrationContactSource, activityVersion, activityUntil,
+  const {passportMode, passportUntil, eventPassportVersion, eventPassportProvided, eventPassportUnverified, canEditEventPassport, peerTicket, registrationEmail, registrationContactSource, activityVersion, activityUntil,
     basicVersion, basicUntil, basicUpdated, identityLocked, identityLockReason, subjectId, name, kind,
     needs, canSave, canEditEmergency, emergencyContact, emergencyVersion, basic} = person;
   return {
-    peerTicket, registrationEmail, registrationContactSource, activityVersion, activityUntil,
+    passportMode, passportUntil, eventPassportVersion, eventPassportProvided, eventPassportUnverified, canEditEventPassport, peerTicket, registrationEmail, registrationContactSource, activityVersion, activityUntil,
     basicVersion, basicUntil, basicUpdated, identityLocked, identityLockReason, subjectId, name, kind,
     needs, canSave, canEditEmergency, emergencyContact, emergencyVersion,
     ...(typeof basic?.registrationName === 'string' && {basic: {
