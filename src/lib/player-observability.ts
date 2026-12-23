@@ -36,3 +36,34 @@ export function createPlayerDiagnosticReporter(){
     try{Sentry.captureMessage('Player seek diagnostic',{level:'info',tags:{player_diagnostic:'seek_v1'},contexts:{player:{observation:JSON.stringify(player)}}});}catch{/* Telemetry must not interrupt playback. */}
   };
 }
+
+const renewalResults=['none','accepted','timeout','transient','denied','expired','conflict'] as const;
+export type RenewalResult=typeof renewalResults[number];
+export type LiveSummary={stalls:number;waitingSeconds:number;recoveryMs:number|null;renewal:RenewalResult};
+
+export function sanitizeLiveSummary(value:unknown){
+  const summary=object(value);
+  if(!summary)return null;
+  const {stalls,waitingSeconds,recoveryMs,renewal}=summary;
+  if(typeof stalls!=='number'||!Number.isInteger(stalls)||stalls<0||stalls>1000||
+    typeof waitingSeconds!=='number'||!Number.isFinite(waitingSeconds)||waitingSeconds<0||waitingSeconds>86400||
+    (recoveryMs!==null&&(typeof recoveryMs!=='number'||!Number.isInteger(recoveryMs)||recoveryMs<0||recoveryMs>3600000))||
+    !renewalResults.some(result=>result===renewal))return null;
+  return {stalls,waitingSeconds,recoveryMs,renewal};
+}
+
+export function createLiveSummaryReporter(){
+  let reports=0;
+  return (value:unknown)=>{
+    if(reports>=3)return;
+    try{
+      const summary=sanitizeLiveSummary(value);if(!summary)return;
+      // Reserve the final slot for the outcome, even across grant expiry.
+      if(reports===2&&summary.renewal!=='accepted'&&summary.renewal!=='denied')return;
+      reports++;
+      // SDK dedupe runs before beforeSend strips this bounded local ordinal.
+      Sentry.captureMessage('Live playback summary',{level:'info',fingerprint:['live_v1',String(reports)],tags:{player_diagnostic:'live_v1'},
+        contexts:{player:{observation:JSON.stringify(summary)}}});
+    }catch{/* Diagnostics never interrupt playback. */}
+  };
+}

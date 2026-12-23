@@ -1,4 +1,4 @@
-import {createHhcWebClient, type MemberLivePlayback, type MemberRecordingPlayback} from '@hallelujahhomechurch/hhc-web-client';
+import {createHhcWebClient, HhcWebApiError, type MemberLivePlayback, type MemberRecordingPlayback} from '@hallelujahhomechurch/hhc-web-client';
 import {createProtectedFetch} from '@/features/weekly/api';
 
 type Authorization = {
@@ -27,12 +27,13 @@ export function createMemberVideoApi(authorization: Authorization, fetcher: Fetc
   async function exchange(playback:Pick<MemberRecordingPlayback,'mediaUrl'|'exchangeCredential'>,mode:'vod'|'live',signal?:AbortSignal){
     const {media,cookie}=mediaCookieURL(playback.mediaUrl,mode);
     const response=await fetcher(cookie,{method:'POST',credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{'content-type':'application/json'},body:JSON.stringify({credential:playback.exchangeCredential}),signal});
+    if(!response.ok&&mode==='live')throw new HhcWebApiError(response.status,'live_exchange_failed','Media authorization failed');
     if(!response.ok)throw new Error(`Media authorization failed (${response.status})`);
     return media.toString();
   }
-  async function clear(url:string,mode:'vod'|'live'){
+  async function clear(url:string,mode:'vod'|'live',signal?:AbortSignal){
     const {cookie}=mediaCookieURL(url,mode);
-    await fetcher(cookie,{method:'DELETE',credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
+    await fetcher(cookie,{method:'DELETE',credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal});
   }
   return {
     chatEvents: (id: string, cursor: string, signal: AbortSignal) =>
@@ -84,7 +85,7 @@ export function createMemberVideoApi(authorization: Authorization, fetcher: Fetc
       return exchange(playback,'live',signal);
     },
     clear: (url:string)=>clear(url,'vod'),
-    clearLive: (url:string)=>clear(url,'live'),
+    clearLive: (url:string,signal?:AbortSignal)=>clear(url,'live',signal),
     liveList: (signal?:AbortSignal,q?:string)=>client.listMemberLivestreams({signal,q}),
     liveGrant:(id:string,captureId:string,scopeId:string,signal?:AbortSignal)=>client.issueLiveRecordingPlayback(id,captureId,scopeId,signal),
   };
