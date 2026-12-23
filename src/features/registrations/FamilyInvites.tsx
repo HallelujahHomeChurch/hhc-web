@@ -33,7 +33,7 @@ function InviteForm({family,labels:t,candidate,onDone,back,closed}:Props&{candid
         {relationships.map((value,i)=><option key={value} value={value}>{c.relationship.split(/[,、]/)[i]}</option>)}
       </select>
     </label>
-    {!closed&&<label className="grid gap-1">{c.option}
+    {!closed&&<label className="grid gap-1">{t.party.flight} · {c.option}
       <select value={flight} className={control} onChange={e=>setFlight(e.target.value)}>
         <option value="">{c.skip}</option>
         <option value={office}>{t.assisted}</option>

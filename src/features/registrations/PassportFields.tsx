@@ -10,6 +10,7 @@ import {
   useEffectEvent,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import type {getMessages} from '@/i18n/messages';
 import {complete, isPassportDocument, manualName, nameIssue, needsNameReview, passportInputKeys, passportIssue, passportNameOf, passportWire, type PassportDocument, samePassport, self, validId, type Auth, type Passport} from './annual';
@@ -123,14 +124,20 @@ function reviewable(passport?: Passport): passport is PassportDocument {
 
 type CurrentStatus = Status & {subjectId: string};
 type DocumentView = {status: CurrentStatus; passport?: PassportDocument; restricted?: boolean};
+function subscribeVisibility(notify: () => void) {
+  document.addEventListener('visibilitychange', notify);
+  return () => document.removeEventListener('visibilitychange', notify);
+}
+const foreground = () => !document.hidden;
+const serverForeground = () => false;
 
 // The status request authorizes actions. This independent, read-only request
 // must match the exact registration before any field becomes visible or editable.
 function useDocumentView(status: CurrentStatus | undefined, eventId: string, auth: Auth) {
   const [view, setView] = useState<DocumentView>();
   if (view && view.status !== status) setView(undefined);
-  useEffect(() => {
-    if (!status) return;
+  useLayoutEffect(() => {
+    if (!status || document.hidden) return;
     const {subjectId, entryId, revision, state} = status;
     const controller = new AbortController();
     const {signal} = controller;
@@ -142,7 +149,7 @@ function useDocumentView(status: CurrentStatus | undefined, eventId: string, aut
       if (result.eventId !== eventId || result.entryId !== entryId || result.subjectId !== subjectId ||
           result.revision !== revision || result.state !== state || !reviewable(result.passport))
         throw Error();
-      if (!signal.aborted) setView({status, passport: result.passport});
+      if (!signal.aborted && !document.hidden) setView({status, passport: result.passport});
     }
     load(status).catch((error) => {
       if (!signal.aborted) setView({status, restricted: error?.status === 403});
@@ -193,6 +200,9 @@ type Props = {
   awaitingPassport?: boolean;
   name?: string;
   summary?: boolean;
+  blocked?: boolean;
+  scopeVersion?: string;
+  onVersion?: (version: string | undefined) => void;
   personId?: string;
   onTicket?: (subjectId: string, state: string, until?: string) => void;
   eventId: string;
@@ -217,6 +227,9 @@ function Ticket({
   awaitingPassport,
   name,
   summary,
+  blocked,
+  scopeVersion,
+  onVersion,
   personId,
   eventId,
   entryId,
@@ -225,8 +238,13 @@ function Ticket({
   auth,
   labels: t,
 }: Props) {
-  const masked = useContext(RegistrationMasked);
+  const contextMasked = useContext(RegistrationMasked);
+  const masked = contextMasked || !!blocked;
+  const visible = useSyncExternalStore(subscribeVisibility, foreground, serverForeground);
   const [current, setCurrent] = useState<CurrentStatus>();
+  const [verified, setVerified] = useState<{auth: Auth; scopeVersion?: string}>();
+  const [disclosure, setDisclosure] = useState<{status: CurrentStatus; open: boolean}>();
+  const [retryDocument, setRetryDocument] = useState<CurrentStatus>();
   const [picking, setPicking] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [manual, setManual] = useState<Passport>();
@@ -272,31 +290,31 @@ function Ticket({
     return () => cardBusy?.(false);
   }, [cardBusy, picking, scanning]);
   const [lastResume, resumed] = useState(resume);
+  const scopeReady = verified?.auth === auth && verified.scopeVersion === scopeVersion;
   useLayoutEffect(() => {
     const id = personId ?? current?.subjectId;
     if (!id || !onTicket) return;
     const state = failed
       ? 'failed'
-      : !current || resume !== lastResume
+      : !scopeReady || !current || resume !== lastResume
         ? 'loading'
         : expired && (current.state === 'missing' || current.state === 'returned')
           ? 'closed'
           : current.state;
     onTicket(id, state, current?.until);
     return () => onTicket(id, 'unmounted');
-  }, [current, failed, expired, onTicket, personId, resume, lastResume]);
+  }, [current, failed, expired, onTicket, personId, resume, lastResume, scopeReady]);
   const peerName=peer?name:undefined;
   const accept = useEffectEvent((info: Status, subjectId: string) => {
-    if (
-      current &&
+    const changed = current &&
       (current.subjectId !== subjectId ||
         current.revision !== info.revision ||
         current.state !== info.state ||
         current.canConfirmPassport !== info.canConfirmPassport ||
         current.agentVersion !== info.agentVersion ||
         current.returnId !== info.returnId ||
-        current.travelVersion !== info.travelVersion)
-    ) {
+        current.travelVersion !== info.travelVersion);
+    if (changed) {
       setManual(undefined);
       setEditing(false);
       setFilling(false);
@@ -306,7 +324,13 @@ function Ticket({
     setBusy(false);
     setFailed(false);
     setExpired(!!info.until && !(Date.parse(info.until) > Date.now()));
-    setCurrent({...info, subjectId});
+    const next = {...info, subjectId};
+    if (retryDocument && !changed && disclosure?.status === retryDocument) {
+      setDisclosure({status: next, open: disclosure.open});
+    }
+    setRetryDocument(undefined);
+    setCurrent(next);
+    setVerified({auth, scopeVersion});
     resumed(resume);
   });
   useEffect(() => {
@@ -338,6 +362,7 @@ function Ticket({
       if (!signal.aborted) {
         setBusy(false);
         setFailed(true);
+        setRetryDocument(undefined);
         setManual(undefined);
         setEditing(false);
         setFilling(false);
@@ -351,20 +376,26 @@ function Ticket({
         pending.current = null;
       }
     };
-  }, [peer, peerTicket, peerName, dependent, eventId, entryId, auth, attempt, resume, rebook, masked, personId]);
+  }, [peer, peerTicket, peerName, dependent, eventId, entryId, auth, attempt, resume, rebook, masked, personId, scopeVersion]);
   useEffect(()=>()=>{pending.current?.abort();pending.current=null;},[peer]);
-  const hidden = masked || resume !== lastResume;
-  const existing = !dependent && (current?.state === 'ready' || current?.state === 'review');
-  // An expanded receipt is not a request to read a document. Never carry a
-  // reveal across an authorization refresh, a collapsed card or a new status.
-  const [revealed, reveal] = useState<CurrentStatus>();
-  if (revealed && (hidden || summary || revealed !== current)) reveal(undefined);
-  const requested = !card || revealed === current || card.editing;
-  const view = useDocumentView(!hidden && !summary && existing && requested ? current : undefined, eventId, auth);
-  const passport = view?.passport;
+  const hidden = masked || !visible || !scopeReady || resume !== lastResume;
+  const existing = !dependent && !peer && (current?.state === 'ready' || current?.state === 'review');
+  const canView = !hidden && !summary && existing;
+  // Prefetch is not disclosure. Closing the details clears the envelope and
+  // suppresses another prefetch until a new review or a fresh expansion.
+  const intent = canView && disclosure?.status === current ? disclosure : undefined;
+  if (disclosure && !intent) setDisclosure(undefined);
+  const requested = intent?.open === true;
+  const view = useDocumentView(canView && intent?.open !== false && retryDocument !== current ? current : undefined, eventId, auth);
+  const passport = requested ? view?.passport : undefined;
   const canChange = !existing || !!passport;
   const version =
     current && [current.revision, current.agentVersion, current.returnId, current.travelVersion, current.state, current.canConfirmPassport].join('/');
+  const editableVersion = !hidden && !summary && !expired ? version : undefined;
+  useLayoutEffect(() => {
+    onVersion?.(editableVersion);
+    return () => onVersion?.(undefined);
+  }, [onVersion, editableVersion]);
   const stale = !!card?.draft.version && card.draft.version !== version;
   const correction = card?.draft.passport;
   useImperativeHandle(card?.saveRef, () => ({
@@ -376,8 +407,7 @@ function Ticket({
       !picking &&
       !expired &&
       !stale &&
-      !masked &&
-      resume === lastResume &&
+      !hidden &&
       (correction ? complete(correction) : !!card?.draft.useSaved && !!current.travelVersion),
     submit: () => save(correction),
   }));
@@ -385,7 +415,7 @@ function Ticket({
     const manual = manualValue;
     if (
       document.hidden ||
-      masked ||
+      hidden ||
       picking ||
       scanning ||
       expired ||
@@ -481,7 +511,7 @@ function Ticket({
         </button>
       </div>
     );
-  if (!current) return <p role="status">{t.loading}</p>;
+  if (!current || !scopeReady) return <p role="status">{t.loading}</p>;
   const missing = current.state === 'missing' || current.state === 'returned';
   const returned = current.state === 'returned' && !awaitingPassport;
   const action = missing ? (returned ? t.party.fix : t.party.fill) : t.party.edit;
@@ -495,6 +525,12 @@ function Ticket({
     else setEditing(true);
   }
   if (summary && !missing && !show && !updated && !rechecked) return null;
+  const disclosureButton = canView && (!card?.editing || !requested) && (
+    <button type="button" className="min-h-11 font-semibold text-primary" aria-expanded={requested}
+      onClick={() => setDisclosure({status: current, open: !requested})}>
+      {requested ? t.concealPassport : t.revealPassport}
+    </button>
+  );
   function changeDocument(next: Passport) {
     if (hidden || !canChange || stale || expired) return;
     const changed = !samePassport(next, passport);
@@ -518,12 +554,7 @@ function Ticket({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-lg font-bold">{t.passportTitle}</h4>
           {card.editing && <strong className="text-primary">{t.editingCard}</strong>}
-          {existing && !summary && !card.editing && (
-            <button type="button" className="min-h-11 font-semibold text-primary" aria-expanded={requested}
-              onClick={() => reveal(requested ? undefined : current)}>
-              {requested ? t.concealPassport : t.revealPassport}
-            </button>
-          )}
+          {disclosureButton}
           {!expired && !card.editing && (missing || (existing && requested)) && (
             <button type="button" data-section-action
               className="min-h-11 min-w-12 font-semibold text-primary disabled:opacity-50"
@@ -537,6 +568,7 @@ function Ticket({
       {card && (missing || existing) && !expired && (
         <SectionDeadline labels={t} locale={locale} until={current.until} label={missing ? t.due : undefined} />
       )}
+      {!card && disclosureButton}
       <div className={card?.editing && existing ? 'sr-only' : card && missing ? 'rounded-xl border border-amber-500 bg-amber-500/10 p-3' : ''}>
         <RegistrationField
           label={card ? '' : t.passportTitle}
@@ -571,13 +603,13 @@ function Ticket({
             {view.restricted ? t.passportRestricted : t.passportUnavailable}{' '}
             <button type="button" className="min-h-11 font-semibold text-primary underline"
               onClick={() => {
-                setCurrent(undefined);
+                setRetryDocument(current);
                 retry((n) => n + 1);
               }}>
               {t.retry}
             </button>
           </div>
-        ) : <p role="status">{t.loading}</p>
+        ) : <p role="status">{t.passportDetailsLoading}</p>
       )}
       {passport && ((!card?.editing && !editing) || expired || stale) && (
         <PassportValues value={passport} labels={t} locale={locale} />
