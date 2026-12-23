@@ -1,5 +1,7 @@
-import {Button,Checkbox} from '@hallelujahhomechurch/ui';
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {Button,Checkbox,Dialog} from '@hallelujahhomechurch/ui';
+import {useContext,useEffect,useRef,useState,type ReactNode} from 'react';
+import {RegistrationMasked} from './RegistrationControls';
+import {FamilyChoice,sameNameSuffix} from './FamilyChoices';
 import {familyRequest,type FamilyAccess,type FamilyMatch,type FamilyInvite} from './household';
 import {validId,office,independentFlights} from './annual';
 import type {Labels} from './PassportFields';
@@ -8,28 +10,30 @@ import type {Locale} from '@/i18n/locales';
 const relationships=['spouse','father','mother','son','daughter','olderBrother','olderSister','youngerBrother','youngerSister','grandfather','grandmother','maternalGrandfather','maternalGrandmother','grandson','granddaughter','daughtersSon','daughtersDaughter'];
 const control='min-h-11 w-full min-w-0 rounded-xl border border-line bg-paper px-3 text-ink';
 const link='min-h-11 text-start font-semibold text-primary';
-const choice=control+' py-3 text-start font-semibold hover:bg-primary-soft';
 type Props={family:FamilyAccess;labels:Labels};
 type Candidate={name:string;token?:string;linkId?:string;linked?:boolean};
 
-function InviteForm({family,labels:t,candidate,onDone}:Props&{candidate:Candidate;onDone:()=>void}){
+function InviteForm({family,labels:t,candidate,onDone,back,closed}:Props&{candidate:Candidate;onDone:()=>void;back:()=>void;closed:boolean}){
   const c=t.co;
   const [relationship,setRelation]=useState('');
   const [flight,setFlight]=useState('');
   const [permanent,save]=useState(false);
+  const [consent,agree]=useState(false);
   const [operationId]=useState(()=>crypto.randomUUID());
   const delivered=family.data?.items.some(i=>i.direction==='sent'&&i.operationId===operationId);
-  const blocked=family.pending||!family.data||!!delivered||family.data.items.some(i=>i.state==='incomplete');
+  const blocked=family.pending||!family.data||!!delivered||family.data.items.some(i=>i.state==='incomplete')||
+    (family.data.registered&&!family.data.supported);
   useEffect(()=>{if(delivered)onDone();},[delivered,onDone]);
   return <fieldset className="min-w-0 space-y-3" disabled={blocked}>
     <legend className="py-2 font-bold">{candidate.name}</legend>
+    <p className="text-sm">{t.familyAdd.invitation} {closed?c.inviteOnly:t.familyAdd.registration}</p>
     <label className="grid gap-1">{c.relation}
       <select value={relationship} className={control} onChange={e=>setRelation(e.target.value)}>
         <option value="">—</option>
         {relationships.map((value,i)=><option key={value} value={value}>{c.relationship.split(/[,、]/)[i]}</option>)}
       </select>
     </label>
-    {family.data?.open&&<label className="grid gap-1">{c.option}
+    {!closed&&<label className="grid gap-1">{c.option}
       <select value={flight} className={control} onChange={e=>setFlight(e.target.value)}>
         <option value="">{c.skip}</option>
         <option value={office}>{t.assisted}</option>
@@ -38,13 +42,14 @@ function InviteForm({family,labels:t,candidate,onDone}:Props&{candidate:Candidat
       </select>
     </label>}
     <p className="text-sm text-muted">{c.scope}</p>
+    <label className="flex min-h-11 items-center gap-3"><Checkbox checked={consent} onChange={e=>agree(e.target.checked)}/>{t.familyAdd.consent}</label>
     {!candidate.linked&&<label className="flex min-h-11 items-center gap-3"><Checkbox checked={permanent} onChange={e=>save(e.target.checked)}/>{c.permanent}</label>}
     <div className="flex flex-wrap items-center gap-4">
-      <Button isDisabled={blocked||!relationship} onPress={async()=>{
+      <Button isDisabled={blocked||!relationship||!consent} onPress={async()=>{
         if(true===await family.act('invite',{operationId,relationship,permanent,consent:true,
-          ...(flight&&{flightOptionId:flight}),linkId:candidate.linkId,token:candidate.token}))onDone();
+          ...(!closed&&flight&&{flightOptionId:flight}),linkId:candidate.linkId,token:candidate.token}))onDone();
       }}>{c.send}</Button>
-      <button type="button" className={link} onClick={onDone}>{t.cancelSection}</button>
+      <button type="button" className={link} onClick={back}>← {t.party.back}</button>
     </div>
   </fieldset>;
 }
@@ -77,41 +82,60 @@ function Search({family,labels:t,choose}:Props&{choose:(candidate:Candidate)=>vo
     <Button variant="outline" isDisabled={query.trim().length<2||status==='loading'} onPress={()=>void search()}>{status==='loading'?t.loading:t.co.lookup}</Button>
     {status==='error'&&<p role="alert">{t.failed}</p>}
     {matches?.length===0&&<p role="status">{t.co.noMatches}</p>}
-    {matches?.map(m=><button key={m.token} type="button" className={choice} onClick={()=>choose({name:m.nickname+' · '+m.maskedEmail,token:m.token,linked:m.linked})}>{m.nickname} · {m.maskedEmail}</button>)}
+    {matches?.map(m=><FamilyChoice key={m.token} name={m.nickname+' · '+m.maskedEmail} action={t.familyAdd.invite}
+      detail={m.linked?t.familyAdd.linked:undefined} choose={()=>choose({name:m.nickname+' · '+m.maskedEmail,token:m.token,linked:m.linked})}/> )}
   </div>;
 }
 
-export function AddFamily({family,labels:t,saved,manual,canAdd,onAppend,disabled}:Props&{
-  saved?:ReactNode;manual?:()=>void;canAdd:boolean;onAppend?:(mode:'saved'|'manual')=>void;disabled?:boolean;
+export function AddFamily({family,labels:t,blocked,children,disabled,closed}:Props&{
+  blocked?:string; children:(close:()=>void)=>ReactNode; disabled?:boolean; closed:boolean;
 }){
-  const [mode,show]=useState<'saved'|'invite'|'choose'>();
+  const [open,show]=useState(false);
   const [candidate,choose]=useState<Candidate>();
-  const trigger=useRef<HTMLButtonElement>(null);
-  function close(){show(undefined);choose(undefined);trigger.current?.focus();}
-  const c=t.co;
-  const unsupported=family.data?.registered&&!family.data.supported;
-  return <div className="space-y-2">
-    <button type="button" ref={trigger} aria-expanded={!!mode} className={link} disabled={disabled||family.pending}
-      onClick={()=>mode?close():show('choose')}>＋ {t.party.append}</button>
-    {mode&&<fieldset disabled={disabled||family.pending} className="min-w-0 space-y-3 rounded-2xl border border-line bg-paper p-4">
-      {unsupported?<p role="status">{c.incomplete}</p>:!canAdd&&<p className="text-sm text-muted">{family.data?.open===false?c.inviteOnly:c.blocked}</p>}
-      {(candidate||mode==='invite')&&unsupported?<p>{c.unavailable}</p>:candidate?<InviteForm candidate={candidate} family={family} labels={t} onDone={close}/>:<>
-        {mode==='choose'?<>
-          <button type="button" className={choice} onClick={()=>show('saved')}>{c.saved}</button>
-          <button type="button" className={choice} disabled={!!unsupported||!family.data||family.data.items.some(i=>i.state==='incomplete')} onClick={()=>show('invite')}>{c.invite}</button>
-          <button type="button" className={choice} disabled={!canAdd||(!manual&&!onAppend)} onClick={()=>{close();if(onAppend)onAppend('manual');else manual?.();}}>{c.manual}</button>
-        </>:<>
-          <button type="button" className={link} onClick={()=>show('choose')}>← {t.party.back}</button>
-          {mode==='invite'?<Search family={family} labels={t} choose={choose}/>:<>
-            {!unsupported&&family.data?.linked.map(({linkId,displayName})=><button type="button" key={linkId} className={choice}
-              onClick={()=>choose({name:displayName||t.party.familyMember,linkId,linked:true})}>{displayName||t.party.familyMember}</button>)}
-            {canAdd&&saved&&<div onClick={e=>{if((e.target as HTMLElement).closest('button'))close();}}>{saved}</div>}
-            {canAdd&&onAppend&&<button type="button" className={choice} onClick={()=>{close();onAppend('saved');}}>{t.party.guest}</button>}
-            {!family.data?.linked.length&&!saved&&!onAppend&&<p>{c.noSaved}</p>}
-          </>}
+  const masked=useContext(RegistrationMasked);
+  const body=useRef<HTMLFieldSetElement>(null);
+  function close(){show(false);choose(undefined);}
+  useEffect(()=>{
+    if(open && !masked)body.current?.focus();
+  },[open,candidate,masked]);
+  const {data}=family;
+  const c=t.co, a=t.familyAdd;
+  const unsupported=(data?.registered&&!data.supported)||data?.items.some(i=>i.state==='incomplete');
+  const stop=closed||data?.open===false;
+  const sent=data?.items.filter(item=>item.direction==='sent'&&item.state==='pending');
+  const names=data?.linked.map(({displayName})=>displayName||t.party.familyMember)??[];
+  return <div>
+    <button type="button" aria-haspopup="dialog" aria-expanded={open} className={link+' rounded-xl px-2 text-sm hover:bg-primary-soft disabled:opacity-60'} disabled={disabled||family.pending}
+      onClick={()=>show(true)}>＋ {t.party.append}</button>
+    {open&&!masked&&<Dialog isOpen title={t.party.append} closeLabel={t.cancelSection}
+      onOpenChange={value=>{if(!value&&!family.pending)close();}}>
+      <fieldset data-sentry-block data-sentry-mask ref={body} tabIndex={-1} disabled={(disabled&&!family.failed)||family.pending}
+        className="min-w-0 space-y-3 wrap-anywhere">
+        {family.issue&&<p role="alert">{family.unknown?t.unknownSections:c[family.issue]}{' '}
+          <button type="button" className={link} onClick={()=>{family.ack();family.refresh();}}>{t.retry}</button></p>}
+        {unsupported&&<p role="alert">{c.incomplete}</p>}
+        {candidate?<InviteForm family={family} labels={t} candidate={candidate} closed={stop}
+          onDone={close} back={()=>choose(undefined)}/>:<>
+          <section className="space-y-2" aria-label={a.member}>
+            <div><h3 className="text-lg font-bold">{a.member}</h3>
+              <p className="text-sm text-muted">{stop?c.inviteOnly:a.memberHint}</p></div>
+            {sent?.map(item=><p key={item.scopeId} role="status">{item.name} · {c.pending}</p>)}
+            {!data&&!family.issue&&<p role="status">{t.loading}</p>}
+            {data&&!unsupported&&<>
+              {data.linked.map(({linkId},i)=><FamilyChoice key={linkId}
+                name={names[i]} detail={a.linked+sameNameSuffix(names,i)} action={a.invite}
+                choose={()=>choose({name:names[i]+sameNameSuffix(names,i),linkId,linked:true})}/>)}
+              <Search family={family} labels={t} choose={choose}/>
+            </>}
+          </section>
+          <section className="space-y-2 border-t border-line pt-3" aria-label={a.guest}>
+            <div><h3 className="text-lg font-bold">{a.guest}</h3>
+              <p className="text-sm text-muted">{a.guestHint}</p></div>
+            {stop||blocked?<p role="status">{stop?a.closed:blocked}</p>:children(close)}
+          </section>
         </>}
-      </>}
-    </fieldset>}
+      </fieldset>
+    </Dialog>}
   </div>;
 }
 
@@ -162,7 +186,7 @@ export function FamilyInvites({family,labels:t,locale,busy}:Props&{locale:Locale
     {family.uncertain&&<p role="alert">{c.separate} <button type="button" disabled={busy} className={link} onClick={()=>{family.refresh();family.setUncertain(false);}}>{t.retry}</button></p>}
     {family.issue&&<p role="alert">{family.unknown?t.unknownSections:c[family.issue]}{' '}
       <button type="button" className={link} disabled={busy||family.pending} onClick={()=>{family.ack();family.refresh();}}>{t.retry}</button></p>}
-    {(items.length>0||history.length>0)&&<section aria-label={c.manage} className="border-b border-line pb-2">
+    {(items.length>0||history.length>0)&&<section aria-label={c.manage} className="min-w-0 rounded-2xl border border-line bg-paper px-4 py-3 wrap-anywhere">
       <div className="flex flex-wrap items-center justify-between gap-x-3"><h2 className="font-bold text-lg">{c.manage}</h2>
         <button type="button" disabled={busy||family.pending} className={link} onClick={family.refresh}>{t.retry}</button></div>
       {items.some(i=>i.state==='active'&&i.linkResult!=='failed')&&<details><summary className="min-h-11 cursor-pointer py-2 font-semibold text-primary">{c.active}</summary>

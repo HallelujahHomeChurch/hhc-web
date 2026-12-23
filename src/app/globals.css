@@ -698,10 +698,10 @@ html:has(.site-top-chrome) {
 .site-footer .footer-legal { flex-wrap: wrap; }
 
 /* Management actions use the stronger brand shade for small text on light surfaces. */
-[data-registration-management] {
+[data-registration-page] {
   --color-primary: var(--hhc-primary-solid);
 }
-[data-theme="dark"] [data-registration-management] {
+[data-theme="dark"] [data-registration-page] {
   --color-primary: var(--hhc-primary-hover);
 }
 
@@ -779,6 +779,12 @@ html:has(.site-top-chrome) {
   background: var(--hhc-surface);
   white-space: normal;
   min-height: 44px;
+}
+[data-registration-management] .hhc-button.registration-cancel-entry {
+  border-color: transparent;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 [data-registration-management] .hhc-button.registration-cancel[data-hovered] {
   background: color-mix(in srgb, var(--hhc-danger) 8%, var(--hhc-surface));
