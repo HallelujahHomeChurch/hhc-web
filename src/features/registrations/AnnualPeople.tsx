@@ -191,9 +191,9 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     waiting, nextAt, nextLabel,
     uncertain: members.some(p => (p.contactPending && !canConfirm(p)) || ticketStates[p.subjectId] === 'failed' || !people?.some(person => person.subjectId === p.subjectId)),
   });
-  // Keep a single applicant's controls still while their own status arrives.
-  // A slow family lookup must not block the other cards.
-  const hideCards = masked || (members.length === 1 && loading);
+  // Only the people/authorization check blocks the cards. Ticket status and
+  // document reads belong to the passport section, including for solo entries.
+  const hideCards = masked;
   useLayoutEffect(() => {
     if (hideCards || !savedPerson || !announceUpdate.current || !savedNotice.current || document.hidden) return;
     announceUpdate.current = false;
@@ -205,18 +205,16 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     target.focus({preventScroll: true});
     target.scrollIntoView?.({block: 'start'});
   }, [hideCards, savedPerson, savedSection, entryId]);
-  // Report a usable list only once the passport rows have their final layout.
-  // A failed status has its own retry row and must not block the other actions.
   useLayoutEffect(() => {
     onNames?.(
-      loading
+      masked
         ? undefined
         : {
             scope: permissions,
             bySubject: new Map(people.map((p) => [p.subjectId, p.name])),
           },
     );
-  }, [onNames, people, permissions, loading]);
+  }, [onNames, people, permissions, masked]);
   if (failed)
     return (
       <p role="alert">

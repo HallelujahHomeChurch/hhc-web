@@ -3,7 +3,7 @@ import {MemberMark} from './AnnualVisuals';
 import {RoomCode,RoomNavigation,type RoomInfo} from './PersonalRoom';
 import {SectionDeadline} from './SectionDeadline';
 import {familyIssue} from './household';
-import {DraftNotice,useProtectedDraft} from './ProtectedDraft';
+import {useProtectedDraft} from './ProtectedDraft';
 import {CancellationContext, resultMessage, unresolved} from './cancellation';
 import {Button, Checkbox, Radio} from '@hallelujahhomechurch/ui';
 import {useState, useEffect, useRef, useContext, useLayoutEffect, type ReactNode} from 'react';
@@ -96,6 +96,13 @@ export function ParticipantCard({
   const [draft, setDraft] = useState<Draft & {section: ReceiptSection}>();
   const [scanBusy, setScanBusy] = useState(false);
   const ticketSave = useRef<TicketSave>(null);
+  const [passportVersion, setPassportVersion] = useState<string>();
+  const [editorTouched, setEditorTouched] = useState(false);
+  const touched = useRef(false);
+  function touchEditor() {
+    touched.current = true;
+    setEditorTouched(true);
+  }
   const [progress, setProgress] = useState<Partial<Record<SaveSection, boolean>>>({});
   const [submittedSections, setSubmittedSections] = useState<[SaveSection, string, boolean][]>([]);
   const [saveIssue,setSaveIssue]=useState<ReturnType<typeof familyIssue>>();
@@ -381,6 +388,8 @@ export function ParticipantCard({
     auth,target:{eventId,eventVersion:row.eventVersion,scopeId:peer?.scopeId,entryId,subjectId,kind:'person'},
     enabled:active&&!delegated&&!agentVersion&&row.annualHousehold===true,
     paused:masked||busy||scanBusy||stale||saveError===t.partialSave,
+    restoreWhen:expanded&&!editorTouched&&!dirty&&!confirmation&&
+      (section!=='passport'||passportVersion)&&(section!=='stay'||!familyUI.loading)?section:undefined,
     version:[row.receipt?.entryVersion,revision,state,member.returnId,member.bookingState,member.ticketChange,
       person.basicVersion,person.activityVersion,person.emergencyVersion,person.identityLocked,person.canEditEmergency,
       person.eventPassportVersion, person.passportMode, person.peerTicket?.revision,person.peerTicket?.returnId,stayStatus?.revision,row.stayLocked],
@@ -393,12 +402,12 @@ export function ParticipantCard({
       ...(stayEdit&&room&&room.choice!=='friends'?{room:{choice:room.choice,familySubjects:room.familySubjects},shared,touchedStay:true}:{}),
     }}:undefined,
     restore({section:key,values}){
-      if(!values||!Object.keys(values).length||editing||confirmation)return null;
+      if(section!==key||touched.current||pending.current||confirmation)return null;
+      if(!values||!Object.keys(values).length)return false;
       const allowed={basic:canBasic,emergency:canContact,passport:showPassport,flight:canFlight,activity:canFirst||canNeeds,stay:values.shared?sharedAllowed:personalAllowed};
       if(!Object.hasOwn(allowed,key)||!allowed[key])return false;
       if(key==='basic'&&!values.basic)return false;
-      if(key==='passport'&&!isPassportDraft(values.ticket?.passport))return false;
-      if(!open(key))return null;
+      if(key==='passport'&&(!isPassportDraft(values.ticket?.passport)||values.ticket?.version!==passportVersion))return false;
       setDraft(before=>before&&before.section===key?{
         ...before,
         ...(key==='basic'&&values.basic&&before.basic?{basic:asInput({...values.basic,email:person.registrationEmail??'',
@@ -417,7 +426,7 @@ export function ParticipantCard({
     },
   });
   function close() {
-    if(editing&&!recovery.offered)recovery.discard();
+    if(editing&&dirty)recovery.discard();
     setConfirm(undefined);
     setDraft(undefined);
     setSaveError('');
@@ -462,6 +471,8 @@ export function ParticipantCard({
     focusSection(key, true);
     reset();
     if(initialRoom && !personalAllowed)changeStay(initialRoom);
+    touched.current = !!initialRoom;
+    setEditorTouched(!!initialRoom);
     setSaveError('');
     setDraft({
       section: key,
@@ -506,6 +517,7 @@ export function ParticipantCard({
   );
   function patch(value: Partial<Draft>) {
     if (stale || saveError === t.partialSave || busy) return;
+    touchEditor();
     setSaveError('');
     setDraft((current) => current && {...current, ...value});
   }
@@ -716,6 +728,10 @@ export function ParticipantCard({
       <section
         key={key}
         data-section={key}
+        onPointerDownCapture={current ? touchEditor : undefined}
+        onClickCapture={current ? touchEditor : undefined}
+        onChangeCapture={current ? touchEditor : undefined}
+        onKeyDownCapture={current ? event => {if(event.key!=='Tab')touchEditor();} : undefined}
         tabIndex={-1}
         aria-label={person.name + ' · ' + title}
         className="min-w-0 scroll-mt-24 space-y-3 border-t border-line pt-4 wrap-anywhere"
@@ -818,7 +834,6 @@ export function ParticipantCard({
         )}
         {outcome && outcome.phase !== 'unknown' && <p role="status" data-sentry-mask>{person.name} · {resultMessage(outcome, t)}</p>}
       </div>
-      <DraftNotice draft={recovery} labels={t}/>
       <ParticipantSections
         basic={expanded &&
           (profile || delegated) &&
@@ -1001,13 +1016,16 @@ export function ParticipantCard({
               personId={subjectId}
               name={person.name}
               summary={!expanded}
+              blocked={masked}
+              scopeVersion={[row.eventVersion, row.receipt?.entryVersion, revision].join('/')}
+              onVersion={setPassportVersion}
               awaitingPassport={member.awaitingPassport}
               locale={locale}
               resume={resume}
               onTicket={onTicket}
               rebook={member.rebook}
               peer={peer} peerTicket={person.peerTicket} refreshPeer={refresh}
-              dependent={!peer && person.kind === 'self' ? undefined : subjectId}
+              dependent={!delegated && !peer && person.kind === 'self' ? undefined : subjectId}
               eventId={eventId}
               entryId={entryId}
               auth={auth}

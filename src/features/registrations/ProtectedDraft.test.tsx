@@ -9,100 +9,135 @@ vi.mock('@/components/layout/AccountControl',()=>({useAccountIdentity:()=>sessio
 vi.mock('./annualTransport',()=>({annualRequest:vi.fn()}));
 const auth={} as Auth;
 const target={eventId:crypto.randomUUID(),eventVersion:crypto.randomUUID(),kind:'signup' as const};
-const restore=vi.fn(()=>true);
 const response={get expiresAt(){return new Date(Date.now()+1200000).toISOString();}};
-function useFixture(value:string){
-  return useProtectedDraft({target,auth,version:'v1',values:value?{field:value}:undefined,enabled:true,restore});
+const restore=vi.fn<(values:{field:string})=>boolean|null>(()=>true);
+const request=vi.mocked(annualRequest);
+type Command={task:string;operationId:string;stamp:string;data:{field:string}};
+const commands=(task:string)=>request.mock.calls.map(([b])=>b.command as Command).filter(q=>q.task===task);
+function useFixture({field,section,version='v1',subjectId,ready=true,legacy}:{
+  field?:string;section?:string;version?:unknown;subjectId?:string;ready?:boolean;legacy?:boolean;
+}){
+  return useProtectedDraft({target:{...target,subjectId},auth,version,previousNameEditor:legacy,values:field?{field}:undefined,
+    enabled:true,restoreWhen:ready?(section??'signup'):undefined,restore});
+}
+async function seed(options:Parameters<typeof useFixture>[0]={}){
+  const page=renderHook(useFixture,{initialProps:{...options,field:'prior'}});
+  await waitFor(()=>expect(commands('draftSave')).toHaveLength(1),{timeout:3000});
+  const key=sessionStorage.key(0)!;
+  const save=commands('draftSave')[0];
+  await waitFor(()=>expect(sessionStorage.getItem(key)).toBe(save.operationId));
+  page.unmount();
+  return {key,save};
 }
 beforeEach(()=>{
   sessionStorage.clear();
-  vi.clearAllMocks();
+  request.mockReset();
+  restore.mockReset().mockReturnValue(true);
   session.owner='a';
-});
-it('retires late saves on undo and clear, reattempting an unconfirmed removal on reconnect',async()=>{
-  const second=Promise.withResolvers<typeof response>();
-  const ids:string[]=[];
-  let offline=false;
-  vi.mocked(annualRequest).mockImplementation(async b=>{
-    const q=b.command as {task:string;operationId:string};
-    if(q.task==='draftSave'){
-      ids.push(q.operationId);
-      return ids.length===2?second.promise:response;
-    }
-    if(offline)throw Error();
-    return {removed:true};
+  request.mockImplementation(async b=>{
+    const q=b.command as Command;
+    if(q.task==='draftSave')return response;
+    if(q.task==='draftDrop')return {removed:true};
+    const saved=commands('draftSave').find(s=>s.operationId===q.operationId);
+    if(!saved||saved.stamp!==q.stamp)throw {status:412};
+    return {...response,values:saved.data};
   });
-  const page=renderHook(useFixture,{initialProps:'A'});
-  await waitFor(()=>expect(page.result.current.status).toBe('saved'),{timeout:2500});
+});
+
+it('retires a late save on undo and retries unconfirmed removal after reconnect',async()=>{
+  const second=Promise.withResolvers<typeof response>();
+  const original=request.getMockImplementation()!;
+  let offline=false;
+  request.mockImplementation(async (b,...args)=>{
+    const q=b.command as Command;
+    if(q.task==='draftSave'&&commands('draftSave').length===2)return second.promise;
+    if(offline)throw Error();
+    return original(b,...args);
+  });
+  const page=renderHook(useFixture,{initialProps:{field:'prior'}});
+  await waitFor(()=>expect(commands('draftSave')).toHaveLength(1),{timeout:3000});
   const key=sessionStorage.key(0)!;
-  page.rerender('B');
-  await waitFor(()=>expect(ids).toHaveLength(2),{timeout:2500});
-  page.rerender('A');
+  page.rerender({field:'B'});
+  await waitFor(()=>expect(commands('draftSave')).toHaveLength(2),{timeout:3000});
+  page.rerender({field:'prior'});
   await act(async()=>second.resolve(response));
-  expect(sessionStorage.getItem(key)).toBe(ids[0]);
-  expect(page.result.current.status).toBe('saved');
+  const first=commands('draftSave')[0].operationId;
+  expect(sessionStorage.getItem(key)).toBe(first);
   offline=true;
-  page.rerender('');
+  page.rerender({field:''});
   await waitFor(()=>expect(sessionStorage.getItem(key)).toBeNull());
-  expect(sessionStorage.getItem(key+'.drop')).toBe(ids[0]);
+  expect(sessionStorage.getItem(key+'.drop')).toBe(first);
   offline=false;
   fireEvent(window,new Event('online'));
   await waitFor(()=>expect(sessionStorage.length).toBe(0));
 },8000);
-it('isolates owners and rejects a stale or revoked draft before restoring any values',async()=>{
-  const load=vi.fn();
-  vi.mocked(annualRequest).mockImplementation(async b=>{
-    const q=b.command as {task:string};
-    if(q.task==='draftLoad'){load();throw {status:403};}
-    return response;
+
+it.each(['same','changed','revoked','expired'])('checks authority, expiry and the legacy name-editor stamp (%s)',async(mode)=>{
+  const {save,key}=await seed({version:['revision',false]});
+  const original=request.getMockImplementation()!;
+  request.mockImplementation(async(b,...args)=>{
+    if((b.command as Command).task==='draftLoad'){
+      if(mode==='revoked')throw {status:403};
+      if(mode==='expired')return {expiresAt:'2000-01-01',values:save.data};
+    }
+    return original(b,...args);
   });
-  const original=renderHook(useFixture,{initialProps:'synthetic'});
-  await waitFor(()=>expect(original.result.current.status).toBe('saved'),{timeout:2600});
-  original.unmount();
-  session.owner='b';
-  const other=renderHook(useFixture,{initialProps:''});
-  await waitFor(()=>expect(other.result.current.blocked).toBe(false));
-  expect(other.result.current.offered).toBe(false);
-  expect(load).not.toHaveBeenCalled();
-  other.unmount();
-  session.owner='a';
-  const same=renderHook(useFixture,{initialProps:''});
-  await waitFor(()=>expect(same.result.current.offered).toBe(true));
-  await act(async()=>same.result.current.load());
-  expect(same.result.current.status).toBe('changed');
-  expect(restore).not.toHaveBeenCalled();
-  sessionStorage.clear();
+  renderHook(useFixture,{initialProps:{version:[mode==='changed'?'other':'revision',true],legacy:true}});
+  if(mode==='same'){
+    await waitFor(()=>expect(restore).toHaveBeenCalledWith({field:'prior'}));
+    expect(commands('draftLoad')[1].stamp).toBe(save.stamp);
+    expect(sessionStorage.getItem(key)).toBe(save.operationId);
+  }else{
+    await waitFor(()=>expect(sessionStorage.getItem(key)).toBeNull());
+    expect(commands('draftLoad').map(q=>q.stamp)).not.toContain(save.stamp);
+    expect(restore).not.toHaveBeenCalled();
+  }
 });
 
-it.each(['same','changed','revoked'])('N17 reads an old name-editor stamp only for the same live revisions (%s)',async(mode)=>{
-  let previous='';
-  const reads:string[]=[];
-  vi.mocked(annualRequest).mockImplementation(async b=>{
-    const q=b.command as {task:string;stamp:string};
-    if(q.task==='draftSave'){previous=q.stamp;return response;}
-    if(q.task==='draftLoad'){
-      reads.push(q.stamp);
-      if(mode==='revoked')throw {status:403};
-      if(q.stamp!==previous)throw {status:412};
-      return {...response,values:{field:'prior'}};
-    }
-    return {removed:true};
+it.each(['owner','signout','subject','version','input'])('ignores a late read after changing %s',async(change)=>{
+  const subjectId=crypto.randomUUID();
+  const {save}=await seed({subjectId});
+  const pending=Promise.withResolvers<unknown>();
+  const original=request.getMockImplementation()!;
+  request.mockImplementation(async(b,...args)=>{
+    const q=b.command as Command;
+    if(q.task!=='draftLoad')return original(b,...args);
+    if(q.stamp!==save.stamp)throw {status:412};
+    return pending.promise;
   });
-  const original=renderHook(()=>useProtectedDraft({target,auth,version:['revision',false],values:{field:'prior'},enabled:true,restore}));
-  await waitFor(()=>expect(original.result.current.status).toBe('saved'),{timeout:3500});
-  original.unmount();
-  const next=renderHook(()=>useProtectedDraft({target,auth,version:[mode==='changed'?'other':'revision',true],
-    previousNameEditor:true,enabled:true,restore}));
-  await waitFor(()=>expect(next.result.current.offered).toBe(true));
-  await act(async()=>next.result.current.load());
-  expect(reads).toHaveLength(mode==='revoked'?1:2);
-  if(mode==='same'){
-    expect(reads[1]).toBe(previous);
-    expect(restore).toHaveBeenCalledWith({field:'prior'});
-  }else{
-    expect(reads).not.toContain(previous);
-    expect(restore).not.toHaveBeenCalled();
-    expect(next.result.current.status).toBe('changed');
-  }
-  next.unmount();
+  const page=renderHook(useFixture,{initialProps:{subjectId}});
+  await waitFor(()=>expect(commands('draftLoad')).toHaveLength(1));
+  const signal=request.mock.calls.find(([b])=>(b.command as Command).task==='draftLoad')![2];
+  if(change==='owner')session.owner='b';
+  if(change==='signout')session.owner='';
+  page.rerender({subjectId:change==='subject'?crypto.randomUUID():subjectId,
+    ...(change==='version'?{version:'v2'}:change==='input'?{field:'new',ready:false}:{})});
+  expect(signal.aborted).toBe(true);
+  await act(async()=>pending.resolve({...response,values:save.data}));
+  expect(restore).not.toHaveBeenCalled();
+  if(change==='owner'||change==='signout'||change==='subject')expect(commands('draftLoad')).toHaveLength(1);
+});
+
+it('preserves an envelope after a transient read failure until new input is acknowledged',async()=>{
+  const {save,key}=await seed();
+  const next=Promise.withResolvers<typeof response>();
+  const original=request.getMockImplementation()!;
+  request.mockImplementation(async(b,...args)=>{
+    const q=b.command as Command;
+    if(q.task==='draftLoad')throw {status:503};
+    if(q.task==='draftSave')return next.promise;
+    return original(b,...args);
+  });
+  const page=renderHook(useFixture,{initialProps:{}});
+  await waitFor(()=>expect(commands('draftLoad')).toHaveLength(1));
+  expect(sessionStorage.getItem(key)).toBe(save.operationId);
+  page.rerender({field:'new',ready:false});
+  await waitFor(()=>expect(commands('draftSave')).toHaveLength(2),{timeout:3000});
+  const newId=commands('draftSave')[1].operationId;
+  expect(sessionStorage.getItem(key)).toBe(`${newId}/${save.operationId}`);
+  await act(async()=>next.resolve(response));
+  expect(sessionStorage.getItem(key)).toBe(newId);
+  expect(restore).not.toHaveBeenCalled();
+  await act(async()=>page.result.current.discard());
+  await waitFor(()=>expect(sessionStorage.length).toBe(0));
 },8000);

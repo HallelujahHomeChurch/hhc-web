@@ -1,4 +1,4 @@
-import {DraftNotice,useProtectedDraft} from './ProtectedDraft';
+import {useProtectedDraft} from './ProtectedDraft';
 import {AddFamily} from './FamilyInvites';
 import {SignupReview} from './SignupReview';
 import {MemberMark} from './AnnualVisuals';
@@ -371,6 +371,14 @@ export function AnnualRegistration({
   const started=!!(nameEdited||dirty||party.length>1||(!append&&applicant&&(
     applicant.independent||applicant.firstTime||applicant.needs||applicant.emergencyContact||applicant.passport||
     applicant.ticket!==person(applicant.profile).ticket)));
+  const [draftStarted, setDraftStarted] = useState(false);
+  const interacted = useRef(false);
+  function beginFilling() {
+    interacted.current = true;
+    setDraftStarted(true);
+  }
+  const canResumeDraft = append ? mayAppend(family.data)&&family.data?.supported&&(!appendMode||party.length===2)
+    : family.data?.open&&!family.data.registered&&!family.confirmAgain;
   // Resolve every saved subject against the new directory. Do not restore
   // consent, a passport image, saved credentials or an invitation code.
   const inputs=party.map(({profile,registrationName,local,typeId,guest,guestPhone,needs,firstTime,emergencyContact,ticket,independent,passport})=>({
@@ -384,12 +392,14 @@ export function AnnualRegistration({
     auth,target:{eventId,eventVersion,entryId:append,subjectId:append?applicant?.profile.subjectId:undefined,kind:append?'append':'signup'},
     partition:append&&appendMode ? (appendMode==='manual'?'manual':appendMode.subjectId):undefined,
     enabled:family.enabled&&valid&&!!directory&&!!applicant,
-    paused:busy||rechecking||!!error||intakeClosed||picking||scanning||!!guestScans.length,
+    paused:busy||rechecking||!!error||intakeClosed||picking||scanning||!!guestScans.length||family.pending||!canResumeDraft,
+    restoreWhen:!draftStarted&&!familyUI.loading?'signup':undefined,
     // The old draft digest ended with a boolean for the retired name editor.
     // All scope, consent and record revisions remain identical on both reads.
     version:[...draftVersion,true], previousNameEditor:true,
-    values:started?{inputs,fields:dirty||nameEdited?fields:undefined,stay:showStay&&stay.choice!=='friends'?{choice:stay.choice,familySubjects:stay.familySubjects}:undefined}:undefined,
+    values:draftStarted&&started?{inputs,fields:dirty||nameEdited?fields:undefined,stay:showStay&&stay.choice!=='friends'?{choice:stay.choice,familySubjects:stay.familySubjects}:undefined}:undefined,
     restore(value){
+      if(interacted.current||pending.current)return null;
       if(!directory||!Array.isArray(value.inputs)||!value.inputs.length||value.inputs.length>(append?2:100)||
         value.inputs[0].subjectId!==directory.family[0].subjectId||value.inputs[0].local||
         new Set(value.inputs.map(p=>p.subjectId)).size!==value.inputs.length)return false;
@@ -420,7 +430,7 @@ export function AnnualRegistration({
         next.push({...edits,profile,local,registrationName});
       }
       if(!canRefresh(policy.types,policy.types,next,row.participants??[]))return false;
-      if(started&&!window.confirm(t.drafts.replace))return null;
+      setDraftStarted(true);
       clearPhoto();
       consent(false);
       family.select(undefined);
@@ -790,6 +800,10 @@ export function AnnualRegistration({
       ref={form}
       hidden={rechecking}
       className={'min-w-0 wrap-anywhere [&_input]:scroll-mt-24 [&_textarea]:scroll-mt-24 ' + (family.enabled && !append ? 'grid items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:gap-7' : 'space-y-5')}
+      onPointerDownCapture={beginFilling}
+      onClickCapture={beginFilling}
+      onChangeCapture={beginFilling}
+      onKeyDownCapture={event => {if(event.key!=='Tab')beginFilling();}}
       onInvalidCapture={event => {
         const input = event.target as HTMLElement;
         const card = input.closest<HTMLElement>('[data-annual-person]');
@@ -801,7 +815,6 @@ export function AnnualRegistration({
       }}
     >
       <div className="min-w-0 space-y-4">
-      <DraftNotice draft={recovery} labels={t}/>
       {family.enabled && !append && <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1 basis-40">
           <h2 className="text-lg font-bold">{t.applicant}{party.length > 1 && ` · ${party.length} ${t.party.count}`}</h2>
@@ -964,7 +977,7 @@ export function AnnualRegistration({
                 change: (emergencyContact) => update({emergencyContact}),
               }}
               flight={{
-                title: travel?.Label ?? t.party.flight,
+                title: t.party.flight,
                 deadline: basicDeadline,
                 disabled:index===0 && (scanning || picking),
                 items: [
