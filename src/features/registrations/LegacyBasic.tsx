@@ -8,7 +8,7 @@ import {useEditor} from './RegistrationField';
 import {useStayDeadline} from './stayDeadline';
 import {annualRequest} from './annualTransport';
 import {self, validId, type Auth, type Editable} from './annual';
-import type {Snapshot} from './participantChanges';
+import {eventSnapshot, type Snapshot} from './participantChanges';
 import type {Labels} from './PassportFields';
 
 type Props = {locale: Locale; auth: Auth; eventId: string; entryId: string; labels: Labels};
@@ -38,7 +38,7 @@ export function LegacyBasic({locale, auth, eventId, entryId, labels: t}: Props) 
     if (pending.current || document.hidden || (!save && !editor.start())) return;
     if (save) {
       if (!allowed || !editing || !correction) return;
-      const field = basicIssue(correction, t);
+      const field = basicIssue(correction, t, current?.source.basic?.registrationName);
       if (field) return invalid(field + ' · ' + t.invalidBasic);
     }
     const controller = new AbortController();
@@ -70,7 +70,7 @@ export function LegacyBasic({locale, auth, eventId, entryId, labels: t}: Props) 
         throw Error();
       const basic = originalFields(person);
       if (!basic) throw Error();
-      set({source: person, basic, needs: person.basic.needs});
+      set({source: eventSnapshot(person), basic, needs: person.basic.needs});
       edit(!save && validId(person.basicVersion) && (!person.basicUntil || Date.parse(person.basicUntil) > Date.now()));
       if (saved) report(t.originalEntry);
     } catch (error) {

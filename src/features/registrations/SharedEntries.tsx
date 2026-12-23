@@ -1,26 +1,44 @@
 import {RegistrationMasked} from './RegistrationControls';
-import {useContext,useEffect,useMemo,useState} from 'react';
-import {AnnualPeople,type AnnualPeopleProps} from './AnnualPeople';
+import {useContext,useEffect,useMemo,useState,useLayoutEffect} from 'react';
+import {AnnualPeople,nameScope,type AnnualPeopleProps,type ParticipantNames} from './AnnualPeople';
 import {peerClient,type SharedOrder} from './peer';
 import {familyIssue,type FamilyAccess} from './household';
 
-type Props=Pick<AnnualPeopleProps,'locale'|'api'|'labels'|'auth'|'row'|'resume'> & {family:FamilyAccess};
+export type SharedRooms = Record<string,{generation:FamilyAccess['data']; people:import('./PersonalRoom').RoomPerson[]}>;
+type Props=Pick<AnnualPeopleProps,'locale'|'api'|'labels'|'auth'|'row'|'resume'> & {family:FamilyAccess;reportRooms:React.Dispatch<React.SetStateAction<SharedRooms>>};
 
-function SharedEntry({scopeId,entryId,row,auth,family,labels:t,...props}:Props&{scopeId:string;entryId:string}){
+function SharedEntry({scopeId,entryId,row,auth,family,reportRooms,labels:t,...props}:Props&{scopeId:string;entryId:string}){
   const {eventId,eventVersion}=row;
   const peer=useMemo(()=>peerClient(auth,{eventId,eventVersion},scopeId,entryId),[auth,scopeId,eventId,eventVersion,entryId]);
   const [order,setOrder]=useState<SharedOrder & {generation:FamilyAccess['data']}>();
   const masked=useContext(RegistrationMasked);
   const generation=family.data;
   const [failed,setFailed]=useState<ReturnType<typeof familyIssue>>();
+  const [names,setNames]=useState<ParticipantNames>();
   useEffect(()=>{
     if(!generation||masked)return;
     const controller=new AbortController();
     peer.read(controller.signal).then(v=>{
-      if(!controller.signal.aborted){setFailed(undefined);setOrder({...v,generation});}
-    }).catch(error=>{if(!controller.signal.aborted)setFailed(familyIssue(error));});
+      if(!controller.signal.aborted){setNames(undefined);setFailed(undefined);setOrder({...v,generation});}
+    }).catch(error=>{if(!controller.signal.aborted){setNames(undefined);setFailed(familyIssue(error));}});
     return ()=>controller.abort();
   },[peer,generation,masked]);
+  // Share only names from this exact read generation. Revocation, masking or
+  // a failed refresh immediately removes the projection from the summary.
+  useLayoutEffect(()=>{
+    if(!names || failed || masked || !generation || !order || order.generation!==generation ||
+      names.scope!==nameScope(entryId,order.participants,props.resume))return;
+    const people=order.participants.flatMap(p=>{
+      const name=names.bySubject.get(p.subjectId);
+      return p.state==='active' && name ? [{name,stay:p.stay,entryId,subjectId:p.subjectId,position:p.position}] : [];
+    });
+    reportRooms(old=>({...old,[entryId]:{generation,people}}));
+    return ()=>reportRooms(old=>{
+      const next={...old};
+      delete next[entryId];
+      return next;
+    });
+  },[entryId,failed,generation,masked,names,order,props.resume,reportRooms]);
   if(failed)return <p role="alert">{t.co[failed]} <button type="button" className="min-h-11 text-primary" onClick={family.refresh}>{t.retry}</button></p>;
   if(!order)return <p role="status">{t.loading}</p>;
   const target={...row,receipt:order.receipt,participants:order.participants,
@@ -28,7 +46,7 @@ function SharedEntry({scopeId,entryId,row,auth,family,labels:t,...props}:Props&{
   const checking=masked||!generation||order.generation!==generation;
   return <RegistrationMasked value={checking}><section hidden={checking} inert={checking} className="space-y-3" aria-label={t.number+' '+entryId.slice(0,8).toUpperCase()}>
     <AnnualPeople compactFamily {...props} auth={auth} labels={t} entryId={entryId} row={target} peer={peer} peerOrder={order} masked={checking} reportCancel={family.report}
-      members={order.participants} refresh={family.refresh}/>
+      onNames={setNames} members={order.participants} refresh={family.refresh}/>
   </section></RegistrationMasked>;
 }
 
