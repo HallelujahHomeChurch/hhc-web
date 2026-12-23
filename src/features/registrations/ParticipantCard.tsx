@@ -345,6 +345,7 @@ export function ParticipantCard({
   const stale =
     editing &&
     (draft.revision !== revision ||
+      (passportEdit && draft.source.eventPassportVersion !== person.eventPassportVersion) ||
       (activityEdit ? draft.source.activityVersion !== person.activityVersion :
         draft.source.basicVersion !== person.basicVersion) ||
       draft.source.emergencyVersion !== person.emergencyVersion ||
@@ -539,11 +540,11 @@ export function ParticipantCard({
       ready: !!eventEditable && !!eventDocument && complete(eventDocument),
       submit: async () => {
         if (peer) return (await peer.update('eventPassport', subjectId, {
-          previous: person.eventPassportVersion, dataUseConsent: true, passport: passportWire(eventDocument),
+          previous: draft.source.eventPassportVersion, dataUseConsent: true, passport: passportWire(eventDocument),
         }, signal)).saved;
         const result = await annualRequest({
           action: 'annual_event_passport', subjectId: await self(auth, signal), eventId, entryId,
-          participantId: subjectId, eventPassportVersion: person.eventPassportVersion,
+          participantId: subjectId, eventPassportVersion: draft.source.eventPassportVersion,
           dataUseConsent: true, passport: passportWire(eventDocument),
         }, auth, signal) as {saved: boolean};
         return result.saved;
