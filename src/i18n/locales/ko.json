@@ -1,5 +1,6 @@
 {
   "registrations": {
+    "guestPolicyUnavailable": "동반자 설정을 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.",
     "drafts": {
       "offered": "이 탭에 미제출 초안이 있습니다. 20분 안에 확인하세요.",
       "reading": "신청과 권한 확인 중…",

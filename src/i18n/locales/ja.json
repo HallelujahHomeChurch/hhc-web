@@ -1,5 +1,6 @@
 {
   "registrations": {
+    "guestPolicyUnavailable": "同行者の設定を確認できません。しばらくしてから再度お試しください。",
     "drafts": {
       "offered": "このタブに未送信の下書きがあります。20分以内に確認してください。",
       "reading": "申込と権限を確認中…",

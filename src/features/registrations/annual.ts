@@ -438,5 +438,6 @@ export function currentWindow(row: RegistrationWindowMember) {
 }
 
 export function canApply(row: RegistrationWindowMember) {
-  return row.mode === 'live' && row.phase === 'open';
+  return row.mode === 'live' && row.phase === 'open' &&
+    !('guestPolicyUnavailable' in row && row.guestPolicyUnavailable === true);
 }

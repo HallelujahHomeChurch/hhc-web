@@ -1,5 +1,6 @@
 {
   "registrations": {
+    "guestPolicyUnavailable": "暂时无法核对同行者设置，请稍后再试。",
     "drafts": {
       "offered": "当前标签页有未提交的草稿，可在 20 分钟内重新核对。",
       "reading": "正在核对本次报名与权限…",

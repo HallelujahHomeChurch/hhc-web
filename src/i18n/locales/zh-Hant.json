@@ -1,5 +1,6 @@
 {
   "registrations": {
+    "guestPolicyUnavailable": "暫時無法核對同行者設定，請稍後再試。",
     "drafts": {
       "offered": "這個分頁有未送出的草稿，可在 20 分鐘內重新核對。",
       "reading": "正在核對本次報名與權限…",

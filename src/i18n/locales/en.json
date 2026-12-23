@@ -1,5 +1,6 @@
 {
   "registrations": {
+    "guestPolicyUnavailable": "Guest settings are unavailable. Please try again later.",
     "drafts": {
       "offered": "This tab has an unfinished draft. Check it within 20 minutes.",
       "reading": "Checking this registration and access…",

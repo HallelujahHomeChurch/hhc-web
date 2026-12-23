@@ -4622,3 +4622,14 @@ it.each([false, true])('saves a non-booking passport after the basic deadline on
   expect(calls.some(b=>String(b.action).startsWith('annual_ticket'))).toBe(false);
   expect(calls.find(b=>b.action==='annual_event_passport')).toMatchObject({entryId,participantId:id,dataUseConsent:true,passport:{passportNumber:'SYNTH',passportName:'TEST MINOR'}});
 });
+
+it.each(['none', 'live'])('isolates an unavailable annual guest policy in %s mode', async mode => {
+  api.client.mockReturnValue({me: {query: api.query}});
+  api.query.mockResolvedValue({rows: [
+    {...event, mode, guestPolicyUnavailable: true},
+    {...event, eventId: crypto.randomUUID(), title: 'Ordinary event', form: {...event.form, ID: crypto.randomUUID()}},
+  ]});
+  render(directory());
+  expect(await screen.findByText(getMessages('zh-Hant').registrations.guestPolicyUnavailable)).toBeVisible();
+  expect(screen.getAllByRole('button', {name: '報名'})).toHaveLength(1);
+});
