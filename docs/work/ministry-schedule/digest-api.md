@@ -72,10 +72,12 @@
 
 ## 未知與待問
 
-- 尚無服事表／服事項目／日期班次／指派的資料 schema、OpenAPI、request/response、錯誤碼、分頁與版本控制契約。[`docs/work/ministry-schedule/index.md:56-61`]
-- 尚無服事表讀取範圍對應的 API、登入／會員資格或組織據點範圍定義；Organizations 的 access projection 不能當成已確認規則。[`src/components/layout/AccountControl.tsx:209-211,237-245`; `docs/work/ministry-schedule/index.md:56-61`]
+- `backend-contract.md` 已提出候選介面與驗證規則。實際 OpenAPI、分頁、錯誤及版本條件尚待服務端核對。
+- Q49、Q56 採平台錯誤分類。400 請求格式、422 欄位內容、401 未登入、403 權限不足、404 無資源、409 業務衝突、412 版本不符、428 缺必要版本條件、503 必要服務不可用。[`spec.md` §5；`docs/superpowers/specs/2026-07-08-hhc-platform-api-standards-design.md:132-146`]
+- 候選介面涵蓋同名辨識、本人篩選、含未排班場次的管理查詢、逐場預覽、確認發布與操作結果回查。共用草稿支援刪除、放棄及無異動自動清除。最初混選整批拒絕，預覽後才結束則僅該場需歷史預覽。有效編輯者可回查本教會歷程，結果未明時禁止該場排班異動。清單與月曆依開始日及時間交集分別查詢，新增指派須驗證唯一性，歷史補登缺資格資料時拒絕。逐場授權與版本、手機末三碼及穩定短碼來源、冪等與回查保存期限仍須核對。[`spec.md` §3 Q28～Q33、Q35～Q55，`backend-contract.md` §4.2～4.3、§7]
+- `spec.md` §2、§4.1 已定義有效台北會籍與教會範圍授權。Organizations 的存取判斷僅供參考。
 - 尚無服事內容編輯專屬 permission、role、action code 與 server-side enforcement 契約；已定義的 OrgRoleAssignment 不含 ministry role，且現有 role action map沒有服事操作。[`docs/superpowers/specs/2026-09-15-hhc-unified-authorization-membership-and-entitlement-design.md:552-615`]
-- 服事 email 的 domain caller、收件者選取、同意／資格、通知目的、時間與取消／補寄流程均未形成契約。使用者已表示時間尚未決定；通知平台文件將這些業務決策留給 calling domain。[`docs/superpowers/specs/2026-07-08-hhc-notification-api-design.md:49-57`; `docs/work/ministry-schedule/index.md:56-61`]
+- `spec.md` §4.1 已確認通知時機、收件者與自動重試原則。實際寄送及每次重試前須重驗會籍，停止投遞的介面、狀態映射和重試期限仍待核對。[`backend-contract.md` §5、§7]
 - 調動、認領與互換已由需求描述排至下一階段，當前未有 API 契約；不得以既有 affiliation move API 推定兩者語意相同。[`docs/work/ministry-schedule/index.md:56-61`]
 - 前端 adapter 的存在不證明對應 API 已在後端實作、部署或於 Network 成功；本次沒有檢查後端、OpenAPI generated package、Network、部署或 UAT。[`docs/work/ministry-schedule/index.md:63-67`]
 
