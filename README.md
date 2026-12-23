@@ -651,6 +651,8 @@ birth date only. Corrections limited to contact details use `contactOnly`.
 Passport names and the member's profile name remain separate.
 
 Read older encrypted drafts only after the usual owner, scope and version checks.
+Keep draft saves and restore in the background: restore only before the user
+starts filling, and for an existing receipt only inside the matching editor.
 Convert historical name fields once on restore. New drafts store a single name,
 and the browser keeps only the existing opaque draft references. Verify signup,
 a saved dependent, manual entry, an identity-locked correction and draft reload
@@ -737,10 +739,12 @@ their own registration requests the document with viewPassport over the
 existing encrypted channel. Require matching event, entry, subject, revision
 and status. Keep household and directory reads status-only. Never substitute
 a profile document or an empty edit form after an unsuccessful read.
-Opening a participant card reads only passport status. The applicant must
-explicitly reveal this registration's copy before correcting it. Closing the
-view or collapsing the card discards the revealed document. A refreshed
-status does not inherit permission to display the previous response.
+Authorized basic details can render while passport status is loading. An
+expanded self card may prefetch the eligible registration's passport text (not
+its photo) in the foreground. Only explicit reveal renders the text, reusing
+any pending read. Closing the view, collapsing the card, switching accounts or
+leaving the foreground clears it. A refreshed status does not inherit permission
+to display the previous response.
 
 Household signup keeps each participant's input mounted while only the
 selected person is visible. The original applicant owns the shared lodging
