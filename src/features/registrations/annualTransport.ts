@@ -29,7 +29,7 @@ const actions = new Set([
   'annual_ticket_amend',
 ]);
 
-class AnnualTransportError extends Error {
+export class AnnualTransportError extends Error {
   constructor(readonly status = 0) {
     super('Annual registration request failed');
   }
@@ -331,4 +331,15 @@ export async function annualRequest(
   } finally {
     responseKey.fill(0);
   }
+}
+
+export async function overseasRequest<T>(body: object, signal: AbortSignal): Promise<T> {
+  const csrf = await fetchCsrf(signal);
+  const response = await fetch(base + '/registrations/overseas', {
+    ...sameOrigin, method: 'POST', signal,
+    headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf},
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new AnnualTransportError(response.status);
+  return JSON.parse(await read(response, 'application/json', 1024 * 1024)) as T;
 }

@@ -109,7 +109,7 @@
     },
     "room": {"title": "同房管理", "byPerson": "查看每人的住宿安排", "refresh": "同房人數有變動，請重新整理後確認。", "others": "另有 {count} 位同住人", "preference": "這是同房意願，實際房間由辦公室安排。", "manage": "管理同房邀請", "following": "目前跟隨原單。若要自行邀請，請先另建或加入群組。", "choose": "選擇加入同房的人", "later": "稍後決定"},
     "sectionDates": {"edit": "可修改至", "signup": "報名後可修改至", "soon": "即將截止", "delegate": "委託訂票至", "delegateClosed": "委託訂票已截止"},
-    "annualDates": {"apply": "確認套用", "title": "截止時間（台灣時間）", "registration": "新增報名", "tickets": "訂票、基本資料與護照", "survey": "住宿與活動資料", "applyEmergency": "套用我的緊急聯絡人至其他未填成員"},
+    "annualDates": {"apply": "確認套用", "title": "截止時間（台灣時間）", "registration": "新增報名", "tickets": "基本資料、訂票與代訂者護照", "survey": "住宿、活動與海外或特殊狀況者護照", "applyEmergency": "套用我的緊急聯絡人至其他未填成員"},
     "internationalPhone": {"internationalHint": "完整號碼會決定國碼。要另選國碼，請先移除 + 和國碼。", "countryCode": "國碼", "noCountries": "找不到符合的國家或地區", "hint": "選擇國碼後輸入當地號碼，或直接貼上含 + 的完整號碼。", "preview": "確認號碼", "region": "請選擇國碼", "invalid": "請檢查國碼與電話號碼", "extension": "請移除分機號碼", "required": "請輸入電話號碼", "locale": "zh-Hant"},
     "stayCutoff": "同房需求可修改至",
     "stayClosed": "同房需求修改已截止。如需協助，請洽辦公室。",

@@ -109,7 +109,7 @@
     },
     "room": {"title": "同房管理", "byPerson": "查看每人的住宿安排", "refresh": "同房人数有变动，请刷新后确认。", "others": "另有 {count} 位同住人", "preference": "这是同房意愿，实际房间由办公室安排。", "manage": "管理同房邀请", "following": "目前跟随原单。如要自行邀请，请先另建或加入群组。", "choose": "选择加入同房的人", "later": "稍后决定"},
     "sectionDates": {"edit": "可修改至", "signup": "报名后可修改至", "soon": "即将截止", "delegate": "委托订票至", "delegateClosed": "委托订票已截止"},
-    "annualDates": {"apply": "确认应用", "title": "截止时间（台湾时间）", "registration": "新增报名", "tickets": "订票、基本资料与护照", "survey": "住宿与活动资料", "applyEmergency": "将我的紧急联系人用于其他未填成员"},
+    "annualDates": {"apply": "确认应用", "title": "截止时间（台湾时间）", "registration": "新增报名", "tickets": "基本资料、订票与代订者护照", "survey": "住宿、活动与海外或特殊状况者护照", "applyEmergency": "将我的紧急联系人用于其他未填成员"},
     "internationalPhone": {"internationalHint": "完整号码会决定国家区号。要另选区号，请先移除 + 和国家区号。", "countryCode": "国家区号", "noCountries": "找不到符合的国家或地区", "hint": "选择国家区号后输入当地号码，或直接粘贴含 + 的完整号码。", "preview": "确认号码", "region": "请选择国家区号", "invalid": "请检查国家区号和电话号码", "extension": "请移除分机号码", "required": "请输入电话号码", "locale": "zh-Hans"},
     "stayCutoff": "同房需求可修改至",
     "stayClosed": "同房需求修改已截止。如需协助，请联系办公室。",

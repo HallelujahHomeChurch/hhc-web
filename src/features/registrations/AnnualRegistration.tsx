@@ -858,7 +858,7 @@ export function AnnualRegistration({
               <MemberMark name={nameOf(p,i)} />
               <span className="line-clamp-2 min-w-0 flex-1 font-semibold">{i + 1} · {nameOf(p, i)}<span className="sr-only"> · </span></span>
               <span className={'max-w-[49%] text-end text-sm ' + (missingFields[i] ? 'font-semibold text-primary' : 'text-muted')}>
-                {missingFields[i] ? `${t.missingAnswer} · ${missingFields[i]}` : p.ticket === 'pending' ? t.passportLater : t.signupReview.ready}
+                {missingFields[i] ? `${t.missingAnswer} · ${missingFields[i]}` : p.ticket === 'pending' || isIndependent(p.ticket) ? t.passportLater : t.signupReview.ready}
               </span>
               <ArrowRight size={18} aria-hidden="true" className="shrink-0 text-primary" />
             </button>
@@ -1010,7 +1010,11 @@ export function AnnualRegistration({
                 </fieldset>
               }
               passport={
-                assisted && (
+                isIndependent(p.ticket) ? <div className="space-y-2 border-t border-line pt-4">
+                  <h4 className="font-semibold">{t.passportLater}</h4>
+                  <SectionDeadline labels={t} locale={locale} until={row.activityUntil} signup />
+                  <p className="text-sm text-muted">{t.eventPassportConsent}</p>
+                </div> : assisted && (
                   <fieldset className={family.enabled && p.ticket === 'pending' ? 'flex min-w-0 flex-wrap items-center justify-between gap-x-3 rounded-xl bg-primary-soft px-3 py-1' : 'min-w-0 space-y-3 border-t border-line pt-4'}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h4 className="text-lg font-bold">{t.passportTitle}</h4>

@@ -3811,7 +3811,8 @@ it('shows the signup deadlines on each person, including the compact and editabl
   expect(cards[1]).toBeVisible();
   fireEvent.click(within(cards[1]).getByLabelText(overseasLabel));
   expect(within(cards[1]).queryByText('護照')).toBeNull();
-  expect(within(cards[1]).getAllByText(/^報名後可修改至/)).toHaveLength(3);
+  expect(within(cards[1]).getByText('報名後待補護照', {selector: 'h4'})).toBeVisible();
+  expect(within(cards[1]).getAllByText('報名後可修改至 3/31 23:59')).toHaveLength(2);
 });
 
 it.each(['editable', 'inherited', 'locked'])('keeps the activity deadline independent of %s lodging at signup', async mode => {

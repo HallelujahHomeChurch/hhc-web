@@ -25,7 +25,7 @@ export function SignupReview({labels: t, rows, preference, revisit, revisitStay,
                 <span className="block font-bold">{index + 1} · {name}</span>
                 <span className="block text-sm text-muted">
                   {isIndependent(ticket) ? t[ticket] : t.assisted}
-                  {ticket === 'pending' && <strong className="text-ink"> · {copy.later}</strong>}
+                  {(ticket === 'pending' || isIndependent(ticket)) && <strong className="text-ink"> · {copy.later}</strong>}
                 </span>
                 {firstTime && <span className="block text-sm text-muted">{t.party.first} · {firstTime}</span>}
               </span>
