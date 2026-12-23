@@ -55,7 +55,6 @@ export function ApplicantFields({
       {signupDeadline && <div className="col-span-full">{signupDeadline}</div>}
       <NameFields labels={t} original={originalName} value={value.registrationName} disabled={disabled || identityLocked}
         change={registrationName => change({...value, registrationName})} />
-      {!eventOnly && <p className="col-span-full text-sm text-muted">{t.familyAdd.eventName}</p>}
       <div className="col-span-full min-w-0 min-[390px]:col-span-1">
         <RegistrationDate
           labels={t}

@@ -814,9 +814,6 @@ export function ParticipantCard({
                   change={(basic) => patch({basic})}
                 />
               )}
-              {canBasic && !person.identityLocked && section === 'basic' && (
-                <p className="text-sm text-muted">{t.basicScope}</p>
-              )}
               {!editing && active && !delegated && !canBasic && !basicClosed && (
                 <Button variant="outline" isDisabled={busy} onPress={() => reloadBasic(false)}>
                   {t.retry}
