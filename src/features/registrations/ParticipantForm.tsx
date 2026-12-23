@@ -4,8 +4,11 @@ import {EmergencyFields} from './EmergencyFields';
 import type {Labels} from './PassportFields';
 
 type Answer = {id: string; label: string; disabled?: boolean};
+import {Phone, Plane} from 'lucide-react';
+
 type Question = {
   title: string;
+  icon?: ReactNode;
   deadline?: ReactNode;
   items: Answer[];
   value?: string;
@@ -17,7 +20,7 @@ export function Choices({question, compact = false}: {question: Question; compac
   const name = useId();
   return (
     <fieldset disabled={question.disabled} className="min-w-0 space-y-2">
-      <legend className="font-semibold">{question.title}</legend>
+      <legend className={question.icon ? 'text-lg font-bold' : 'font-semibold'}>{question.icon}{question.title}</legend>
       {question.deadline}
       <div className={compact ? 'grid grid-cols-2 gap-2' : 'grid gap-2 sm:grid-cols-2'}>
         {question.items.map(({id, label, disabled}) => (
@@ -93,13 +96,13 @@ export function ParticipantForm({
       basic={identity}
       emergency={!identityOnly && emergency && (
         <section className="space-y-3 border-t border-line pt-4">
-          <h4 className="text-lg font-bold">{t.emergency.title}</h4>
+          <h4 className="text-lg font-bold"><Phone size={18} aria-hidden="true" className="me-2 inline text-primary" />{t.emergency.title}</h4>
           <EmergencyFields labels={t} {...emergency} />
         </section>
       )}
       flight={!identityOnly && (
         <section className="space-y-3 border-t border-line pt-4">
-          <Choices question={flight} />
+          <Choices question={{...flight, icon: <Plane size={19} aria-hidden="true" className="me-2 inline text-primary" />}} />
           {travel}
         </section>
       )}

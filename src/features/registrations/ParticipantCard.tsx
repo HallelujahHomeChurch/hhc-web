@@ -1,3 +1,6 @@
+import {BedDouble, CalendarDays, ChevronDown, Phone, Plane, UserRound} from 'lucide-react';
+import {MemberMark} from './AnnualVisuals';
+import {RoomCode,RoomNavigation,type RoomInfo} from './PersonalRoom';
 import {SectionDeadline} from './SectionDeadline';
 import {familyIssue} from './household';
 import {DraftNotice,useProtectedDraft} from './ProtectedDraft';
@@ -6,6 +9,8 @@ import {Button, Checkbox, Radio} from '@hallelujahhomechurch/ui';
 import {useState, useEffect, useRef, useContext, useLayoutEffect, type ReactNode} from 'react';
 import type {AnnualPeopleProps} from './AnnualPeople';
 import {originalFields, basicChange, basicIssue} from './basicChange';
+import {asInput} from './ApplicantFields';
+import {restoredName} from './registrationName';
 import {ReceiptBasic, Value} from './ReceiptFields';
 import {Choices, NeedsField, participantCardClass, ParticipantSections} from './ParticipantForm';
 import {EmergencyFields, emergencyValue} from './EmergencyFields';
@@ -13,7 +18,7 @@ import {CancellationDialog, dangerButton} from './CancellationDialog';
 import {savedType, guestLabel} from './GuestPolicy';
 import {useEditor, EditScope} from './RegistrationField';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
-import {complete, self, validId} from './annual';
+import {complete, isPassportDraft, receiptLabel, self, validId} from './annual';
 import {StayFields, useStaySelection, sameStay, familyNotice} from './Stay';
 import {annualRequest} from './annualTransport';
 import {PassportFollowUp, type TicketSave, type Labels} from './PassportFields';
@@ -64,21 +69,26 @@ export function ParticipantCard({
   reloadBasic,
   masked,
   registerTask,
+  nextTask,
   restore,
   onTicket,
+  onActivity,
 }: AnnualPeopleProps & {
   reloadBasic: (saved: boolean, section?: ReceiptSection) => void;
   registerTask: (open: (task: Task) => void) => () => void;
+  nextTask?: string;
   restore?: ReceiptSection;
   childNames: string[];
   person: Snapshot;
   member: Person;
   onTicket: (id: string, state: string, until?: string) => void;
+  onActivity: (id: string, until: string) => () => void;
 }) {
   const {eventId} = row;
   const {subjectId, state, revision, agentVersion} = member;
   const [selected, setSelected] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [checkFamily, setCheckFamily] = useState(false);
   const [error, setError] = useState(false);
   const [unclearOrder,unclear]=useState<typeof peerOrder>();
   if(error&&peerOrder&&unclearOrder!==peerOrder)setError(false);
@@ -128,7 +138,11 @@ export function ParticipantCard({
           },
           auth,
           signal,
-        )) as {saved: boolean};
+        )) as {saved: boolean; checkGuests?: boolean};
+        if (!signal.aborted && !result.saved && result.checkGuests === true) {
+          setCheckFamily(true);
+          return;
+        }
         if (!result.saved) throw Error();
         if (!signal.aborted) setSaved(true);
         return;
@@ -229,7 +243,7 @@ export function ParticipantCard({
         : state && state !== 'active'
           ? t.party[state]
           : row.receipt && !delegated
-            ? t[row.receipt.state]
+            ? t[receiptLabel(row, row.receipt.state)]
             : '';
   const cardRef = useRef<HTMLFieldSetElement>(null);
   const section = draft?.section;
@@ -256,6 +270,8 @@ export function ParticipantCard({
     household.every((p) => p.name) &&
     !('splitAuthority' in row && row.splitAuthority)
   );
+  const details=member.stay as RoomInfo|undefined;
+  const flexible=!peer && !delegated && details?.canInvite===true;
   const personalAllowed = canEditStay && !solo;
   const shared = draft?.touchedStay ? draft.shared : sharedAllowed && (!personalAllowed || !!draft?.shared);
   const {stay, changeStay, needsSelection, familyUI, reset} = useStaySelection(
@@ -271,6 +287,11 @@ export function ParticipantCard({
   const flightClosed=useStayDeadline(person.basicUntil ?? row.basicUntil);
   const canFirst = validId(revision) && (surveyUntil ? !surveyClosed :
     !heldRoom && row.phase === 'open') && (active || state === 'append_pending');
+  useLayoutEffect(() => {
+    if (active && canFirst && surveyUntil && member.firstTime === undefined) {
+      return onActivity(subjectId, surveyUntil);
+    }
+  }, [active, canFirst, surveyUntil, member.firstTime, onActivity, subjectId]);
   const canFlight =
     validId(revision) &&
     canCancel &&
@@ -285,7 +306,7 @@ export function ParticipantCard({
       (row.ticketFollowUp && person.kind === 'self') ||
       row.dependentTicketSubjects?.includes(subjectId));
   const basicClosed = useStayDeadline(person.basicUntil);
-  const canBasic = active && !delegated && !!person.basic && validId(person.basicVersion) && !basicClosed;
+  const canBasic = active && !delegated && typeof person.basic?.registrationName==='string' && validId(person.basicVersion) && !basicClosed;
   const canNeeds=active&&!delegated&&!!person.basic&&!surveyClosed&&
     (surveyUntil?validId(person.activityVersion):canBasic);
   const basicSection = useRef<HTMLDivElement>(null);
@@ -310,7 +331,7 @@ export function ParticipantCard({
     stayEdit &&
     draft?.touchedStay &&
     room &&
-    (shared ? !sameStay(room, stayStatus) : room.choice !== member.stay?.choice || room.code !== undefined)
+    (shared ? !sameStay(room, stayStatus) : room.choice !== member.stay?.choice || room.code !== undefined || !!room.create || (flexible && !!member.stay?.groupId && !room.keepGroup))
   );
   const dirty =
     firstChanged || flightChanged || basicChanged || contactChanged || ticketChanged || stayChanged;
@@ -346,7 +367,7 @@ export function ParticipantCard({
     (flightChanged && target === 'assisted' && ((flightClosed || member.canDelegateFlight === false) || !draft?.delegate)) ||
     (stayChanged &&
       ((shared && (needsSelection || familyUI.locked)) ||
-        (room?.choice === 'friends' && (!shared || room.code !== undefined) && !room.checked)));
+        (room?.choice === 'friends' && ((!shared&&!flexible) || room.code !== undefined) && !room.checked)));
   type SavedEdit={section:ReceiptSection;values:Partial<Omit<Draft,'source'|'delegate'|'revision'|'roomVersion'>>};
   const recovery=useProtectedDraft<SavedEdit>({
     auth,target:{eventId,eventVersion:row.eventVersion,scopeId:peer?.scopeId,entryId,subjectId,kind:'person'},
@@ -367,10 +388,13 @@ export function ParticipantCard({
       if(!values||!Object.keys(values).length||editing||confirmation)return null;
       const allowed={basic:canBasic,emergency:canContact,passport:showPassport,flight:canFlight,activity:canFirst||canNeeds,stay:values.shared?sharedAllowed:personalAllowed};
       if(!Object.hasOwn(allowed,key)||!allowed[key])return false;
+      if(key==='basic'&&!values.basic)return false;
+      if(key==='passport'&&!isPassportDraft(values.ticket?.passport))return false;
       if(!open(key))return null;
       setDraft(before=>before&&before.section===key?{
         ...before,
-        ...(key==='basic'&&values.basic?{basic:{...values.basic,email:person.registrationEmail??''}}:{}),
+        ...(key==='basic'&&values.basic&&before.basic?{basic:asInput({...values.basic,email:person.registrationEmail??'',
+          registrationName:restoredName(values.basic,before.basic)})}:{}),
         ...(key==='emergency'?{contact:values.contact}:{}),
         ...(key==='activity'?{needs:values.needs??'',firstTime:values.firstTime??before.firstTime}:{}),
         ...(key==='passport'?{ticket:{passport:values.ticket?.passport,version:values.ticket?.version}}:{}),
@@ -422,13 +446,14 @@ export function ParticipantCard({
       area.scrollIntoView?.({block: 'start'});
     });
   }
-  function open(key: ReceiptSection) {
+  function open(key: ReceiptSection, initialRoom?: import('./Stay').Selection) {
     if (busy || scanBusy || pending.current) return;
     if (section === key) return focusSection(key, true);
     if (stale || saveError === t.partialSave || !editor.start()) return;
     expand(true);
     focusSection(key, true);
     reset();
+    if(initialRoom && !personalAllowed)changeStay(initialRoom);
     setSaveError('');
     setDraft({
       section: key,
@@ -443,10 +468,21 @@ export function ParticipantCard({
       ticket: {},
       roomVersion: stayStatus?.revision,
       shared: sharedAllowed && !personalAllowed,
-      touchedStay: false,
+      room:initialRoom,
+      touchedStay: !!initialRoom,
     });
     return true;
   }
+  const rooms = useContext(RoomNavigation);
+  useLayoutEffect(() => {
+    if (!rooms || !active || masked || delegated || !member.stay) return;
+    return rooms.register(entryId, subjectId, () => {
+      if (document.hidden || busy || scanBusy || pending.current) return;
+      // Reading a different stay never starts an editor or discards a draft.
+      expand(true);
+      focusSection('stay');
+    });
+  });
   useLayoutEffect(() =>
     registerTask((task) => {
       if (busy || scanBusy || pending.current) return;
@@ -468,7 +504,7 @@ export function ParticipantCard({
   async function save() {
     if (!draft || invalid || pending.current || document.hidden) return;
     if (correction && draft.basic) {
-      const issue = basicIssue(correction, t);
+      const issue = basicIssue(correction, t, draft.source.basic?.registrationName);
       if (issue) {
         setSaveError(issue + ' · ' + t.invalidBasic);
         const section = basicSection.current;
@@ -648,8 +684,12 @@ export function ParticipantCard({
     }
     return null;
   }
+  const [disclosed, disclose] = useState<Partial<Record<ReceiptSection, boolean>>>({});
   function area(key: ReceiptSection, title: string, action: string | undefined, content: ReactNode) {
     const current = section === key;
+    const fold = row.annualHousehold && !current && !compactFamily && !delegated && !peer && members.length === 1 && active &&
+      ((key === 'basic' && canBasic && !person.identityLocked) || (key === 'emergency' && !!person.emergencyContact));
+    const Icon = {basic: UserRound, emergency: Phone, flight: Plane, activity: CalendarDays, stay: BedDouble, passport: null}[key];
     return (
       <section
         key={key}
@@ -661,7 +701,15 @@ export function ParticipantCard({
         {key !== 'passport' && (
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-lg font-bold">{title}</h4>
+              <h4 className="min-w-0 flex-1 text-lg font-bold">
+                {fold ? <button type="button" aria-expanded={!!disclosed[key]}
+                  className="flex min-h-11 w-full items-center gap-2 text-start"
+                  onClick={() => disclose(old => ({...old, [key]: !old[key]}))}>
+                  {Icon && <Icon aria-hidden="true" size={19} className="shrink-0 text-primary" />}
+                  {title}
+                  <ChevronDown aria-hidden="true" size={17} className={disclosed[key] ? 'rotate-180' : ''} />
+                </button> : <>{Icon && <Icon aria-hidden="true" size={19} className="me-2 inline text-primary" />}{title}</>}
+              </h4>
               {current ? (
                 <strong className="text-primary">{t.editingCard}</strong>
               ) : (
@@ -681,13 +729,15 @@ export function ParticipantCard({
             {deadline(key, !!action)}
           </div>
         )}
-        <fieldset className="min-w-0 space-y-3" disabled={current && (stale || saveError === t.partialSave)}>
+        {(!fold || disclosed[key]) && <fieldset className="min-w-0 space-y-3" disabled={current && (stale || saveError === t.partialSave)}>
           {content}
-        </fieldset>
+        </fieldset>}
         {current && controls}
       </section>
     );
   }
+  const positionId = 'position-' + entryId + '-' + subjectId;
+  const position = entryId.slice(0, 8).toUpperCase() + ' · ' + (member.position ?? members.indexOf(member) + 1);
   const snapshot = savedType(member);
   const identity = delegated
     ? undefined
@@ -706,29 +756,46 @@ export function ParticipantCard({
       disabled={busy}
       className={'scroll-mt-24 ' + (compactFamily&&!expanded?'min-w-0 rounded-xl border border-line bg-paper px-3 py-2 [&_[data-participant-form]]:hidden':participantCardClass)}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {compactFamily || delegated || members.length > 1 ? (
           <button
             type="button"
-            className="min-h-11 flex items-center gap-2 text-left text-primary"
-            aria-describedby={'position-' + entryId + '-' + subjectId}
+            className="flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-3 rounded-lg py-1 text-start hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary"
+            aria-labelledby={positionId + '-name'}
+            aria-describedby={positionId + '-role ' + positionId + (status ? ' ' + positionId + '-status' : '')}
             data-person-toggle
             aria-expanded={expanded}
             onClick={() => {
               if (scope?.release() !== false) expand(!expanded);
             }}
           >
-            <span aria-hidden>{expanded ? '⌃' : '⌄'}</span>
-            <span className="font-bold text-lg">{person.name}</span>
+            <MemberMark name={person.name} />
+            <span className="min-w-0 flex-1">
+              <span className="flex flex-wrap items-baseline gap-x-2">
+                <span id={positionId + '-name'} className={'min-w-0 text-lg font-bold text-ink wrap-anywhere' + (expanded ? '' : ' line-clamp-2')}>
+                  {person.name}
+                </span>
+                <span id={positionId + '-role'} className="text-sm text-muted">{identity}</span>
+              </span>
+              <span id={positionId} className={compactFamily ? 'block text-xs tabular-nums text-muted' : 'sr-only'}>
+                {position}
+                {nextTask && <span className="mt-1 block text-sm font-semibold text-primary wrap-anywhere">{t.actionNeeded} · {nextTask}</span>}
+              </span>
+            </span>
+            {status && <span id={positionId + '-status'} className={'max-w-[37%] rounded-lg px-2 py-1 text-end text-sm font-semibold ' + (status === t.annualConfirmed ? 'bg-emerald-600/10 text-ink' : 'bg-primary-soft')}>{status}</span>}
+            <ChevronDown size={20} aria-hidden="true" className={'shrink-0 text-primary' + (expanded ? ' rotate-180' : '')} />
           </button>
         ) : (
-          <h3 className="text-lg font-bold">{person.name}</h3>
+          <>
+            <MemberMark name={person.name} />
+            <h3 className="min-w-0 text-lg font-bold wrap-anywhere">{person.name}</h3>
+            <span className="text-sm text-muted">{identity}</span>
+            {status && <span className="ms-auto text-sm font-semibold">{status}</span>}
+            <span id={positionId} className="sr-only">{position}</span>
+          </>
         )}
-        <span className="text-sm font-semibold">{identity}</span>
         {outcome && outcome.phase !== 'unknown' && <p role="status" data-sentry-mask>{person.name} · {resultMessage(outcome, t)}</p>}
-        {status && <span className="rounded-full bg-primary-soft px-2 py-1 text-sm">{status}</span>}
       </div>
-      <span className={compactFamily?"block text-xs text-muted":"sr-only"} id={'position-'+entryId+'-'+subjectId}>{entryId.slice(0,8).toUpperCase()+' · '+(member.position ?? members.indexOf(member)+1)}</span>
       <DraftNotice draft={recovery} labels={t}/>
       <ParticipantSections
         basic={expanded &&
@@ -746,9 +813,6 @@ export function ParticipantCard({
                   editing={section === 'basic' && canBasic}
                   change={(basic) => patch({basic})}
                 />
-              )}
-              {canBasic && !person.identityLocked && section === 'basic' && (
-                <p className="text-sm text-muted">{t.basicScope}</p>
               )}
               {!editing && active && !delegated && !canBasic && !basicClosed && (
                 <Button variant="outline" isDisabled={busy} onPress={() => reloadBasic(false)}>
@@ -941,9 +1005,11 @@ export function ParticipantCard({
                     api={api}
                     labels={t}
                     names={[]}
+                    inline
                     personal={!shared}
+                    flexible={flexible}
                     confirmed={confirmed}
-                    currentGroup={shared ? stayStatus?.groupId : member.stay.groupId}
+                    currentGroup={shared ? stayStatus?.choice==='friends'?stayStatus.groupId:undefined : member.stay.choice==='friends'?member.stay.groupId:undefined}
                     value={
                       room ?? {
                         choice: member.stay.choice,
@@ -979,11 +1045,36 @@ export function ParticipantCard({
                   {stayChanged && stayStatus?.groupId && <p>{t.party.moveWarning}</p>}
                 </>
               ) : (
-                <div>{t.party[member.stay.choice]}</div>
+                <>
+                  <div>{t.party[member.stay.choice]}</div>
+                  {(details?.awaitingHost || (isFirst && stayStatus?.awaitingHost)) &&
+                    <p role="status">{details?.invitationInvalid || (isFirst && stayStatus && 'invitationInvalid' in stayStatus && stayStatus.invitationInvalid) ? t.party.invitationInvalid : t.party.awaitingHost}</p>}
+                  {isFirst && stayStatus?.pending && <p role="status">
+                    {t.party.stayPending} · {t.party[stayStatus.pending.choice]}
+                    {('create' in stayStatus.pending && stayStatus.pending.create===true) && ' · '+t.party.createAfterApproval}
+                    {('invitationInvalid' in stayStatus.pending && stayStatus.pending.invitationInvalid===true) && ' · '+t.party.pendingInvalid}
+                    {household.length>0 && ' · '+household.filter(p=>p.required||!p.stay||p.stay.groupId===member.stay?.groupId).map(p=>p.name).join('、')}
+                  </p>}
+                  {!editing && !masked && !peer && !delegated && (personalAllowed||sharedAllowed) &&
+                    member.stay.choice==='friends' && (member.stay.groupId && !details?.invitationInvalid && !details?.awaitingHost &&
+                    !(isFirst && stayStatus?.awaitingHost) ? (
+                      (isFirst ? stayStatus?.groupId===member.stay.groupId : flexible) &&
+                      <RoomCode key={[entryId,subjectId,revision,stayStatus?.revision,resume].join('/')} api={api} eventId={eventId}
+                        entryId={entryId} member={member} labels={t} primary={isFirst?stayStatus:undefined} refresh={refresh}/>
+                    ) : (!member.stay.groupId || details?.invitationInvalid) && (flexible || sharedAllowed) &&
+                      <div className="flex flex-wrap gap-x-4">
+                        <button type="button" className={button} onClick={()=>open('stay',{choice:'friends',create:true})}>{t.party.inviteRoommate}</button>
+                        <button type="button" className={button} onClick={()=>open('stay',{choice:'friends',code:''})}>{t.party.enterCode}</button>
+                      </div>)}
+                </>
               )}
               {pendingStay && (
                 <p role="status">
                   {t.party.stayPending} · {t.party[pendingStay.choice]}
+                  {(pendingStay as RoomInfo).create && ' · '+t.party.createAfterApproval}
+                  {(pendingStay as RoomInfo).invitationInvalid && ' · '+t.party.pendingInvalid}
+                  {(pendingStay as RoomInfo).awaitingHost && ' · '+t.party.awaitingHost}
+                  {isFirst && childNames.length>0 && ' · '+childNames.join('、')}
                 </p>
               )}
               {familyLocked && (delegated || ('splitAuthority' in row && row.splitAuthority === true)) && (
@@ -1024,7 +1115,9 @@ export function ParticipantCard({
           (person.kind === 'child' || person.kind === 'elder') &&
           !peer && person.canSave &&
           !delegated &&
-          (saved ? (
+          (checkFamily ? (
+            <p role="alert">{t.familyAdd.checkFamily}</p>
+          ) : saved ? (
             <p>{t.party.saved}</p>
           ) : (
             <>
