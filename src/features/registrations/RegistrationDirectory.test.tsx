@@ -3539,6 +3539,32 @@ it.each([false,true])('N01 N06 N07 N08 N09 sends only the event name to Account 
   expect(JSON.stringify([review.mock.calls,submit.mock.calls,profileUpdates])).not.toContain(name);
 });
 
+it('submits confirmed phone details while the Account profile write is independent',async()=>{
+  const {review,submit}=start();
+  const calls=vi.mocked(annualRequest).mockImplementation(async body=>{
+    if(body.action==='annual_self')return {subjectId:id};
+    if(body.action==='annual_review')return {...source, confirmedContactEnabled:true};
+    if(body.action==='annual_authorize')return {operationId:(body.submission as {operationId:string}).operationId,expiresAt:newExpiry()};
+    if(body.action==='annual_profile_update')throw Object.assign(Error(),{status:503});
+    throw Error();
+  });
+  fireEvent.click(await screen.findByText('報名'));
+  await screen.findByLabelText('手機');
+  fireEvent.click(screen.getByLabelText('否'));
+  fireEvent.click(screen.getByLabelText(overseasLabel));
+  deferPassports();
+  acknowledge();
+  fireEvent.change(screen.getByLabelText('手機'),{target:{value:'0923456789'}});
+  fireEvent.click(screen.getByText('更新會員資料並報名'));
+  expect(await screen.findByText('報名已送出')).toBeVisible();
+  expect(review).not.toHaveBeenCalled();
+  expect(submit).toHaveBeenCalledOnce();
+  expect(calls.mock.calls.some(([body])=>body.action==='annual_profile_update')).toBe(false);
+  expect(calls.mock.calls.find(([body])=>body.action==='annual_authorize')?.[0].participants).toEqual([
+    expect.objectContaining({syncProfile:true,confirmedContact:{mobile:'+886923456789',gender:'female',birthDate:'1990-03-11'}}),
+  ]);
+});
+
 it.each([false,true])('N02 N13 N17 keeps the same snapshot name in the editor and protects contact-only changes (phone=%s)',async phone=>{
   participantFixture(['active']);
   const basicVersion=crypto.randomUUID(),name='Mary-Jane O’Connor';
