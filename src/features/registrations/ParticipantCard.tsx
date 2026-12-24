@@ -932,6 +932,7 @@ export function ParticipantCard({
             <>
               {section === 'flight' && canFlight ? (
                 <Choices
+                  threeUp
                   question={{
                     title: t.party.flight,
 
