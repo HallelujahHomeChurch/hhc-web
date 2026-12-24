@@ -1,6 +1,6 @@
 import {within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import {annualForm, first, flight, office, independent} from './annual';
+import {annualForm, first, flight, office} from './annual';
 import {annualRequest} from './annualTransport';
 vi.mock('./PassportScan', () => ({
   PassportScan: ({
@@ -332,8 +332,8 @@ const event = {
             Label: '機票',
             Options: [
               {Label: '代訂', ID: office},
-              {Label: '自購', ID: independent},
-              {Label: '請與我聯絡', ID: crypto.randomUUID()},
+              {Label: '海外', ID: 'e6ff075c-7b52-45d3-a4fd-1459ff25c19b'},
+              {Label: '特殊', ID: 'b7cefa47-c9fd-4d30-85ca-60f2d6cc0c37'},
             ],
           },
         ],
@@ -345,10 +345,9 @@ const overseasId = 'e6ff075c-7b52-45d3-a4fd-1459ff25c19b';
 const specialId = 'b7cefa47-c9fd-4d30-85ca-60f2d6cc0c37';
 const overseasLabel = '海外（洽詢同工）';
 const specialLabel = '特殊狀況（洽詢同工）';
-const splitForm = structuredClone(event.form);
-splitForm.Pages[0].Questions.find((q) => q.ID === flight)!.Options!.push(
-  {Label: overseasLabel, ID: overseasId},
-  {Label: specialLabel, ID: specialId},
+const extendedForm = structuredClone(event.form);
+extendedForm.Pages[0].Questions.find((q) => q.ID === flight)!.Options!.push(
+  {Label: 'old', ID: '6559dfe3-5a43-4388-8f73-c40530c110af'},
 );
 const newExpiry = () => Math.floor(Date.now() / 1000) + 120;
 const source = {
@@ -397,7 +396,7 @@ function start(travelVersion?: string, stay?: ReturnType<typeof vi.fn>, opensAt 
 it.each([[overseasLabel, overseasId], [specialLabel, specialId]])(
   'records %s separately without sending a passport or changing special requests', async (label, option) => {
     const version = crypto.randomUUID();
-    const {review, submit} = start(version, undefined, undefined, splitForm);
+    const {review, submit} = start(version, undefined, undefined, extendedForm);
     const prime = () => vi.mocked(annualRequest)
       .mockResolvedValueOnce({subjectId: id})
       .mockResolvedValueOnce({
@@ -444,20 +443,32 @@ it.each([[overseasLabel, overseasId], [specialLabel, specialId]])(
 it.each(['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'] as const)(
   'uses distinct labels for all three annual flight choices in %s', (locale) => {
     const t = getMessages(locale).registrations;
-    const labels = [t.assisted, t.overseas, t.specialCircumstances, t.independent];
+    const labels = [t.assisted, t.overseas, t.specialCircumstances];
     expect(labels.every((label) => label.trim().length > 0)).toBe(true);
-    expect(new Set(labels).size).toBe(4);
+    expect(new Set(labels).size).toBe(3);
   },
 );
 
-it('keeps the two ticket choices and active subject on a legacy early admission form', async () => {
+it.each([overseasId, specialId, office])('refuses a partial flight list missing %s', async missing => {
+  const partial = structuredClone(extendedForm);
+  const travel = partial.Pages[0].Questions.find(q => q.ID === flight)!;
+  travel.Options = travel.Options!.filter(o => o.ID !== missing);
+  const {review, submit} = start(undefined, undefined, undefined, partial);
+  fireEvent.click(await screen.findByRole('button', {name: '報名'}));
+  expect(await screen.findByText(getMessages('zh-Hant').registrations.failed)).toBeVisible();
+  expect(screen.queryByLabelText('自行購票或有特殊情況')).toBeNull();
+  expect(review).not.toHaveBeenCalled();
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('requires only the three active choices on early admission', async () => {
   const {review, submit} = start();
   fireEvent.click(await screen.findByRole('button', {name: '報名'}));
   fireEvent.click(await screen.findByText('活動詳情'));
   expect(screen.getByText('活動細節')).toBeVisible();
   expect(await screen.findByLabelText('教會協助')).toBeChecked();
-  expect(screen.getAllByRole('radio')).toHaveLength(4);
-  fireEvent.click(screen.getByLabelText('自行購票或有特殊情況'));
+  expect(screen.getAllByRole('radio')).toHaveLength(5);
+  fireEvent.click(screen.getByLabelText(overseasLabel));
   fireEvent.click(screen.getByLabelText('是'));
   acknowledge();
   fireEvent.click(screen.getByRole('button', {name: '確認報名'}));
@@ -472,7 +483,7 @@ it('keeps the two ticket choices and active subject on a legacy early admission 
       people: [
         [
           {question: first, values: [yes]},
-          {question: flight, values: [independent]},
+          {question: flight, values: [overseasId]},
         ],
       ],
     },
@@ -487,7 +498,7 @@ it.each(['pending', 'office', 'independent'])(
     fireEvent.click(await screen.findByRole('button', {name: '報名'}));
     expect(await screen.findByDisplayValue('測試會員')).toBeVisible();
     if (travelVersion) expect(screen.queryByText('沿用會員護照')).toBeNull();
-    if (choice === 'independent') fireEvent.click(screen.getByLabelText('自行購票或有特殊情況'));
+    if (choice === 'independent') fireEvent.click(screen.getByLabelText(overseasLabel));
     fireEvent.click(screen.getByLabelText('是'));
     acknowledge();
     fireEvent.click(screen.getByRole('button', {name: '確認報名'}));
@@ -665,7 +676,7 @@ it('keeps contact fields inline and removes the passport explainer and footer', 
   expect(screen.queryByText('填寫護照')).toBeNull();
   expect(screen.getByLabelText('護照號碼')).toBeVisible();
   expect(screen.getByLabelText('護照號碼')).not.toBeRequired();
-  fireEvent.click(screen.getByLabelText('自行購票或有特殊情況'));
+  fireEvent.click(screen.getByLabelText(overseasLabel));
   expect(screen.queryByLabelText('護照號碼')).toBeNull();
   fireEvent.change(screen.getByLabelText('姓名'), {target: {value: '新名字'}});
   expect(annualRequest).toHaveBeenCalledTimes(2);
@@ -708,7 +719,7 @@ it('creates incomplete sections in one submit and registers with verified new ve
   for (const name of ['未提供', '男', '女']) expect(choices.getByRole('option', {name})).toBeVisible();
   await userEvent.click(choices.getByRole('option', {name: '女'}));
   fireEvent.click(screen.getByLabelText('否'));
-  fireEvent.click(screen.getByLabelText('自行購票或有特殊情況'));
+  fireEvent.click(screen.getByLabelText(overseasLabel));
   acknowledge();
   fireEvent.click(screen.getByText('更新會員資料並報名'));
   expect(await screen.findByText('報名已送出')).toBeVisible();
@@ -844,7 +855,7 @@ it.each(['unchanged', 'new', 'replace', 'remove', 'independent', 'later'])(
       expect(screen.queryByLabelText('護照號碼')).toBeNull();
     }
     if (mode === 'later') fireEvent.click(screen.getByText('先報名，稍後補件'));
-    if (mode === 'independent') fireEvent.click(screen.getByLabelText('自行購票或有特殊情況'));
+    if (mode === 'independent') fireEvent.click(screen.getByLabelText(overseasLabel));
     const send = ['replace', 'new'].includes(mode);
     fireEvent.click(screen.getByLabelText('否'));
     vi.mocked(annualRequest)
@@ -988,7 +999,7 @@ it('masks a draft in the background and removes only a family member whose autho
 
 it.each([
   [{choice: 'contact'}, '有特殊情況，希望另行聯絡'],
-  [{choice: 'independent'}, '自行購票或有特殊情況'],
+  [{choice: 'independent'}, '機票安排待確認'],
   [{choice: 'independent', ticketChange: 'independent'}, '自行購票'],
   [{choice: 'independent', flightOptionId: overseasId}, overseasLabel],
   [{choice: 'independent', flightOptionId: specialId}, specialLabel],
@@ -1111,7 +1122,7 @@ it.each([false, true])('appends a dependent on the original entry after a lost r
     firstTime: false,
   };
   const guestVersion = crypto.randomUUID();
-  const record = {...event, form: split ? splitForm : event.form, mode: 'live', phase: 'open', annualConsent: true, receipt};
+  const record = {...event, form: split ? extendedForm : event.form, mode: 'live', phase: 'open', annualConsent: true, receipt};
   const review = vi.fn(async (body) => ({operationId: body.operationId, state: 'pending', mode: 'live'}));
   const refreshed = Promise.withResolvers<void>();
   const submit = vi.fn(async () => {
@@ -1174,13 +1185,16 @@ it.each([false, true])('appends a dependent on the original entry after a lost r
   expect(submit).toHaveBeenCalledOnce();
   expect(review.mock.calls[0][0]).toMatchObject({entryId, subjects: [id, guest]});
   const auth = vi.mocked(annualRequest).mock.calls.find(([body]) => body.action === 'annual_authorize')![0];
+  expect(review.mock.calls[0][0].application.people[0]).toEqual([]);
+  expect(auth.submission).toMatchObject({application: {people: [[], expect.any(Array)]}});
+  expect(submit).toHaveBeenCalledWith(review.mock.calls[0][0], expect.any(AbortSignal));
   if (split) {
     expect(auth.participants).toMatchObject([{}, {choice: 'independent', delegateToOffice: false}]);
     expect(review.mock.calls[0][0].application.people[1]).toMatchObject([{}, {question: flight, values: [specialId]}]);
     expect(screen.getByText(new RegExp(overseasLabel))).toBeVisible();
     expect(screen.getByText(new RegExp(specialLabel))).toBeVisible();
   } else {
-    expect(screen.getByText(/自行購票或有特殊情況$/)).toBeVisible();
+    expect(screen.getByText(/機票安排待確認$/)).toBeVisible();
   }
   expect(auth.dataUseConsent).toBe(true);
   expect((auth.participants as object[])[0]).not.toHaveProperty('emergencyContact');
@@ -2168,7 +2182,7 @@ it.each(['correct', 'revert', 'independent', 'photo-remove'])(
     } else {
       fireEvent.change(number, {target:{value:'FIX123'}});
       if (mode === 'revert') fireEvent.change(number, {target:{value:'DEMO321'}});
-      if (mode === 'independent') fireEvent.click(screen.getByLabelText('自行購票或有特殊情況'));
+      if (mode === 'independent') fireEvent.click(screen.getByLabelText(overseasLabel));
     }
     fireEvent.click(screen.getByLabelText('是'));
     acknowledge();
@@ -2257,10 +2271,10 @@ it('does not downgrade a member passport edit to this event if the version chang
 async function interruptDirectory(status = 503, split = false) {
   const timers = vi.spyOn(window, 'setTimeout');
   try {
-    const {submit} = start(undefined, undefined, undefined, split ? splitForm : event.form);
+    const {submit} = start(undefined, undefined, undefined, split ? extendedForm : event.form);
     fireEvent.click(await screen.findByText('報名'));
     fireEvent.change(await screen.findByLabelText('姓名'), {target: {value: '原稿'}});
-    fireEvent.click(screen.getByLabelText(split ? specialLabel : '自行購票或有特殊情況'));
+    fireEvent.click(screen.getByLabelText(split ? specialLabel : overseasLabel));
     fireEvent.click(screen.getByLabelText('是'));
     api.query.mockRejectedValueOnce({status});
     const refresh = timers.mock.calls.find(([, ms]) => ms === 60100)?.[0];
@@ -2302,12 +2316,12 @@ it.each([299,301])('respects draft lifetime when returning after %i seconds', as
 
 it.each([true, false])('keeps the selected ticket on a same-version refresh (split=%s)', async (split) => {
   await interruptDirectory(503, split);
-  api.query.mockResolvedValue({rows: [{...event, form: splitForm, annualConsent: true}]});
+  api.query.mockResolvedValue({rows: [{...event, form: extendedForm, annualConsent: true}]});
   await act(async () => { fireEvent.click(screen.getByText('重新整理')); });
   expect(await screen.findByRole('textbox', {name:'姓名'})).toHaveValue('原稿');
   expect(screen.getByLabelText('是')).toBeChecked();
-  expect(screen.getByLabelText(split ? specialLabel : '自行購票或有特殊情況')).toBeChecked();
-  expect(screen.getByLabelText(overseasLabel)).not.toBeChecked();
+  expect(screen.getByLabelText(split ? specialLabel : overseasLabel)).toBeChecked();
+  expect(screen.getByLabelText(split ? overseasLabel : specialLabel)).not.toBeChecked();
   expect(screen.queryByLabelText('護照號碼')).toBeNull();
 });
 
@@ -3487,7 +3501,7 @@ it.each([false,true])('N01 N06 N07 N08 N09 sends only the event name to Account 
   expect(screen.queryByLabelText('我的姓名不分姓氏與名字')).toBeNull();
   expect(screen.queryByLabelText('姓氏')).toBeNull();
   fireEvent.click(screen.getByLabelText('否'));
-  fireEvent.click(screen.getByLabelText('自行購票或有特殊情況'));
+  fireEvent.click(screen.getByLabelText(overseasLabel));
   acknowledge();
   const confirm=screen.getByText('確認報名');
   for (const value of ['   ','王'.repeat(201),'王\u0001明','\ufeff王','王\u202e明','\t王明']){
@@ -3746,7 +3760,7 @@ function familyFixture(existing=false,match=false,unsupported=false,failure=0,st
   const review=vi.fn(async body=>({operationId:body.operationId,state:'pending',mode:'live'}));
   const submit=vi.fn(async ()=>({entryId,entryVersion:crypto.randomUUID(),mode:'live',state:'pending'}));
   api.client.mockReturnValue({me:{query:api.query,review,submit}});
-  const view={...event,...sharedDates,annualConsent:true,form:splitForm,
+  const view={...event,...sharedDates,annualConsent:true,form:extendedForm,
     ...(existing&&{mode:'none',phase:'closed',form:undefined,participants:people,receipt:{entryId,entryVersion:crypto.randomUUID(),mode:'live',state:'confirmed'}})};
   api.query.mockResolvedValue({rows:[view]});
   let decided=false;
@@ -3899,7 +3913,7 @@ function addFamilyFixture(scenario:'open'|'empty'|'unavailable'|'locked'|'blocke
   const receipt={entryId,entryVersion:crypto.randomUUID(),mode:'live',state:'confirmed'};
   const owner={subjectId:id,position:1,choice:'independent',firstTime:true,state:'active',revision:crypto.randomUUID(),
     stay:{choice:'office'},...(scenario==='blocked'&&{pendingStay:{choice:'friends'}})};
-  const view={...event,...sharedDates,mode:'live',phase:'open',annualConsent:true,form:splitForm,stayEnabled:true,stayLocked:scenario==='locked',
+  const view={...event,...sharedDates,mode:'live',phase:'open',annualConsent:true,form:extendedForm,stayEnabled:true,stayLocked:scenario==='locked',
     ...(scenario==='signup'?{}:{receipt,participants:[owner]})};
   const review=vi.fn(async body=>({operationId:body.operationId,state:'pending',mode:'live'}));
   const submit=vi.fn(async ()=>{
@@ -4079,7 +4093,7 @@ function sharedFixture(ownSize=1,others=3,passport=false,stayPending=false,unava
   const ours=Array.from({length:ownSize},(_,i)=>person(i));
   ours[0].subjectId=id;
   if(withRooms) for(const p of [...ours,...participants]) Object.assign(p,{stay:room});
-  api.query.mockResolvedValue({rows:[{...event,...sharedDates,annualConsent:true,form:splitForm,stayEnabled:withRooms,
+  api.query.mockResolvedValue({rows:[{...event,...sharedDates,annualConsent:true,form:extendedForm,stayEnabled:withRooms,
     mode:'live',phase:'open',participants:ours,receipt:{...receipt,entryId:own}}]});
   let active=true;
   vi.mocked(annualRequest).mockImplementation(async b=>{
@@ -4442,6 +4456,33 @@ it('keeps only an opaque pointer, rechecks the signup draft and requires fresh c
   sessionStorage.clear();
 });
 
+it('preserves other fields but requires a fresh flight choice after restoring a retired answer', async () => {
+  sessionStorage.clear();
+  const {page,submit}=familyFixture();
+  const {requests}=protectedStore();
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByLabelText('是'));
+  acknowledge();
+  await waitFor(()=>expect(requests.some(q=>q.task==='draftSave')).toBe(true),{timeout:3200});
+  const save=requests.find(c=>c.task==='draftSave')!;
+  const data=save.data as {inputs:{ticket:string}[]};
+  data.inputs[0].ticket='independent';
+  page.unmount();
+  history.replaceState(null,'',location.pathname);
+  const next=render(directory());
+  fireEvent.click(await screen.findByText('報名'));
+  expectNoDraftUI();
+  await waitFor(()=>expect(screen.getByLabelText('是')).toBeChecked());
+  expect(screen.getByLabelText('聯絡人姓名')).toHaveValue('合成聯絡人0');
+  for(const label of ['教會協助',overseasLabel,specialLabel]) expect(screen.getByLabelText(label)).not.toBeChecked();
+  fireEvent.click(screen.getByRole('checkbox',{name:/我已閱讀並同意/}));
+  expect(screen.getByRole('button',{name:'確認報名'})).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(specialLabel));
+  expect(screen.getByRole('button',{name:'確認報名'})).toBeEnabled();
+  expect(submit).not.toHaveBeenCalled();
+  next.unmount();
+  sessionStorage.clear();
+});
 it.each([0,503])('keeps new answers and normal unknown-submit recovery after a late draft read (%s)', async status=>{
   sessionStorage.clear();
   const {page,submit}=familyFixture();

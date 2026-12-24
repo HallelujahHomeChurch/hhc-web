@@ -299,7 +299,7 @@
     "overseas": "海外（教会スタッフにご相談ください）",
     "specialCircumstances": "特別な事情（教会スタッフにご相談ください）",
     "legacyContact": "特別な事情があるため、個別にご連絡ください",
-    "independent": "自己手配または特別な事情あり",
+    "flightUnknown": "航空券の手配は確認中です",
     "savedPassport": "登録済み旅券を使用",
     "replaceFields": "新しい写真で入力済みの旅券情報を置き換えますか？",
     "passportUnavailable": "パスポート情報を取得できません。再読み込みしても表示されない場合は事務局にご連絡ください。",

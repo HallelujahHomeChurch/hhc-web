@@ -44,7 +44,7 @@ function ticketLabel(member: Person, t: Labels) {
   const choice: string = member.choice;
   if (choice === 'contact') return t.legacyContact;
   if (member.ticketChange === 'independent') return t.party.noTicket;
-  return t.independent;
+  return t.flightUnknown;
 }
 const button =
   'min-h-11 text-left text-sm font-semibold text-primary underline underline-offset-4 disabled:opacity-50';

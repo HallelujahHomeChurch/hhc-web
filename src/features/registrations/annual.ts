@@ -19,10 +19,8 @@ export function receiptLabel(row: RegistrationWindowMember | undefined, state: N
 export const first = 'bedd2c71-49df-45bd-9ecf-c471d0bd5e58';
 export const flight = '0b362ae9-b152-4a93-ba38-569d04ce0dd6';
 export const office = 'b1d58d80-b1d7-4066-83e5-1f7d2d4d5500';
-export const independent = '6559dfe3-5a43-4388-8f73-c40530c110af';
-// Keep each Operations answer distinct. All three use the same non-delegated Account consent.
+// Keep each Operations answer distinct. Both use the same non-delegated Account consent.
 export const independentFlights = {
-  independent,
   overseas: 'e6ff075c-7b52-45d3-a4fd-1459ff25c19b',
   specialCircumstances: 'b7cefa47-c9fd-4d30-85ca-60f2d6cc0c37',
 } as const;
@@ -110,7 +108,7 @@ export type Person = {
   needs?: string;
   firstTime?: string;
   emergencyContact?: EmergencyContact;
-  ticket: 'saved' | 'manual' | 'pending' | IndependentFlight;
+  ticket: 'saved' | 'manual' | 'pending' | 'unselected' | IndependentFlight;
   passport?: Passport;
 };
 export const person = (profile: Profile): Person => ({
@@ -339,8 +337,12 @@ export async function saveProfile(
   }
 }
 
+function validTicket(value: Person['ticket']) {
+  return value === 'manual' || value === 'saved' || value === 'pending' || isIndependent(value);
+}
+
 export function answers(p: Person) {
-  if (!p.firstTime) throw Error();
+  if (!p.firstTime || !validTicket(p.ticket)) throw Error();
   const {ticket} = p;
   const assisted = !isIndependent(ticket);
   const pairs = [
@@ -373,7 +375,7 @@ export function checkAnnualAuthorization(result:{operationId:string;expiresAt:nu
 
 export function approval({profile, ticket, passport, guest, needs, proxyConfirmed, emergencyContact, registrationName}: Person) {
   const contact = emergencyValue(emergencyContact);
-  if (!contact || (guest && 'mobile' in guest && (!guest.mobile || !guest.email?.trim()))) throw Error();
+  if (!validTicket(ticket) || !contact || (guest && 'mobile' in guest && (!guest.mobile || !guest.email?.trim()))) throw Error();
   if (profile.kind === 'eventGuest' && !proxyConfirmed) throw Error();
   if (!validRegistrationName(registrationName)) throw Error();
   const {kind, subjectId, basicVersion, additionalVersion, travelVersion} = profile;
