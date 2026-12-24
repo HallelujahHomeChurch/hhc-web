@@ -35,6 +35,14 @@ it.each(['family','given'] as const)('seals an explicit blank %s only after acce
   expect(samePassport(value,confirmed)).toBe(false);
 });
 
+it('accepts the full-name length under given names when the surname is confirmed blank', () => {
+  const full = '𠮷'.repeat(257);
+  const value = {...saved, passportFamilyName:'', passportGivenName:full, passportNameBlank:'family' as const};
+  expect(passportWire(value)).toEqual(value);
+  expect(complete({...value, passportGivenName:full+'X'})).toBe(false);
+  expect(complete({...saved, passportGivenName:full})).toBe(false);
+});
+
 it('never sends partial or contradictory name data, controls or overlong text', () => {
   const conflict = {...saved, passportName: 'ORIGINAL'};
   expect(passportNameOf(conflict)).toBe('ORIGINAL');

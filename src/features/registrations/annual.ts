@@ -146,7 +146,8 @@ export function nameIssue(p: Passport) {
   if (p.passportNameBlank) {
     if (passportBlankPart(p) !== p.passportNameBlank) return true;
     const text = family || given || '';
-    return [...text].length > 128 || !/\p{L}/u.test(text) || invalidPassportNameText.test(text);
+    const limit = p.passportNameBlank === 'family' ? 257 : 128;
+    return [...text].length > limit || !/\p{L}/u.test(text) || invalidPassportNameText.test(text);
   }
   if (!family && !given) return passportIssue('passportName', p.passportName);
   if (!family || !given || [...family].length > 128 || [...given].length > 128) return true;
