@@ -11,9 +11,9 @@ it('switches to a warning exactly 24 hours before a Taiwan cutoff and closes at 
     const until = '2027-01-31T16:00:00Z';
     vi.setSystemTime(Date.parse(until) - 86400001);
     const page = render(<SectionDeadline labels={labels} locale="zh-Hant" until={until} />);
-    expect(screen.getByText('可修改至 1/31 23:59')).toHaveAttribute('datetime', '2027-01-31T15:59:59.999Z');
+    expect(screen.getByText('可修改至 2027/01/31')).toHaveAttribute('datetime', '2027-01-31T15:59:59.999Z');
     act(() => vi.advanceTimersByTime(1));
-    expect(screen.getByText('即將截止 · 可修改至 1/31 23:59')).toBeVisible();
+    expect(screen.getByText('即將截止 · 可修改至 2027/01/31')).toBeVisible();
     act(() => vi.advanceTimersByTime(86399999));
     expect(screen.getByText(/即將截止/)).toBeVisible();
     act(() => vi.advanceTimersByTime(1));
