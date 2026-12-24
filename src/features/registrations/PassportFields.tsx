@@ -1,4 +1,5 @@
 import {SectionDeadline} from './SectionDeadline';
+import {formatDeadlineDate} from './deadlineDate';
 import {RegistrationField, useEditor} from './RegistrationField';
 import {Checkbox, Field, passportCountryName} from '@hallelujahhomechurch/ui';
 import {
@@ -592,7 +593,7 @@ function Ticket({
           {!card && current.until && !expired && (
             <p className="text-sm text-muted">
               {missing ? t.due : t.party.editUntil} ·{' '}
-              {new Date(Date.parse(current.until)-1).toLocaleString(locale, {timeZone: 'Asia/Taipei',hourCycle:'h23'})} (UTC+8)
+              {formatDeadlineDate(locale, Date.parse(current.until))}
             </p>
           )}
         </RegistrationField>

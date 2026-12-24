@@ -10,10 +10,13 @@ export {validId} from './registrationId';
 
 export const annualForm = '3d487a41-0ad0-4264-84cc-634274037b16';
 
-export function receiptLabel(row: RegistrationWindowMember | undefined, state: NonNullable<RegistrationWindowMember['receipt']>['state']) {
+export function isAnnualWindow(row?: RegistrationWindowMember) {
   // Closed annual windows can retain the household contract without an intake form.
-  const annual = row?.form?.ID === annualForm || row?.annualHousehold === true;
-  return state === 'confirmed' && annual ? 'annualConfirmed' : state;
+  return row?.form?.ID === annualForm || row?.annualHousehold === true;
+}
+
+export function receiptLabel(row: RegistrationWindowMember | undefined, state: NonNullable<RegistrationWindowMember['receipt']>['state']) {
+  return state === 'confirmed' && isAnnualWindow(row) ? 'annualConfirmed' : state;
 }
 
 export const first = 'bedd2c71-49df-45bd-9ecf-c471d0bd5e58';

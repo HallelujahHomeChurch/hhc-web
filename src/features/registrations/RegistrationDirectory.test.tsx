@@ -221,6 +221,15 @@ it('shows the last accepted second in Taipei for an exclusive midnight cutoff', 
   expect(await screen.findByText(/23:59:59/)).toHaveTextContent(/2026.*12.*31.*23:59:59/);
 });
 
+it('shows only the last accepted Taiwan date for an annual window', async () => {
+  api.query.mockResolvedValue({
+    rows: [{...event, closesAt: '2026-12-30T16:00:00Z'}],
+  });
+  render(directory());
+  expect(await screen.findByText('截止 2026/12/30')).toBeVisible();
+  expect(screen.queryByText(/23:59:59/)).toBeNull();
+});
+
 it('shows schedule and location directly above the participant cards', async () => {
   const layout = [
     {Kind: 'schedule', Text: '4/3–4/8'},
@@ -2696,7 +2705,7 @@ it('loads three passport statuses once and routes both deadlines to the right pe
   expect(screen.getByText(/2 人待補護照/)).toBeVisible();
   expect(screen.queryByLabelText('護照號碼')).toBeNull();
   expect(screen.getAllByText(/^補件期限/).map(p=>p.textContent)).toEqual([
-    expect.stringContaining('1/2 07:59'),expect.stringContaining('1/3 07:59')]);
+    '補件期限 2099/01/02', '補件期限 2099/01/03']);
   fireEvent.click(fill);
   expect(screen.getByText('合成1 · 補填護照資料')).toBeVisible();
   fireEvent.click(screen.getByText('local scan'));
@@ -2941,7 +2950,7 @@ it('keeps failed corrections local and saves only the selected registration with
   expect(await screen.findByText('+886912345678')).toBeVisible();
   expect(screen.queryByLabelText('手機')).toBeNull();
   const basicArea = screen.getByRole('region', {name:'合成會員 · 基本資料'});
-  expect(basicArea.querySelector('time')).toHaveTextContent('可修改至 1/1 07:59');
+  expect(basicArea.querySelector('time')).toHaveTextContent('可修改至 2030/01/01');
   expect(basicArea.querySelector('time')?.compareDocumentPosition(basicArea.querySelector('dl')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   fireEvent.click(screen.getByRole('button',{name:'更正 · 合成會員 · 基本資料'}));
   expect(basicArea.querySelector('time')).toBeVisible();
@@ -3726,9 +3735,9 @@ it('routes missing attendance by each card’s effective deadline and skips the 
   const tasks = within(await screen.findByRole('navigation', {name: '前往處理'})).getAllByRole('button');
   expect(tasks).toHaveLength(2);
   expect(tasks[0]).toHaveAccessibleName('合成2 · 首次參加');
-  expect(tasks[0]).toHaveAccessibleDescription(/2099.*2.*28.*23:59:59/);
+  expect(tasks[0]).toHaveAccessibleDescription('截止 2099/02/28');
   expect(tasks[1]).toHaveAccessibleName('合成1 · 首次參加');
-  expect(tasks[1]).toHaveAccessibleDescription(/2099.*3.*31.*23:59:59/);
+  expect(tasks[1]).toHaveAccessibleDescription('截止 2099/03/31');
   fireEvent.click(tasks[0]);
   const selected = screen.getByRole('button', {name: '合成2'}).closest('fieldset')!;
   const attendance = within(selected).getByRole('radio', {name: '是'});
@@ -3841,6 +3850,47 @@ it('keeps the confirmed annual label on the list and receipt after intake remove
   expect(screen.queryByText('已核准')).toBeNull();
 });
 
+it('loads the members and deadline cards together, and shows known dates after a member error', async () => {
+  familyFixture(true);
+  const annual = vi.mocked(annualRequest);
+  const request = annual.getMockImplementation()!;
+  let people = Promise.withResolvers<void>();
+  annual.mockImplementation(async (body, ...rest) => {
+    if (body.action === 'annual_people') await people.promise;
+    return request(body, ...rest);
+  });
+
+  fireEvent.click(await screen.findByText('管理'));
+  const dates = screen.getByRole('region', {name: '截止日期（台灣時間）'});
+  function expectSkeletons() {
+    const status = screen.getByRole('status', {name: '報名成員'});
+    expect(status).toHaveClass('sr-only');
+    expect(screen.getByRole('heading', {name: '報名成員'})).toBeVisible();
+    expect(dates).toHaveAttribute('aria-busy', 'true');
+    expect(dates.querySelectorAll('.hhc-skeleton')).toHaveLength(8);
+    expect(dates.querySelector('time')).toBeNull();
+  }
+  expectSkeletons();
+
+  await act(async () => people.reject(new Error()));
+  const error = screen.getByText(getMessages('zh-Hant').registrations.failed);
+  expect(error).toHaveAttribute('role', 'alert');
+  expect(screen.queryByRole('status', {name: '報名成員'})).toBeNull();
+  expect(dates).toHaveAttribute('aria-busy', 'false');
+  expect(within(dates).getByText('2099/02/15')).toBeVisible();
+
+  people = Promise.withResolvers<void>();
+  fireEvent.click(within(error).getByRole('button'));
+  expectSkeletons();
+  await act(async () => people.resolve());
+  expect(screen.getByText('已報會員', {selector: 'h3'})).toBeVisible();
+  expect(screen.queryByRole('status', {name: '報名成員'})).toBeNull();
+  expect(dates).toHaveAttribute('aria-busy', 'false');
+  expect(Array.from(dates.querySelectorAll('time'), time => time.textContent)).toEqual([
+    '2099/01/01', '2099/01/31', '2099/02/15', '2099/03/31',
+  ]);
+});
+
 it('shows the signup deadlines on each person, including the compact and editable applicant', async () => {
   const {page} = familyFixture();
   fireEvent.click(await screen.findByText('報名'));
@@ -3851,8 +3901,8 @@ it('shows the signup deadlines on each person, including the compact and editabl
   for (const card of cards) {
     const hints = within(card).getAllByText(/^報名後可修改至/);
     expect(hints).toHaveLength(4);
-    for (const hint of hints.slice(0, 3)) expect(hint).toHaveTextContent('報名後可修改至 1/31 23:59');
-    expect(hints[3]).toHaveTextContent('報名後可修改至 3/31 23:59');
+    for (const hint of hints.slice(0, 3)) expect(hint).toHaveTextContent('報名後可修改至 2099/01/31');
+    expect(hints[3]).toHaveTextContent('報名後可修改至 2099/03/31');
     expect(hints[1].closest('fieldset')?.querySelector('legend')).toHaveTextContent('機票如何安排');
     expect(hints[2].closest('fieldset')?.querySelector('legend')).toHaveTextContent('護照');
     expect(hints[3].closest('[data-survey-person]')).not.toBeNull();
@@ -3863,14 +3913,14 @@ it('shows the signup deadlines on each person, including the compact and editabl
   expect(cards[0]).toBeVisible();
   fireEvent.click(within(cards[0]).getByText('更正 · 基本資料'));
   const applicant = within(cards[0]).getByText('報名人資料').closest('fieldset')!;
-  expect(within(applicant).getByText('報名後可修改至 1/31 23:59')).toBeVisible();
+  expect(within(applicant).getByText('報名後可修改至 2099/01/31')).toBeVisible();
   fireEvent.click(navigation.getAllByRole('button')[1]);
   expect(cards[1]).toBeVisible();
   fireEvent.click(within(cards[1]).getByLabelText(overseasLabel));
   expect(within(cards[1]).getByLabelText('填寫')).toBeChecked();
   expect(within(cards[1]).getByLabelText('護照號碼')).toBeVisible();
-  expect(within(cards[1]).getByText('報名後可修改至 2/15 23:59')).toBeVisible();
-  expect(within(cards[1]).getByText('報名後可修改至 3/31 23:59')).toBeVisible();
+  expect(within(cards[1]).getByText('報名後可修改至 2099/02/15')).toBeVisible();
+  expect(within(cards[1]).getByText('報名後可修改至 2099/03/31')).toBeVisible();
 });
 
 it.each(['editable', 'inherited', 'locked'])('keeps the activity deadline independent of %s lodging at signup', async mode => {
@@ -3882,14 +3932,14 @@ it.each(['editable', 'inherited', 'locked'])('keeps the activity deadline indepe
   const {submit} = start(undefined, stay);
   fireEvent.click(await screen.findByText('報名'));
   const activity = (await screen.findByText('活動資料')).closest('fieldset')!;
-  expect(within(activity).getByText('報名後可修改至 3/31 23:59')).toBeVisible();
+  expect(within(activity).getByText('報名後可修改至 2099/03/31')).toBeVisible();
   if (mode === 'editable') {
-    const hint = await screen.findByText('報名後可修改至 2/28 23:59');
+    const hint = await screen.findByText('報名後可修改至 2099/02/28');
     expect(hint.closest('fieldset')?.querySelector('legend')).toHaveTextContent('住宿安排');
   } else {
     if (mode === 'inherited') await waitFor(() => expect(screen.getByLabelText('由辦公室安排')).toBeDisabled());
     else expect(screen.queryByText('住宿安排')).toBeNull();
-    expect(screen.queryByText('報名後可修改至 2/28 23:59')).toBeNull();
+    expect(screen.queryByText('報名後可修改至 2099/02/28')).toBeNull();
   }
   expect(submit).not.toHaveBeenCalled();
 });
@@ -4610,7 +4660,7 @@ it('bypasses an agent-only task when jumping to the next household passport',asy
   Object.assign(participants[0],{contactPending:true});
   fireEvent.click(await screen.findByText('管理'));
   const overview=await screen.findByRole('region',{name:'全家報名進度'});
-  expect(await within(overview).findByText(/2099.*1.*31.*23:59:59/)).toBeVisible();
+  expect(await within(overview).findByText(/2099\/01\/31/)).toBeVisible();
   fireEvent.click(await within(overview).findByRole('button',{name:'前往處理'}));
   expect(await screen.findByText('local scan')).toBeTruthy();
   await waitFor(()=>expect(document.activeElement?.closest('[data-section="passport"]')).toBeTruthy());

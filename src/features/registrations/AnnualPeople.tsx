@@ -1,4 +1,5 @@
 import {ArrowRight} from 'lucide-react';
+import {LoadingBlock} from '@/components/ui/ContentLoading';
 import {useReportCounts} from './FamilyProgress';
 import {RegistrationMasked} from './RegistrationControls';
 import {EmergencyBatch} from './EmergencyBatch';
@@ -17,8 +18,11 @@ import type {Household} from './Stay';
 import type {Labels} from './PassportFields';
 import {ParticipantCard, type ReceiptSection, type Task} from './ParticipantCard';
 import {eventSnapshot, officeBooking, type Person, type Snapshot} from './participantChanges';
+import {formatDeadlineDate} from './deadlineDate';
 
-export type ParticipantNames = {scope: string; bySubject: Map<string, string>};
+export type ParticipantRead =
+  | {scope: string; status: 'loading' | 'failed'}
+  | {scope: string; status: 'ready'; bySubject: Map<string, string>};
 export function nameScope(entryId: string, members: Person[], resume: number) {
   return JSON.stringify([entryId, resume, members.map((p) => [p.subjectId, p.agentVersion, p.state])]);
 }
@@ -44,7 +48,7 @@ export type AnnualPeopleProps = {
   stayStatus?: RegistrationStayResult;
   onAppend?: () => void;
   namesAttempt?: number;
-  onNames?: (names: ParticipantNames | undefined) => void;
+  onPeople?: (read: ParticipantRead) => void;
 };
 
 // Only mounted cards can receive a task. Never infer the target from DOM order.
@@ -69,7 +73,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     entryId,
     peer,peerOrder,
     members,
-    onNames,
+    onPeople,
     resume,
   } = props;
   const keys = members.map((p) => p.subjectId).join(',');
@@ -82,7 +86,8 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const [reloading, setReloading] = useState(false);
   const [lastScope, setLastScope] = useState(permissions);
   const [people, setPeople] = useState<Snapshot[]>();
-  const [failed, setFailed] = useState(false);
+  const [failedScope, setFailedScope] = useState<string>();
+  const failed = failedScope === permissions;
   const [ticketStates, setTicketStates] = useState<Record<string, string>>({});
   const [ticketEnds, setTicketEnds] = useState<Record<string,string|undefined>>({});
   const onTicket = useCallback(
@@ -130,7 +135,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const firstTask = pendingTasks[0];
   const nextAt = firstTask?.at;
   function deadline(at: number, label: string = t.deadline) {
-    return Number.isFinite(at) ? label + ' ' + new Date(at - 1).toLocaleString(props.locale, {timeZone: 'Asia/Taipei', hourCycle: 'h23'}) + ' (UTC+8)' : '';
+    return Number.isFinite(at) ? label + ' ' + formatDeadlineDate(props.locale, at) : '';
   }
   const nextLabel = firstTask && [firstTask.name, firstTask.label, deadline(firstTask.at)].filter(Boolean).join(' · ');
   const [savedPerson, showSaved] = useState<string>();
@@ -171,7 +176,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       if (!signal.aborted) {
         setReloading(false);
         setLastScope(permissions);
-        setFailed(false);
+        setFailedScope(undefined);
         checked(peerOrder);
         setPeople(people.map(eventSnapshot));
       }
@@ -179,7 +184,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     load().catch(() => {
       if (!signal.aborted) {
         setPeople(undefined);
-        setFailed(true);
+        setFailedScope(permissions);
       }
     });
     return () => controller.abort();
@@ -206,15 +211,16 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     target.scrollIntoView?.({block: 'start'});
   }, [hideCards, savedPerson, savedSection, entryId]);
   useLayoutEffect(() => {
-    onNames?.(
-      masked
-        ? undefined
+    onPeople?.(
+      failed || masked
+        ? {scope: permissions, status: failed ? 'failed' : 'loading'}
         : {
             scope: permissions,
+            status: 'ready',
             bySubject: new Map(people.map((p) => [p.subjectId, p.name])),
           },
     );
-  }, [onNames, people, permissions, masked]);
+  }, [onPeople, people, permissions, masked, failed]);
   if (failed)
     return (
       <p role="alert">
@@ -222,7 +228,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         <button
           className="underline min-h-11"
           onClick={() => {
-            setFailed(false);
+            setFailedScope(undefined);
             retry((n) => n + 1);
           }}
         >
@@ -230,22 +236,22 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         </button>
       </p>
     );
+  const heading = props.delegated ? t.party.delegatedRecords : peer ? t.co.peer : t.party.members;
   const placeholder = hideCards && (
-    <div role="status" aria-label={t.party.members} className="space-y-3">
-      <p className="flex min-h-11 items-center gap-2">
-        <strong className="text-lg">{t.party.members}</strong>
-        <span className="text-sm text-muted">{t.loading}</span>
-      </p>
-      {members.map((member) => (
+    <div className="space-y-3">
+      <span role="status" aria-label={heading} className="sr-only">{t.loading}</span>
+      {members.map((member, index) => (
         <div
           key={member.subjectId}
-          aria-hidden="true"
-          className="space-y-4 rounded-xl border border-line bg-paper p-4"
+          className="space-y-3 rounded-2xl border border-line bg-paper p-4 sm:p-6"
         >
-          <div className="h-6 w-1/4 rounded bg-line" />
-          <div className="h-11 w-1/3 rounded bg-line" />
-          <div className="h-11 w-1/2 rounded bg-line" />
-          {officeBooking(member) && <div className="h-11 w-1/3 rounded bg-line" />}
+          {index === 0 && <h2 className="text-lg font-bold">{heading}</h2>}
+          <div className="flex items-center gap-3">
+            <LoadingBlock className="size-9 shrink-0 [&>div]:rounded-full sm:size-10" />
+            <LoadingBlock className="h-4 w-1/3" />
+          </div>
+          <LoadingBlock className="h-4 w-3/5" />
+          {officeBooking(member) && <LoadingBlock className="h-4 w-2/5" />}
         </div>
       ))}
     </div>
@@ -257,7 +263,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     <div className={props.compactFamily?"space-y-2":"space-y-3"} hidden={hideCards}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 aria-live="polite" className={props.row.annualHousehold && !props.compactFamily && !props.delegated && !peer && members.length === 1 ? 'sr-only' : 'font-bold text-lg'}>
-          {props.delegated ? t.party.delegatedRecords : peer ? t.co.peer : t.party.members} ·{' '}
+          {heading} ·{' '}
           {(props.delegated||peer) && <span className="text-sm">{entryId.slice(0, 8).toUpperCase()} · </span>}
           {members.filter((p) => p.state !== 'canceled' && p.state !== 'rejected').length} {t.party.count}
           {!props.compactFamily && waiting > 0 && (

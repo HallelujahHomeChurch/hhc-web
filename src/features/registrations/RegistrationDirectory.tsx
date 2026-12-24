@@ -22,8 +22,9 @@ import type {Locale} from '@/i18n/locales';
 
 import {RegistrationMasked} from './RegistrationControls';
 import {EventRegistration, type InvitationGuard} from './EventRegistration';
-import {annualForm, currentWindow, canApply, receiptLabel} from './annual';
+import {annualForm, currentWindow, canApply, isAnnualWindow, receiptLabel} from './annual';
 import {publicClient} from './client';
+import {formatDeadlineDate} from './deadlineDate';
 
 const RegistrationHistory = dynamic(() => import('./RegistrationHistory'));
 
@@ -374,7 +375,9 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
                     <p className="text-sm">
                       {canRegister ? (
                         <>
-                          {t.deadline} {format(row.closesAt, true)}
+                          {t.deadline} {isAnnualWindow(row)
+                            ? formatDeadlineDate(locale, Date.parse(row.closesAt))
+                            : format(row.closesAt, true)}
                         </>
                       ) : startsLater ? (
                         <>

@@ -8,7 +8,7 @@ import {EditScope, useEditor, useEditScope} from './RegistrationField';
 import type {Locale} from '@/i18n/locales';
 import {memberClient} from './memberClient';
 import {LegacyBasic} from './LegacyBasic';
-import {AnnualPeople, nameScope, type ParticipantNames} from './AnnualPeople';
+import {AnnualPeople, nameScope, type ParticipantRead} from './AnnualPeople';
 import {StayRecord, StayInvitationDraft} from './Stay';
 import {FamilyGroup} from './FamilyGroup';
 import {AnnualRegistration} from './AnnualRegistration';
@@ -78,7 +78,7 @@ export function EventRegistration({
     title.current?.focus({preventScroll: true});
     title.current?.closest('main')?.scrollIntoView?.({block: 'start'});
   }, [append, receipt]);
-  const [people, setNames] = useState<ParticipantNames>();
+  const [people, setPeople] = useState<ParticipantRead>();
   const split = 'splitAuthority' in row && row.splitAuthority === true;
   const participants = row.participants;
   const saved = row.receipt ?? receipt;
@@ -126,7 +126,8 @@ export function EventRegistration({
   }
   const [cancelVersion, confirmCancellation] = useState<string>();
   const scope = saved && nameScope(saved.entryId, participants ?? [], resume);
-  const bySubject = people?.scope === scope ? people?.bySubject : undefined;
+  const currentPeople = people?.scope === scope ? people : undefined;
+  const bySubject = currentPeople?.status === 'ready' ? currentPeople.bySubject : undefined;
   const [stayStatus, setStayStatus] = useState<RegistrationStayResult>();
   const personalPending = participants?.some((p) => p.pendingStay);
   const stayPending = personalPending || !!stayStatus?.pending;
@@ -216,6 +217,7 @@ export function EventRegistration({
   const sharing=family.retained?.items.some(i=>i.state==='active');
   const annualLayout = family.enabled && !fromInvitation;
   const manageLayout = annualLayout && !!saved && !append && !added && !!participants?.length;
+  const loadingPeople = manageLayout && (!currentPeople || currentPeople.status === 'loading');
   const invites = (!append || !mayAppend(family.data)) && <FamilyInvites busy={busy} family={family} labels={t} locale={locale}/>;
   const intakeClosed=useStayDeadline(row.closesAt);
   const hasAppendPending=participants?.some(p=>p.state==='append_pending');
@@ -288,7 +290,7 @@ export function EventRegistration({
             <AddFamily key={resume} family={family} labels={t} closed={intakeClosed} blocked={appendBlocked} disabled={busy||!family.data}>
               {close => <AppendChoices auth={auth} labels={t} row={row} locale={locale} choose={mode => {
                 if (appendBlocked || intakeClosed || !editor.release()) return;
-                close(); setAppendMode(mode); confirmCancellation(undefined); setNames(undefined); setAppend(true);
+                close(); setAppendMode(mode); confirmCancellation(undefined); setPeople(undefined); setAppend(true);
               }}/>}
             </AddFamily>
           )}
@@ -346,12 +348,12 @@ export function EventRegistration({
                 api={api}
                 labels={t}
                 refresh={refresh}
-                onNames={setNames}
+                onPeople={setPeople}
                 namesAttempt={namesAttempt}
                 canCancelAll={!!cancellation && saved.state === "confirmed" && !checking}
                 onAppend={!family.enabled && canApply(row) && row.form?.ID === annualForm && !stayPending &&
                   (saved.state === 'confirmed' || saved.state === 'pending')
-                  ? () => { confirmCancellation(undefined); setNames(undefined); setAppend(true); } : undefined}
+                  ? () => { confirmCancellation(undefined); setPeople(undefined); setAppend(true); } : undefined}
               />
             </>
           )}
@@ -433,8 +435,8 @@ export function EventRegistration({
               />
             ))}
           </div>
-          {manageLayout && invites}
-          {manageLayout && <AnnualDates row={row} labels={t} locale={locale} panel />}
+          {manageLayout && <div hidden={loadingPeople} className="space-y-4 empty:hidden">{invites}</div>}
+          {manageLayout && <AnnualDates row={row} labels={t} locale={locale} panel loading={loadingPeople} />}
           </div>
           {!fromInvitation && saved.mode === 'live' &&
             !split &&
