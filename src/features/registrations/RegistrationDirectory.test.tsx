@@ -4098,6 +4098,34 @@ async function openFamilyPanel(){
   return within(await screen.findByRole('dialog'));
 }
 
+it('previews an attached passport photo from the existing registration card', async () => {
+  const {lookup, submit} = addFamilyFixture();
+  const photoVersion = crypto.randomUUID();
+  const fallback = lookup.getMockImplementation()!;
+  lookup.mockImplementation(async (body, auth, signal) => {
+    if (body.action === 'annual_people') {
+      return {people: [{subjectId: id, kind: 'self', name: '已報會員', photoVersion}]};
+    }
+    if (body.action === 'annual_photo_preview') {
+      return {version: photoVersion, imageBase64: 'SyntheticImage'};
+    }
+    return fallback(body, auth, signal);
+  });
+
+  fireEvent.click(await screen.findByText('管理'));
+  const preview = await screen.findByRole('button', {name: '預覽護照照片'});
+  expect(lookup.mock.calls.some(([body]) => body.action === 'annual_photo_preview')).toBe(false);
+  fireEvent.click(preview);
+
+  expect(await screen.findByRole('img', {name: '預覽護照照片'})).toBeVisible();
+  const peopleRequest = lookup.mock.calls.find(([body]) => body.action === 'annual_people')![0];
+  expect(lookup.mock.calls.map(([body]) => body)).toContainEqual({
+    action: 'annual_photo_preview', eventId: peopleRequest.eventId, entryId: peopleRequest.entryId,
+    subjectId: id, version: photoVersion,
+  });
+  expect(submit).not.toHaveBeenCalled();
+});
+
 it('A01 A12 A13 N01 selects saved family directly, submits one person and reopens the approved card',async()=>{
   const {lookup,review,submit,subjectId}=addFamilyFixture();
   const panel=await openFamilyPanel();
