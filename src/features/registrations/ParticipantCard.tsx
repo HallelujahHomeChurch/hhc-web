@@ -21,7 +21,8 @@ import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {complete, passportWire, isPassportDraft, receiptLabel, self, validId} from './annual';
 import {StayFields, useStaySelection, sameStay, familyNotice} from './Stay';
 import {annualRequest} from './annualTransport';
-import {PassportFields, PassportFollowUp, type TicketSave, type Labels} from './PassportFields';
+import {PhotoPreview, SupplementPhoto} from './AnnualPhotoControls';
+import {PassportFields, PassportFollowUp, PassportValues, type TicketSave, type Labels} from './PassportFields';
 import {
   saveParticipant,
   currentFlight,
@@ -303,6 +304,8 @@ export function ParticipantCard({
     validId(revision) &&
     canCancel &&
     member.canChangeFlight &&
+    !member.bookingState &&
+    !flightClosed &&
     member.ticketChange !== 'pending';
   const canContact = active && person.canEditEmergency;
   const eventOnly = person.passportMode === 'event' && !officeBooking(member);
@@ -312,6 +315,10 @@ export function ParticipantCard({
   useEffect(() => {
     if (eventOnly) onTicket(subjectId, person.eventPassportUnverified ? 'failed' : eventProvided ? 'ready' : eventClosed ? 'closed' : eventEditable ? 'missing' : 'failed', person.passportUntil);
   }, [eventOnly, person.eventPassportUnverified, eventProvided, eventEditable, eventClosed, subjectId, person.passportUntil, onTicket]);
+  const photoPreview = !masked && active && !peer && !delegated && person.kind==='self' && validId(person.photoVersion) &&
+    <PhotoPreview key={person.photoVersion} locale={locale} auth={auth} version={person.photoVersion} request={{action:'annual_photo_preview',subjectId,eventId,entryId,version:person.photoVersion}}/>;
+  const photoSupplement = !masked && active && person.canSupplementPhoto && !eventClosed &&
+    <SupplementPhoto key={subjectId+'/'+entryId} locale={locale} t={t} auth={auth} eventId={eventId} entryId={entryId} subjectId={subjectId} refresh={refresh} scopeId={peer?.scopeId} eventVersion={row.eventVersion} pendingPhotoVersion={person.pendingPhotoVersion} sourcePhotoVersion={person.sourcePhotoVersion}/>;
   const showPassport = (eventOnly && active && member.ticketChange !== 'pending') ||
     active &&
     officeBooking(member) &&
@@ -320,9 +327,10 @@ export function ParticipantCard({
       (row.ticketFollowUp && person.kind === 'self') ||
       row.dependentTicketSubjects?.includes(subjectId));
   const basicClosed = useStayDeadline(person.basicUntil);
-  const canBasic = active && !delegated && typeof person.basic?.registrationName==='string' && validId(person.basicVersion) && !basicClosed;
+  const hasBasic = active && !delegated && typeof person.basic?.registrationName==='string' && validId(person.basicVersion) && !basicClosed;
+  const canBasic = hasBasic && !person.identityLocked && member.bookingState !== 'issued';
   const canNeeds=active&&!delegated&&!!person.basic&&!surveyClosed&&
-    (surveyUntil?validId(person.activityVersion):canBasic);
+    (surveyUntil?validId(person.activityVersion):hasBasic);
   const basicSection = useRef<HTMLDivElement>(null);
   const profile = draft?.basic ?? originalFields(person);
   const target = draft?.target ?? original;
@@ -690,7 +698,7 @@ export function ParticipantCard({
   function deadline(key: ReceiptSection, editable: boolean) {
     const common = {labels: t, locale};
     if (key === 'basic') {
-      if (!canBasic) return (
+      if (!hasBasic) return (
         <p className="text-sm text-muted">
           {delegated ? t.basicRestricted : basicClosed ? t.expiredBasic : t.basicUnavailable}
         </p>
@@ -698,8 +706,7 @@ export function ParticipantCard({
       if (person.identityLocked) return (
         <p className="text-sm text-muted">
           {person.identityLockReason === 'downloaded' ? t.basicDownloaded
-            : person.identityLockReason === 'booked' ? t.basicBooked : t.ticketLocked}{' '}
-          {t.mobileOnly}
+            : person.identityLockReason === 'booked' ? t.basicBooked : t.ticketLocked}
         </p>
       );
       return <SectionDeadline {...common} until={person.basicUntil} />;
@@ -736,6 +743,12 @@ export function ParticipantCard({
         aria-label={person.name + ' · ' + title}
         className="min-w-0 scroll-mt-24 space-y-3 border-t border-line pt-4 wrap-anywhere"
       >
+        {key === 'basic' && person.profileSyncStatus === 'rejected' && (
+          <p role="status" className="text-sm text-muted">{t.profileSyncRejected}</p>
+        )}
+        {key === 'basic' && person.profileSyncStatus === 'pending' && (
+          <p role="status" className="text-sm text-muted">{t.profileSyncPending}</p>
+        )}
         {key !== 'passport' && (
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -840,7 +853,7 @@ export function ParticipantCard({
           area(
             'basic',
             t.basicTitle,
-            canBasic ? t.party.edit : undefined,
+            canBasic ? t.registrationModify : undefined,
             <div ref={basicSection} className="space-y-3">
               {profile && (
                 <ReceiptBasic
@@ -928,7 +941,7 @@ export function ParticipantCard({
           area(
             'flight',
             t.party.flight,
-            canFlight ? t.requestChange : undefined,
+            canFlight ? t.passportChange : undefined,
             <>
               {section === 'flight' && canFlight ? (
                 <Choices
@@ -982,15 +995,19 @@ export function ParticipantCard({
               </>
             </>,
           )}
-        passport={showPassport && <div hidden={compactFamily && !expanded}>{area(
+        passport={(showPassport || photoPreview || photoSupplement) && <div hidden={compactFamily && !expanded}>{area(
             'passport',
             t.passportTitle,
             undefined,
             eventOnly ? (
               <div className="space-y-3">
+                <div className="flex items-center gap-2"><h4 className="text-lg font-bold">{t.passportTitle}</h4>{photoPreview}</div>
+                {photoSupplement}
                 <p className="font-semibold">{person.eventPassportUnverified ? t.passportUnavailable : eventProvided ? t.passportProvided :
                   eventClosed ? t.passportOverdue : eventEditable ? t.passportPending : member.contactPending ? t.party.pendingContact : t.eventPassportLocked}</p>
                 <SectionDeadline until={person.passportUntil} locale={locale} labels={t} closedLabel={t.passportClosed} />
+                {!passportEdit && !masked && !peer && !delegated && person.kind==='self' && !person.eventPassportUnverified &&
+                  <PassportValues labels={t} locale={locale} value={isPassportDraft(person.eventPassportFields)?person.eventPassportFields:undefined}/>}
                 {eventEditable && (passportEdit ? (
                   <>
                     <PassportFields locale={locale} labels={t} disabled={busy}
@@ -1000,11 +1017,13 @@ export function ParticipantCard({
                   </>
                 ) : (
                   <Button variant="outline" onPress={() => open('passport')}>
-                    {eventProvided ? t.party.edit : t.party.fill} · {t.passportTitle}
+                    {eventProvided ? t.passportChange : t.passportSupplement} · {t.passportTitle}
                   </Button>
                 ))}
               </div>
             ) : <PassportFollowUp
+              photoPreview={photoPreview}
+              photoSupplement={photoSupplement}
               card={{
                 editing: passportEdit,
                 open: () => open('passport'),
@@ -1017,6 +1036,7 @@ export function ParticipantCard({
               personId={subjectId}
               name={person.name}
               summary={!expanded}
+              readOnly={member.bookingState === 'issued' || person.identityLocked}
               blocked={masked}
               scopeVersion={[row.eventVersion, row.receipt?.entryVersion, revision].join('/')}
               onVersion={setPassportVersion}
@@ -1038,7 +1058,7 @@ export function ParticipantCard({
           area(
             'stay',
             t.party.stay,
-            sharedAllowed || personalAllowed ? t.requestChange : undefined,
+            sharedAllowed || personalAllowed ? t.registrationModify : undefined,
             <section className="space-y-2">
               {stayEdit && sharedAllowed && personalAllowed && (
                 <div className="flex flex-wrap gap-4">

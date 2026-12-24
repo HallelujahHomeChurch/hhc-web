@@ -11,6 +11,8 @@ import {RegistrationPhone} from './RegistrationPhone';
 import {useStayDeadline} from './stayDeadline';
 import {SectionDeadline} from './SectionDeadline';
 import {Choices} from './ParticipantForm';
+import {PassportScan} from './PassportScan';
+import {photoCopy} from './annualPhotoCopy';
 import {PassportFields, type Labels} from './PassportFields';
 import {NameFields} from './NameFields';
 import {validRegistrationName} from './registrationName';
@@ -48,6 +50,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const [missing, filter] = useState(false);
   const [notice, tell] = useState('');
   const active = useRef<AbortController | null>(null);
+  const staged = useRef(new Map<string, string>());
   const until = useRef(0);
   const [refreshOnly, refresh] = useState(false);
   const dismiss = useCallback(() => {
@@ -55,6 +58,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
     setRooms(false);
   }, []);
   const clear = useCallback(() => {
+    staged.current.clear();
     query('');
     filter(false);
     refresh(false);
@@ -85,7 +89,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
       window.removeEventListener('pagehide', clear);
     };
   }, [clear]);
-  async function run(Action: string, details?: object, again = false) {
+  async function run(Action: string, details?: object, again = false, image?: string) {
     if (active.current) return;
     if (Action === 'logout') clear();
     let saved = false;
@@ -98,7 +102,24 @@ export function OverseasPortal({locale, labels: t}: Props) {
       overseasRequest<T>({Action: action, Group, ...data}, request.signal);
     try {
       if (!validId(Group)) throw new AnnualTransportError(403);
-      if (Action !== 'list') await call(Action, {Expected: page?.Revision, ...details});
+      let attachment: string | undefined;
+      if (image && (Action === 'add' || Action === 'edit')) {
+        const data = details as {Operation: string; Entry?: string; Passport?: object; Consent: boolean};
+        attachment = staged.current.get(data.Operation);
+        if (!attachment) {
+          const result = await overseasRequest<{attachmentVersion: string}>({
+            Action, Group, Expected: page?.Revision, Operation: data.Operation, Entry: data.Entry,
+            Passport: data.Passport, Consent: data.Consent, ImageBase64: image,
+          }, request.signal, true);
+          if (!validId(result.attachmentVersion)) throw new AnnualTransportError();
+          attachment = result.attachmentVersion;
+          staged.current.set(data.Operation, attachment);
+        }
+      }
+      if (Action !== 'list') await call(Action, {
+        Expected: page?.Revision, ...details, ...(attachment ? {AttachmentVersion: attachment} : {}),
+      });
+      if (attachment) staged.current.clear();
       if (request.signal.aborted) return;
       if (Action === 'logout') {
         clear();
@@ -137,6 +158,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
         tell(c.saved + ' · ' + c.refresh);
         return;
       }
+      if(e instanceof AnnualTransportError && e.status===409 && image && details && "Operation" in details && typeof details.Operation==="string")
+        staged.current.delete(details.Operation);
       tell(c.error);
     } finally {
       if (active.current === request) {
@@ -303,7 +326,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
               busy={busy}
               cancel={dismiss}
               key={page.Revision}
-              save={(data, again) => void run(edit ? 'edit' : 'add', data, again)}
+              save={(data, again, image) => void run(edit ? 'edit' : 'add', data, again, image)}
             />
           )}
         </>
@@ -315,7 +338,7 @@ type FormProps = Props & {
   page: Page;
   busy: boolean;
   cancel: () => void;
-  save: (data: object, again?: boolean) => void;
+  save: (data: object, again?: boolean, image?: string) => void;
 };
 function Rooms({page, locale, labels: t, busy, cancel, save}: FormProps) {
   const c = overseasCopy(locale);
@@ -411,6 +434,10 @@ function Editor({
   const expiredEdit = !!p && optionalPassport && !canEditPassport;
   const provide = optionalPassport || (!p && !canEditPassport);
   const [doc, passport] = useState<Passport>({});
+  const [image, photo] = useState<string>();
+  const [picking, pick] = useState(false);
+  const [scanning, scan] = useState(false);
+  const imageRequired = page.PhotoRequired && (!p || provide && p.PhotoProvided);
   const [consent, agree] = useState(false);
   const operation = useRef<{key: string; id: string} | null>(null);
   const basicClosed = useStayDeadline(page.BasicUntil);
@@ -446,6 +473,7 @@ function Editor({
     emergency.phone &&
     (!child || validId(guardian)) &&
     (!provide || complete(doc)) &&
+    (!imageRequired || !!image) && !picking && !scanning &&
     consent;
   function submit(again: boolean) {
     if (!valid) return;
@@ -468,9 +496,9 @@ function Editor({
           }
         : undefined,
     };
-    const key = JSON.stringify(data);
+    const key = JSON.stringify({data, image});
     if (operation.current?.key !== key) operation.current = {key, id: crypto.randomUUID()};
-    save({...data, Operation: operation.current.id}, again);
+    save({...data, Operation: operation.current.id}, again, !p || provide ? image : undefined);
   }
   return (
     <section className={card}>
@@ -630,6 +658,16 @@ function Editor({
         </label>
       )}
       {provide && <PassportFields labels={t} locale={locale} value={doc} change={passport} disabled={busy || expiredEdit} />}
+      {page.PhotoEnabled && (!p || provide) && (
+        <div>
+          {imageRequired && !image && <p role="status">{photoCopy[locale][3]}</p>}
+          <PassportScan locale={locale} eventPhoto value={doc} onSelected={() => !busy}
+            onPicking={pick} onBusy={scan} onPhoto={(data, recognized) => {
+              photo(data);
+              if (provide && recognized) passport(current => ({...current, ...recognized}));
+            }} />
+        </div>
+      )}
       <p>{t.eventPassportConsent}</p>
       <label>
         <input type="checkbox" disabled={busy} checked={consent} onChange={(e) => agree(e.target.checked)} />{' '}

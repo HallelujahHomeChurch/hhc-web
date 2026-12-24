@@ -7,12 +7,15 @@ import {keepScannedName, passportInputKeys, passportNameKeys, passportNameOf, sa
 import type {Labels} from './PassportFields';
 import {preparePassportPhoto} from './ocr/prepare-passport-photo';
 import {copy} from './ocr/copy';
+import {photoCopy} from './annualPhotoCopy';
 
 type Props = {
   locale: ProductLocale;
   value?: Passport;
   replaceable?: Passport;
   hidden?: boolean;
+  eventPhoto?: boolean;
+  photoOnly?: boolean;
   labels?: Labels;
   onBusy: (busy: boolean) => void;
   onPicking: (picking: boolean) => void;
@@ -119,7 +122,7 @@ export function PassportScan(props: Props) {
     try {
       const file = await preparePassportPhoto(source, job.controller.signal);
       if (active.current !== job) return;
-      const result = await recognize(file, job.controller);
+      const result = latest.current.photoOnly ? undefined : await recognize(file, job.controller);
       if (active.current !== job) return;
       const fields: Passport = {};
       if (result) {
@@ -175,7 +178,7 @@ export function PassportScan(props: Props) {
         keepScannedName(fields, latest.current.replaceable);
         latest.current.onPhoto(base64url.encode(bytes), result ? fields : undefined);
         attached.current = true;
-        setStatus(result ? 'ready' : 'manual');
+        setStatus(result || latest.current.photoOnly ? 'ready' : 'manual');
       } finally {
         bytes.fill(0);
       }
@@ -229,7 +232,7 @@ export function PassportScan(props: Props) {
         )}
       </div>
       <p className="text-sm text-muted" id={hintId}>
-        {props.local && props.replaceable && t ? t.scanLocalHint : props.local?.localScan ?? hint}
+        {props.local && props.replaceable && t ? t.scanLocalHint : props.local?.localScan ?? (props.eventPhoto ? photoCopy[props.locale][2] : hint)}
       </p>
       {proposal && visible && t && (
         <div data-sentry-block data-sentry-mask className="space-y-2 rounded-lg border border-line p-3">
@@ -263,7 +266,7 @@ export function PassportScan(props: Props) {
           {
             idle: '',
             busy: working,
-            ready: props.local?.checkScan ?? ready,
+            ready: props.photoOnly ? photoCopy[props.locale][8] : props.local?.checkScan ?? ready,
             unchanged: t?.scanUnchanged ?? props.local?.failedScan,
             manual: props.local?.failedScan ?? manual,
             invalid,

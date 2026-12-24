@@ -12,6 +12,7 @@ import {AnnualPeople, nameScope, type ParticipantRead} from './AnnualPeople';
 import {StayRecord, StayInvitationDraft} from './Stay';
 import {FamilyGroup} from './FamilyGroup';
 import {AnnualRegistration} from './AnnualRegistration';
+import type {Snapshot} from './participantChanges';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {annualForm, currentWindow, canApply, receiptLabel} from './annual';
 import {GeneralRegistration} from './GeneralRegistration';
@@ -121,6 +122,7 @@ export function EventRegistration({
   // A successful append can arrive before the refreshed member projection.
   const [added, setAdded] = useState<string>();
   const [lastAdded, setLastAdded] = useState<string>();
+  const [syncReceipt, setSyncReceipt] = useState<{entryId: string; status: Snapshot['profileSyncStatus']}>();
   if (added && (receipt?.entryId !== saved?.entryId || participants?.some((p) => p.subjectId === added))) {
     setAdded(undefined);
   }
@@ -285,6 +287,10 @@ export function EventRegistration({
                 noActivePeople(row) ? t.noActivePeople : t[receiptLabel(row, saved.state)]}
             </h2>
             <p className="text-sm text-muted">{t.number} · {saved.entryId.slice(0, 8).toUpperCase()}</p>
+            {syncReceipt?.entryId === saved.entryId && !bySubject &&
+              (syncReceipt.status === 'pending' || syncReceipt.status === 'rejected') && (
+                <p className="text-sm text-muted">{syncReceipt.status === 'rejected' ? t.profileSyncRejected : t.profileSyncPending}</p>
+              )}
           </div>
           {family.enabled && !added && (
             <AddFamily key={resume} family={family} labels={t} closed={intakeClosed} blocked={appendBlocked} disabled={busy||!family.data}>
@@ -505,7 +511,8 @@ export function EventRegistration({
           auth={auth}
           api={api}
           labels={t}
-          done={(value, subjectId) => {
+          done={(value, subjectId, syncStatus) => {
+            if (syncStatus) setSyncReceipt({entryId: value.entryId, status: syncStatus});
             setReceipt(value);
             setAdded(subjectId);
             setLastAdded(subjectId);

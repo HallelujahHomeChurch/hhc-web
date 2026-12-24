@@ -221,6 +221,9 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal, purp
     registrationName?: string;
     guestEnabled?: true;
     needsEnabled?: true;
+    confirmedContactEnabled?: true;
+    eventPhotoEnabled?: true;
+    eventPhotoRequired?: true;
     dependents?: ReviewProfile[];
   } & Pick<Profile, 'missingFields' | 'basicVersion' | 'additionalVersion' | 'travelVersion'>;
   const {basicVersion, additionalVersion, travelVersion, values, expiresAt, editable, passportSync} = data;
@@ -276,6 +279,9 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal, purp
     familyUnavailable,
     guestEnabled: !familyUnavailable && data.guestEnabled === true,
     needsEnabled: data.needsEnabled === true,
+    confirmedContactEnabled: data.confirmedContactEnabled === true,
+    eventPhotoEnabled: data.eventPhotoEnabled === true,
+    eventPhotoRequired: data.eventPhotoRequired === true,
   };
 }
 
@@ -374,6 +380,10 @@ export function answers(p: Person) {
 export function checkAnnualAuthorization(result:{operationId:string;expiresAt:number},operationId:string) {
   if (result.operationId !== operationId || !Number.isFinite(result.expiresAt) ||
       result.expiresAt * 1000 <= Date.now()) throw Error();
+}
+
+export function annualLeaseMayBeLive(expiresAt: string) {
+  return Date.now() <= (Number(expiresAt) + 30) * 1000;
 }
 
 export function approval({profile, ticket, independent, passport, guest, needs, proxyConfirmed, emergencyContact, registrationName}: Person) {
