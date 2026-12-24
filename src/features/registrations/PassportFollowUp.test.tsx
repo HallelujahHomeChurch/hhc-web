@@ -85,11 +85,38 @@ it('rejects an unchanged revision after a correction and discards hidden data un
   expect(await screen.findByText(passport.passportNumber)).toBeVisible();
 });
 
+it.each(['passportName','passportUnsplitName'])('requires new name fields when the original contains %s', async (key) => {
+  const legacy = {...passport, [key]: 'TEST SAMPLE', passportFamilyName: '', passportGivenName: ''};
+  const next = {...status, state: 'ready', revision: travelVersion};
+  request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(status)
+    .mockResolvedValueOnce({...documentView, passport: legacy})
+    .mockResolvedValueOnce(next)
+    .mockResolvedValueOnce({...documentView, ...next});
+  render(<PassportFollowUp {...props}/>);
+  await reveal();
+  await screen.findByText(legacy.passportNumber);
+  expect(screen.queryByText('TEST SAMPLE')).toBeNull();
+  fireEvent.click(screen.getByText(labels.party.edit));
+  expect(screen.queryByText('TEST SAMPLE')).toBeNull();
+  expect(screen.getByLabelText(labels.passportFamilyName)).toHaveValue('');
+  expect(screen.getByLabelText(labels.passportGivenName)).toHaveValue('');
+  const submit = screen.getByText(labels.emergency.save);
+  expect(submit).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(labels.passportFamilyName), {target: {value: 'TEST'}});
+  expect(screen.getByText(labels.passportBlankConfirm.replace('{field}',labels.passportGivenName))).toBeVisible();
+  fireEvent.change(screen.getByLabelText(labels.passportGivenName), {target: {value: 'SAMPLE'}});
+  expect(submit).toBeEnabled();
+  fireEvent.click(submit);
+  await waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({
+    action: 'annual_ticket_manual', ...scope, revision, passport,
+  }), expect.anything(), expect.any(AbortSignal)));
+});
+
 it.each([
   {passport: {...passport, issuingCountry: ''}},
   {passport: {...passport, passportExpiry: '2020-01-01'}},
   {passport: {...passport, passportNumber: 100}},
-  {passport: {...passport, unknown: 'extra'}},
+  {passport: {...passport, passportFamilyName: undefined}},
   {eventId: crypto.randomUUID()},
   {subjectId: crypto.randomUUID()},
   {entryId: crypto.randomUUID()},
@@ -152,7 +179,55 @@ it('confirms the reviewed manual document with the same submit and accepts only 
   fireEvent.click(screen.getByText(labels.emergency.save));
   expect(await screen.findByText(labels.passportProvided)).toBeVisible();
   expect(request.mock.calls[2][0]).toEqual({
-    ...scope, action: 'annual_ticket_manual', revision, delegateToOffice: true, passport: {...passport, passportName: 'TEST SAMPLE'}, passportConfirmed: true,
+    ...scope, action: 'annual_ticket_manual', revision, delegateToOffice: true, passport, passportConfirmed: true,
+  });
+});
+
+it('keeps an undivided name in the given-name field without a mode switch', async () => {
+  request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce({entryId, revision, state: 'missing', canConfirmPassport: true})
+    .mockResolvedValueOnce({entryId, revision: crypto.randomUUID(), state: 'review'});
+  render(<PassportFollowUp {...props} />);
+  fireEvent.click(await screen.findByText('補填'));
+  fireEvent.click(await screen.findByText('scan'));
+  fireEvent.change(screen.getByLabelText(labels.passportFamilyName), {target: {value: ''}});
+  fireEvent.change(screen.getByLabelText(labels.passportGivenName), {target: {value: 'SINGLE NAME'}});
+  const blank = labels.passportBlankConfirm.replace('{field}',labels.passportFamilyName);
+  expect(screen.getByText(labels.emergency.save)).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', {name: blank}));
+  fireEvent.click(screen.getByText(labels.emergency.save));
+  await screen.findByText(labels.originalEntry);
+  expect(request.mock.calls[2][0]).toEqual({
+    ...scope, action: 'annual_ticket_manual', revision, delegateToOffice: true,
+    passport: {...passport, passportNameBlank: 'family', passportFamilyName: '', passportGivenName: 'SINGLE NAME'},
+  });
+});
+
+it.each([
+  ['family','passportFamilyName','passportGivenName'],
+  ['given','passportGivenName','passportFamilyName'],
+] as const)('asks about a blank %s before sealing it for staff review', async (blank,field,other) => {
+  request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce({entryId, revision, state:'missing', canConfirmPassport:true})
+    .mockResolvedValueOnce({entryId, revision:crypto.randomUUID(), state:'review'});
+  render(<PassportFollowUp {...props} />);
+  fireEvent.click(await screen.findByText('補填'));
+  fireEvent.click(await screen.findByText('scan'));
+  fireEvent.change(screen.getByLabelText(labels[field]), {target:{value:''}});
+  const confirm = screen.getByRole('checkbox', {name: labels.passportBlankConfirm.replace('{field}',labels[field])});
+  const submit = screen.getByText(labels.emergency.save);
+  expect(submit).toBeDisabled();
+  fireEvent.click(confirm);
+  expect(submit).toBeEnabled();
+  fireEvent.change(screen.getByLabelText(labels[other]), {target:{value:'CHANGED'}});
+  fireEvent.change(screen.getByLabelText(labels[other]), {target:{value:passport[other]}});
+  expect(confirm).not.toBeChecked();
+  expect(submit).toBeDisabled();
+  expect(request).toHaveBeenCalledTimes(2);
+  fireEvent.click(confirm);
+  fireEvent.click(submit);
+  await screen.findByText(labels.originalEntry);
+  expect(request.mock.calls[2][0]).toEqual({
+    ...scope, action:'annual_ticket_manual', revision, delegateToOffice:true,
+    passport:{...passport,[field]:'',[other]:passport[other],passportNameBlank:blank},
   });
 });
 
@@ -179,7 +254,7 @@ it('keeps dependent and returned document handling separate from self confirmati
   fireEvent.click(screen.getByText(labels.emergency.save));
   await screen.findByText(labels.originalEntry);
   expect(request.mock.calls[1][0]).toEqual({
-    ...scope, action: 'annual_ticket_manual', revision, passport: {...passport, passportName: 'TEST SAMPLE'}, delegateToOffice: true, returnId, agentVersion,
+    ...scope, action: 'annual_ticket_manual', revision, passport, delegateToOffice: true, returnId, agentVersion,
   });
   fireEvent.click(screen.getByText('更正'));
   fireEvent.click(screen.getByText('scan'));
@@ -260,7 +335,8 @@ it.each(['ready','review'])('prefills the original document for a legacy %s corr
   await reveal();
   await screen.findByText(passport.passportNumber);
   fireEvent.click(screen.getByText(labels.party.edit));
-  expect(screen.getByLabelText(labels.passportName)).toHaveValue('TEST SAMPLE');
+  expect(screen.getByLabelText(labels.passportFamilyName)).toHaveValue('TEST');
+  expect(screen.getByLabelText(labels.passportGivenName)).toHaveValue('SAMPLE');
   const number = screen.getByLabelText(labels.passportNumber);
   expect(number).toHaveValue(passport.passportNumber);
   const submit = screen.getByText(labels.emergency.save);
@@ -274,7 +350,7 @@ it.each(['ready','review'])('prefills the original document for a legacy %s corr
   await reveal();
   expect(await screen.findByText('CHANGED')).toBeVisible();
   expect(request.mock.calls[3][0]).toEqual({...scope, action:'annual_ticket_manual',
-    revision, delegateToOffice:true, passport: {...corrected, passportName: 'TEST SAMPLE'}});
+    revision, delegateToOffice:true, passport: corrected});
   expect(request.mock.calls[4][0]).toEqual({...scope, action:'annual_ticket_status', viewPassport:true});
 });
 
@@ -377,19 +453,10 @@ it.each(['background', 'version', 'account', 'subject'] as const)('drops a late 
   } finally {hidden.mockRestore();}
 });
 
-it.each(['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'] as const)('keeps the passport name input labelled without extra instructions in %s', locale => {
+it.each(['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'] as const)('labels both passport name inputs in %s', locale => {
   const t = getMessages(locale).registrations;
   render(<PassportFields locale={locale} labels={t} value={passport} change={vi.fn()} />);
-  expect(screen.getByLabelText(t.passportName)).toBeVisible();
-  expect(screen.queryByText(t.passportNameHint)).toBeNull();
-});
-
-it('requires explicit confirmation of a legacy half-name before accepting it as a single name', () => {
-  const change = vi.fn();
-  render(<PassportFields locale="zh-Hant" labels={labels} value={{...passport, passportGivenName:''}} change={change} />);
-  expect(screen.getByLabelText(labels.passportName)).toHaveValue('TEST');
-  expect(screen.getByLabelText(labels.passportName)).toBeInvalid();
-  expect(change).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', {name: labels.confirmPassportName}));
-  expect(change).toHaveBeenCalledWith({...passport, passportName:'TEST', passportGivenName:'', passportFamilyName:''});
+  expect(screen.getByLabelText(t.passportFamilyName)).toBeVisible();
+  expect(screen.getByLabelText(t.passportGivenName)).toBeVisible();
+  expect(screen.getByText(t.passportNameHint)).toBeVisible();
 });

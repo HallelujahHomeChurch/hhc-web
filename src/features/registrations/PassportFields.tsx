@@ -15,7 +15,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type {getMessages} from '@/i18n/messages';
-import {complete, isPassportDocument, manualName, nameIssue, needsNameReview, passportInputKeys, passportIssue, passportNameOf, passportWire, type PassportDocument, samePassport, self, validId, type Auth, type Passport} from './annual';
+import {complete, completePassportDetails, completeSplitPassport, nameIssue, passportBlankPart, passportInputKeys, passportIssue, passportWire, readPassport, type PassportDocument, samePassport, self, validId, type Auth, type Passport} from './annual';
 import {PassportCountrySelect} from './PassportCountrySelect';
 import {RegistrationDate, RegistrationMasked} from './RegistrationControls';
 import {PassportScan} from './PassportScan';
@@ -40,26 +40,30 @@ export function PassportFields({
   change: (p: Passport) => void;
 }) {
   const masked = useContext(RegistrationMasked);
+  const blank = passportBlankPart(value);
+  const invalidName = nameIssue(blank ? {...value, passportNameBlank: blank} : value);
   return (
     <div className="grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 sm:gap-4">
-      <div className="col-span-full space-y-1">
-        <Field
-          label={t.passportName}
-          autoComplete="off"
-          value={passportNameOf(value)}
+      {(['passportFamilyName', 'passportGivenName'] as const).map(key =>
+        <Field key={key} label={t[key]} autoComplete="off"
+          value={value[key] ?? ''}
           isDisabled={disabled}
-          isRequired={!optional}
-          isInvalid={!optional && nameIssue(value)}
-          onChange={(text) => change(manualName(value, text))}
-        />
-        {!disabled && !optional && !!passportNameOf(value) && nameIssue(value) && !needsNameReview(value) && (
-          <p role="alert" className="text-sm text-danger">{t.passportNameError}</p>
-        )}
-        {!disabled && needsNameReview(value) && (
-          <button type="button" className="min-h-11 text-primary underline"
-            onClick={() => change(manualName(value, passportNameOf(value)))}>{t.confirmPassportName}</button>
-        )}
-      </div>
+          isInvalid={!optional && invalidName}
+          onChange={text => change({...value, passportNameBlank: '', [key]: text})} />
+      )}
+      {!disabled && (
+        <div className="col-span-full space-y-1">
+          <p className="text-sm text-muted">{t.passportNameHint}</p>
+          {blank && !invalidName && <label className="flex min-h-11 items-center gap-3 text-sm font-semibold">
+            <Checkbox checked={value.passportNameBlank === blank}
+              onChange={event => change({...value, passportNameBlank: event.target.checked ? blank : ''})} />
+            {t.passportBlankConfirm.replace('{field}', blank === 'family' ? t.passportFamilyName : t.passportGivenName)}
+          </label>}
+          {(value.passportFamilyName || value.passportGivenName) && invalidName && (
+            <p role="alert" className="text-sm text-danger">{t.passportNameError}</p>
+          )}
+        </div>
+      )}
       <Field
         label={t.passportNumber}
         autoComplete="off"
@@ -120,10 +124,6 @@ function allowsConfirmation(info: Status) {
   );
 }
 
-function reviewable(passport?: Passport): passport is PassportDocument {
-  return isPassportDocument(passport) && complete(passport);
-}
-
 type CurrentStatus = Status & {subjectId: string};
 type DocumentView = {status: CurrentStatus; passport?: PassportDocument; restricted?: boolean};
 function subscribeVisibility(notify: () => void) {
@@ -147,11 +147,15 @@ function useDocumentView(status: CurrentStatus | undefined, eventId: string, aut
       const result = await annualRequest(
         {action: 'annual_ticket_status', eventId, entryId, subjectId, viewPassport: true},
         auth, signal,
-      ) as {eventId: string; entryId: string; subjectId: string; revision: string; state: string; passport?: Passport};
+      ) as {eventId: string; entryId: string; subjectId: string; revision: string; state: string; passport?: Passport; nameNeedsCorrection?: boolean};
+      const fields = readPassport(result.passport);
       if (result.eventId !== eventId || result.entryId !== entryId || result.subjectId !== subjectId ||
-          result.revision !== revision || result.state !== state || !reviewable(result.passport))
+          result.revision !== revision || result.state !== state || !fields || !completePassportDetails(fields))
         throw Error();
-      if (!signal.aborted && !document.hidden) setView({status, passport: result.passport});
+      const passport = result.nameNeedsCorrection || nameIssue(fields)
+        ? {...fields, passportFamilyName: '', passportGivenName: '', passportNameBlank: ''}
+        : fields;
+      if (!signal.aborted && !document.hidden) setView({status, passport});
     }
     load(status).catch((error) => {
       if (!signal.aborted) setView({status, restricted: error?.status === 403});
@@ -162,6 +166,7 @@ function useDocumentView(status: CurrentStatus | undefined, eventId: string, aut
 }
 
 export function PassportValues({value, labels: t, locale}: {value?: Passport; labels: Labels; locale: Locale}) {
+  const blank = value?.passportNameBlank;
   return (
     <dl className="divide-y divide-line wrap-anywhere">
       {passportInputKeys.map((key) => (
@@ -170,7 +175,10 @@ export function PassportValues({value, labels: t, locale}: {value?: Passport; la
             {t[key]}
           </dt>
           <dd className="min-w-0 font-semibold" dir="auto">
-            {key === 'passportName' ? passportNameOf(value) || '—' : !value?.[key] ? '—' : key === 'nationality' || key === 'issuingCountry'
+            {!value?.[key] ? (
+              (key === 'passportFamilyName' && blank === 'family') || (key === 'passportGivenName' && blank === 'given')
+                ? t.passportBlank : '—'
+            ) : key === 'nationality' || key === 'issuingCountry'
               ? passportCountryName(locale, value[key])
               : value[key]}
           </dd>
@@ -415,7 +423,7 @@ function Ticket({
       !expired &&
       !stale &&
       !hidden &&
-      (correction ? complete(correction) : !!card?.draft.useSaved && !!current.travelVersion),
+       (correction ? complete(correction) : !!card?.draft.useSaved && !!current.travelVersion),
     submit: () => save(correction),
   }));
   async function save(manualValue = manual) {
@@ -438,8 +446,8 @@ function Ticket({
     if (current.state !== 'missing' && current.state !== 'returned' && !editing && !card?.editing) return;
     if (manual ? !complete(manual) || samePassport(manual, passport)
       : !validId(travelVersion) || (current.state !== 'missing' && current.state !== 'returned')) return;
-    // Only an explicit save of visible, changed self fields can attest this new revision.
-    const confirmManual = !!manual && canConfirmPassport;
+    // A confirmed blank name field still requires office review.
+    const confirmManual = canConfirmPassport && completeSplitPassport(manual);
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);

@@ -38,7 +38,7 @@ function choose() {
   fireEvent.change(input, {target: {files: [file]}});
 }
 
-it('returns base64url JPEG and seven fields, clears only on replacement/removal, and releases the picker', async () => {
+it('returns base64url JPEG and six fields, clears only on replacement/removal, and releases the picker', async () => {
   render(<PassportScan {...props} />);
   choose();
   expect(props.onPicking.mock.calls).toEqual([[true], [false]]);
@@ -47,7 +47,7 @@ it('returns base64url JPEG and seven fields, clears only on replacement/removal,
     [
       '_9j_2Q',
       {
-        passportName: 'SAMPLE DEMO', passportFamilyName: 'SAMPLE',
+        passportFamilyName: 'SAMPLE',
         passportGivenName: 'DEMO',
         passportNumber: 'TEST1',
         passportExpiry: '2033-03-04',
@@ -79,7 +79,7 @@ it('retains existing text and respects fields typed or cleared while recognizing
   );
   await screen.findByText(/Check your passport/);
   expect(props.onPhoto).toHaveBeenCalledWith('_9j_2Q', {
-    passportName: 'SAMPLE DEMO', passportFamilyName: 'SAMPLE',
+    passportFamilyName: 'SAMPLE',
     passportGivenName: 'DEMO',
     passportExpiry: '2033-03-04',
   });
@@ -138,7 +138,7 @@ it('fills only missing fields without attaching or encoding an image on local-on
   await screen.findByText('Check the scanned details.');
   expect(read).not.toHaveBeenCalled();
   expect(onFields).toHaveBeenCalledWith({
-    passportName: 'SAMPLE DEMO', passportFamilyName: 'SAMPLE',
+    passportFamilyName: 'SAMPLE',
     passportGivenName: 'DEMO',
     passportExpiry: '2033-03-04',
     nationality: 'TW',
@@ -163,7 +163,7 @@ const saved = {
   passportExpiry: '2030-02-12', nationality: 'DE', issuingCountry: 'DE',
 };
 const scanned = {
-  passportName: 'SAMPLE DEMO', passportFamilyName: sample.family, passportGivenName: sample.given, passportNumber: sample.number,
+  passportFamilyName: sample.family, passportGivenName: sample.given, passportNumber: sample.number,
   passportExpiry: sample.expiry, nationality: sample.nationality, issuingCountry: sample.issuer,
 };
 it('requires explicit approval to replace an existing document and preserves edited fields', async () => {
@@ -267,21 +267,29 @@ it('never fills half of a manually edited passport name', async () => {
   });
 });
 
+it('offers verified document details without treating an unreadable name as a blank', async () => {
+  vi.mocked(scanPassport).mockResolvedValueOnce({number:sample.number,expiry:sample.expiry});
+  render(<PassportScan {...props} />);
+  choose();
+  await screen.findByText(/Check your passport/);
+  expect(props.onPhoto).toHaveBeenCalledWith('_9j_2Q', {passportNumber:sample.number,passportExpiry:sample.expiry});
+});
+
 it('compares all name parts together when the surname is unchanged', async () => {
   const labels = getMessages('en').registrations;
   const onFields = vi.fn();
-  const old = {...scanned, passportName: 'SAMPLE PREVIOUS', passportGivenName: 'PREVIOUS'};
+  const old = {...scanned, passportGivenName: 'PREVIOUS'};
   render(<PassportScan locale="en" labels={labels} local={labels.party} replaceable={old}
     value={old} onBusy={props.onBusy} onPicking={props.onPicking} onFields={onFields} />);
   choose();
   fireEvent.click(await screen.findByText(labels.applyScan));
   expect(onFields).toHaveBeenCalledWith({
-    passportName: 'SAMPLE DEMO', passportFamilyName: 'SAMPLE', passportGivenName: 'DEMO',
+    passportFamilyName: 'SAMPLE', passportGivenName: 'DEMO',
   });
 });
 
 it('keeps an explicitly cleared full name empty when scanning another photo', async () => {
-  const cleared = {passportName:'', passportFamilyName:'', passportGivenName:''};
+  const cleared = {passportFamilyName:'', passportGivenName:''};
   render(<PassportScan {...props} value={cleared} replaceable={saved} />);
   choose();
   await screen.findByText(/Check your passport/);
@@ -290,17 +298,13 @@ it('keeps an explicitly cleared full name empty when scanning another photo', as
   for (const key of Object.keys(cleared)) expect(fields).not.toHaveProperty(key);
 });
 
-it.each([
-  {passportName:'LEE, YI-EN',passportFamilyName:'',passportGivenName:''},
-  {passportName:'LEE YI-EN',passportFamilyName:'LEE',passportGivenName:'YI-EN'},
-  {passportFamilyName:'LEE',passportGivenName:'YI-EN'},
-])('preserves a saved printed name when the MRZ normalizes punctuation on initial signup', async name => {
-  const original = {...saved, ...name};
+it('preserves a saved printed name when the MRZ normalizes punctuation on initial signup', async () => {
+  const original = {...saved, passportFamilyName:'LEE', passportGivenName:'YI-EN'};
   vi.mocked(scanPassport).mockResolvedValueOnce({...sample,family:'LEE',given:'YI EN'});
   render(<PassportScan {...props} value={original} replaceable={original}/>);
   choose();
   await screen.findByText(/Check your passport/);
   const fields = props.onPhoto.mock.calls[0][1];
   expect(fields).toHaveProperty('passportNumber', sample.number);
-  for (const key of ['passportName','passportFamilyName','passportGivenName']) expect(fields).not.toHaveProperty(key);
+  for (const key of ['passportFamilyName','passportGivenName']) expect(fields).not.toHaveProperty(key);
 });

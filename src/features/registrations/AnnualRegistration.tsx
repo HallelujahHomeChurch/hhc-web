@@ -40,6 +40,7 @@ import {
   guestReady,
   approval,
   complete,
+  completeSplitPassport,
   first,
   flight,
   office,
@@ -50,6 +51,7 @@ import {
   person,
   passportEdit,
   passportKeys,
+  nameIssue,
   passportWire,
   passportNameKeys,
   isPassportDraft,
@@ -224,10 +226,12 @@ export function AnnualRegistration({
   const applicant = party[0];
   // A saved version alone does not mean the person has seen the document.
   const confirmPassport = !append && !applicant?.independent && applicant?.profile.kind === 'self' && (
-    (applicant.ticket === 'saved' && complete(directory?.passport)) ||
-    (applicant.ticket === 'manual' && complete(applicant.passport))
+    (applicant.ticket === 'saved' && completeSplitPassport(directory?.passport)) ||
+    (applicant.ticket === 'manual' && completeSplitPassport(applicant.passport))
   );
-  const syncTravel = !!sync && !append && !applicant?.independent && party[0]?.ticket === 'manual';
+  const syncableName = !sync?.version || (!!directory?.passport && !nameIssue(directory.passport));
+  const syncTravel = !!sync && syncableName && !append && !applicant?.independent && applicant?.ticket === 'manual' &&
+    completeSplitPassport(applicant.passport);
   const clearPhoto = () => {
     recognized.current = {};
     setPhoto(undefined);
@@ -1008,7 +1012,7 @@ export function AnnualRegistration({
         const nextPerson = nextMissing < 0 ? missingPerson : nextMissing;
         const original = index === 0 ? directory.passport : undefined;
         const documentFields = p.passport ?? original;
-        const savedWithoutValues = p.ticket === 'saved' && !documentFields;
+        const savedWithoutValues = index > 0 && p.ticket === 'saved' && !documentFields;
         return (
           <fieldset
             disabled={busy}
@@ -1163,7 +1167,7 @@ export function AnnualRegistration({
                     {p.ticket !== 'pending' || cutoffPassed(p) ? <>
                     {savedWithoutValues ? (
                       <>
-                        <p className="text-sm text-muted">{index === 0 ? t.savedPassportPrivate : t.familyPassportPrivate}</p>
+                         <p className="text-sm text-muted">{t.familyPassportPrivate}</p>
                         <button type="button" className={link} onClick={() => update({ticket: 'manual', passport: {}})}>
                           {t.amendPassport}
                         </button>
@@ -1180,7 +1184,7 @@ export function AnnualRegistration({
                         )
                       }
                     />}
-                    {!eventPhotos && index === 0 && sync?.photoUpload && (
+                    {!eventPhotos && index === 0 && syncableName && sync?.photoUpload && (
                       <div hidden={!assisted}><PassportScan hidden={!assisted}
                         key={scanKey}
                         locale={locale}
@@ -1228,7 +1232,7 @@ export function AnnualRegistration({
                         <p className="text-muted">{t.confirmPassportHint}</p>
                       ) : (
                         p.ticket === 'manual' &&
-                        complete(p.passport) && <span className="text-muted">{t.confirmTravel}</span>
+                         complete(p.passport) && <span className="text-muted">{t.confirmTravel}</span>
                       )}
                     </div>
                     </> : null}
@@ -1344,6 +1348,7 @@ export function AnnualRegistration({
             rows={party.slice(append ? 1 : 0).map((p, i) => ({
               name: nameOf(p, append ? i + 1 : i), ticket: p.ticket, independent:p.independent,
               firstTime: initial?.Options?.find(option => option.ID === p.firstTime)?.Label,
+              blankNameField: p.ticket === 'manual' ? p.passport?.passportNameBlank : undefined,
             }))}
             revisit={i => revisit(append ? i + 1 : i)} />}
           {syncFields.length>0&&<p className="text-sm">{t.familyAdd.sync} · {syncFields.join('、')}</p>}

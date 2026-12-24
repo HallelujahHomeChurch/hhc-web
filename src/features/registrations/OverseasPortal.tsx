@@ -477,6 +477,7 @@ function Editor({
     consent;
   function submit(again: boolean) {
     if (!valid) return;
+    const travel = provide ? passportWire(doc) : undefined;
     const data = {
       Entry: p?.Entry,
       Basic: b,
@@ -484,15 +485,15 @@ function Editor({
       Consent: consent,
       First: first === 'true',
       Guardian: child ? guardian : undefined,
-      Passport: provide
+      Passport: travel
         ? {
-            PassportName: passportWire(doc).passportName,
-            Family: doc.passportFamilyName ?? '',
-            Given: doc.passportGivenName ?? '',
-            Nationality: doc.nationality,
-            IssuingCountry: doc.issuingCountry,
-            Number: doc.passportNumber,
-            Expiry: doc.passportExpiry,
+            ...(travel.passportNameBlank ? {NameBlank: travel.passportNameBlank} : {}),
+            Family: travel.passportFamilyName,
+            Given: travel.passportGivenName,
+            Nationality: travel.nationality,
+            IssuingCountry: travel.issuingCountry,
+            Number: travel.passportNumber,
+            Expiry: travel.passportExpiry,
           }
         : undefined,
     };
