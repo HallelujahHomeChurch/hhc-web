@@ -4646,3 +4646,51 @@ it.each(['ready','review'])('keeps decline but hides ineffective actions on a tr
   fireEvent.click(screen.getByRole('button',{name:c.decline}));
   await waitFor(()=>expect(calls.some(q=>q.task==='decline')).toBe(true));
 });
+
+it.each([false, true])('saves a non-booking passport after the basic deadline only if unchanged (concurrent edit %s)', async (concurrent) => {
+  const entryId = crypto.randomUUID();
+  const until = new Date(Date.now()+86400000*10).toISOString();
+  api.query.mockResolvedValue({rows: [{
+    ...event, mode:'live', phase:'closed', basicUntil:new Date(Date.now()-1000).toISOString(),activityUntil:until,
+    receipt:{entryId,mode:'live',state:'confirmed',submittedAt:new Date().toISOString()},
+    participants:[{subjectId:id,firstTime:true,state:'active',choice:'independent',flightOptionId:overseasId,revision:crypto.randomUUID()}],
+  }]});
+  api.group.mockResolvedValue({people:[]});
+  let saved = false;
+  vi.mocked(annualRequest).mockImplementation(async body => {
+    if(body.action==='annual_self') return {subjectId:id};
+    if(body.action==='annual_people') return {people:[{subjectId:id,name:'合成會員',kind:'self',
+      passportMode:'event',passportUntil:until,canEditEventPassport:true,
+      eventPassportVersion:saved?crypto.randomUUID():undefined}]};
+    if(body.action==='annual_event_passport'){saved=true;return {saved};}
+    throw Error();
+  });
+  render(directory());
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByRole('button',{name:'合成會員 · 護照 · 待補填'}));
+  expect(screen.getByText(/此操作不會委託訂票/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('護照號碼'),{target:{value:'SYNTH'}});
+  fireEvent.change(screen.getByLabelText('護照英文姓名'),{target:{value:'TEST MINOR'}});
+  await enterDate('護照效期','2033-09-22');
+  await chooseCountry('國籍','Japan','日本');
+  await chooseCountry('核發國','美國','美國');
+  if (concurrent) {
+    const hidden=vi.spyOn(document,'hidden','get');
+    try {
+      hidden.mockReturnValue(true);
+      fireEvent(document,new Event('visibilitychange'));
+      saved=true;
+      hidden.mockReturnValue(false);
+      fireEvent(document,new Event('visibilitychange'));
+      expect(await screen.findByText('資料已變更，請重新核對。')).toBeVisible();
+      expect(screen.getByText('儲存')).toBeDisabled();
+      expect(vi.mocked(annualRequest).mock.calls.some(([b])=>b.action==='annual_event_passport')).toBe(false);
+    } finally {hidden.mockRestore();}
+    return;
+  }
+  fireEvent.click(screen.getByText('儲存'));
+  expect(await screen.findByText('護照已提供')).toBeVisible();
+  const calls=vi.mocked(annualRequest).mock.calls.map(([body])=>body);
+  expect(calls.some(b=>String(b.action).startsWith('annual_ticket'))).toBe(false);
+  expect(calls.find(b=>b.action==='annual_event_passport')).toMatchObject({entryId,participantId:id,dataUseConsent:true,passport:{passportNumber:'SYNTH',passportName:'TEST MINOR'}});
+});

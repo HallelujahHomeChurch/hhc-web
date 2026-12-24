@@ -315,6 +315,8 @@
     "applyScan": "应用扫描结果",
     "skipScan": "保留原资料",
     "scanUnchanged": "没有可应用的新资料，已保留原字段。",
+    "eventPassportConsent": "保存即同意将护照资料用于本次年会报名核对，活动结束后保留 30 天。此操作不会委托订票或更新会员资料。",
+    "eventPassportLocked": "护照目前无法修改，请联系办公室。",
     "passportTitle": "护照",
     "optionalPassport": "可后补",
     "usePassport": "使用会员护照",

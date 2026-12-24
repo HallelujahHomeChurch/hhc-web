@@ -315,6 +315,8 @@
     "applyScan": "読み取り結果を反映",
     "skipScan": "元の情報を保持",
     "scanUnchanged": "反映できる新しい情報がないため、入力内容は変更していません。",
+    "eventPassportConsent": "保存すると、今回の年会の申込確認に旅券情報を使用することに同意したものとします。終了後30日間保管します。航空券の手配や会員情報の更新は行いません。",
+    "eventPassportLocked": "旅券情報は現在変更できません。事務局にお問い合わせください。",
     "passportTitle": "パスポート",
     "optionalPassport": "後日提出可",
     "usePassport": "登録済みの旅券を使用",
