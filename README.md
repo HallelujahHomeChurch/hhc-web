@@ -158,7 +158,12 @@ existing resources; release does not redeploy them.
 
 ## Production image handoff
 
-The release SHA doubles as the Next.js deployment ID. The private ingress marks
+The build stamps a per-artifact Next.js deployment ID (a 40-character release
+tag). The root client checks `/version` without credentials every three
+minutes while visible, and on return or reconnect when due. A mismatch triggers
+one same-URL document reload per tab and artifact pair when no protected operation
+is in progress. The route is no-store and reports the serving image's build ID;
+Next's built-in navigation protection remains in place. The private ingress marks
 Flight responses (including prefetches) private and no-store. Versioned reader
 assets keep exact cache keys for offline use. Ordinary tagged website assets use
 the browser HTTP cache. Older saved reader shells and their assets stay intact.

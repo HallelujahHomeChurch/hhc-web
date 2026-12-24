@@ -41,7 +41,7 @@ az() {
   elif [[ "$1 $2" != "acr login" ]]; then return 97; fi
 }
 ${releaseScript('Build and push image')}`], {encoding: 'utf8', env: {...releaseEnvironment(flag),
-        RUNNER_TEMP: root, GITHUB_TOKEN: 'test-only-not-a-credential', SENTRY_AUTH_TOKEN: '',
+        RUNNER_TEMP: root, GITHUB_ENV: path.join(root, 'github-env'), GITHUB_TOKEN: 'test-only-not-a-credential', SENTRY_AUTH_TOKEN: '',
         ACR_NAME: 'test-acr', ACR_LOGIN_SERVER: 'registry.test', IMAGE_REPOSITORY: 'test/web', IMAGE_TAG: 'test'}});
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout.split('\n')).toContain(`HISTORY_1=alive.azurecr.io/alive/hhc-web@sha256:${'a'.repeat(64)}`);

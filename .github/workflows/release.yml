@@ -111,6 +111,7 @@ jobs:
     outputs:
       commit: ${{ steps.image.outputs.commit }}
       image: ${{ steps.image.outputs.image }}
+      version: ${{ steps.image.outputs.version }}
       sourcemaps: ${{ steps.image.outputs.sourcemaps }}
     permissions:
       contents: read
@@ -163,9 +164,13 @@ jobs:
             sentry_args+=(--secret id=sentry_auth_token,env=SENTRY_AUTH_TOKEN)
           fi
           transfer_key="$(node scripts/transfer-public-key.mjs)"
+          # Keep the deployment tag compatible with versioned offline asset URLs.
+          release_id="$(printf '%s:%s:%s' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | sha256sum | cut -c1-40)"
+          echo "APP_RELEASE_ID=$release_id" >> "$GITHUB_ENV"
           image_args=(--secret id=npmrc,src="$RUNNER_TEMP/npmrc" "${sentry_args[@]}" \
             --build-arg NEXT_PUBLIC_SENTRY_DSN="${{ vars.SENTRY_DSN }}" \
             --build-arg NEXT_PUBLIC_SENTRY_RELEASE="$GITHUB_SHA" \
+            --build-arg NEXT_PUBLIC_HHC_RELEASE_ID="$release_id" \
             --build-arg NEXT_PUBLIC_MEMBER_VIDEO_NAV_ENABLED="$MEMBER_VIDEO_NAV_ENABLED" \
             --build-arg NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK="$transfer_key" \
             --build-arg NEXT_PUBLIC_WEEKLY_READER_ENABLED="$WEEKLY_READER_ENABLED" \
@@ -214,6 +219,7 @@ jobs:
       - name: Verify SSR tracing on the immutable image
         run: |
           docker run --rm --network none --memory 512m --cpus 1 \
+            -e EXPECTED_APP_VERSION="$APP_RELEASE_ID" \
             -v "$PWD/scripts/test-content-tracing.mjs:/test-content-tracing.mjs:ro" \
             --entrypoint /nodejs/bin/node "$IMAGE_REF" /test-content-tracing.mjs /app/server.js
       - name: Check static budgets on the immutable production image
@@ -227,6 +233,7 @@ jobs:
         run: |
           echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           echo "image=$IMAGE_REF" >> "$GITHUB_OUTPUT"
+          echo "version=$APP_RELEASE_ID" >> "$GITHUB_OUTPUT"
           echo "sourcemaps=${SOURCE_MAPS_IMAGE_REF:-}" >> "$GITHUB_OUTPUT"
 
   upload_sourcemaps:
@@ -468,6 +475,8 @@ jobs:
             exit 1
           fi
       - name: Verify public website
+        env:
+          EXPECTED_APP_VERSION: ${{ needs.prepare_image.outputs.version }}
         run: bash scripts/verify-public-release.sh
       - name: Classify recovery
         id: recovery

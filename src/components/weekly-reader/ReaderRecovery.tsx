@@ -1,4 +1,5 @@
 import {isBookmarkMutation} from '@/features/weekly-reader/bookmarks';
+import {useReleaseHold} from '@/lib/use-release-hold';
 import {ReaderActionError, type ReaderExclusive} from '@/features/weekly-reader/usePrivateReader';
 import {PassageText} from './PassageText';
 import {useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type RefObject} from 'react';
@@ -35,6 +36,7 @@ export function ReaderRecovery({api, value, selector, messages: m, onUpdated, on
   function changeOpen(next: boolean) {setOpen(next); onOpenChange?.(next);}
   const [prepared, setPrepared] = useState<ReaderUpgrade | null>(null);
   const [deciding, setDeciding] = useState(false);
+  useReleaseHold(dirty || busy || deciding || pendingMutation != null);
   useImperativeHandle(closeRef, () => () => {
     if (busy || deciding || suspended) return false;
     changeOpen(false); return true;

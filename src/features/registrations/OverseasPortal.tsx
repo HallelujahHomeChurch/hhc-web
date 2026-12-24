@@ -1,4 +1,6 @@
 'use client';
+
+import {useReleaseHold} from '@/lib/use-release-hold';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Button, Field, type PhoneDraft} from '@hallelujahhomechurch/ui';
 import type {Locale} from '@/i18n/locales';
@@ -41,6 +43,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const [edit, setEdit] = useState<Person | null>();
   const [rooms, setRooms] = useState(false);
   const [busy, setBusy] = useState(false);
+  useReleaseHold(busy || edit != null || rooms);
   const [search, query] = useState('');
   const [missing, filter] = useState(false);
   const [notice, tell] = useState('');

@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
+import {useReleaseHold} from '@/lib/use-release-hold';
 import type {
   createRegistrationWindowsClient,
   RegistrationWindowMember,
@@ -79,6 +80,7 @@ export function GeneralRegistration({row, api, auth, locale, labels: t, busy, se
   const [consent, agree] = useState(false);
   const [notice, tell] = useState('');
   const [uncertain, markUncertain] = useState(false);
+  useReleaseHold(busy || uncertain || consent || Object.keys(answers).length > 0);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => {
     if (request.current) {
