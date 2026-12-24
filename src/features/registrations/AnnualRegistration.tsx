@@ -1,3 +1,4 @@
+import {useReleaseHold} from '@/lib/use-release-hold';
 import {useProtectedDraft} from './ProtectedDraft';
 import {AddFamily} from './FamilyInvites';
 import {SignupReview} from './SignupReview';
@@ -372,6 +373,7 @@ export function AnnualRegistration({
     applicant.independent||applicant.firstTime||applicant.needs||applicant.emergencyContact||applicant.passport||
     applicant.ticket!==person(applicant.profile).ticket)));
   const [draftStarted, setDraftStarted] = useState(false);
+  useReleaseHold(busy || draftStarted || picking || scanning || guestScans.length > 0);
   const interacted = useRef(false);
   function beginFilling() {
     interacted.current = true;

@@ -21,7 +21,7 @@ if (!hasTransferSdk && process.env.NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK?.trim(
 
 const nextConfig: NextConfig = {
   output: 'standalone',
-  deploymentId: process.env.NEXT_PUBLIC_SENTRY_RELEASE || undefined,
+  deploymentId: process.env.NEXT_PUBLIC_HHC_RELEASE_ID || process.env.NEXT_PUBLIC_SENTRY_RELEASE || undefined,
   // LINE's isolated handoff must retain its video metadata in the initial head.
   htmlLimitedBots: new RegExp(`${HTML_LIMITED_BOT_UA_RE.source}|\\bLINE/\\d`, HTML_LIMITED_BOT_UA_RE.flags),
   productionBrowserSourceMaps: uploadSourceMaps,

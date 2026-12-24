@@ -1,5 +1,6 @@
 'use client';
 import {useCallback, useEffect, useRef, useState} from 'react';
+import {holdReleaseRefresh} from '@/lib/release-refresh';
 import type {BulletinReaderMutation, BulletinReaderMutationResponse, BulletinReaderState, OnlineBulletinAccess} from '@hallelujahhomechurch/hhc-web-client';
 import {awaitReaderRequests, type createReaderApi, type ReaderSelector} from './api';
 import {isBookmarkMutation} from './bookmarks';
@@ -424,9 +425,11 @@ export function usePrivateReader({api, selector, value, offline, allowAction, on
     drain.current = () => {
       if (!active.current && syncRequested.current && journal.current?.queue.length && !['action', 'paused'].includes(statusRef.current)) queueMicrotask(() => {void pump.current().catch(() => {});});
     };
-    const warn = (event: BeforeUnloadEvent) => {if (localWrites.current.size || !durable.current && journal.current?.queue.length) {event.preventDefault(); event.returnValue = '';}};
+    const unsaved = () => Boolean(localWrites.current.size || !durable.current && journal.current?.queue.length);
+    const release = holdReleaseRefresh(unsaved);
+    const warn = (event: BeforeUnloadEvent) => {if (unsaved()) {event.preventDefault(); event.returnValue = '';}};
     window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
+    return () => { release(); window.removeEventListener('beforeunload', warn); };
   }, []);
   useEffect(() => {
     const reconnect = () => {if (!offline && journal.current?.queue.length && !['action', 'paused'].includes(statusRef.current)) void pump.current().catch(() => {});};

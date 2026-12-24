@@ -81,7 +81,7 @@ test('production flags and npm/Sentry secret mounts survive without secret artif
   assert.match(build, /trap .*npmrc.* EXIT/);
   assert.doesNotMatch(prepare, /upload-artifact|--build-arg (?:GITHUB_TOKEN|SENTRY_AUTH_TOKEN)=/);
   const outputs = prepare.split('    outputs:\n')[1].split('    permissions:')[0];
-  assert.deepEqual(outputs.trim().split('\n').map((line) => line.trim().split(':')[0]), ['commit', 'image', 'sourcemaps']);
+  assert.deepEqual(outputs.trim().split('\n').map((line) => line.trim().split(':')[0]), ['commit', 'image', 'version', 'sourcemaps']);
   const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
   assert.match(dockerfile, /--mount=type=secret,id=npmrc/);
   assert.match(dockerfile, /--mount=type=secret,id=sentry_auth_token/);
