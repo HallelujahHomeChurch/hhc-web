@@ -2,6 +2,7 @@ import type {Metadata} from 'next';
 import {chenyuLuoyanBanner, inter, maShanZheng} from './fonts';
 import {getThemeBootstrapScript} from '@hallelujahhomechurch/preferences';
 import {LocaleDocument} from '@/components/layout/LocaleDocument';
+import {ReleaseRefresh} from '@/components/layout/ReleaseRefresh';
 import {siteConfig} from '@/lib/site';
 import './globals.css';
 import '@hallelujahhomechurch/ui/styles.css';
@@ -14,7 +15,7 @@ export default function RootLayout({children}: {children: React.ReactNode}) {
       <head>
         <script dangerouslySetInnerHTML={{__html: getThemeBootstrapScript()}} />
       </head>
-      <body className={`${inter.variable} ${chenyuLuoyanBanner.variable} ${maShanZheng.variable}`}>{children}</body>
+      <body className={`${inter.variable} ${chenyuLuoyanBanner.variable} ${maShanZheng.variable}`}><ReleaseRefresh />{children}</body>
     </LocaleDocument>
   );
 }

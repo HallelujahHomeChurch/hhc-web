@@ -1,6 +1,7 @@
 'use client';
 
 import {flushSync} from 'react-dom';
+import {useReleaseHold} from '@/lib/use-release-hold';
 import {KeyRound, LoaderCircle, Send, ShieldCheck} from 'lucide-react';
 import {useEffect, useId, useLayoutEffect, useState} from 'react';
 import type {Locale} from '@/i18n/locales';
@@ -34,6 +35,7 @@ function Draft({locale, busy, masked, refreshing, seal}: Props) {
   const [password, setPassword] = useState('');
   // The account-keyed draft owns the intent. Never copy secrets into a queue.
   const [intent, setIntent] = useState<number | 'cancelled'>();
+  useReleaseHold(Boolean(text || password || typeof intent === 'number'));
   const waiting = typeof intent === 'number';
   const locked = busy || waiting;
   const count = Array.from(text).length;

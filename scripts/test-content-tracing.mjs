@@ -96,6 +96,12 @@ try {
     await delay(100);
   }
   assert.ok(ready, 'Next runtime did not start');
+  if (process.env.EXPECTED_APP_VERSION) {
+    const probe = await fetch(`${origin}/version`, {headers: {'x-hhc-web-gateway-token': gatewayToken}, signal: AbortSignal.timeout(5000)});
+    assert.equal(probe.status, 200);
+    assert.match(probe.headers.get('cache-control') ?? '', /\bno-store\b/);
+    assert.deepEqual(await probe.json(), {version: process.env.EXPECTED_APP_VERSION});
+  }
   const asset = '/assets/weekly/v1/manifest.json';
   for (const path of ['/en/news', asset, '/_next/static/example.js']) {
     const denied = await fetch(origin + path, {redirect: 'manual', headers: {'dapr-caller-app-id': 'api-gateway'}, signal: AbortSignal.timeout(5000)});
