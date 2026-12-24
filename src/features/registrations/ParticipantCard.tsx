@@ -848,7 +848,7 @@ export function ParticipantCard({
           area(
             'basic',
             t.basicTitle,
-            canBasic ? t.party.edit : undefined,
+            canBasic ? t.registrationModify : undefined,
             <div ref={basicSection} className="space-y-3">
               {profile && (
                 <ReceiptBasic
@@ -1047,7 +1047,7 @@ export function ParticipantCard({
           area(
             'stay',
             t.party.stay,
-            sharedAllowed || personalAllowed ? t.requestChange : undefined,
+            sharedAllowed || personalAllowed ? t.registrationModify : undefined,
             <section className="space-y-2">
               {stayEdit && sharedAllowed && personalAllowed && (
                 <div className="flex flex-wrap gap-4">

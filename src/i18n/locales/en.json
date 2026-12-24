@@ -396,6 +396,7 @@
     "editBasic": "Edit basic details",
     "basicDownloaded": "The office has downloaded the booking details.",
     "basicBooked": "Your registration details are locked.",
+    "registrationModify": "Edit",
     "passportChange": "Change",
     "passportSupplement": "Provide passport",
     "contactOnly": "You can still update your phone and special requests. Contact the office to change your name, date of birth or gender.",

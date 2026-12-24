@@ -396,6 +396,7 @@
     "editBasic": "基本情報を訂正",
     "basicDownloaded": "事務局が予約情報をダウンロードしました。",
     "basicBooked": "基本情報はロックされています。",
+    "registrationModify": "編集",
     "passportChange": "変更",
     "passportSupplement": "書類を提出",
     "contactOnly": "電話番号と要望は変更できます。氏名、生年月日、性別の変更は事務局にご連絡ください。",

@@ -396,6 +396,7 @@
     "editBasic": "기본 정보 수정",
     "basicDownloaded": "사무실에서 예약 정보를 다운로드했습니다.",
     "basicBooked": "기본 정보가 잠겨 있습니다.",
+    "registrationModify": "수정",
     "passportChange": "변경",
     "passportSupplement": "서류 제출",
     "contactOnly": "휴대폰 번호와 요청 사항은 변경할 수 있습니다. 이름, 생년월일, 성별 변경은 사무실로 문의해 주세요.",
