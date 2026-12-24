@@ -15,7 +15,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type {getMessages} from '@/i18n/messages';
-import {complete, completeSplitPassport, isPassportDocument, manualName, nameIssue, passportBlankPart, passportInputKeys, passportIssue, passportWire, type PassportDocument, samePassport, self, validId, type Auth, type Passport} from './annual';
+import {complete, completeSplitPassport, isPassportDocument, nameIssue, passportBlankPart, passportInputKeys, passportIssue, passportWire, type PassportDocument, samePassport, self, validId, type Auth, type Passport} from './annual';
 import {PassportCountrySelect} from './PassportCountrySelect';
 import {RegistrationDate, RegistrationMasked} from './RegistrationControls';
 import {PassportScan} from './PassportScan';
@@ -40,7 +40,7 @@ export function PassportFields({
   change: (p: Passport) => void;
 }) {
   const masked = useContext(RegistrationMasked);
-  const [single, setSingle] = useState(!!value.passportUnsplitName);
+  const givenNames = value.passportUnsplitName || value.passportGivenName || '';
   const hasParts = Boolean(value.passportFamilyName && value.passportGivenName);
   const legacy = value.passportName && (!hasParts || nameIssue(value)) ? value.passportName : '';
   const blank = passportBlankPart(value);
@@ -50,21 +50,19 @@ export function PassportFields({
       {legacy && <p className="col-span-full text-sm text-muted">
         {t.passportName}: <bdi>{legacy}</bdi> · {t.passportNameUnsplit}
       </p>}
-      {single ? <div className="col-span-full">
-        <Field label={t.passportName} autoComplete="off" value={value.passportUnsplitName ?? ''}
-          isDisabled={disabled} isRequired={!optional}
-          isInvalid={!optional && !value.passportUnsplitName}
-          onChange={text => change(manualName(value, text))} />
-      </div> : (['passportFamilyName', 'passportGivenName'] as const).map(key =>
-        <Field key={key} label={t[key]} autoComplete="off" value={value[key] ?? ''}
+      {(['passportFamilyName', 'passportGivenName'] as const).map(key =>
+        <Field key={key} label={t[key]} autoComplete="off"
+          value={key === 'passportGivenName' ? givenNames : value[key] ?? ''}
           isDisabled={disabled}
           isInvalid={!optional && !legacy && invalidName}
-          onChange={text => change({...value, passportName: '', passportNameBlank: '', passportUnsplitName: '', [key]: text})} />
+          onChange={text => change({
+            ...value, passportGivenName: givenNames, passportName: '', passportNameBlank: '', passportUnsplitName: '', [key]: text,
+          })} />
       )}
       {!disabled && (
         <div className="col-span-full space-y-1">
-          {!single && <p className="text-sm text-muted">{t.passportNameHint}</p>}
-          {!single && blank && !invalidName && <label className="flex min-h-11 items-center gap-3 text-sm font-semibold">
+          <p className="text-sm text-muted">{t.passportNameHint}</p>
+          {blank && !invalidName && <label className="flex min-h-11 items-center gap-3 text-sm font-semibold">
             <Checkbox checked={value.passportNameBlank === blank}
               onChange={event => change({...value, passportNameBlank: event.target.checked ? blank : ''})} />
             {t.passportBlankConfirm.replace('{field}', blank === 'family' ? t.passportFamilyName : t.passportGivenName)}
@@ -72,11 +70,6 @@ export function PassportFields({
           {(value.passportFamilyName || value.passportGivenName || value.passportUnsplitName || legacy) && invalidName && (
             <p role="alert" className="text-sm text-danger">{t.passportNameError}</p>
           )}
-          <button type="button" className="min-h-11 text-primary underline" aria-pressed={single}
-            onClick={() => {
-              if (single && value.passportUnsplitName) change({...value, passportUnsplitName: ''});
-              setSingle(!single);
-            }}>{t.passportSingleName}</button>
         </div>
       )}
       <Field

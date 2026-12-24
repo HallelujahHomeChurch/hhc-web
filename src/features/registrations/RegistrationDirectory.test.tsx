@@ -2112,7 +2112,7 @@ it('shows both saved passport name fields and restores the saved version on reve
   fireEvent.click(screen.getByLabelText('是'));
   acknowledge();
   fireEvent.change(name,{target:{value:''}});
-  const blank = screen.getByRole('checkbox', {name: /我確認這份護照的「護照英文姓/});
+  const blank = screen.getByRole('checkbox', {name: `我確認已照護照原文填寫，「${surname}」留空。`});
   expect(blank).not.toBeChecked();
   expect(screen.getByRole('button', {name:'確認報名'})).toBeDisabled();
   fireEvent.click(blank);
@@ -4370,14 +4370,15 @@ it('limits shared passport scan to a single event amendment without a profile or
   fireEvent.click(await screen.findByText('另一組1',{selector:'[data-person-toggle] span'}));
   fireEvent.click(await screen.findByText('補件'));
   fireEvent.click(screen.getByText('local scan'));
-  fireEvent.click(screen.getByRole('button',{name:'我的護照不分姓和名'}));
-  fireEvent.change(screen.getByLabelText('護照英文姓名'),{target:{value:'MINOR'}});
+  fireEvent.change(screen.getByLabelText(surname),{target:{value:''}});
+  fireEvent.change(screen.getByLabelText(givenNames),{target:{value:'MINOR'}});
+  fireEvent.click(screen.getByRole('checkbox',{name:`我確認已照護照原文填寫，「${surname}」留空。`}));
   await enterDate('護照效期','2033-09-22');
   await chooseCountry('國籍','Japan','日本');
   await chooseCountry('核發國','美國','美國');
   fireEvent.click(screen.getByText('儲存'));
   await waitFor(()=>expect(calls.find(c=>c.task==='passport')).toMatchObject({scopeId,entryId,subjectId:child.subjectId,
-    data:{revision,passport:{passportNumber:'SYNTH',passportUnsplitName:'MINOR',passportGivenName:'',passportFamilyName:'',issuingCountry:'US',nationality:'JP',passportExpiry:'2033-09-22'}}}));
+    data:{revision,passport:{passportNumber:'SYNTH',passportNameBlank:'family',passportGivenName:'MINOR',passportFamilyName:'',issuingCountry:'US',nationality:'JP',passportExpiry:'2033-09-22'}}}));
   expect(vi.mocked(annualRequest).mock.calls.every(([q])=>['annual_self','annual_people','annual_household'].includes(String(q.action)))).toBe(true);
 });
 
@@ -4689,7 +4690,7 @@ it('restores a peer passport draft only to the same subject and drops it on disc
   await waitFor(()=>expect(screen.getByLabelText('護照號碼')).toHaveValue('SYNTH'));
   expectNoDraftUI();
   expect(screen.getByLabelText(surname)).toHaveValue('TEST');
-  expect(screen.getByRole('checkbox', {name: /我確認這份護照的「護照英文名/})).not.toBeChecked();
+  expect(screen.getByRole('checkbox', {name: `我確認已照護照原文填寫，「${givenNames}」留空。`})).not.toBeChecked();
   const confirm=vi.spyOn(window,'confirm').mockReturnValue(true);
   try{
     fireEvent.click(screen.getByText(getMessages('zh-Hant').registrations.cancelSection));

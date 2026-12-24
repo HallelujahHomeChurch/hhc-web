@@ -1,10 +1,13 @@
 import {expect, it} from 'vitest';
-import {complete, isPassportDocument, isPassportDraft, manualName, passportNameOf, passportWire, samePassport} from './annual';
+import {complete, isPassportDocument, isPassportDraft, passportNameOf, passportWire, samePassport} from './annual';
 
 const saved = {
   passportFamilyName: ' DE LA CRUZ ', passportGivenName: ' YI-EN ', passportNumber: 'SYNTH',
   nationality: 'TW', issuingCountry: 'TW', passportExpiry: '2099-09-25',
 };
+const previousUnsplit = (passportUnsplitName: string) => ({
+  ...saved, passportFamilyName:'', passportGivenName:'', passportUnsplitName,
+});
 
 it('reads six-field drafts and keeps trusted parts when editing other details', () => {
   expect(isPassportDocument(saved)).toBe(true);
@@ -16,7 +19,7 @@ it('reads six-field drafts and keeps trusted parts when editing other details', 
 });
 
 it.each(['DE LA CRUZ,  YI-EN', 'しずか', 'X'.repeat(257)])('round-trips a complete original name without guessing its parts', name => {
-  const changed = manualName(saved, ' ' + name + ' ');
+  const changed = previousUnsplit(' ' + name + ' ');
   const result = passportWire(changed);
   expect(isPassportDocument(result)).toBe(true);
   expect(result).toEqual({...saved, passportUnsplitName:name, passportFamilyName:'', passportGivenName:''});
@@ -36,7 +39,7 @@ it('never sends partial or contradictory name data, controls or overlong text', 
   const conflict = {...saved, passportName: 'ORIGINAL'};
   expect(passportNameOf(conflict)).toBe('ORIGINAL');
   for (const value of [conflict, {...saved, passportGivenName:''},
-    ...[' ', 'SAMPLE\n', 'A\uFFFE', 'A\uFFFF', 'A_X003c_', 'X'.repeat(258)].map(name => manualName(saved, name))]) {
+    ...[' ', 'SAMPLE\n', 'A\uFFFE', 'A\uFFFF', 'A_X003c_', 'X'.repeat(258)].map(previousUnsplit)]) {
     expect(complete(value)).toBe(false);
     expect(() => passportWire(value)).toThrow();
   }
@@ -53,6 +56,6 @@ it('compares name components even when corrections render as the same full name'
   const split = passportWire(saved);
   const full = passportNameOf(split);
   expect(samePassport(split, {...split, passportName: full})).toBe(true);
-  expect(samePassport(manualName(split, full), split)).toBe(false);
+  expect(samePassport(previousUnsplit(full), split)).toBe(false);
   expect(samePassport({...split, passportFamilyName: 'DE LA', passportGivenName: 'CRUZ YI-EN'}, split)).toBe(false);
 });

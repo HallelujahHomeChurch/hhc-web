@@ -90,9 +90,6 @@ export function passportNameOf(p: Passport = {}) {
   return p.passportUnsplitName?.trim() ? p.passportUnsplitName : p.passportName?.trim() ? p.passportName :
     [p.passportFamilyName?.trim(), p.passportGivenName?.trim()].filter(Boolean).join(' ');
 }
-export function manualName(p: Passport, passportUnsplitName: string): Passport {
-  return {...p, passportUnsplitName, passportName: '', passportNameBlank: '', passportFamilyName: '', passportGivenName: ''};
-}
 export function passportBlankPart(p?: Passport) {
   if (!p || p.passportName?.trim() || p.passportUnsplitName?.trim()) return;
   const family = p.passportFamilyName?.trim(), given = p.passportGivenName?.trim();

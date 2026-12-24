@@ -180,19 +180,22 @@ it('confirms the reviewed manual document with the same submit and accepts only 
   });
 });
 
-it('sends a handwritten single name to the office for review instead of self-confirming it', async () => {
+it('keeps an undivided name in the given-name field without a mode switch', async () => {
   request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce({entryId, revision, state: 'missing', canConfirmPassport: true})
     .mockResolvedValueOnce({entryId, revision: crypto.randomUUID(), state: 'review'});
   render(<PassportFollowUp {...props} />);
   fireEvent.click(await screen.findByText('補填'));
   fireEvent.click(await screen.findByText('scan'));
-  fireEvent.click(screen.getByRole('button', {name: labels.passportSingleName}));
-  fireEvent.change(screen.getByLabelText(labels.passportName), {target: {value: 'MONONYM'}});
+  fireEvent.change(screen.getByLabelText(labels.passportFamilyName), {target: {value: ''}});
+  fireEvent.change(screen.getByLabelText(labels.passportGivenName), {target: {value: 'SINGLE NAME'}});
+  const blank = labels.passportBlankConfirm.replace('{field}',labels.passportFamilyName);
+  expect(screen.getByText(labels.emergency.save)).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', {name: blank}));
   fireEvent.click(screen.getByText(labels.emergency.save));
   await screen.findByText(labels.originalEntry);
   expect(request.mock.calls[2][0]).toEqual({
     ...scope, action: 'annual_ticket_manual', revision, delegateToOffice: true,
-    passport: {...passport, passportUnsplitName: 'MONONYM', passportFamilyName: '', passportGivenName: ''},
+    passport: {...passport, passportNameBlank: 'family', passportFamilyName: '', passportGivenName: 'SINGLE NAME'},
   });
 });
 
@@ -455,16 +458,13 @@ it.each(['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'] as const)('labels both passport
   expect(screen.getByText(t.passportNameHint)).toBeVisible();
 });
 
-it('requires manual entry for a single name without turning a partial name into a mononym', () => {
+it('shows a saved undivided name without changing its shape when only the number changes', () => {
   const change = vi.fn();
-  render(<PassportFields locale="zh-Hant" labels={labels} value={{...passport, passportGivenName:''}} change={change} />);
-  expect(screen.getByLabelText(labels.passportFamilyName)).toHaveValue('TEST');
-  expect(screen.getByText(labels.passportBlankConfirm.replace('{field}',labels.passportGivenName))).toBeVisible();
+  const saved = {...passport, passportFamilyName:'', passportGivenName:'', passportUnsplitName:'SINGLE NAME'};
+  render(<PassportFields locale="zh-Hant" labels={labels} value={saved} change={change} />);
+  expect(screen.getByLabelText(labels.passportFamilyName)).toHaveValue('');
+  expect(screen.getByLabelText(labels.passportGivenName)).toHaveValue('SINGLE NAME');
   expect(change).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', {name: labels.passportSingleName}));
-  const single = screen.getByLabelText(labels.passportName);
-  expect(single).toHaveValue('');
-  expect(change).not.toHaveBeenCalled();
-  fireEvent.change(single, {target: {value: 'TEST'}});
-  expect(change).toHaveBeenCalledWith({...passport, passportName:'', passportNameBlank:'', passportUnsplitName:'TEST', passportGivenName:'', passportFamilyName:''});
+  fireEvent.change(screen.getByLabelText(labels.passportNumber), {target: {value: 'SYNTH-NEW'}});
+  expect(change).toHaveBeenCalledWith({...saved, passportNumber:'SYNTH-NEW'});
 });
