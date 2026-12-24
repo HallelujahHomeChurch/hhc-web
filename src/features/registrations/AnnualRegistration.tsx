@@ -32,6 +32,7 @@ import {
   currentWindow,
   allocateGuests,
   checkAnnualAuthorization,
+  annualLeaseMayBeLive,
   guestReady,
   approval,
   complete,
@@ -504,7 +505,7 @@ export function AnnualRegistration({
             return;
           }
           // A stale tab cannot use an earlier lease to submit a new operation.
-          if (!record || record.receipt || Date.now() <= (Number(lease) + 30) * 1000) {
+          if (!record || record.receipt || annualLeaseMayBeLive(lease)) {
             setError('submit');
             return;
           }

@@ -375,6 +375,10 @@ export function checkAnnualAuthorization(result:{operationId:string;expiresAt:nu
       result.expiresAt * 1000 <= Date.now()) throw Error();
 }
 
+export function annualLeaseMayBeLive(expiresAt: string) {
+  return Date.now() <= (Number(expiresAt) + 30) * 1000;
+}
+
 export function approval({profile, ticket, independent, passport, guest, needs, proxyConfirmed, emergencyContact, registrationName}: Person) {
   const contact = emergencyValue(emergencyContact);
   if (!validTicket(ticket) || !contact || (guest && 'mobile' in guest && (!guest.mobile || !guest.email?.trim()))) throw Error();
