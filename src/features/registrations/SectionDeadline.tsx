@@ -1,6 +1,7 @@
 import type {Locale} from '@/i18n/locales';
 import type {Labels} from './PassportFields';
 import {useStayDeadline} from './stayDeadline';
+import {formatDeadlineDate} from './deadlineDate';
 
 const warningWindow = 24 * 60 * 60 * 1000;
 
@@ -23,10 +24,6 @@ export function SectionDeadline({
 
   // The server's exclusive cutoff remains authoritative, even for individual extensions.
   const last = new Date(boundary - 1);
-  const display = new Intl.DateTimeFormat(locale, {
-    timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).format(last).replace(/\s+/g, ' ');
   const prefix = label ?? (signup ? t.sectionDates.signup : t.sectionDates.edit);
   return (
     <p className={`flex items-center gap-1.5 text-sm ${soon ? 'font-semibold text-amber-800 dark:text-amber-300' : 'text-muted'}`}>
@@ -34,7 +31,7 @@ export function SectionDeadline({
         <circle cx="8" cy="8" r="7" /><path d="M8 3.5V8l3 2" />
       </svg>
       <time dateTime={last.toISOString()} title={t.annualDates.title}>
-        {soon && t.sectionDates.soon + ' · '}{prefix} {display}
+        {soon && t.sectionDates.soon + ' · '}{prefix} {formatDeadlineDate(locale, boundary)}
       </time>
     </p>
   );
