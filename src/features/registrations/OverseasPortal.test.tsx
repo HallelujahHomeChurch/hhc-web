@@ -1,0 +1,219 @@
+import {fireEvent, render, screen} from '@testing-library/react';
+import {it, vi, expect} from 'vitest';
+import {getMessages} from '@/i18n/messages';
+import {OverseasPortal} from './OverseasPortal';
+import {AnnualTransportError, overseasRequest} from './annualTransport';
+import {minor, roomNumbers, partition, type Person} from './overseas';
+vi.mock('./annualTransport', () => ({
+  overseasRequest: vi.fn(),
+  AnnualTransportError: class extends Error {
+    status = 403;
+  },
+}));
+const adult = crypto.randomUUID(),
+  child = crypto.randomUUID(),
+  single = crypto.randomUUID(),
+  held = crypto.randomUUID(),
+  room = crypto.randomUUID();
+const people = [
+  {Entry: adult, Room: room, Adult: true},
+  {Entry: child, Guardian: adult, Room: room},
+  {Entry: single, Adult: true},
+  {Entry: held, Locked: true, Adult: true},
+].map((p) => ({
+  Adult: false,
+  Room: '',
+  Guardian: '',
+  First: false,
+  Provided: false,
+  Locked: false,
+  IdentityLocked: false,
+  Emergency: {name: '', phone: ''},
+  ...p,
+  Basic: {registrationName: 'Test Person', mobile: '', birthDate: '', gender: '', needs: ''},
+})) satisfies Person[];
+it('partitions editable people only, keeps caregivers and returns singles to office', () => {
+  const next = roomNumbers(people);
+  next[single] = 2;
+  next[child] = 0;
+  expect(partition(people, next)).toEqual([[single], [adult, child]]);
+  expect(minor('2010-01-01', Date.parse('2027-12-31T15:59Z'))).toBe(true);
+  expect(minor('2010-01-01', Date.parse('2027-12-31T16:00Z'))).toBe(false);
+});
+it('retains save acknowledgement when the read fails and clears data on failed logout', async () => {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const until = new Date(Date.now() + 3600000).toISOString();
+  const page = {
+    Revision: crypto.randomUUID(),
+    Label: 'Demo',
+    People: people,
+    Create: true,
+    EditStay: true,
+    Expires: until,
+    BasicUntil: until,
+    ActivityUntil: until,
+  };
+  const mock = vi
+    .mocked(overseasRequest)
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(page)
+    .mockResolvedValueOnce({saved: true})
+    .mockRejectedValueOnce(Error())
+    .mockResolvedValueOnce(page)
+    .mockRejectedValueOnce(Error());
+  render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.click(await screen.findByText('調整同住組'));
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByText('儲存變更'));
+  expect(await screen.findByText('已儲存 · 重新載入')).toBeTruthy();
+  expect(screen.queryByText(/新增報名人/)).toBeNull();
+  fireEvent.click(screen.getByText('重新載入'));
+  await screen.findByText(/新增報名人/);
+  fireEvent.click(screen.getByText('登出'));
+  expect(await screen.findByText(/未能確認登出/)).toBeTruthy();
+  expect(screen.queryByText(/Demo/)).toBeNull();
+  expect(mock.mock.calls.map(([q]) => (q as {Action: string}).Action)).toEqual([
+    'login',
+    'list',
+    'rooms',
+    'list',
+    'list',
+    'logout',
+  ]);
+});
+
+it('clears the roster if authority expires between commit and refresh', async () => {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const until = new Date(Date.now() + 3600000).toISOString();
+  const page = {
+    Revision: crypto.randomUUID(),
+    Label: 'Private',
+    People: people,
+    Create: true,
+    EditStay: true,
+    Expires: until,
+    BasicUntil: until,
+    ActivityUntil: until,
+  };
+  vi.mocked(overseasRequest)
+    .mockReset()
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(page)
+    .mockResolvedValueOnce({saved: true})
+    .mockRejectedValueOnce(new AnnualTransportError(403));
+  render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.click(await screen.findByText('調整同住組'));
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByText('儲存變更'));
+  expect(await screen.findByText(/已儲存.*失效/)).toBeTruthy();
+  expect(screen.queryByText(/Private/)).toBeNull();
+});
+it('filters only the current group by name and missing passport, without sending names', async () => {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const until = new Date(Date.now() + 3600000).toISOString();
+  const page = {
+    Revision: crypto.randomUUID(),
+    Label: 'Demo',
+    People: people.map((p, i) => ({...p, Provided: i === 1, Basic: {...p.Basic, registrationName: 'Test Name' + i}})),
+    Create: true,
+    EditStay: true,
+    Expires: until,
+    BasicUntil: until,
+    ActivityUntil: until,
+  };
+  const mock = vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.change(await screen.findByLabelText('搜尋姓名'), {target: {value: 'Name1'}});
+  expect(screen.getByText('Test Name1')).toBeTruthy();
+  expect(screen.queryByText('Test Name0')).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox'));
+  expect(screen.queryByText('Test Name1')).toBeNull();
+  expect(mock).toHaveBeenCalledTimes(2);
+});
+
+it('reopens only the extended passport after both group deadlines have passed', async () => {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const later = new Date(Date.now() + 86400000).toISOString();
+  const past = new Date(Date.now() - 86400000).toISOString();
+  const page = {
+    Revision: crypto.randomUUID(), Label: 'Demo', Expires: later,
+    EditBasic: false, EditActivity: false, EditPassport: false, EditStay: false,
+    BasicUntil: past, ActivityUntil: past, PassportUntil: past,
+    People: people.slice(0, 3).map((p, i) => ({
+      ...p, Provided: i === 1, EditPassport: i === 0, PassportUntil: i === 0 ? later : past,
+      First: true, Emergency: {name: "Demo", phone: "+886912345678"},
+      Basic: {...p.Basic, registrationName: "Guest " + i, birthDate: "1990-01-01", mobile: "+886912345679", gender: "female"},
+    })),
+  };
+  vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  await screen.findByText(/護照補件已逾期/);
+  expect(screen.getByText(/護照已提供/)).toBeTruthy();
+  expect(screen.getByText(/護照待補件/)).toBeTruthy();
+  expect(screen.queryByText('調整同住組')).toBeNull();
+  fireEvent.click(screen.getByText('編輯'));
+  const toggle = screen.getByLabelText('填寫或更新護照');
+  fireEvent.click(screen.getByLabelText(/我已取得/));
+  expect(screen.getByText("儲存變更")).toBeDisabled();
+  fireEvent.click(toggle);
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(later));
+  try {
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.getByText(/已超過護照修改期限/)).toBeVisible();
+    expect(toggle).toBeChecked();
+    expect(screen.getByText('儲存變更')).toBeDisabled();
+    fireEvent.click(toggle);
+    expect(screen.queryByText(/已超過護照修改期限/)).toBeNull();
+  } finally {
+    now.mockRestore();
+  }
+});
+
+it('requires a passport at intake even if lodging is still open', async () => {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const later = new Date(Date.now() + 86400000).toISOString();
+  const page = {
+    Revision: crypto.randomUUID(), Label: 'Demo', Expires: later, Create: true, People: [],
+    EditBasic: false, EditActivity: true, EditPassport: false, EditStay: true,
+    BasicUntil: '2020-01-01T00:00:00Z', ActivityUntil: later, PassportUntil: '2020-02-01T00:00:00Z',
+  };
+  vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.click(await screen.findByText(/新增報名人/));
+  expect(screen.queryByLabelText('填寫或更新護照')).toBeNull();
+  expect(screen.getByText(/已截止的資料須在新增時填完/)).toBeTruthy();
+  expect(screen.getByText(/護照號碼/)).toBeTruthy();
+});
+
+it('closes an open room editor at the lodging cutoff without closing intake', async () => {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const at = Date.now() + 60000;
+  const later = new Date(at + 3600000).toISOString();
+  const page = {
+    Revision: crypto.randomUUID(), Label: 'Demo', People: people, Create: true, EditStay: true,
+    Expires: later, BasicUntil: later, ActivityUntil: new Date(at).toISOString(), PassportUntil: later,
+  };
+  const mock = vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  const labels = getMessages('zh-Hant').registrations;
+  render(<OverseasPortal locale="zh-Hant" labels={labels} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.click(await screen.findByText('調整同住組'));
+  fireEvent.click(screen.getByRole('checkbox'));
+  expect(screen.getByText(labels.saveChanges)).toBeEnabled();
+  const now = vi.spyOn(Date, 'now').mockReturnValue(at);
+  try {
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.queryByText(labels.saveChanges)).toBeNull();
+    fireEvent.click(screen.getByText(labels.cancelEdit));
+    expect(screen.queryByText('調整同住組')).toBeNull();
+    expect(screen.getByText(/新增報名人/)).toBeEnabled();
+    expect(mock).toHaveBeenCalledTimes(2);
+  } finally {
+    now.mockRestore();
+  }
+});

@@ -284,7 +284,7 @@ it('opens a scoped stay editor and backs out without changing the booking',async
   const {stay}=setup(current);
   fireEvent.click(await screen.findByRole('button',{name:'更正 · 住宿安排'}));
   fireEvent.click(screen.getByText('返回'));
-  expect(await screen.findByRole('button',{name:'更正 · 住宿安排'})).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole('button',{name:'更正 · 住宿安排'})).toHaveFocus());
   expect(stay.mock.calls.every(([q])=>['status','family'].includes(q.stay.action))).toBe(true);
 });
 

@@ -14,6 +14,7 @@ import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from 
 import {PassportScan} from './PassportScan';
 import {ArrowRight, CalendarDays} from 'lucide-react';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
+import {eventPassportDeadline} from './AnnualDates';
 import {SectionDeadline} from './SectionDeadline';
 import {Choices, NeedsField, participantCardClass, ParticipantForm} from './ParticipantForm';
 import {GuestFields, guestName, newGuest} from './GuestFields';
@@ -97,7 +98,13 @@ export function AnnualRegistration({
   const locked = 'stayLocked' in row && row.stayLocked === true;
   const showStay = !append && canApply(row) && !!row.stayEnabled && !locked;
   const [directory, setDirectory] = useState<Awaited<ReturnType<typeof profiles>>>();
-  const [party, setParty] = useState<Person[]>([]);
+  const basicClosed = useStayDeadline(row.basicUntil);
+  const otherClosed = useStayDeadline(eventPassportDeadline(row));
+  const cutoffPassed = (p: Person) => p.independent ? otherClosed : basicClosed;
+  const [peopleDraft, setParty] = useState<Person[]>([]);
+  // A cutoff can pass with the form open or while an encrypted draft was suspended.
+  const party = peopleDraft.map(p => p.ticket==='pending' && cutoffPassed(p)
+    ? {...p, ticket:'manual' as const, passport:{}} : p);
   const policy = guestPolicy(row);
   const dynamic = !!policy.revision && (policy.types.length !== 2 || policy.types.some(t=>t.typeId!=='child' && t.typeId!=='elder'));
   const optionsFor = (except = -1) => possibleGuests(policy.types,party.filter((_,i)=>i!==except),row.participants??[]);
@@ -198,11 +205,11 @@ export function AnnualRegistration({
   const sync = directory?.passportSync;
   const applicant = party[0];
   // A saved version alone does not mean the person has seen the document.
-  const confirmPassport = !append && applicant?.profile.kind === 'self' && (
+  const confirmPassport = !append && !applicant?.independent && applicant?.profile.kind === 'self' && (
     (applicant.ticket === 'saved' && complete(directory?.passport)) ||
     (applicant.ticket === 'manual' && complete(applicant.passport))
   );
-  const syncTravel = !!sync && !append && party[0]?.ticket === 'manual';
+  const syncTravel = !!sync && !append && !applicant?.independent && party[0]?.ticket === 'manual';
   const clearPhoto = () => {
     recognized.current = {};
     setPhoto(undefined);
@@ -225,7 +232,7 @@ export function AnnualRegistration({
     setPhoto(image);
     setParty((current) =>
       current.map((person, i) => {
-        if (i !== 0 || person.ticket === 'unselected' || isIndependent(person.ticket)) return person;
+        if (i !== 0 || person.ticket === 'unselected' || (person.ticket === 'pending' && !cutoffPassed(person))) return person;
         const original = directory?.passport;
         const passport = {...(person.passport ?? original)};
         if (!image) {
@@ -286,7 +293,7 @@ export function AnnualRegistration({
           profile.additionalVersion !== p.profile.additionalVersion ||
           (p.ticket === 'saved' && profile.travelVersion !== p.profile.travelVersion) ||
           (index === 0 &&
-            p.ticket === 'manual' &&
+            !p.independent && p.ticket === 'manual' &&
             (sync?.version !== data.passportSync?.version ||
               sync?.photoVersion !== data.passportSync?.photoVersion ||
               sync?.photoUpload !== data.passportSync?.photoUpload))
@@ -303,7 +310,8 @@ export function AnnualRegistration({
               firstTime: p.firstTime,
               emergencyContact: p.emergencyContact,
               needs: data.needsEnabled ? p.needs : undefined,
-              ...(isIndependent(p.ticket) || p.ticket === 'unselected' ? {ticket: p.ticket} : {}),
+              independent:p.independent,
+              ...(p.ticket === 'unselected' || p.ticket === 'pending' ? {ticket: p.ticket} : {}),
             },
           ];
         }
@@ -343,7 +351,8 @@ export function AnnualRegistration({
   const applicantIssue = !append && fields
     ? firstApplicantIssue(fields, t) ?? (!verifiedEmail ? t.profileFields.email : undefined)
     : undefined;
-  const incompletePassport = (p: Person) => p.ticket === 'manual' && !complete(p.passport);
+  const incompletePassport = (p: Person) =>
+    p.ticket === 'manual' ? !complete(p.passport) : p.ticket === 'pending' && cutoffPassed(p);
   const missingFields = party.map((p, index) => {
     if (index === 0 && append) return undefined;
     if (index === 0 && applicantIssue) return applicantIssue;
@@ -360,7 +369,7 @@ export function AnnualRegistration({
   const stayClosed=useStayDeadline(stayDeadlineOf(appendStay)??stayDeadlineOf(row)??row.activityUntil);
   const rechecking = resume !== verifiedResume || attempt !== checkedAttempt;
   const started=!!(nameEdited||dirty||party.length>1||(!append&&applicant&&(
-    applicant.firstTime||applicant.needs||applicant.emergencyContact||applicant.passport||
+    applicant.independent||applicant.firstTime||applicant.needs||applicant.emergencyContact||applicant.passport||
     applicant.ticket!==person(applicant.profile).ticket)));
   const [draftStarted, setDraftStarted] = useState(false);
   const interacted = useRef(false);
@@ -372,8 +381,8 @@ export function AnnualRegistration({
     : family.data?.open&&!family.data.registered&&!family.confirmAgain;
   // Resolve every saved subject against the new directory. Do not restore
   // consent, a passport image, saved credentials or an invitation code.
-  const inputs=party.map(({profile,registrationName,local,typeId,guest,guestPhone,needs,firstTime,emergencyContact,ticket,passport})=>({
-    subjectId:profile.subjectId,...(profile.kind!=='self'&&{registrationName}),local,typeId,guest,guestPhone,needs,firstTime,emergencyContact,ticket,passport,
+  const inputs=party.map(({profile,registrationName,local,typeId,guest,guestPhone,needs,firstTime,emergencyContact,ticket,independent,passport})=>({
+    subjectId:profile.subjectId,...(profile.kind!=='self'&&{registrationName}),local,typeId,guest,guestPhone,needs,firstTime,emergencyContact,ticket,independent,passport,
   }));
   type SavedSignup={inputs:typeof inputs;fields?:Editable;stay?:Selection};
   const draftVersion=[programRevision,surfaceRevision,row.receipt?.entryVersion,row.closesAt,policy.revision,locked,
@@ -405,7 +414,12 @@ export function AnnualRegistration({
         const profile=local&&type?{...newGuest([type]).profile,subjectId}:directory.family.find(f=>f.subjectId===subjectId);
         if(!profile||(!directory.needsEnabled&&edits.needs))return false;
         if(append && !next.length) { next.push(person(profile)); continue; }
-        else if(!['manual','saved','pending',...options].includes(edits.ticket)) edits.ticket='unselected';
+        if (isIndependent(edits.ticket)) {
+          edits.independent = edits.ticket;
+          edits.ticket = 'pending';
+        }
+        if (edits.independent && !options.includes(edits.independent)) return false;
+        if (!['manual','saved','pending'].includes(edits.ticket)) edits.ticket='unselected';
         const registrationName = profile.kind==='self' ? profile.registrationName :
           edits.registrationName ?? restoredName(edits.guest??{},profile);
         if(edits.guest){
@@ -441,7 +455,7 @@ export function AnnualRegistration({
     guestScans.length === 0 &&
     (!append || party.length === 2) &&
     !stayBlocked &&
-    (!photo || (syncTravel && sync?.photoUpload)) &&
+    (!photo || applicant?.independent || (syncTravel && sync?.photoUpload)) &&
     party.length > 0 &&
     missingPerson === -1;
   async function submit() {
@@ -509,7 +523,7 @@ export function AnnualRegistration({
         allocationRow=latest;
       }
       if (directory && edits) {
-        if (directory.passport && !sync && party[0]?.ticket === 'manual')
+        if (!applicant.independent && directory.passport && !sync && party[0]?.ticket === 'manual')
           throw Object.assign(Error(), {status: 412});
         writing = dirty;
         const fresh = dirty
@@ -540,7 +554,7 @@ export function AnnualRegistration({
             (index === 0 && confirmPassport && p.ticket === 'saved' &&
               passportKeys.some((key) => fresh.passport?.[key] !== directory.passport?.[key])) ||
             (index === 0 &&
-              p.ticket === 'manual' &&
+              !p.independent && p.ticket === 'manual' &&
               (fresh.passportSync?.version !== sync?.version ||
                 fresh.passportSync?.photoVersion !== sync?.photoVersion ||
                 fresh.passportSync?.photoUpload !== sync?.photoUpload))
@@ -603,7 +617,7 @@ export function AnnualRegistration({
           dataUseConsent,
           participants,
           ...(syncTravel ? {photoVersion: sync?.photoVersion ?? null} : {}),
-          ...(photo
+          ...(photo && syncTravel
             ? {action: 'annual_authorize_photo', imageBase64: photo}
             : {action: 'annual_authorize'}),
         },
@@ -836,8 +850,8 @@ export function AnnualRegistration({
           <button type="button" className={link+' ms-3'} disabled={busy||!!party[0].passport||!!photo}
             onClick={()=>{
               const target=family.chosen?.flightOptionId;
-              const ticket=target===office?(party[0].profile.travelVersion?'saved':'pending'): options.find(v=>independentFlights[v]===target);
-              if(ticket)setParty(now=>now.map((p,i)=>i===0?{...p,ticket}:p));
+              const independent=options.find(v=>independentFlights[v]===target);
+              if(target===office||independent)setParty(now=>now.map((p,i)=>i===0?{...p,independent}:p));
             }}>{t.annualDates.apply}</button>
         </div>}
       </div>}
@@ -890,7 +904,7 @@ export function AnnualRegistration({
         if (append && index === 0) return null;
         const update = (patch: Partial<Person>) =>
           setParty((current) => current.map((v, i) => (i === index ? {...v, ...patch} : v)));
-        const assisted = p.ticket !== 'unselected' && !isIndependent(p.ticket);
+        const assisted = p.ticket !== 'unselected' && !p.independent;
         const nextMissing = missingFields.findIndex((field, i) => i > index && field !== undefined);
         const nextPerson = nextMissing < 0 ? missingPerson : nextMissing;
         const original = index === 0 ? directory.passport : undefined;
@@ -965,17 +979,17 @@ export function AnnualRegistration({
               flight={{
                 title: t.party.flight,
                 deadline: basicDeadline,
+                disabled:index===0 && (scanning || picking),
                 items: [
                   {id: 'assisted', label: t.assisted},
                   ...options.map((id) => ({id, label: t[id]})),
                 ],
-                value: assisted ? 'assisted' : p.ticket === 'unselected' ? undefined : p.ticket,
+                value: p.ticket === 'unselected' ? undefined : p.independent ?? 'assisted',
                 change: (id) => {
-                  if (id === 'assisted') update({ticket: p.profile.travelVersion ? 'saved' : 'pending'});
-                  else {
-                    if (index === 0) clearPhoto();
-                    update({ticket: id as IndependentFlight, passport: undefined});
-                  }
+                  if (index === 0 && (scanning || picking)) return;
+                  const independent = id === 'assisted' ? undefined : id as IndependentFlight;
+                  const mustFill = independent ? otherClosed : basicClosed;
+                  update({independent, ...(p.ticket==='unselected' && {ticket:person(p.profile).ticket}), ...(mustFill && p.ticket==='pending' && {ticket:'manual',passport:{}})});
                 },
               }}
               travel={assisted && <p className="text-sm text-muted">{t.party.delegate}</p>}
@@ -1023,21 +1037,28 @@ export function AnnualRegistration({
                 </fieldset>
               }
               passport={
-                assisted && (
-                  <fieldset className={family.enabled && p.ticket === 'pending' ? 'flex min-w-0 flex-wrap items-center justify-between gap-x-3 rounded-xl bg-primary-soft px-3 py-1' : 'min-w-0 space-y-3 border-t border-line pt-4'}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="text-lg font-bold">{t.passportTitle}</h4>
-                      {p.ticket === 'pending' && <span className="text-sm text-muted">{t.optionalPassport}</span>}
-                    </div>
-                    {family.enabled && p.ticket === 'pending' ? <div className="sr-only">{basicDeadline}</div> : basicDeadline}
-                    {p.ticket === 'pending' && documentFields && Object.values(documentFields).some(Boolean) && (
-                      <p role="alert" className="rounded-lg border border-amber-500 bg-amber-500/10 p-3">
-                        {t.passportNotUsed}
-                      </p>
-                    )}
-                    {family.enabled && p.ticket==='pending' ?
-                      <button type="button" className={link} onClick={()=>update({ticket:'manual',passport:documentFields??{}})}>{t.co.fillNow}</button> :
-                    savedWithoutValues ? (
+                p.ticket !== 'unselected' && (
+                  <fieldset className="min-w-0 space-y-3 border-t border-line pt-4">
+                    {cutoffPassed(p) ? <p>{t.passportTitle} · {t.passportClosed}</p> :
+                      <Choices compact question={{
+                        title:t.passportTitle,
+                        deadline:p.independent ? <SectionDeadline labels={t} locale={locale} until={eventPassportDeadline(row)} signup /> : basicDeadline,
+                        disabled:busy||scanning||picking||guestScans.includes('scan-'+p.profile.subjectId),
+                        items:[{id:'fill',label:t.fillPassport},{id:'later',label:t.deferPassport}],
+                        value:p.ticket==='pending'?'later':'fill',
+                        change:id=>{
+                          if(id==='fill') update({ticket:person(p.profile).ticket,passport:undefined});
+                          else {
+                            if ((p.passport || (index===0 && photo)) && !window.confirm(t.discardPassport)) return;
+                            if(index===0)clearPhoto();
+                            update({ticket:'pending',passport:undefined});
+                          }
+                        },
+                      }}/>}
+                    {p.independent && <p className="text-sm text-muted">{t.eventPassportConsent}</p>}
+                    {p.ticket === 'manual' && !p.passport && original && !complete(original) && <p role="alert">{t.passportNotUsed}</p>}
+                    {p.ticket !== 'pending' || cutoffPassed(p) ? <>
+                    {savedWithoutValues ? (
                       <>
                         <p className="text-sm text-muted">{index === 0 ? t.savedPassportPrivate : t.familyPassportPrivate}</p>
                         <button type="button" className={link} onClick={() => update({ticket: 'manual', passport: {}})}>
@@ -1049,15 +1070,15 @@ export function AnnualRegistration({
                       locale={locale}
                       labels={t}
                       value={documentFields ?? {}}
-                      optional={p.ticket !== 'manual'}
+                      optional={false}
                       change={(passport) =>
                         update(
                           passportEdit(passport, original, !!p.profile.travelVersion, index === 0 && !!photo),
                         )
                       }
                     />}
-                    {(!family.enabled||p.ticket!=='pending') && index === 0 && sync?.photoUpload && (
-                      <PassportScan
+                    {index === 0 && sync?.photoUpload && (
+                      <div hidden={!assisted}><PassportScan hidden={!assisted}
                         key={scanKey}
                         locale={locale}
                         value={documentFields}
@@ -1065,10 +1086,10 @@ export function AnnualRegistration({
                         onPicking={onPicking}
                         onBusy={setScanning}
                         onPhoto={scanned}
-                        onSelected={() => true}
-                      />
+                        onSelected={() => assisted}
+                      /></div>
                     )}
-                    {(!family.enabled||p.ticket!=='pending') && index > 0 && (
+                    {index > 0 && (
                       <PassportScan
                         key={category(p)}
                         local={t.party}
@@ -1083,19 +1104,6 @@ export function AnnualRegistration({
                       />
                     )}
                     <div className="flex flex-wrap items-center gap-x-4 text-sm">
-                      {p.ticket !== 'pending' && (
-                        <button
-                          className={link}
-                          type="button"
-                          disabled={index > 0 && guestScans.includes('scan-' + p.profile.subjectId)}
-                          onClick={() => {
-                            if (index === 0) clearPhoto();
-                            update({ticket: 'pending', passport: {}});
-                          }}
-                        >
-                          {t.deferPassport}
-                        </button>
-                      )}
                       {p.ticket !== 'saved' && p.profile.travelVersion && (
                         <button
                           className={link}
@@ -1109,7 +1117,7 @@ export function AnnualRegistration({
                           {t.usePassport}
                         </button>
                       )}
-                      {p.ticket === 'manual' && !complete(p.passport) && (
+                      {p.ticket === 'manual' && p.passport && !complete(p.passport) && (
                         <p role="alert">{t.party.incomplete}</p>
                       )}
                       {index === 0 && confirmPassport ? (
@@ -1119,6 +1127,7 @@ export function AnnualRegistration({
                         complete(p.passport) && <span className="text-muted">{t.confirmTravel}</span>
                       )}
                     </div>
+                    </> : null}
                   </fieldset>
                 )
               }
@@ -1194,7 +1203,7 @@ export function AnnualRegistration({
           {reviewing && <SignupReview labels={t} busy={busy} preference={preference}
             revisitStay={familyUI.locked ? undefined : () => activate(0, () => jumpTo(stayRef.current?.querySelector<HTMLElement>('input:checked') ?? stayRef.current))}
             rows={party.slice(append ? 1 : 0).map((p, i) => ({
-              name: nameOf(p, append ? i + 1 : i), ticket: p.ticket,
+              name: nameOf(p, append ? i + 1 : i), ticket: p.ticket, independent:p.independent,
               firstTime: initial?.Options?.find(option => option.ID === p.firstTime)?.Label,
             }))}
             revisit={i => revisit(append ? i + 1 : i)} />}

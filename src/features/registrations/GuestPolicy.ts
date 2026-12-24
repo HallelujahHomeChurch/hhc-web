@@ -42,7 +42,7 @@ export function guestLabel(t:GuestType,locale:Locale, fallback:string) {
 export function selectType(p:Person,t:GuestType):Partial<Person> {
   const kind=t.typeId==='child'||t.typeId==='elder'?t.typeId:'eventGuest';
   return {profile:{...p.profile,kind},typeId:t.typeId,proxyConfirmed:false,proceed:false,
-    ticket:'pending',passport:undefined};
+    ticket:'manual',passport:undefined};
 }
 export const category=(p:Person)=>p.typeId??p.profile.kind;
 export function possibleGuests(types:GuestType[],party:Person[],saved:{state?:string;guestType?:unknown}[]) {

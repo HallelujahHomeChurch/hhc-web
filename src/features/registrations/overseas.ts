@@ -1,0 +1,62 @@
+import {validId} from './registrationId';
+export type Basic = {
+  registrationName: string;
+  gender: string;
+  birthDate: string;
+  mobile: string;
+  needs: string;
+};
+type PassportWindow = {PassportUntil?: string; EditPassport?: boolean};
+export type Person = PassportWindow & {
+  Entry: string;
+  Room: string;
+  Guardian: string;
+  Adult: boolean;
+  First: boolean;
+  Provided: boolean;
+  Locked: boolean;
+  IdentityLocked: boolean;
+  Basic: Basic;
+  Emergency: {name: string; phone: string};
+};
+export type Page = PassportWindow & {
+  Label: string;
+  Revision: string;
+  BasicUntil: string;
+  ActivityUntil: string;
+  Expires: string;
+  Create: boolean;
+  EditBasic: boolean;
+  EditActivity: boolean;
+  EditStay: boolean;
+  People: Person[];
+};
+export const fullName = (p: Person) => p.Basic.registrationName;
+export function minor(day: string, now = Date.now()) {
+  if (!day) return false;
+  const birthday = new Date(day);
+  birthday.setUTCFullYear(birthday.getUTCFullYear() + 18);
+  return birthday.getTime() > now + 8 * 3600000;
+}
+export function roomNumbers(people: Person[]) {
+  const ids = [...new Set(people.filter((p) => validId(p.Room)).map((p) => p.Room))];
+  return Object.fromEntries(people.map((p) => [p.Entry, ids.indexOf(p.Room) + 1]));
+}
+export function partition(people: Person[], choices: Record<string, number>) {
+  const groups = new Map<number, string[]>([[0, []]]);
+  for (const p of people) {
+    if (p.Locked) continue;
+    const n = choices[validId(p.Guardian) ? p.Guardian : p.Entry];
+    if (n === undefined) throw Error();
+    if (!groups.has(n)) groups.set(n, []);
+    groups.get(n)!.push(p.Entry);
+  }
+  const office = groups.get(0)!;
+  const shared: string[][] = [];
+  for (const [n, ids] of groups)
+    if (n) {
+      if (ids.length < 2) office.push(...ids);
+      else shared.push(ids);
+    }
+  return [office, ...shared];
+}

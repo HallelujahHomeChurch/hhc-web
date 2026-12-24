@@ -26,7 +26,7 @@ export const independentFlights = {
 } as const;
 export const splitFlights = ['overseas', 'specialCircumstances'] as const;
 export type IndependentFlight = keyof typeof independentFlights;
-export function isIndependent(ticket: Person['ticket']): ticket is IndependentFlight {
+export function isIndependent(ticket: string): ticket is IndependentFlight {
   return Object.hasOwn(independentFlights, ticket);
 }
 export type Auth = ReturnType<typeof useAccountAuthorization>;
@@ -108,13 +108,14 @@ export type Person = {
   needs?: string;
   firstTime?: string;
   emergencyContact?: EmergencyContact;
-  ticket: 'saved' | 'manual' | 'pending' | 'unselected' | IndependentFlight;
+  ticket: 'saved' | 'manual' | 'pending' | 'unselected';
+  independent?: IndependentFlight;
   passport?: Passport;
 };
 export const person = (profile: Profile): Person => ({
   profile,
   registrationName: profile.registrationName,
-  ticket: profile.travelVersion ? 'saved' : 'pending',
+  ticket: profile.travelVersion ? 'saved' : 'manual',
 });
 export function passportIssue(key: (typeof passportKeys)[number], value?: string) {
   if (key === 'passportName') return !value?.trim() || [...value.trim()].length > 257 ||
@@ -165,10 +166,10 @@ export function passportEdit(
   withPhoto: boolean,
 ): Pick<Person, 'passport' | 'ticket'> {
   if (!withPhoto && original && samePassport(original, value))
-    return {passport: undefined, ticket: saved ? 'saved' : 'pending'};
+    return {passport: undefined, ticket: saved ? 'saved' : 'manual'};
   return {
     passport: value,
-    ticket: withPhoto || Object.values(value).some((v) => v.trim()) ? 'manual' : 'pending',
+    ticket: 'manual',
   };
 }
 export const guestReady = ({local, guest, profile, proxyConfirmed, registrationName}: Person) =>
@@ -338,16 +339,15 @@ export async function saveProfile(
 }
 
 function validTicket(value: Person['ticket']) {
-  return value === 'manual' || value === 'saved' || value === 'pending' || isIndependent(value);
+  return value === 'manual' || value === 'saved' || value === 'pending';
 }
 
 export function answers(p: Person) {
   if (!p.firstTime || !validTicket(p.ticket)) throw Error();
-  const {ticket} = p;
-  const assisted = !isIndependent(ticket);
+  const assisted = !p.independent;
   const pairs = [
     [first, p.firstTime],
-    [flight, assisted ? office : independentFlights[ticket]],
+    [flight, p.independent ? independentFlights[p.independent] : office],
   ];
   // Selecting office booking supplies both conditional answers in this revision.
   // When passport details are ready, the inline notice also asks the applicant
@@ -373,7 +373,7 @@ export function checkAnnualAuthorization(result:{operationId:string;expiresAt:nu
       result.expiresAt * 1000 <= Date.now()) throw Error();
 }
 
-export function approval({profile, ticket, passport, guest, needs, proxyConfirmed, emergencyContact, registrationName}: Person) {
+export function approval({profile, ticket, independent, passport, guest, needs, proxyConfirmed, emergencyContact, registrationName}: Person) {
   const contact = emergencyValue(emergencyContact);
   if (!validTicket(ticket) || !contact || (guest && 'mobile' in guest && (!guest.mobile || !guest.email?.trim()))) throw Error();
   if (profile.kind === 'eventGuest' && !proxyConfirmed) throw Error();
@@ -395,8 +395,8 @@ export function approval({profile, ticket, passport, guest, needs, proxyConfirme
     ...(needs?.trim() ? {needs: needs.trim()} : {}),
     useContact: true,
     ...(kind !== 'self' ? {useApplicantContact: !guest?.mobile} : {}),
-    choice: isIndependent(ticket) ? 'independent' : ticket === 'pending' ? 'pending' : 'office',
-    delegateToOffice: !isIndependent(ticket),
+    choice: independent ? 'independent' : ticket === 'pending' ? 'pending' : 'office',
+    delegateToOffice: !independent,
     ...(ticket === 'saved' ? {travelVersion} : ticket === 'manual' ? {passport: passportWire(passport)} : {}),
   };
 }
@@ -438,5 +438,6 @@ export function currentWindow(row: RegistrationWindowMember) {
 }
 
 export function canApply(row: RegistrationWindowMember) {
-  return row.mode === 'live' && row.phase === 'open';
+  return row.mode === 'live' && row.phase === 'open' &&
+    !('guestPolicyUnavailable' in row && row.guestPolicyUnavailable === true);
 }

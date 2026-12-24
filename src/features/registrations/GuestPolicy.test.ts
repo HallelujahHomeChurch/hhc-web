@@ -14,10 +14,10 @@ it('counts existing, pending and unsent people, and clears proxy consent on cate
   const guest={...newGuest(),...selectType(newGuest(),adult),emergencyContact:{name:'王',phone:'+886912345678'},registrationName:'王安',guest:{birthDate:'1980-01-01',gender:'female'}};
   expect(guestReady(guest)).toBe(false);
   expect(()=>approval(guest)).toThrow();
-  const ready={...guest,proxyConfirmed:true};
+  const ready={...guest,proxyConfirmed:true,ticket:'pending' as const};
   expect(approval(ready)).toMatchObject({kind:'eventGuest',proxyConfirmed:true});
   expect(guestReady(ready)).toBe(true);
-  expect(approval({...ready,...selectType(ready,guestPolicy({}).types[0])})).not.toHaveProperty('proxyConfirmed');
+  expect(approval({...ready,...selectType(ready,guestPolicy({}).types[0]),ticket:'pending'})).not.toHaveProperty('proxyConfirmed');
   expect(possibleGuests([adult],[guest],[])).toEqual([]);
   expect(possibleGuests([adult],[],[{state:'append_pending',guestType:adult}])).toEqual([]);
   expect(possibleGuests([adult],[],[{state:'canceled',guestType:adult}])).toEqual([adult]);

@@ -3,7 +3,11 @@ import type {Labels} from './PassportFields';
 import type {Locale} from '@/i18n/locales';
 import {useStayDeadline} from './stayDeadline';
 
-export type AnnualWindow = RegistrationWindowMember;
+export type AnnualWindow = RegistrationWindowMember & {passportUntil?: string};
+
+export function eventPassportDeadline(row: AnnualWindow) {
+  return row.passportUntil ?? row.activityUntil;
+}
 
 function Cutoff({title,until,closed,locale}:{title:string;until:string;closed:string;locale:Locale}){
   const expired=useStayDeadline(until);
@@ -22,6 +26,7 @@ export function AnnualDates({row,labels:t,locale,panel}:{row:AnnualWindow;labels
     <dl className="divide-y divide-line text-ink">
       <Cutoff title={t.annualDates.registration} until={row.closesAt} locale={locale} closed={t.closed}/>
       <Cutoff title={t.annualDates.tickets} until={row.basicUntil} locale={locale} closed={t.closed}/>
+      <Cutoff title={t.annualDates.passport} until={eventPassportDeadline(row)!} locale={locale} closed={t.closed}/>
       <Cutoff title={t.annualDates.survey} until={row.activityUntil} locale={locale} closed={t.closed}/>
     </dl>
     {row.stayLocked&&<p className="text-muted">{t.party.locked}</p>}

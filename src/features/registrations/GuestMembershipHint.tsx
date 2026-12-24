@@ -7,7 +7,7 @@ const action='inline-flex min-h-11 items-center font-semibold text-primary under
 export function GuestMembershipHint({labels:{party:t},person:p,proceed,remove,disabled}:Props) {
   const spouse=p.typeId==='spouse';
   const origin=accountSiteUrlForBrowser();
-  const entered=!!(p.firstTime || p.needs || p.passport || p.proxyConfirmed || p.ticket!=='pending' ||
+  const entered=!!(p.firstTime || p.needs || p.passport || p.proxyConfirmed || p.independent || p.ticket!=='manual' ||
     Object.values(p.guest??{}).some(value=>!!value));
   return <div className="col-span-full space-y-2 rounded-xl bg-primary-soft p-4 text-ink">
     {spouse ? <>

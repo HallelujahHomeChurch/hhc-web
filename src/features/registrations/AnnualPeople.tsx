@@ -115,7 +115,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     if (pendingContacts.has(p.subjectId)) actions.push({target: 'emergency', label: t.party.fill + ' · ' + t.emergency.title, until: props.row.endsAt});
     if (canConfirm(p)) actions.push({target: 'contact', label: t.party.pendingContact});
     const state = ticketStates[p.subjectId];
-    if (officeBooking(p) && p.ticketChange !== 'pending' && (state === 'missing' || state === 'returned')) {
+    if ((officeBooking(p) || person.passportMode === 'event') && p.ticketChange !== 'pending' && (state === 'missing' || state === 'returned')) {
       actions.push({target: 'ticket', label: state === 'returned' ? t.party.returned : t.passportTitle + ' · ' + t.party.missingDocument,
         until: ticketEnds[p.subjectId] ?? props.row.basicUntil});
     }

@@ -345,6 +345,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
           {rows.map(({member: row, title, layout}, i) => {
             const receipt = row?.receipt;
             const delegated = !!row?.delegations?.length;
+            const policyUnavailable = row && 'guestPolicyUnavailable' in row && row.guestPolicyUnavailable === true;
             const canRegister = row && canApply(row);
             const startsLater = row?.phase === 'scheduled' && !canRegister;
             const schedule = layout.find((b) => b.Kind === 'schedule')?.Text;
@@ -368,7 +369,8 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
                   {row && !masked && (receipt || delegated) && (
                     <RegistrationTasks key={resume} row={row} auth={authorization} labels={t}/>
                   )}
-                  {row && !receipt && (
+                  {policyUnavailable && <p role="alert">{t.guestPolicyUnavailable}</p>}
+                  {row && !receipt && !policyUnavailable && (
                     <p className="text-sm">
                       {canRegister ? (
                         <>
