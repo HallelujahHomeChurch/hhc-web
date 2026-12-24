@@ -18,11 +18,11 @@ import {CancellationDialog, dangerButton} from './CancellationDialog';
 import {savedType, guestLabel} from './GuestPolicy';
 import {useEditor, EditScope} from './RegistrationField';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
-import {complete, passportWire, isPassportDraft, passportNameOf, receiptLabel, self, validId} from './annual';
+import {complete, passportWire, isPassportDraft, receiptLabel, self, validId} from './annual';
 import {StayFields, useStaySelection, sameStay, familyNotice} from './Stay';
 import {annualRequest} from './annualTransport';
 import {PhotoPreview, SupplementPhoto} from './AnnualPhotoControls';
-import {PassportFields, PassportFollowUp, type TicketSave, type Labels} from './PassportFields';
+import {PassportFields, PassportFollowUp, PassportValues, type TicketSave, type Labels} from './PassportFields';
 import {
   saveParticipant,
   currentFlight,
@@ -1006,9 +1006,8 @@ export function ParticipantCard({
                 <p className="font-semibold">{person.eventPassportUnverified ? t.passportUnavailable : eventProvided ? t.passportProvided :
                   eventClosed ? t.passportOverdue : eventEditable ? t.passportPending : member.contactPending ? t.party.pendingContact : t.eventPassportLocked}</p>
                 <SectionDeadline until={person.passportUntil} locale={locale} labels={t} closedLabel={t.passportClosed} />
-                {!passportEdit && !masked && !peer && !delegated && person.kind==='self' && isPassportDraft(person.eventPassportFields) &&
-                  <dl className="grid gap-2 sm:grid-cols-2">{(['passportName','passportNumber','passportExpiry','nationality','issuingCountry'] as const).map(key=>
-                    <div key={key}><dt className="text-sm text-muted">{t[key]}</dt><dd>{(key==='passportName'?passportNameOf(person.eventPassportFields):person.eventPassportFields?.[key]) || '—'}</dd></div>)}</dl>}
+                {!passportEdit && !masked && !peer && !delegated && person.kind==='self' && !person.eventPassportUnverified &&
+                  <PassportValues labels={t} locale={locale} value={isPassportDraft(person.eventPassportFields)?person.eventPassportFields:undefined}/>}
                 {eventEditable && (passportEdit ? (
                   <>
                     <PassportFields locale={locale} labels={t} disabled={busy}

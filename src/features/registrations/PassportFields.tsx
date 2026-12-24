@@ -160,7 +160,7 @@ function useDocumentView(status: CurrentStatus | undefined, eventId: string, aut
   return status && view?.status === status ? view : undefined;
 }
 
-function PassportValues({value, labels: t, locale}: {value?: PassportDocument; labels: Labels; locale: Locale}) {
+export function PassportValues({value, labels: t, locale}: {value?: Passport; labels: Labels; locale: Locale}) {
   return (
     <dl className="divide-y divide-line wrap-anywhere">
       {passportInputKeys.map((key) => (
@@ -169,9 +169,9 @@ function PassportValues({value, labels: t, locale}: {value?: PassportDocument; l
             {t[key]}
           </dt>
           <dd className="min-w-0 font-semibold" dir="auto">
-            {!value ? '—' : key === 'nationality' || key === 'issuingCountry'
+            {key === 'passportName' ? passportNameOf(value) || '—' : !value?.[key] ? '—' : key === 'nationality' || key === 'issuingCountry'
               ? passportCountryName(locale, value[key])
-              : key === 'passportName' ? passportNameOf(value) : value[key]}
+              : value[key]}
           </dd>
         </div>
       ))}
