@@ -15,7 +15,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type {getMessages} from '@/i18n/messages';
-import {complete, completeSplitPassport, isPassportDocument, nameIssue, passportBlankPart, passportInputKeys, passportIssue, passportWire, type PassportDocument, samePassport, self, validId, type Auth, type Passport} from './annual';
+import {complete, completePassportDetails, completeSplitPassport, nameIssue, passportBlankPart, passportInputKeys, passportIssue, passportWire, readPassport, type PassportDocument, samePassport, self, validId, type Auth, type Passport} from './annual';
 import {PassportCountrySelect} from './PassportCountrySelect';
 import {RegistrationDate, RegistrationMasked} from './RegistrationControls';
 import {PassportScan} from './PassportScan';
@@ -40,24 +40,16 @@ export function PassportFields({
   change: (p: Passport) => void;
 }) {
   const masked = useContext(RegistrationMasked);
-  const givenNames = value.passportUnsplitName || value.passportGivenName || '';
-  const hasParts = Boolean(value.passportFamilyName && value.passportGivenName);
-  const legacy = value.passportName && (!hasParts || nameIssue(value)) ? value.passportName : '';
   const blank = passportBlankPart(value);
   const invalidName = nameIssue(blank ? {...value, passportNameBlank: blank} : value);
   return (
     <div className="grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 sm:gap-4">
-      {legacy && <p className="col-span-full text-sm text-muted">
-        {t.passportName}: <bdi>{legacy}</bdi> · {t.passportNameUnsplit}
-      </p>}
       {(['passportFamilyName', 'passportGivenName'] as const).map(key =>
         <Field key={key} label={t[key]} autoComplete="off"
-          value={key === 'passportGivenName' ? givenNames : value[key] ?? ''}
+          value={value[key] ?? ''}
           isDisabled={disabled}
-          isInvalid={!optional && !legacy && invalidName}
-          onChange={text => change({
-            ...value, passportGivenName: givenNames, passportName: '', passportNameBlank: '', passportUnsplitName: '', [key]: text,
-          })} />
+          isInvalid={!optional && invalidName}
+          onChange={text => change({...value, passportNameBlank: '', [key]: text})} />
       )}
       {!disabled && (
         <div className="col-span-full space-y-1">
@@ -67,7 +59,7 @@ export function PassportFields({
               onChange={event => change({...value, passportNameBlank: event.target.checked ? blank : ''})} />
             {t.passportBlankConfirm.replace('{field}', blank === 'family' ? t.passportFamilyName : t.passportGivenName)}
           </label>}
-          {(value.passportFamilyName || value.passportGivenName || value.passportUnsplitName || legacy) && invalidName && (
+          {(value.passportFamilyName || value.passportGivenName) && invalidName && (
             <p role="alert" className="text-sm text-danger">{t.passportNameError}</p>
           )}
         </div>
@@ -132,10 +124,6 @@ function allowsConfirmation(info: Status) {
   );
 }
 
-function reviewable(passport?: Passport, nameNeedsCorrection?: boolean): passport is PassportDocument {
-  return isPassportDocument(passport) && (complete(passport) || nameNeedsCorrection === true);
-}
-
 type CurrentStatus = Status & {subjectId: string};
 type DocumentView = {status: CurrentStatus; passport?: PassportDocument; restricted?: boolean};
 function subscribeVisibility(notify: () => void) {
@@ -160,10 +148,14 @@ function useDocumentView(status: CurrentStatus | undefined, eventId: string, aut
         {action: 'annual_ticket_status', eventId, entryId, subjectId, viewPassport: true},
         auth, signal,
       ) as {eventId: string; entryId: string; subjectId: string; revision: string; state: string; passport?: Passport; nameNeedsCorrection?: boolean};
+      const fields = readPassport(result.passport);
       if (result.eventId !== eventId || result.entryId !== entryId || result.subjectId !== subjectId ||
-          result.revision !== revision || result.state !== state || !reviewable(result.passport,result.nameNeedsCorrection))
+          result.revision !== revision || result.state !== state || !fields || !completePassportDetails(fields))
         throw Error();
-      if (!signal.aborted && !document.hidden) setView({status, passport: result.passport});
+      const passport = result.nameNeedsCorrection || nameIssue(fields)
+        ? {...fields, passportFamilyName: '', passportGivenName: '', passportNameBlank: ''}
+        : fields;
+      if (!signal.aborted && !document.hidden) setView({status, passport});
     }
     load(status).catch((error) => {
       if (!signal.aborted) setView({status, restricted: error?.status === 403});
@@ -174,15 +166,9 @@ function useDocumentView(status: CurrentStatus | undefined, eventId: string, aut
 }
 
 export function PassportValues({value, labels: t, locale}: {value?: Passport; labels: Labels; locale: Locale}) {
-  const unsplit = value?.passportUnsplitName || (value?.passportName && !(value.passportFamilyName && value.passportGivenName)
-    ? value.passportName : undefined);
   const blank = value?.passportNameBlank;
   return (
     <dl className="divide-y divide-line wrap-anywhere">
-      {unsplit && <div className="py-2">
-        <dt className="text-muted">{t.passportName} · {t.passportNameUnsplit}</dt>
-        <dd className="font-semibold" dir="auto">{unsplit}</dd>
-      </div>}
       {passportInputKeys.map((key) => (
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 py-2" key={key}>
           <dt className="text-muted">
@@ -460,7 +446,7 @@ function Ticket({
     if (current.state !== 'missing' && current.state !== 'returned' && !editing && !card?.editing) return;
     if (manual ? !complete(manual) || samePassport(manual, passport)
       : !validId(travelVersion) || (current.state !== 'missing' && current.state !== 'returned')) return;
-    // A complete spelling without verified name components goes to the office.
+    // A confirmed blank name field still requires office review.
     const confirmManual = canConfirmPassport && completeSplitPassport(manual);
     const controller = new AbortController();
     pending.current = controller;

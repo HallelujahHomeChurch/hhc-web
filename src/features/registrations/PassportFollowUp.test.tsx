@@ -85,8 +85,8 @@ it('rejects an unchanged revision after a correction and discards hidden data un
   expect(await screen.findByText(passport.passportNumber)).toBeVisible();
 });
 
-it('sends the explicit split of the same printed name as an original-entry correction', async () => {
-  const legacy = {...passport, passportName: 'TEST SAMPLE', passportFamilyName: '', passportGivenName: ''};
+it.each(['passportName','passportUnsplitName'])('requires new name fields when the original contains %s', async (key) => {
+  const legacy = {...passport, [key]: 'TEST SAMPLE', passportFamilyName: '', passportGivenName: ''};
   const next = {...status, state: 'ready', revision: travelVersion};
   request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(status)
     .mockResolvedValueOnce({...documentView, passport: legacy})
@@ -95,8 +95,11 @@ it('sends the explicit split of the same printed name as an original-entry corre
   render(<PassportFollowUp {...props}/>);
   await reveal();
   await screen.findByText(legacy.passportNumber);
+  expect(screen.queryByText('TEST SAMPLE')).toBeNull();
   fireEvent.click(screen.getByText(labels.party.edit));
-  expect(screen.getByText(legacy.passportName)).toBeVisible();
+  expect(screen.queryByText('TEST SAMPLE')).toBeNull();
+  expect(screen.getByLabelText(labels.passportFamilyName)).toHaveValue('');
+  expect(screen.getByLabelText(labels.passportGivenName)).toHaveValue('');
   const submit = screen.getByText(labels.emergency.save);
   expect(submit).toBeDisabled();
   fireEvent.change(screen.getByLabelText(labels.passportFamilyName), {target: {value: 'TEST'}});
@@ -113,7 +116,7 @@ it.each([
   {passport: {...passport, issuingCountry: ''}},
   {passport: {...passport, passportExpiry: '2020-01-01'}},
   {passport: {...passport, passportNumber: 100}},
-  {passport: {...passport, unknown: 'extra'}},
+  {passport: {...passport, passportFamilyName: undefined}},
   {eventId: crypto.randomUUID()},
   {subjectId: crypto.randomUUID()},
   {entryId: crypto.randomUUID()},
@@ -456,15 +459,4 @@ it.each(['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'] as const)('labels both passport
   expect(screen.getByLabelText(t.passportFamilyName)).toBeVisible();
   expect(screen.getByLabelText(t.passportGivenName)).toBeVisible();
   expect(screen.getByText(t.passportNameHint)).toBeVisible();
-});
-
-it('shows a saved undivided name without changing its shape when only the number changes', () => {
-  const change = vi.fn();
-  const saved = {...passport, passportFamilyName:'', passportGivenName:'', passportUnsplitName:'SINGLE NAME'};
-  render(<PassportFields locale="zh-Hant" labels={labels} value={saved} change={change} />);
-  expect(screen.getByLabelText(labels.passportFamilyName)).toHaveValue('');
-  expect(screen.getByLabelText(labels.passportGivenName)).toHaveValue('SINGLE NAME');
-  expect(change).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText(labels.passportNumber), {target: {value: 'SYNTH-NEW'}});
-  expect(change).toHaveBeenCalledWith({...saved, passportNumber:'SYNTH-NEW'});
 });

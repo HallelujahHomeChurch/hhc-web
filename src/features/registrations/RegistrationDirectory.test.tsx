@@ -25,7 +25,6 @@ vi.mock('./PassportScan', () => ({
           onClick={() =>
             onSelected() &&
             onPhoto('SyntheticImage', {
-              passportName: 'DEMO TEST',
               passportFamilyName: 'DEMO',
               passportGivenName: 'TEST',
               passportNumber: 'DOC9999',
@@ -399,7 +398,8 @@ function start(travelVersion?: string, stay?: ReturnType<typeof vi.fn>, opensAt 
   });
   vi.mocked(annualRequest).mockImplementation(async (body) => {
     if (body.action === 'annual_self') return {subjectId: id};
-    if (body.action === 'annual_review') return {...source, travelVersion};
+    if (body.action === 'annual_review') return {...source, travelVersion,
+      ...(travelVersion && {passport: examplePassport, passportSync:{version:travelVersion}})};
     if (body.action === 'annual_authorize' || body.action === 'annual_authorize_photo')
       return {operationId: (body.submission as {operationId: string}).operationId, expiresAt: newExpiry()};
     throw Error();
@@ -642,7 +642,7 @@ it('recovers the same authorization when its response was lost without resending
   fireEvent.click(await screen.findByLabelText('否'));
   vi.mocked(annualRequest)
     .mockResolvedValueOnce({subjectId: id})
-    .mockResolvedValueOnce({...source, travelVersion})
+    .mockResolvedValueOnce({...source, travelVersion, passport: examplePassport})
     .mockRejectedValueOnce(new Error('offline'))
     .mockImplementationOnce(async (body) => ({
       operationId: (body.submission as {operationId: string}).operationId,
@@ -859,26 +859,26 @@ it.each(['unchanged', 'new', 'replace', 'remove', 'independent', 'later'])(
     vi.mocked(annualRequest)
       .mockResolvedValueOnce({subjectId: id})
       .mockResolvedValueOnce({
-        ...source,
-        travelVersion,
-        passportSync: {version: travelVersion ?? null, photoUpload: true, photoVersion},
+         ...source,
+         travelVersion,
+         ...(travelVersion && {passport: examplePassport}),
+         passportSync: {version: travelVersion ?? null, photoUpload: true, photoVersion},
       });
     fireEvent.click(await screen.findByText('報名'));
     if (travelVersion) {
-      expect(await screen.findByText(getMessages('zh-Hant').registrations.savedPassportPrivate)).toBeVisible();
-      expect(screen.queryByLabelText('護照號碼')).toBeNull();
+      expect(await screen.findByDisplayValue(examplePassport.passportNumber)).toBeVisible();
     } else await screen.findByLabelText('護照號碼');
     if (mode !== 'unchanged') {
       fireEvent.click(screen.getByText('scan'));
       expect(screen.getByLabelText('護照號碼')).toHaveValue('DOC9999');
-      expect(screen.getByLabelText(surname)).toHaveValue('DEMO');
-      expect(screen.getByLabelText(givenNames)).toHaveValue('TEST');
+      expect(screen.getByLabelText(surname)).toHaveValue(travelVersion ? examplePassport.passportFamilyName : 'DEMO');
+      expect(screen.getByLabelText(givenNames)).toHaveValue(travelVersion ? examplePassport.passportGivenName : 'TEST');
       expect(annualRequest).toHaveBeenCalledTimes(2);
     }
     if (mode === 'remove') {
       fireEvent.click(screen.getByText('remove'));
       expect(screen.queryByText('沿用會員護照')).toBeNull();
-      expect(screen.queryByLabelText('護照號碼')).toBeNull();
+      expect(screen.getByLabelText('護照號碼')).toHaveValue(examplePassport.passportNumber);
     }
     if (mode === 'later') {
       const confirm = vi.spyOn(window,'confirm').mockReturnValue(true);
@@ -892,9 +892,10 @@ it.each(['unchanged', 'new', 'replace', 'remove', 'independent', 'later'])(
     vi.mocked(annualRequest)
       .mockResolvedValueOnce({subjectId: id})
       .mockResolvedValueOnce({
-        ...source,
-        travelVersion,
-        passportSync: {version: travelVersion ?? null, photoUpload: true, photoVersion},
+         ...source,
+         travelVersion,
+         ...(travelVersion && {passport: examplePassport}),
+         passportSync: {version: travelVersion ?? null, photoUpload: true, photoVersion},
       });
     acknowledge();
     fireEvent.click(screen.getByText(send ? '更新會員資料並報名' : '確認報名'));
@@ -922,7 +923,8 @@ it.each(['unchanged', 'new', 'replace', 'remove', 'independent', 'later'])(
     }
     if (mode === 'independent') expect(write.participants).toMatchObject([{passport:{passportNumber:'DOC9999'}}]);
     else if (!send) expect(JSON.stringify(write)).not.toContain('DOC9999');
-    if (send) expect(write.participants).toMatchObject([{passportConfirmed: true}]);
+    if (send || mode === 'unchanged' || mode === 'remove')
+      expect(write.participants).toMatchObject([{passportConfirmed: true}]);
     else expect(JSON.stringify(write)).not.toContain('passportConfirmed');
     expect(JSON.stringify([review.mock.calls, submit.mock.calls])).not.toMatch(/SyntheticImage|DOC9999/);
   },
@@ -2158,7 +2160,7 @@ it('dismisses an open country search while the registration draft is masked', as
   expect(screen.queryByDisplayValue('TWN')).toBeNull();
 });
 
-it('keeps the printed name in a photo submission when the scan suggests another name', async () => {
+it('requires new name fields for an application with a combined name on file', async () => {
   const travelVersion = crypto.randomUUID();
   start(travelVersion);
   const name = {passportName:'LEE, YI-EN', passportFamilyName:'', passportGivenName:''};
@@ -2167,21 +2169,25 @@ it('keeps the printed name in a photo submission when the scan suggests another 
   const prime = () => vi.mocked(annualRequest).mockResolvedValueOnce({subjectId:id}).mockResolvedValueOnce(directory);
   prime();
   fireEvent.click(await screen.findByText('報名'));
-  fireEvent.click(await screen.findByText('scan'));
-  expect(screen.getByText(name.passportName)).toBeVisible();
+  expect(await screen.findByLabelText(surname)).toBeVisible();
+  expect(screen.queryByText(name.passportName)).toBeNull();
   expect(screen.getByLabelText(surname)).toHaveValue('');
   expect(screen.getByLabelText(givenNames)).toHaveValue('');
-  expect(screen.getByLabelText('護照號碼')).toHaveValue('DOC9999');
   fireEvent.click(screen.getByLabelText('是'));
   acknowledge();
+  expect(screen.getByRole('button',{name:'確認報名'})).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(surname),{target:{value:'LEE'}});
+  fireEvent.change(screen.getByLabelText(givenNames),{target:{value:'YI-EN'}});
   prime();
-  fireEvent.click(screen.getByRole('button',{name:'更新會員資料並報名'}));
+  fireEvent.click(screen.getByRole('button',{name:'確認報名'}));
   await screen.findByText('報名已送出');
   const authorization = vi.mocked(annualRequest).mock.calls.at(-1)![0];
   expect(authorization).toMatchObject({
-    action:'annual_authorize_photo',participants:[{passport:{...name,passportNumber:'DOC9999'}}],
+    action:'annual_authorize',participants:[{passport:{passportFamilyName:'LEE',passportGivenName:'YI-EN',passportNumber:'DEMO321'}}],
   });
-  expect(authorization).not.toHaveProperty('participants.0.passportConfirmed');
+  expect(authorization).not.toHaveProperty('participants.0.travelVersion');
+  expect(authorization).not.toHaveProperty('participants.0.updatePassport');
+  expect(authorization).not.toHaveProperty('participants.0.passport.passportName');
 });
 
 it.each(['correct', 'revert', 'independent', 'photo-remove'])(

@@ -51,7 +51,7 @@ import {
   person,
   passportEdit,
   passportKeys,
-  passportBlankPart,
+  nameIssue,
   passportWire,
   passportNameKeys,
   isPassportDraft,
@@ -229,8 +229,9 @@ export function AnnualRegistration({
     (applicant.ticket === 'saved' && completeSplitPassport(directory?.passport)) ||
     (applicant.ticket === 'manual' && completeSplitPassport(applicant.passport))
   );
-  const syncTravel = !!sync && !append && !applicant?.independent && applicant?.ticket === 'manual' &&
-    !passportBlankPart(applicant.passport) && !applicant.passport?.passportUnsplitName;
+  const syncableName = !sync?.version || (!!directory?.passport && !nameIssue(directory.passport));
+  const syncTravel = !!sync && syncableName && !append && !applicant?.independent && applicant?.ticket === 'manual' &&
+    completeSplitPassport(applicant.passport);
   const clearPhoto = () => {
     recognized.current = {};
     setPhoto(undefined);
@@ -1011,7 +1012,7 @@ export function AnnualRegistration({
         const nextPerson = nextMissing < 0 ? missingPerson : nextMissing;
         const original = index === 0 ? directory.passport : undefined;
         const documentFields = p.passport ?? original;
-        const savedWithoutValues = p.ticket === 'saved' && !documentFields;
+        const savedWithoutValues = index > 0 && p.ticket === 'saved' && !documentFields;
         return (
           <fieldset
             disabled={busy}
@@ -1166,7 +1167,7 @@ export function AnnualRegistration({
                     {p.ticket !== 'pending' || cutoffPassed(p) ? <>
                     {savedWithoutValues ? (
                       <>
-                        <p className="text-sm text-muted">{index === 0 ? t.savedPassportPrivate : t.familyPassportPrivate}</p>
+                         <p className="text-sm text-muted">{t.familyPassportPrivate}</p>
                         <button type="button" className={link} onClick={() => update({ticket: 'manual', passport: {}})}>
                           {t.amendPassport}
                         </button>
@@ -1183,7 +1184,7 @@ export function AnnualRegistration({
                         )
                       }
                     />}
-                    {!eventPhotos && index === 0 && sync?.photoUpload && (
+                    {!eventPhotos && index === 0 && syncableName && sync?.photoUpload && (
                       <div hidden={!assisted}><PassportScan hidden={!assisted}
                         key={scanKey}
                         locale={locale}

@@ -18,7 +18,7 @@ import {CancellationDialog, dangerButton} from './CancellationDialog';
 import {savedType, guestLabel} from './GuestPolicy';
 import {useEditor, EditScope} from './RegistrationField';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
-import {complete, passportWire, isPassportDraft, receiptLabel, self, validId} from './annual';
+import {complete, passportWire, isPassportDraft, readPassport, receiptLabel, self, validId} from './annual';
 import {StayFields, useStaySelection, sameStay, familyNotice} from './Stay';
 import {annualRequest} from './annualTransport';
 import {PhotoPreview, SupplementPhoto} from './AnnualPhotoControls';
@@ -1007,7 +1007,7 @@ export function ParticipantCard({
                   eventClosed ? t.passportOverdue : eventEditable ? t.passportPending : member.contactPending ? t.party.pendingContact : t.eventPassportLocked}</p>
                 <SectionDeadline until={person.passportUntil} locale={locale} labels={t} closedLabel={t.passportClosed} />
                 {!passportEdit && !masked && !peer && !delegated && person.kind==='self' && !person.eventPassportUnverified &&
-                  <PassportValues labels={t} locale={locale} value={isPassportDraft(person.eventPassportFields)?person.eventPassportFields:undefined}/>}
+                  <PassportValues labels={t} locale={locale} value={readPassport(person.eventPassportFields)}/>}
                 {eventEditable && (passportEdit ? (
                   <>
                     <PassportFields locale={locale} labels={t} disabled={busy}

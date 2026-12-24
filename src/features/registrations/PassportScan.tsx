@@ -159,10 +159,8 @@ export function PassportScan(props: Props) {
         // Keep the pair intact in the proposal, even if one part is unchanged.
         if (fields.passportFamilyName === value.passportFamilyName && fields.passportGivenName === value.passportGivenName)
           for (const key of passportNameKeys) delete fields[key];
-        if (fields.passportFamilyName && fields.passportGivenName) {
-          for (const key of ['passportName', 'passportNameBlank', 'passportUnsplitName'] as const)
-            if (value[key]) fields[key] = '';
-        }
+        if (fields.passportFamilyName && fields.passportGivenName && value.passportNameBlank)
+          fields.passportNameBlank = '';
         for (const key of passportInputKeys)
           if (key !== 'passportFamilyName' && key !== 'passportGivenName' && fields[key] === value[key]) delete fields[key];
         if (!Object.keys(fields).length) {

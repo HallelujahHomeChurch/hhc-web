@@ -487,9 +487,7 @@ function Editor({
       Guardian: child ? guardian : undefined,
       Passport: travel
         ? {
-            ...(travel.passportName ? {PassportName: travel.passportName} : {}),
             ...(travel.passportNameBlank ? {NameBlank: travel.passportNameBlank} : {}),
-            ...(travel.passportUnsplitName ? {UnsplitName: travel.passportUnsplitName} : {}),
             Family: travel.passportFamilyName,
             Given: travel.passportGivenName,
             Nationality: travel.nationality,
