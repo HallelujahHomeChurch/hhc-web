@@ -18,6 +18,14 @@ export async function scanPassport(file: File, signal: AbortSignal) {
     void worker.terminate().catch(() => {})
   }
   let image: ImageBitmap | undefined
+  let partial: ReturnType<typeof readTD3>
+  let conflictingPartial = false
+  function reading(text: string) {
+    const result = readTD3(text)
+    if (!result || (result.family && result.given)) return result
+    if (partial && (partial.number !== result.number || partial.expiry !== result.expiry)) conflictingPartial = true
+    partial = result
+  }
   try {
     signal.throwIfAborted()
     signal.addEventListener('abort',stop,{once:true})
@@ -31,7 +39,7 @@ export async function scanPassport(file: File, signal: AbortSignal) {
     if (drawBand(image,ctx)) {
       const result = await worker.recognize(canvas)
       signal.throwIfAborted()
-      const parsed = readTD3(result.data.text)
+      const parsed = reading(result.data.text)
       if (parsed) return parsed
       // A different glyph size helps with thin strokes after rotation.
       const scaled = document.createElement('canvas')
@@ -42,8 +50,8 @@ export async function scanPassport(file: File, signal: AbortSignal) {
         target.drawImage(canvas,0,0,scaled.width,scaled.height)
         const retry = await worker.recognize(scaled)
         signal.throwIfAborted()
-        const reading = readTD3(retry.data.text)
-        if (reading) return reading
+        const parsed = reading(retry.data.text)
+        if (parsed) return parsed
       }
     }
     // Retain the original fixed crops for low contrast or cluttered pages.
@@ -55,9 +63,10 @@ export async function scanPassport(file: File, signal: AbortSignal) {
       ctx.drawImage(image,0,image.height-height,image.width,height,0,0,canvas.width,canvas.height)
       const result = await worker.recognize(canvas)
       signal.throwIfAborted()
-      const parsed = readTD3(result.data.text)
+      const parsed = reading(result.data.text)
       if (parsed) return parsed
     }
+    return conflictingPartial ? undefined : partial
   } finally {
     image?.close()
     canvas.width = canvas.height = 0

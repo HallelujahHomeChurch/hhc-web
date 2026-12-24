@@ -60,7 +60,9 @@ function reviewProfile({registrationName, subjectId, kind, phone, missingFields,
   return {registrationName, subjectId, kind, phone, missingFields, basicVersion, additionalVersion, travelVersion};
 }
 
-export const passportNameKeys = ['passportName', 'passportFamilyName', 'passportGivenName'] as const;
+const passportNameExceptions = ['passportName', 'passportNameBlank', 'passportUnsplitName'] as const;
+const passportNameParts = ['passportFamilyName', 'passportGivenName'] as const;
+export const passportNameKeys = [...passportNameParts, ...passportNameExceptions] as const;
 const passportDetails = [
   'passportNumber',
   'passportExpiry',
@@ -68,9 +70,10 @@ const passportDetails = [
   'issuingCountry',
 ] as const;
 export const passportKeys = [...passportNameKeys, ...passportDetails] as const;
-export const passportInputKeys = ['passportName', ...passportDetails] as const;
+export const passportInputKeys = [...passportNameParts, ...passportDetails] as const;
 export type Passport = Partial<Record<(typeof passportKeys)[number], string>>;
-export type PassportDocument = Required<Omit<Passport, 'passportName'>> & Pick<Passport, 'passportName'>;
+export type PassportDocument = Required<Pick<Passport, (typeof passportInputKeys)[number]>> &
+  Pick<Passport, (typeof passportNameExceptions)[number]>;
 
 // An old document has six strings. An incomplete legacy name is for review
 // only until its owner explicitly confirms or corrects the text.
@@ -80,23 +83,26 @@ export function isPassportDraft(p: unknown): p is Passport {
 }
 export function isPassportDocument(p: unknown): p is PassportDocument {
   if (!isPassportDraft(p)) return false;
-  const keys = Object.hasOwn(p, 'passportName') ? passportKeys : passportKeys.slice(1);
-  return Object.keys(p).length === keys.length && keys.every(key => Object.hasOwn(p, key));
+  return passportInputKeys.every(key => Object.hasOwn(p, key)) &&
+    passportNameExceptions.filter(key => Object.hasOwn(p, key)).length <= 1;
 }
 export function passportNameOf(p: Passport = {}) {
-  return p.passportName?.trim() ? p.passportName :
+  return p.passportUnsplitName?.trim() ? p.passportUnsplitName : p.passportName?.trim() ? p.passportName :
     [p.passportFamilyName?.trim(), p.passportGivenName?.trim()].filter(Boolean).join(' ');
 }
-export function needsNameReview(p: Passport) {
-  return !p.passportName?.trim() && !!p.passportFamilyName?.trim() !== !!p.passportGivenName?.trim();
+export function manualName(p: Passport, passportUnsplitName: string): Passport {
+  return {...p, passportUnsplitName, passportName: '', passportNameBlank: '', passportFamilyName: '', passportGivenName: ''};
 }
-export function manualName(p: Passport, passportName: string): Passport {
-  return {...p, passportName, passportFamilyName: '', passportGivenName: ''};
+export function passportBlankPart(p?: Passport) {
+  if (!p || p.passportName?.trim() || p.passportUnsplitName?.trim()) return;
+  const family = p.passportFamilyName?.trim(), given = p.passportGivenName?.trim();
+  if (family && !given) return 'given';
+  if (given && !family) return 'family';
 }
 // The MRZ normalizes punctuation. Preserve the saved printed name as
 // one unit unless the member explicitly chooses a proposed correction.
 export function keepScannedName(fields: Passport, preserve?: Passport) {
-  if (passportNameOf(preserve) || !fields.passportFamilyName || !fields.passportGivenName || !fields.passportName)
+  if (passportNameOf(preserve) || !fields.passportFamilyName || !fields.passportGivenName)
     for (const key of passportNameKeys) delete fields[key];
 }
 export type Person = {
@@ -120,9 +126,11 @@ export const person = (profile: Profile): Person => ({
   registrationName: profile.registrationName,
   ticket: profile.travelVersion ? 'saved' : 'manual',
 });
+const invalidPassportNameText = /[\p{Cc}\p{Cs}\uFFFE\uFFFF]|(?![\u200c\u200d])\p{Cf}|_x[0-9a-f]{4}_/iu;
+
 export function passportIssue(key: (typeof passportKeys)[number], value?: string) {
-  if (key === 'passportName') return !value?.trim() || [...value.trim()].length > 257 ||
-    /[\p{Cc}\p{Cf}\uFFFE\uFFFF]|_x[0-9a-f]{4}_/iu.test(value.replace(/[\u200c\u200d]/gu, ''));
+  if (key === 'passportName' || key === 'passportUnsplitName') return !value?.trim() || [...value.trim()].length > 257 ||
+    invalidPassportNameText.test(value);
   if (!value || !value.trim() || value.trim() !== value) return true;
   if (key === 'passportExpiry') {
     const expiry = Date.parse(value + 'T00:00:00Z');
@@ -134,22 +142,40 @@ export function passportIssue(key: (typeof passportKeys)[number], value?: string
   );
 }
 export function nameIssue(p: Passport) {
-  const name = passportNameOf(p);
-  if (passportIssue('passportName', name)) return true;
   const family = p.passportFamilyName?.trim(), given = p.passportGivenName?.trim();
-  if (!family && !given) return false;
-  return !family || !given || [...family].length > 128 || [...given].length > 128 || name.trim() !== family + ' ' + given;
+  const legacy = p.passportName?.trim();
+  if (p.passportUnsplitName?.trim()) return !!(family || given || legacy || p.passportNameBlank) ||
+    passportIssue('passportUnsplitName', p.passportUnsplitName);
+  if (p.passportNameBlank) {
+    if (passportBlankPart(p) !== p.passportNameBlank) return true;
+    const text = family || given || '';
+    return [...text].length > 128 || !/\p{L}/u.test(text) || invalidPassportNameText.test(text);
+  }
+  if (!family && !given) return passportIssue('passportName', p.passportName);
+  if (!family || !given || [...family].length > 128 || [...given].length > 128) return true;
+  const name = family + ' ' + given;
+  return invalidPassportNameText.test(`${p.passportFamilyName} ${p.passportGivenName}`) ||
+    (!!legacy && (legacy !== name || passportIssue('passportName', p.passportName)));
 }
 export function complete(p?: Passport) {
   return !!p && !nameIssue(p) && passportDetails.every((k) => !passportIssue(k, p[k]));
 }
+
+export function completeSplitPassport(p?: Passport) {
+  return !!(p?.passportFamilyName?.trim() && p.passportGivenName?.trim()) && complete(p);
+}
+
 // Build the encrypted request from known fields only. Never infer name parts.
-export function passportWire(p?: Passport): Required<Passport> {
+export function passportWire(p?: Passport): PassportDocument {
   if (!p || !complete(p)) throw Error();
+  const family = p.passportFamilyName?.trim() ?? '';
+  const given = p.passportGivenName?.trim() ?? '';
   return {
-    passportName: passportNameOf(p).trim(),
-    passportFamilyName: p.passportFamilyName?.trim() ?? '',
-    passportGivenName: p.passportGivenName?.trim() ?? '',
+    ...(p.passportUnsplitName?.trim() ? {passportUnsplitName: p.passportUnsplitName.trim()} :
+      p.passportNameBlank ? {passportNameBlank: p.passportNameBlank} :
+      !family && !given ? {passportName: p.passportName!.trim()} : {}),
+    passportFamilyName: family,
+    passportGivenName: given,
     passportNumber: p.passportNumber!,
     passportExpiry: p.passportExpiry!,
     nationality: p.nationality!,
@@ -157,7 +183,13 @@ export function passportWire(p?: Passport): Required<Passport> {
   };
 }
 export const samePassport = (a?: Passport, b?: Passport) =>
-  passportNameOf(a) === passportNameOf(b) && nameIssue(a ?? {}) === nameIssue(b ?? {}) &&
+  (a?.passportFamilyName?.trim() ?? '') === (b?.passportFamilyName?.trim() ?? '') &&
+  (a?.passportGivenName?.trim() ?? '') === (b?.passportGivenName?.trim() ?? '') &&
+  (!!(a?.passportFamilyName?.trim() && a.passportGivenName?.trim()) ||
+    (a?.passportName?.trim() ?? '') === (b?.passportName?.trim() ?? '')) &&
+  (a?.passportNameBlank ?? '') === (b?.passportNameBlank ?? '') &&
+  (a?.passportUnsplitName?.trim() ?? '') === (b?.passportUnsplitName?.trim() ?? '') &&
+  nameIssue(a ?? {}) === nameIssue(b ?? {}) &&
   passportDetails.every((key) => (a?.[key] ?? '') === (b?.[key] ?? ''));
 
 // A correction of one field sends the full document. Returning to the original

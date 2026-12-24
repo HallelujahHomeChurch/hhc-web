@@ -3,7 +3,7 @@
 import {base64url} from 'jose';
 import {useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState} from 'react';
 import type {ProductLocale} from '@/i18n/locales';
-import {keepScannedName, passportInputKeys, passportNameKeys, passportNameOf, samePassport, type Passport} from './annual';
+import {keepScannedName, passportInputKeys, passportNameKeys, samePassport, type Passport} from './annual';
 import type {Labels} from './PassportFields';
 import {preparePassportPhoto} from './ocr/prepare-passport-photo';
 import {copy} from './ocr/copy';
@@ -127,7 +127,6 @@ export function PassportScan(props: Props) {
       const fields: Passport = {};
       if (result) {
         const values: Passport = {
-          passportName: [result.family, result.given].join(' '),
           passportFamilyName: result.family,
           passportGivenName: result.given,
           passportNumber: result.number,
@@ -138,13 +137,17 @@ export function PassportScan(props: Props) {
         for (const key of Object.keys(values) as (keyof Passport)[]) {
           const current = latest.current.value?.[key];
           // A manually cleared field is also an edit to an existing document.
-          if (key === 'passportName' && current !== undefined && current !== latest.current.replaceable?.passportName)
-            continue;
           if (latest.current.local && latest.current.replaceable &&
               current !== latest.current.replaceable[key]) continue;
           if (values[key] && !job.edited.has(key) && (!current || current === latest.current.replaceable?.[key]))
             fields[key] = values[key];
         }
+      }
+      // The pair belongs to the scanned passport. Keep both out of a form
+      // whose printed name the applicant has already entered or edited.
+      if (passportNameKeys.some(key => job.edited.has(key) ||
+        (latest.current.value?.[key] !== undefined && latest.current.value[key] !== latest.current.replaceable?.[key]))) {
+        for (const key of passportNameKeys) delete fields[key];
       }
       keepScannedName(fields, latest.current.local ? undefined : latest.current.replaceable);
       if (latest.current.local) {
@@ -153,12 +156,15 @@ export function PassportScan(props: Props) {
           setStatus('manual');
           return;
         }
-        // A shared surname or given name must not turn a replacement into
-        // a partial name. Compare and present the complete name as one unit.
-        if (fields.passportName === passportNameOf(value))
+        // Keep the pair intact in the proposal, even if one part is unchanged.
+        if (fields.passportFamilyName === value.passportFamilyName && fields.passportGivenName === value.passportGivenName)
           for (const key of passportNameKeys) delete fields[key];
+        if (fields.passportFamilyName && fields.passportGivenName) {
+          for (const key of ['passportName', 'passportNameBlank', 'passportUnsplitName'] as const)
+            if (value[key]) fields[key] = '';
+        }
         for (const key of passportInputKeys)
-          if (key !== 'passportName' && fields[key] === value[key]) delete fields[key];
+          if (key !== 'passportFamilyName' && key !== 'passportGivenName' && fields[key] === value[key]) delete fields[key];
         if (!Object.keys(fields).length) {
           setStatus('unchanged');
         } else if (replaceable && labels) {
@@ -241,7 +247,7 @@ export function PassportScan(props: Props) {
             {passportInputKeys.map((key) => proposal.changes[key] && (
               <div key={key} className="py-1">
                 <dt>{t[key]}</dt>
-                <dd>{key === 'passportName' ? passportNameOf(proposal.before) : proposal.before[key]} → <strong>{proposal.changes[key]}</strong></dd>
+                <dd>{proposal.before[key]} → <strong>{proposal.changes[key]}</strong></dd>
               </div>
             ))}
           </dl>

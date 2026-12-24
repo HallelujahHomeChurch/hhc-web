@@ -15,7 +15,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type {getMessages} from '@/i18n/messages';
-import {complete, isPassportDocument, manualName, nameIssue, needsNameReview, passportInputKeys, passportIssue, passportNameOf, passportWire, type PassportDocument, samePassport, self, validId, type Auth, type Passport} from './annual';
+import {complete, completeSplitPassport, isPassportDocument, manualName, nameIssue, passportBlankPart, passportInputKeys, passportIssue, passportWire, type PassportDocument, samePassport, self, validId, type Auth, type Passport} from './annual';
 import {PassportCountrySelect} from './PassportCountrySelect';
 import {RegistrationDate, RegistrationMasked} from './RegistrationControls';
 import {PassportScan} from './PassportScan';
@@ -40,26 +40,45 @@ export function PassportFields({
   change: (p: Passport) => void;
 }) {
   const masked = useContext(RegistrationMasked);
+  const [single, setSingle] = useState(!!value.passportUnsplitName);
+  const hasParts = Boolean(value.passportFamilyName && value.passportGivenName);
+  const legacy = value.passportName && (!hasParts || nameIssue(value)) ? value.passportName : '';
+  const blank = passportBlankPart(value);
+  const invalidName = nameIssue(blank ? {...value, passportNameBlank: blank} : value);
   return (
     <div className="grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 sm:gap-4">
-      <div className="col-span-full space-y-1">
-        <Field
-          label={t.passportName}
-          autoComplete="off"
-          value={passportNameOf(value)}
+      {legacy && <p className="col-span-full text-sm text-muted">
+        {t.passportName}: <bdi>{legacy}</bdi> · {t.passportNameUnsplit}
+      </p>}
+      {single ? <div className="col-span-full">
+        <Field label={t.passportName} autoComplete="off" value={value.passportUnsplitName ?? ''}
+          isDisabled={disabled} isRequired={!optional}
+          isInvalid={!optional && !value.passportUnsplitName}
+          onChange={text => change(manualName(value, text))} />
+      </div> : (['passportFamilyName', 'passportGivenName'] as const).map(key =>
+        <Field key={key} label={t[key]} autoComplete="off" value={value[key] ?? ''}
           isDisabled={disabled}
-          isRequired={!optional}
-          isInvalid={!optional && nameIssue(value)}
-          onChange={(text) => change(manualName(value, text))}
-        />
-        {!disabled && !optional && !!passportNameOf(value) && nameIssue(value) && !needsNameReview(value) && (
-          <p role="alert" className="text-sm text-danger">{t.passportNameError}</p>
-        )}
-        {!disabled && needsNameReview(value) && (
-          <button type="button" className="min-h-11 text-primary underline"
-            onClick={() => change(manualName(value, passportNameOf(value)))}>{t.confirmPassportName}</button>
-        )}
-      </div>
+          isInvalid={!optional && !legacy && invalidName}
+          onChange={text => change({...value, passportName: '', passportNameBlank: '', passportUnsplitName: '', [key]: text})} />
+      )}
+      {!disabled && (
+        <div className="col-span-full space-y-1">
+          {!single && <p className="text-sm text-muted">{t.passportNameHint}</p>}
+          {!single && blank && !invalidName && <label className="flex min-h-11 items-center gap-3 text-sm font-semibold">
+            <Checkbox checked={value.passportNameBlank === blank}
+              onChange={event => change({...value, passportNameBlank: event.target.checked ? blank : ''})} />
+            {t.passportBlankConfirm.replace('{field}', blank === 'family' ? t.passportFamilyName : t.passportGivenName)}
+          </label>}
+          {(value.passportFamilyName || value.passportGivenName || value.passportUnsplitName || legacy) && invalidName && (
+            <p role="alert" className="text-sm text-danger">{t.passportNameError}</p>
+          )}
+          <button type="button" className="min-h-11 text-primary underline" aria-pressed={single}
+            onClick={() => {
+              if (single && value.passportUnsplitName) change({...value, passportUnsplitName: ''});
+              setSingle(!single);
+            }}>{t.passportSingleName}</button>
+        </div>
+      )}
       <Field
         label={t.passportNumber}
         autoComplete="off"
@@ -120,8 +139,8 @@ function allowsConfirmation(info: Status) {
   );
 }
 
-function reviewable(passport?: Passport): passport is PassportDocument {
-  return isPassportDocument(passport) && complete(passport);
+function reviewable(passport?: Passport, nameNeedsCorrection?: boolean): passport is PassportDocument {
+  return isPassportDocument(passport) && (complete(passport) || nameNeedsCorrection === true);
 }
 
 type CurrentStatus = Status & {subjectId: string};
@@ -147,9 +166,9 @@ function useDocumentView(status: CurrentStatus | undefined, eventId: string, aut
       const result = await annualRequest(
         {action: 'annual_ticket_status', eventId, entryId, subjectId, viewPassport: true},
         auth, signal,
-      ) as {eventId: string; entryId: string; subjectId: string; revision: string; state: string; passport?: Passport};
+      ) as {eventId: string; entryId: string; subjectId: string; revision: string; state: string; passport?: Passport; nameNeedsCorrection?: boolean};
       if (result.eventId !== eventId || result.entryId !== entryId || result.subjectId !== subjectId ||
-          result.revision !== revision || result.state !== state || !reviewable(result.passport))
+          result.revision !== revision || result.state !== state || !reviewable(result.passport,result.nameNeedsCorrection))
         throw Error();
       if (!signal.aborted && !document.hidden) setView({status, passport: result.passport});
     }
@@ -162,15 +181,25 @@ function useDocumentView(status: CurrentStatus | undefined, eventId: string, aut
 }
 
 export function PassportValues({value, labels: t, locale}: {value?: Passport; labels: Labels; locale: Locale}) {
+  const unsplit = value?.passportUnsplitName || (value?.passportName && !(value.passportFamilyName && value.passportGivenName)
+    ? value.passportName : undefined);
+  const blank = value?.passportNameBlank;
   return (
     <dl className="divide-y divide-line wrap-anywhere">
+      {unsplit && <div className="py-2">
+        <dt className="text-muted">{t.passportName} · {t.passportNameUnsplit}</dt>
+        <dd className="font-semibold" dir="auto">{unsplit}</dd>
+      </div>}
       {passportInputKeys.map((key) => (
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 py-2" key={key}>
           <dt className="text-muted">
             {t[key]}
           </dt>
           <dd className="min-w-0 font-semibold" dir="auto">
-            {key === 'passportName' ? passportNameOf(value) || '—' : !value?.[key] ? '—' : key === 'nationality' || key === 'issuingCountry'
+            {!value?.[key] ? (
+              (key === 'passportFamilyName' && blank === 'family') || (key === 'passportGivenName' && blank === 'given')
+                ? t.passportBlank : '—'
+            ) : key === 'nationality' || key === 'issuingCountry'
               ? passportCountryName(locale, value[key])
               : value[key]}
           </dd>
@@ -415,7 +444,7 @@ function Ticket({
       !expired &&
       !stale &&
       !hidden &&
-      (correction ? complete(correction) : !!card?.draft.useSaved && !!current.travelVersion),
+       (correction ? complete(correction) : !!card?.draft.useSaved && !!current.travelVersion),
     submit: () => save(correction),
   }));
   async function save(manualValue = manual) {
@@ -438,8 +467,8 @@ function Ticket({
     if (current.state !== 'missing' && current.state !== 'returned' && !editing && !card?.editing) return;
     if (manual ? !complete(manual) || samePassport(manual, passport)
       : !validId(travelVersion) || (current.state !== 'missing' && current.state !== 'returned')) return;
-    // Only an explicit save of visible, changed self fields can attest this new revision.
-    const confirmManual = !!manual && canConfirmPassport;
+    // A complete spelling without verified name components goes to the office.
+    const confirmManual = canConfirmPassport && completeSplitPassport(manual);
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
