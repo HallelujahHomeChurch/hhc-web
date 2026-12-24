@@ -1,9 +1,9 @@
 import type {Locale} from '@/i18n/locales';
 import {GuestMembershipHint} from './GuestMembershipHint';
 import {awaitingChoice,adult,category,guestLabel,guestPolicy,selectType,type GuestType} from './GuestPolicy';
-import {Checkbox, Input, Select} from '@hallelujahhomechurch/ui';
+import {Checkbox, Input} from '@hallelujahhomechurch/ui';
 import {useContext} from 'react';
-import {RegistrationDate, RegistrationGender, RegistrationMasked} from './RegistrationControls';
+import {Choices, RegistrationDate, RegistrationGender, RegistrationMasked} from './RegistrationControls';
 import {NameFields} from './NameFields';
 import {RegistrationPhone} from './RegistrationPhone';
 import type {Labels} from './PassportFields';
@@ -42,12 +42,15 @@ export function GuestFields({
   return (
     <div className="grid min-w-0 grid-cols-2 items-start gap-3 sm:gap-4">
       {p.local && !masked && (
-        <Select className="col-span-full" label={t.party.guest} selectedKey={category(p)} isDisabled={disabled}
-          items={types.map(tpe=>({id:tpe.typeId,label:guestLabel(tpe,locale,tpe.typeId==='elder'?t.party.elder:t.party.child)}))}
-          onSelectionChange={(id) => {
-            const next = types.find(tpe=>tpe.typeId===id);
-            if(next && id!==category(p)) change(selectType(p,next));
+        <div className="col-span-full min-w-0">
+          <Choices question={{title: t.party.guest, value: category(p), disabled, required: false,
+            items: types.map(type => ({id: type.typeId, label: guestLabel(type, locale, type.typeId === 'elder' ? t.party.elder : t.party.child)})),
+            change: id => {
+              const next = types.find(type => type.typeId === id);
+              if (next && id !== category(p)) change(selectType(p, next));
+            },
           }} />
+        </div>
       )}
       {!masked && selected?.remindMembership && <GuestMembershipHint labels={t} disabled={disabled} person={p} remove={remove} proceed={()=>change({proceed:true})} />}
       {!selected && <p className="col-span-full" role="alert">{t.party.unavailable}</p>}

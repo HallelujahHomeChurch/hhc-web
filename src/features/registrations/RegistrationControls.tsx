@@ -1,6 +1,48 @@
-import {DatePicker, Select} from '@hallelujahhomechurch/ui';
-import {createContext, useContext} from 'react';
+import {DatePicker, Radio} from '@hallelujahhomechurch/ui';
+import {createContext, useContext, useId, type ReactNode} from 'react';
 import type {Labels} from './PassportFields';
+
+type Choice = {id: string; label: string; disabled?: boolean};
+type Options = {
+  items: readonly Choice[];
+  value?: string;
+  change: (value: string) => void;
+  required?: boolean;
+};
+export type Question = Options & {
+  title: string;
+  icon?: ReactNode;
+  deadline?: ReactNode;
+  disabled?: boolean;
+};
+
+export function ChoiceTiles({items, value, change, required = true}: Options) {
+  const name = useId();
+  const width = items.length > 3 ? 'grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))]'
+    : 'grid-cols-[repeat(auto-fit,minmax(min(100%,4.5rem),1fr))]';
+  return (
+    <div className={`grid gap-2 ${width}`}>
+      {items.map(({id, label, disabled}) => (
+        <label key={id}
+          className="flex min-h-11 min-w-0 cursor-pointer items-center justify-center rounded-xl border border-line px-1.5 py-2 text-center text-sm wrap-anywhere has-checked:border-primary has-checked:bg-primary-soft has-checked:font-semibold has-checked:ring-1 has-checked:ring-primary has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary has-disabled:cursor-default has-disabled:opacity-60">
+          <Radio className="sr-only" name={name} required={required} disabled={disabled} checked={value === id}
+            onChange={() => change(id)} />
+          {label}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+export function Choices({question}: {question: Question}) {
+  return (
+    <fieldset disabled={question.disabled} className="min-w-0 space-y-2">
+      <legend className={question.icon ? 'text-lg font-bold' : 'font-semibold'}>{question.icon}{question.title}</legend>
+      {question.deadline}
+      <ChoiceTiles {...question} />
+    </fieldset>
+  );
+}
 
 // Popovers render outside the hidden registration form. Unmount them while revalidating.
 export const RegistrationMasked = createContext(false);
@@ -54,21 +96,21 @@ export function RegistrationGender({labels: t, value, onChange, disabled, origin
     <div
       data-registration-invalid={!value}
       aria-invalid={!value}
-      className="min-w-0 aria-invalid:[&_button]:border-red-600"
+      className="min-w-0 aria-invalid:[&_label]:border-red-600"
     >
-      <Select
-        label={t.profileFields.gender}
-        placeholder="—"
-        selectedKey={value || 'unset'}
-        onSelectionChange={(id) => onChange(id === 'unset' ? '' : id)}
-        isDisabled={disabled}
-        items={[
+      <Choices question={{
+        title: t.profileFields.gender,
+        value: value || 'unset',
+        change: (id) => onChange(id === 'unset' ? '' : id),
+        disabled,
+        required: false,
+        items: [
           {id: 'unset', label: t.unspecified},
           {id: 'male', label: t.male},
           {id: 'female', label: t.female},
           ...retained,
-        ]}
-      />
+        ],
+      }} />
     </div>
   );
 }

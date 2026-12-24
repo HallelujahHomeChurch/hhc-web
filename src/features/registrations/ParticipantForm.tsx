@@ -1,55 +1,9 @@
-import {Radio, Textarea} from '@hallelujahhomechurch/ui';
-import {useId, type ComponentProps, type ReactNode} from 'react';
+import {Textarea} from '@hallelujahhomechurch/ui';
+import {type ComponentProps, type ReactNode} from 'react';
 import {EmergencyFields} from './EmergencyFields';
 import type {Labels} from './PassportFields';
-
-type Answer = {id: string; label: string; disabled?: boolean};
+import {Choices, type Question} from './RegistrationControls';
 import {Phone, Plane} from 'lucide-react';
-
-type Question = {
-  title: string;
-  icon?: ReactNode;
-  deadline?: ReactNode;
-  items: Answer[];
-  value?: string;
-  change: (value: string) => void;
-  disabled?: boolean;
-};
-
-export function Choices({question, compact = false, threeUp = false}: {question: Question; compact?: boolean; threeUp?: boolean}) {
-  const name = useId();
-  const tiles = threeUp && question.items.length === 3;
-  return (
-    <fieldset disabled={question.disabled} className="min-w-0 space-y-2">
-      <legend className={question.icon ? 'text-lg font-bold' : 'font-semibold'}>{question.icon}{question.title}</legend>
-      {question.deadline}
-      <div className={tiles ? 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,4.5rem),1fr))] gap-2'
-        : compact ? 'grid grid-cols-2 gap-2' : 'grid gap-2 sm:grid-cols-2'}>
-        {question.items.map(({id, label, disabled}) => (
-          <label
-            key={id}
-            className={
-              'flex min-h-11 items-center rounded-xl border border-line py-2 has-checked:bg-primary-soft has-checked:border-primary ' +
-              (tiles
-                ? 'min-w-0 cursor-pointer justify-center px-1.5 text-center text-sm wrap-anywhere has-checked:font-semibold has-checked:ring-1 has-checked:ring-primary has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary has-disabled:cursor-default has-disabled:opacity-60'
-                : compact ? 'justify-center gap-2 px-3' : 'gap-2 px-3')
-            }
-          >
-            <Radio
-              className={tiles ? 'sr-only' : undefined}
-              name={name}
-              required
-              disabled={disabled}
-              checked={question.value === id}
-              onChange={() => question.change(id)}
-            />
-            {label}
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
 
 export const participantCardClass = 'min-w-0 space-y-4 rounded-2xl border border-line bg-paper p-4 sm:p-6';
 
@@ -80,7 +34,6 @@ export function ParticipantForm({
   identityOnly = false,
   emergency,
   flight,
-  travel,
   stay,
   passport,
   activity,
@@ -90,7 +43,6 @@ export function ParticipantForm({
   identityOnly?: boolean;
   emergency?: Omit<ComponentProps<typeof EmergencyFields>, 'labels'>;
   flight: Question;
-  travel?: ReactNode;
   stay?: ReactNode;
   passport?: ReactNode;
   activity: ReactNode;
@@ -107,8 +59,7 @@ export function ParticipantForm({
       )}
       flight={!identityOnly && (
         <section className="space-y-3 border-t border-line pt-4">
-          <Choices threeUp question={{...flight, icon: <Plane size={19} aria-hidden="true" className="me-2 inline text-primary" />}} />
-          {travel}
+          <Choices question={{...flight, icon: <Plane size={19} aria-hidden="true" className="me-2 inline text-primary" />}} />
         </section>
       )}
       passport={!identityOnly && passport}

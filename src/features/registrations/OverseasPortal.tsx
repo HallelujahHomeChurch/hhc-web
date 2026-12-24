@@ -6,11 +6,10 @@ import {Button, Field, type PhoneDraft} from '@hallelujahhomechurch/ui';
 import type {Locale} from '@/i18n/locales';
 import {validId} from './registrationId';
 import {AnnualTransportError, overseasRequest} from './annualTransport';
-import {RegistrationDate} from './RegistrationControls';
+import {Choices, RegistrationDate} from './RegistrationControls';
 import {RegistrationPhone} from './RegistrationPhone';
 import {useStayDeadline} from './stayDeadline';
 import {SectionDeadline} from './SectionDeadline';
-import {Choices} from './ParticipantForm';
 import {PassportScan} from './PassportScan';
 import {photoCopy} from './annualPhotoCopy';
 import {PassportFields, type Labels} from './PassportFields';
@@ -635,7 +634,7 @@ function Editor({
       {staleBasic && <p role="alert">{t.expiredBasic}</p>}
       {staleActivity && <p role="alert">{t.annualDates.survey} · {t.closed}</p>}
       {expiredEdit && <p role="alert">{t.passportClosed}</p>}
-      {!p && canEditPassport && <Choices compact question={{
+      {!p && canEditPassport && <Choices question={{
         title:t.passportTitle,disabled:busy,value:provide?'fill':'later',
         items:[{id:'fill',label:t.fillPassport},{id:'later',label:t.deferPassport}],
         change:id=>{

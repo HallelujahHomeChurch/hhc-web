@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import type {Passport} from './annual';
 import {fireEvent, render, screen, waitFor} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import {beforeEach, expect, it, vi} from 'vitest';
 import {getMessages} from '@/i18n/messages';
 import {PassportScan} from './PassportScan';
@@ -66,6 +67,48 @@ it('returns base64url JPEG and six fields, clears only on replacement/removal, a
   fireEvent(input, new Event('cancel'));
   expect(props.onPicking).toHaveBeenLastCalledWith(false);
   expect(props.onPhoto).toHaveBeenCalledTimes(4);
+});
+
+it('keeps the member upload picker through camera cancellation and revalidation', async () => {
+  const user = userEvent.setup();
+  const memberUpload = {required: true, disabled: false, actions: null, removeMemberPhoto: vi.fn()};
+  const view = (hidden = false) => <PassportScan {...props} eventPhoto photoOnly memberUpload={memberUpload} hidden={hidden} />;
+  const {rerender} = render(view());
+  const input = screen.getByLabelText('Passport photo · Required');
+  await user.click(screen.getByRole('button', {name: 'Choose photo'}));
+  expect(props.onPicking).toHaveBeenLastCalledWith(true);
+  fireEvent(input, new Event('cancel'));
+  expect(props.onPicking.mock.calls).toEqual([[true], [false]]);
+  expect(preparePassportPhoto).not.toHaveBeenCalled();
+
+  await user.click(screen.getByRole('button', {name: 'Choose photo'}));
+  rerender(view(true));
+  fireEvent.change(input, {target: {files: [file]}});
+  expect(props.onPicking.mock.calls).toEqual([[true], [false], [true], [false]]);
+  expect(preparePassportPhoto).not.toHaveBeenCalled();
+  rerender(view());
+  expect(screen.getByLabelText('Passport photo · Required')).toBe(input);
+  await waitFor(() => expect(props.onPhoto).toHaveBeenCalledExactlyOnceWith('_9j_2Q', undefined));
+  expect(scanPassport).not.toHaveBeenCalled();
+});
+
+it('retains the selected member registration photo if a replacement is invalid', async () => {
+  function Upload() {
+    const [selected, setSelected] = useState(false);
+    return <PassportScan {...props} eventPhoto photoOnly onPhoto={image => setSelected(!!image)}
+      memberUpload={{required: false, disabled: false, selected: selected ? 'file' : undefined,
+        actions: null, removeMemberPhoto: vi.fn()}} />;
+  }
+  render(<Upload />);
+  const input = screen.getByLabelText('Passport photo');
+  fireEvent.change(input, {target: {files: [file]}});
+  await screen.findByText('Photo selected. It will be attached when you submit.');
+  vi.mocked(preparePassportPhoto).mockRejectedValueOnce(new Error('invalid file'));
+  fireEvent.change(input, {target: {files: [file]}});
+  expect(await screen.findByRole('alert')).toHaveTextContent(/Choose a JPG/);
+  expect(screen.getByText('Photo selected. It will be attached when you submit.')).toBeVisible();
+  await userEvent.click(screen.getByRole('button', {name: 'Remove photo'}));
+  expect(screen.queryByText('Photo selected. It will be attached when you submit.')).toBeNull();
 });
 
 it('retains existing text and respects fields typed or cleared while recognizing', async () => {

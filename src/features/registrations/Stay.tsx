@@ -5,7 +5,8 @@ import type {Locale} from '@/i18n/locales';
 import {SectionDeadline} from './SectionDeadline';
 import {Checkbox,Radio,Input} from '@hallelujahhomechurch/ui';
 import {RegistrationField,useEditor} from './RegistrationField';
-import {createContext, useContext, useEffect, useEffectEvent, useState, useRef, useId} from 'react';
+import {createContext, useContext, useEffect, useEffectEvent, useState, useRef} from 'react';
+import {ChoiceTiles} from './RegistrationControls';
 import type {
   createRegistrationWindowsClient,
   RegistrationStay,
@@ -158,8 +159,14 @@ export function StayFields({
   confirmed?: boolean;
 } & Props) {
   const t = labels.party;
-  const radioName = useId();
-  const selected = value.create ? 'create' : value.code !== undefined ? 'haveCode' : value.keepGroup ? undefined : 'later';
+  const flexibleFriends = !personal || flexible;
+  const friendOptions = [
+    ...(currentGroup ? [{id: 'keep', label: labels.retainStay}] : []),
+    ...(flexibleFriends ? (['create', 'haveCode', 'later'] as const).map(id => ({id, label: t[id]}))
+      : currentGroup ? [{id: 'switch', label: labels.switchStay}] : []),
+  ];
+  const friendChoice = value.keepGroup ? 'keep' : !flexibleFriends ? 'switch'
+    : value.create ? 'create' : value.code !== undefined ? 'haveCode' : 'later';
   const [preview, setPreview] = useState<{groupId: string; people: number}>();
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -207,23 +214,12 @@ export function StayFields({
           </button>
         </p>
       )}
-      <div className="grid min-w-0 gap-2 sm:grid-cols-3">
-        {(['office', 'family', 'friends'] as const)
-          .filter((choice) => !personal || choice !== 'family')
-          .map((choice) => (
-            <label
-              key={choice}
-              className="flex min-h-11 min-w-0 gap-2 items-center border border-line rounded-xl px-3 has-checked:border-primary has-checked:bg-primary-soft"
-            >
-              <Radio
-                name={radioName}
-                checked={!familyUI?.loading && value.choice === choice}
-                onChange={() => update({choice, keepGroup: choice === 'friends' && !!currentGroup})}
-              />
-              {t[choice]}
-            </label>
-          ))}
-      </div>
+      <ChoiceTiles required={false} value={familyUI?.loading ? undefined : value.choice}
+        items={(['office', 'family', 'friends'] as const).filter(id => !personal || id !== 'family').map(id => ({id, label: t[id]}))}
+        change={id => {
+          const choice = id as Selection['choice'];
+          update({choice, keepGroup: choice === 'friends' && !!currentGroup});
+        }} />
       {familyUI?.locked ? (
         <p>{familyNotice(t, familyUI.host)}</p>
       ) : (
@@ -251,42 +247,17 @@ export function StayFields({
       )}
       {value.choice === 'friends' && (
         <div className="space-y-3 border-s-2 border-line ps-3 sm:ps-4">
-          {currentGroup && (
-            <label className="flex min-h-11 items-center gap-2">
-              <Radio name={radioName + '-friends'} checked={!!value.keepGroup}
-                onChange={() => update({choice: 'friends', keepGroup: true})} />
-              <span>{labels.retainStay}</span>
-            </label>
-          )}
-          {personal && !flexible && currentGroup && (
-            <label className="flex min-h-11 items-center gap-2">
-              <Radio name={radioName + '-friends'} checked={!value.keepGroup}
-                onChange={() => update({choice:'friends',code:''})} />
-              {labels.switchStay}
-            </label>
-          )}
-          {(!personal || flexible) && (
-            <>
-              <p className="text-sm text-muted">{t.friendsHint}</p>
-              <div className="flex flex-wrap gap-x-4">
-                {(['create', 'haveCode', 'later'] as const).map((option) => (
-                  <label key={option} className="flex min-h-11 min-w-0 items-center gap-2">
-                    <Radio
-                      className="shrink-0 accent-primary-solid"
-                      name={radioName + '-friends'}
-                      checked={option === selected}
-                      onChange={() => update({
-                        choice: 'friends',
-                        ...(option === 'create' ? {create: true} : option === 'haveCode' ? {code: ''} : {}),
-                      })}
-                    />
-                    {t[option]}
-                  </label>
-                ))}
-              </div>
-              {value.create && <p className="text-sm text-muted">{confirmed ? t.createAfterApproval : t.createHint}</p>}
-            </>
-          )}
+          {flexibleFriends && <p className="text-sm text-muted">{t.friendsHint}</p>}
+          {friendOptions.length > 0 && <fieldset className="min-w-0">
+            <legend className="sr-only">{t.friends}</legend>
+            <ChoiceTiles required={false} value={friendChoice} items={friendOptions}
+              change={id => update({
+                choice: 'friends',
+                ...(id === 'keep' ? {keepGroup: true} : id === 'create' ? {create: true}
+                  : id === 'switch' || id === 'haveCode' ? {code: ''} : {}),
+              })} />
+          </fieldset>}
+          {flexibleFriends && value.create && <p className="text-sm text-muted">{confirmed ? t.createAfterApproval : t.createHint}</p>}
           {((personal && !flexible && !value.keepGroup) || value.code !== undefined) && (
             <>
               <div className="flex min-w-0 flex-wrap items-end gap-x-4 gap-y-1">

@@ -1,13 +1,14 @@
 'use client';
 
 import {base64url} from 'jose';
-import {useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState} from 'react';
+import {Button, FileUploadField} from '@hallelujahhomechurch/ui';
+import {useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import type {ProductLocale} from '@/i18n/locales';
 import {keepScannedName, passportInputKeys, passportNameKeys, samePassport, type Passport} from './annual';
 import type {Labels} from './PassportFields';
 import {preparePassportPhoto} from './ocr/prepare-passport-photo';
 import {copy} from './ocr/copy';
-import {photoCopy} from './annualPhotoCopy';
+import {memberPhotoCopy, photoCopy} from './annualPhotoCopy';
 
 type Props = {
   locale: ProductLocale;
@@ -16,6 +17,13 @@ type Props = {
   hidden?: boolean;
   eventPhoto?: boolean;
   photoOnly?: boolean;
+  memberUpload?: {
+    required: boolean;
+    disabled: boolean;
+    selected?: 'file' | 'member';
+    actions: ReactNode;
+    removeMemberPhoto: () => void;
+  };
   labels?: Labels;
   onBusy: (busy: boolean) => void;
   onPicking: (picking: boolean) => void;
@@ -48,7 +56,10 @@ async function recognize(file: File, controller: AbortController) {
 
 export function PassportScan(props: Props) {
   const [choose, hint, working, ready, manual, invalid, remove] = copy[props.locale];
+  const member = props.memberUpload;
+  const memberCopy = memberPhotoCopy[props.locale];
   const [status, setStatus] = useState<'idle' | 'busy' | 'ready' | 'manual' | 'invalid' | 'unchanged'>('idle');
+  const compact = !!member?.selected || status === 'busy';
   const [proposal, propose] = useState<{before: Passport; changes: Passport}>();
   const t = props.labels;
   const visible = proposal && !props.hidden && samePassport(proposal.before, props.value);
@@ -56,7 +67,7 @@ export function PassportScan(props: Props) {
   const hintId = useId();
   const latest = useRef(props);
   const active = useRef<Job | undefined>(undefined);
-  const input = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLDivElement>(null);
   const deferredPhoto = useRef<File | undefined>(undefined);
   const attached = useRef(false);
   const picking = useRef(false);
@@ -76,14 +87,16 @@ export function PassportScan(props: Props) {
     latest.current = props;
   });
   useLayoutEffect(() => {
-    const element = input.current!;
+    const element = picker.current;
     function cancel() {
       if (picking.current) latest.current.onPicking(false);
       picking.current = false;
     }
-    element.addEventListener('cancel', cancel);
+    // FileUploadField opens a native input. Capture its cancel event even on
+    // browsers that don't bubble it, and keep the picker mounted on resume.
+    element?.addEventListener('cancel', cancel, true);
     return () => {
-      element.removeEventListener('cancel', cancel);
+      element?.removeEventListener('cancel', cancel, true);
       cancel();
       if (active.current) {
         active.current.controller.abort();
@@ -93,16 +106,6 @@ export function PassportScan(props: Props) {
     };
   }, []);
 
-  // A mobile camera may deliver its file before the resumed registration
-  // has been checked. Changing the revision remounts this component.
-  const resumePhoto = useEffectEvent((photo: File) => select(photo));
-  useEffect(() => {
-    if (props.hidden || !deferredPhoto.current) return;
-    const photo = deferredPhoto.current;
-    deferredPhoto.current = undefined;
-    void resumePhoto(photo);
-  }, [props.hidden]);
-
   function clear() {
     propose(undefined);
     active.current?.controller.abort();
@@ -111,10 +114,19 @@ export function PassportScan(props: Props) {
     attached.current = false;
   }
 
+  function receive(file?: File) {
+    if (picking.current) latest.current.onPicking(false);
+    picking.current = false;
+    if (!file) return;
+    if (latest.current.hidden) deferredPhoto.current = file;
+    else void select(file);
+  }
+
   async function select(source: File) {
     if (!latest.current.local && !latest.current.onSelected()) return;
     const restoring = attached.current;
-    clear();
+    if (latest.current.memberUpload) active.current?.controller.abort();
+    else clear();
     const job: Job = {controller: new AbortController(), edited: new Set(), restoring};
     active.current = job;
     latest.current.onBusy(true);
@@ -122,6 +134,10 @@ export function PassportScan(props: Props) {
     try {
       const file = await preparePassportPhoto(source, job.controller.signal);
       if (active.current !== job) return;
+      if (latest.current.memberUpload && attached.current && !latest.current.local) {
+        latest.current.onPhoto(undefined);
+        attached.current = false;
+      }
       const result = latest.current.photoOnly ? undefined : await recognize(file, job.controller);
       if (active.current !== job) return;
       const fields: Passport = {};
@@ -196,32 +212,63 @@ export function PassportScan(props: Props) {
     }
   }
 
+  // A mobile camera may deliver its file before the resumed registration
+  // has been checked. Changing the revision remounts this component.
+  const resumePhoto = useEffectEvent((photo: File) => select(photo));
+  useEffect(() => {
+    if (props.hidden || !deferredPhoto.current) return;
+    const photo = deferredPhoto.current;
+    deferredPhoto.current = undefined;
+    void resumePhoto(photo);
+  }, [props.hidden]);
+
   return (
-    <div hidden={props.hidden} className="grid gap-1">
-      <div className="flex flex-wrap gap-3">
-        <label className="relative inline-flex min-h-11 items-center rounded-full border border-line px-4 font-semibold focus-within:outline-2 focus-within:outline-primary">
+    <div hidden={props.hidden} data-member-upload={member ? '' : undefined}
+      data-registration-invalid={member?.required && !member.selected ? true : undefined} className="grid min-w-0 gap-2">
+      {member && compact && <p className="text-sm">
+        <strong>{memberCopy.title}{member.required && ` · ${memberCopy.required}`}</strong>
+        {member.selected && <> · <span role="status">{member.selected === 'member' ? memberCopy.reused : memberCopy.selected}</span></>}
+      </p>}
+      <div className={member && !compact ? 'grid min-w-0 gap-2' : 'flex flex-wrap items-center gap-x-2'}>
+        <div ref={picker} onClickCapture={event => {
+          if (!(event.target instanceof HTMLInputElement) || event.target.type !== 'file' || picking.current) return;
+          picking.current = true;
+          props.onPicking(true);
+        }} data-member-upload-compact={member && compact ? '' : undefined}>
+        {member ? (
+          <FileUploadField label={memberCopy.title + (member.required ? ` · ${memberCopy.required}` : '')}
+            description={compact ? undefined : memberCopy.format}
+            accept="image/jpeg,image/png" maxFiles={1} items={[]} isDisabled={member.disabled}
+            error={status === 'invalid' ? invalid : undefined}
+            labels={{add: member.selected ? memberCopy.replace : memberCopy.choose, drop: memberCopy.drop,
+              selectedFiles: memberCopy.title, tooManyFiles: memberCopy.one, totalSizeExceeded: memberCopy.format,
+              filesAdded: () => '', fileRemoved: () => ''}}
+            removeLabel={() => remove} onFilesAdded={files => receive(files[0])} onRemove={() => {}} />
+        ) : <label className="relative inline-flex min-h-11 items-center rounded-full border border-line px-4 font-semibold focus-within:outline-2 focus-within:outline-primary">
           {choose}
           <input
-            ref={input}
             type="file"
             accept="image/jpeg,image/png"
             aria-describedby={hintId}
             className="absolute inset-0 size-full cursor-pointer opacity-0"
-            onClick={() => {
-              picking.current = true;
-              props.onPicking(true);
-            }}
             onChange={(e) => {
               const file = e.currentTarget.files?.[0];
               e.currentTarget.value = '';
-              picking.current = false;
-              props.onPicking(false);
-              if (file && props.hidden) deferredPhoto.current = file;
-              else if (file) void select(file);
+              receive(file);
             }}
           />
-        </label>
-        {(!props.local || status === 'busy') && ['busy', 'ready', 'manual'].includes(status) && (
+        </label>}
+        </div>
+        {member?.actions}
+        {member ? (member.selected || status === 'busy') && (
+          <Button variant="ghost" type="button" isDisabled={member.disabled} onPress={() => {
+            clear();
+            if (member.selected === 'member') member.removeMemberPhoto();
+            props.onBusy(false);
+            setStatus('idle');
+            picker.current?.querySelector('button')?.focus();
+          }}>{remove}</Button>
+        ) : (!props.local || status === 'busy') && ['busy', 'ready', 'manual'].includes(status) && (
           <button
             type="button"
             className="min-h-11 underline"
@@ -235,9 +282,9 @@ export function PassportScan(props: Props) {
           </button>
         )}
       </div>
-      <p className="text-sm text-muted" id={hintId}>
+      {!member && <p className="text-sm text-muted" id={hintId}>
         {props.local && props.replaceable && t ? t.scanLocalHint : props.local?.localScan ?? (props.eventPhoto ? photoCopy[props.locale][2] : hint)}
-      </p>
+      </p>}
       {proposal && visible && t && (
         <div data-sentry-block data-sentry-mask className="space-y-2 rounded-lg border border-line p-3">
           <strong role="status">{t.scanCompare}</strong>
@@ -269,11 +316,11 @@ export function PassportScan(props: Props) {
         {
           {
             idle: '',
-            busy: working,
-            ready: props.photoOnly ? photoCopy[props.locale][8] : props.local?.checkScan ?? ready,
+            busy: member && props.photoOnly ? memberCopy.preparing : working,
+            ready: member ? props.photoOnly ? '' : memberCopy.check : props.photoOnly ? photoCopy[props.locale][8] : props.local?.checkScan ?? ready,
             unchanged: t?.scanUnchanged ?? props.local?.failedScan,
-            manual: props.local?.failedScan ?? manual,
-            invalid,
+            manual: member ? memberCopy.manual : props.local?.failedScan ?? manual,
+            invalid: member ? '' : invalid,
           }[status]
         }
       </p>

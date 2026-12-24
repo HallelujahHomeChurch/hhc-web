@@ -162,11 +162,11 @@ it.each(['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'] as const)(
       <RegistrationGender labels={copy} value={value} original={value} onChange={vi.fn()} disabled />
     );
     const {rerender} = render(field('other'));
-    expect(screen.getByRole('button')).toHaveTextContent(copy.otherGender);
+    expect(screen.getByRole('radio', {name: copy.otherGender})).toBeChecked();
     rerender(field('prefer_not_to_say'));
-    expect(screen.getByRole('button')).toHaveTextContent(copy.privateGender);
+    expect(screen.getByRole('radio', {name: copy.privateGender})).toBeChecked();
     expect(copy.privateGender).not.toBe(copy.unspecified);
     rerender(field(''));
-    expect(screen.getByRole('button')).toHaveTextContent(copy.unspecified);
+    expect(screen.getByRole('radio', {name: copy.unspecified})).toBeChecked();
   },
 );

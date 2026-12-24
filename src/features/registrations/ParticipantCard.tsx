@@ -5,14 +5,15 @@ import {SectionDeadline} from './SectionDeadline';
 import {familyIssue} from './household';
 import {useProtectedDraft} from './ProtectedDraft';
 import {CancellationContext, resultMessage, unresolved} from './cancellation';
-import {Button, Checkbox, Radio} from '@hallelujahhomechurch/ui';
+import {Button, Checkbox} from '@hallelujahhomechurch/ui';
 import {useState, useEffect, useRef, useContext, useLayoutEffect, type ReactNode} from 'react';
 import type {AnnualPeopleProps} from './AnnualPeople';
 import {originalFields, basicChange, basicIssue} from './basicChange';
 import {asInput} from './ApplicantFields';
 import {restoredName} from './registrationName';
 import {ReceiptBasic, Value} from './ReceiptFields';
-import {Choices, NeedsField, participantCardClass, ParticipantSections} from './ParticipantForm';
+import {NeedsField, participantCardClass, ParticipantSections} from './ParticipantForm';
+import {Choices, ChoiceTiles} from './RegistrationControls';
 import {EmergencyFields, emergencyValue} from './EmergencyFields';
 import {CancellationDialog, dangerButton} from './CancellationDialog';
 import {savedType, guestLabel} from './GuestPolicy';
@@ -900,7 +901,6 @@ export function ParticipantCard({
             <>
               {activityEdit && canFirst ? (
                 <Choices
-                  compact
                   question={{
                     title: t.party.first,
                     items: [
@@ -945,7 +945,6 @@ export function ParticipantCard({
             <>
               {section === 'flight' && canFlight ? (
                 <Choices
-                  threeUp
                   question={{
                     title: t.party.flight,
 
@@ -1061,21 +1060,14 @@ export function ParticipantCard({
             sharedAllowed || personalAllowed ? t.registrationModify : undefined,
             <section className="space-y-2">
               {stayEdit && sharedAllowed && personalAllowed && (
-                <div className="flex flex-wrap gap-4">
-                  {[false, true].map((all) => (
-                    <label key={String(all)} className="flex min-h-11 items-center gap-2">
-                      <Radio
-                        name={'scope-' + subjectId}
-                        checked={shared === all}
-                        onChange={() => {
-                          reset();
-                          patch({shared: all, room: undefined, touchedStay: false});
-                        }}
-                      />
-                      {all ? t.party.sharedStay : t.party.individualStay}
-                    </label>
-                  ))}
-                </div>
+                <fieldset className="min-w-0" aria-label={t.party.stay}>
+                  <ChoiceTiles required={false} value={shared ? 'shared' : 'personal'}
+                    items={[{id: 'personal', label: t.party.individualStay}, {id: 'shared', label: t.party.sharedStay}]}
+                    change={id => {
+                      reset();
+                      patch({shared: id === 'shared', room: undefined, touchedStay: false});
+                    }} />
+                </fieldset>
               )}
               {stayEdit && (shared ? sharedAllowed : personalAllowed) ? (
                 <>
