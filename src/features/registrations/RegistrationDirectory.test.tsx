@@ -343,8 +343,8 @@ const event = {
 };
 const overseasId = 'e6ff075c-7b52-45d3-a4fd-1459ff25c19b';
 const specialId = 'b7cefa47-c9fd-4d30-85ca-60f2d6cc0c37';
-const overseasLabel = '海外（洽詢同工）';
-const specialLabel = '特殊狀況（洽詢同工）';
+const overseasLabel = '海外';
+const specialLabel = '特殊狀況';
 const extendedForm = structuredClone(event.form);
 extendedForm.Pages[0].Questions.find((q) => q.ID === flight)!.Options!.push(
   {Label: 'old', ID: '6559dfe3-5a43-4388-8f73-c40530c110af'},
@@ -408,8 +408,11 @@ it.each([[overseasLabel, overseasId], [specialLabel, specialId]])(
       });
     prime();
     fireEvent.click(await screen.findByText('報名'));
-    const assisted = await screen.findByLabelText('教會協助');
-    expect(assisted.closest('fieldset')?.querySelector('legend')).toHaveTextContent('機票如何安排');
+    const group = within(await screen.findByRole('group', {name: '機票如何安排'}));
+    const assisted = group.getByRole('radio', {name: '教會協助'});
+    expect(group.getAllByRole('radio')).toEqual([
+      assisted, group.getByRole('radio', {name: overseasLabel}), group.getByRole('radio', {name: specialLabel}),
+    ]);
     expect(assisted).toBeChecked();
     expect(screen.queryByLabelText('自行購票或有特殊情況')).toBeNull();
     expect(screen.getAllByRole('radio')).toHaveLength(7);
@@ -444,14 +447,14 @@ it.each([[overseasLabel, overseasId], [specialLabel, specialId]])(
   },
 );
 
-it.each(['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'] as const)(
-  'uses distinct labels for all three annual flight choices in %s', (locale) => {
-    const t = getMessages(locale).registrations;
-    const labels = [t.assisted, t.overseas, t.specialCircumstances];
-    expect(labels.every((label) => label.trim().length > 0)).toBe(true);
-    expect(new Set(labels).size).toBe(3);
-  },
-);
+it.each([
+  ['zh-Hant', '海外', '特殊狀況'], ['zh-Hans', '海外', '特殊状况'], ['en', 'Overseas', 'Special circumstances'],
+  ['ja', '海外', '特別な事情'], ['ko', '해외', '특수 상황'],
+] as const)('uses short flight labels without the contact suffix in %s', (locale, overseas, specialCircumstances) => {
+  const t = getMessages(locale).registrations;
+  expect(t).toMatchObject({overseas, specialCircumstances});
+  expect(new Set([t.assisted, t.overseas, t.specialCircumstances]).size).toBe(3);
+});
 
 it.each([overseasId, specialId, office])('refuses a partial flight list missing %s', async missing => {
   const partial = structuredClone(extendedForm);

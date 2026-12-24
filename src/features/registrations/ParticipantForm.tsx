@@ -16,22 +16,27 @@ type Question = {
   disabled?: boolean;
 };
 
-export function Choices({question, compact = false}: {question: Question; compact?: boolean}) {
+export function Choices({question, compact = false, threeUp = false}: {question: Question; compact?: boolean; threeUp?: boolean}) {
   const name = useId();
+  const tiles = threeUp && question.items.length === 3;
   return (
     <fieldset disabled={question.disabled} className="min-w-0 space-y-2">
       <legend className={question.icon ? 'text-lg font-bold' : 'font-semibold'}>{question.icon}{question.title}</legend>
       {question.deadline}
-      <div className={compact ? 'grid grid-cols-2 gap-2' : 'grid gap-2 sm:grid-cols-2'}>
+      <div className={tiles ? 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,4.5rem),1fr))] gap-2'
+        : compact ? 'grid grid-cols-2 gap-2' : 'grid gap-2 sm:grid-cols-2'}>
         {question.items.map(({id, label, disabled}) => (
           <label
             key={id}
             className={
-              'flex min-h-11 items-center gap-2 rounded-xl border border-line px-3 py-2 has-checked:bg-primary-soft has-checked:border-primary ' +
-              (compact ? 'justify-center' : '')
+              'flex min-h-11 items-center rounded-xl border border-line py-2 has-checked:bg-primary-soft has-checked:border-primary ' +
+              (tiles
+                ? 'min-w-0 cursor-pointer justify-center px-1.5 text-center text-sm wrap-anywhere has-checked:font-semibold has-checked:ring-1 has-checked:ring-primary has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary has-disabled:cursor-default has-disabled:opacity-60'
+                : compact ? 'justify-center gap-2 px-3' : 'gap-2 px-3')
             }
           >
             <Radio
+              className={tiles ? 'sr-only' : undefined}
               name={name}
               required
               disabled={disabled}
@@ -102,7 +107,7 @@ export function ParticipantForm({
       )}
       flight={!identityOnly && (
         <section className="space-y-3 border-t border-line pt-4">
-          <Choices question={{...flight, icon: <Plane size={19} aria-hidden="true" className="me-2 inline text-primary" />}} />
+          <Choices threeUp question={{...flight, icon: <Plane size={19} aria-hidden="true" className="me-2 inline text-primary" />}} />
           {travel}
         </section>
       )}
