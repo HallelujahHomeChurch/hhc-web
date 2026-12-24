@@ -121,6 +121,7 @@ export function EventRegistration({
   // A successful append can arrive before the refreshed member projection.
   const [added, setAdded] = useState<string>();
   const [lastAdded, setLastAdded] = useState<string>();
+  const [syncEntry, setSyncEntry] = useState<string>();
   if (added && (receipt?.entryId !== saved?.entryId || participants?.some((p) => p.subjectId === added))) {
     setAdded(undefined);
   }
@@ -283,6 +284,7 @@ export function EventRegistration({
                 noActivePeople(row) ? t.noActivePeople : t[receiptLabel(row, saved.state)]}
             </h2>
             <p className="text-sm text-muted">{t.number} · {saved.entryId.slice(0, 8).toUpperCase()}</p>
+            {syncEntry === saved.entryId && !participants?.length && <p className="text-sm text-muted">{t.profileSyncPending}</p>}
           </div>
           {family.enabled && !added && (
             <AddFamily key={resume} family={family} labels={t} closed={intakeClosed} blocked={appendBlocked} disabled={busy||!family.data}>
@@ -503,7 +505,8 @@ export function EventRegistration({
           auth={auth}
           api={api}
           labels={t}
-          done={(value, subjectId) => {
+          done={(value, subjectId, syncPending) => {
+            if (syncPending) setSyncEntry(value.entryId);
             setReceipt(value);
             setAdded(subjectId);
             setLastAdded(subjectId);

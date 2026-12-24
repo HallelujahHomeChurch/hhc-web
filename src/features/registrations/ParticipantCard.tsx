@@ -303,6 +303,8 @@ export function ParticipantCard({
     validId(revision) &&
     canCancel &&
     member.canChangeFlight &&
+    !member.bookingState &&
+    !flightClosed &&
     member.ticketChange !== 'pending';
   const canContact = active && person.canEditEmergency;
   const eventOnly = person.passportMode === 'event' && !officeBooking(member);
@@ -320,9 +322,10 @@ export function ParticipantCard({
       (row.ticketFollowUp && person.kind === 'self') ||
       row.dependentTicketSubjects?.includes(subjectId));
   const basicClosed = useStayDeadline(person.basicUntil);
-  const canBasic = active && !delegated && typeof person.basic?.registrationName==='string' && validId(person.basicVersion) && !basicClosed;
+  const hasBasic = active && !delegated && typeof person.basic?.registrationName==='string' && validId(person.basicVersion) && !basicClosed;
+  const canBasic = hasBasic && !person.identityLocked && member.bookingState !== 'issued';
   const canNeeds=active&&!delegated&&!!person.basic&&!surveyClosed&&
-    (surveyUntil?validId(person.activityVersion):canBasic);
+    (surveyUntil?validId(person.activityVersion):hasBasic);
   const basicSection = useRef<HTMLDivElement>(null);
   const profile = draft?.basic ?? originalFields(person);
   const target = draft?.target ?? original;
@@ -690,7 +693,7 @@ export function ParticipantCard({
   function deadline(key: ReceiptSection, editable: boolean) {
     const common = {labels: t, locale};
     if (key === 'basic') {
-      if (!canBasic) return (
+      if (!hasBasic) return (
         <p className="text-sm text-muted">
           {delegated ? t.basicRestricted : basicClosed ? t.expiredBasic : t.basicUnavailable}
         </p>
@@ -698,8 +701,7 @@ export function ParticipantCard({
       if (person.identityLocked) return (
         <p className="text-sm text-muted">
           {person.identityLockReason === 'downloaded' ? t.basicDownloaded
-            : person.identityLockReason === 'booked' ? t.basicBooked : t.ticketLocked}{' '}
-          {t.mobileOnly}
+            : person.identityLockReason === 'booked' ? t.basicBooked : t.ticketLocked}
         </p>
       );
       return <SectionDeadline {...common} until={person.basicUntil} />;
@@ -736,6 +738,12 @@ export function ParticipantCard({
         aria-label={person.name + ' · ' + title}
         className="min-w-0 scroll-mt-24 space-y-3 border-t border-line pt-4 wrap-anywhere"
       >
+        {key === 'basic' && person.profileSyncStatus === 'rejected' && (
+          <p role="status" className="text-sm text-muted">{t.profileSyncRejected}</p>
+        )}
+        {key === 'basic' && person.profileSyncStatus === 'pending' && (
+          <p role="status" className="text-sm text-muted">{t.profileSyncPending}</p>
+        )}
         {key !== 'passport' && (
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -928,7 +936,7 @@ export function ParticipantCard({
           area(
             'flight',
             t.party.flight,
-            canFlight ? t.requestChange : undefined,
+            canFlight ? t.passportChange : undefined,
             <>
               {section === 'flight' && canFlight ? (
                 <Choices
@@ -1000,7 +1008,7 @@ export function ParticipantCard({
                   </>
                 ) : (
                   <Button variant="outline" onPress={() => open('passport')}>
-                    {eventProvided ? t.party.edit : t.party.fill} · {t.passportTitle}
+                    {eventProvided ? t.passportChange : t.passportSupplement} · {t.passportTitle}
                   </Button>
                 ))}
               </div>
@@ -1017,6 +1025,7 @@ export function ParticipantCard({
               personId={subjectId}
               name={person.name}
               summary={!expanded}
+              readOnly={member.bookingState === 'issued' || person.identityLocked}
               blocked={masked}
               scopeVersion={[row.eventVersion, row.receipt?.entryVersion, revision].join('/')}
               onVersion={setPassportVersion}

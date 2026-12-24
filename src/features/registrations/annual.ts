@@ -218,6 +218,7 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal, purp
     registrationName?: string;
     guestEnabled?: true;
     needsEnabled?: true;
+    confirmedContactEnabled?: true;
     dependents?: ReviewProfile[];
   } & Pick<Profile, 'missingFields' | 'basicVersion' | 'additionalVersion' | 'travelVersion'>;
   const {basicVersion, additionalVersion, travelVersion, values, expiresAt, editable, passportSync} = data;
@@ -273,6 +274,7 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal, purp
     familyUnavailable,
     guestEnabled: !familyUnavailable && data.guestEnabled === true,
     needsEnabled: data.needsEnabled === true,
+    confirmedContactEnabled: data.confirmedContactEnabled === true,
   };
 }
 

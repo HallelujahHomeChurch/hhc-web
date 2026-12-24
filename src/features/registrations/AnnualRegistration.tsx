@@ -70,7 +70,7 @@ type Props = {
   auth: Auth;
   api: ReturnType<typeof createRegistrationWindowsClient>['me'];
   labels: Labels;
-  done: (r: RegistrationWindowReceipt, added?: string) => void;
+  done: (r: RegistrationWindowReceipt, added?: string, syncPending?: boolean) => void;
   records: () => void;
   busy: boolean;
   setBusy: (v: boolean) => void;
@@ -472,6 +472,10 @@ export function AnnualRegistration({
     const controller = new AbortController();
     pending.current = controller;
     const {signal} = controller;
+    const confirmedContact = !append && directory?.confirmedContactEnabled && !photo ? edits : undefined;
+    let submitted: {operationId: string; subjectId: string} | undefined;
+    const pendingKey = ['annual-submission', eventId, eventVersion, party[0]?.profile.subjectId].join('/');
+    const forgetSubmission = () => sessionStorage.removeItem(pendingKey);
     setBusy(true);
     let added: string | undefined;
     let sending = false;
@@ -480,6 +484,33 @@ export function AnnualRegistration({
     let authorizedTravel = false;
     setNotice('');
     try {
+      const prior = !append && sessionStorage.getItem(pendingKey);
+      if (prior) {
+        const [operationId, lease] = prior.split('/');
+        if (!validId(operationId) || !Number.isFinite(Number(lease))) {
+          forgetSubmission();
+        } else {
+          const {rows} = await api.query({}, signal);
+          const record = rows.find(r => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion);
+          const subjectId = party[0].profile.subjectId;
+          if (record?.receipt?.mode === 'live' && ['pending', 'confirmed'].includes(record.receipt.state)) {
+            const result = await annualRequest({
+              action: 'annual_result', subjectId, eventId, operationId, entryId: record.receipt.entryId,
+            }, auth, signal) as {profileSyncStatus?: string};
+            signal.throwIfAborted();
+            forgetSubmission();
+            recovery.discard();
+            done(record.receipt, undefined, result.profileSyncStatus === 'pending');
+            return;
+          }
+          // A stale tab cannot use an earlier lease to submit a new operation.
+          if (!record || record.receipt || Date.now() <= (Number(lease) + 30) * 1000) {
+            setError('submit');
+            return;
+          }
+          forgetSubmission();
+        }
+      }
       if(append&&family.enabled){
         const updated=await familyRequest<import('./household').FamilyData>(auth,family.scope,'list',{},signal).catch(()=>undefined);
         if(!mayAppend(updated)||!updated?.supported){
@@ -522,7 +553,7 @@ export function AnnualRegistration({
         }
         allocationRow=latest;
       }
-      if (directory && edits) {
+      if (directory && edits && !confirmedContact) {
         if (!applicant.independent && directory.passport && !sync && party[0]?.ticket === 'manual')
           throw Object.assign(Error(), {status: 412});
         writing = dirty;
@@ -589,10 +620,14 @@ export function AnnualRegistration({
             }),
           }
         : submission;
-      const review = await api.review(request, signal);
-      signal.throwIfAborted();
-      if (review.mode !== submission.mode || review.operationId !== operationId || review.state !== 'pending')
-        throw Error();
+      // Account validates the confirmed applicant data with the current
+      // Operations intent. The legacy preflight reads member profile fields.
+      if (!confirmedContact) {
+        const review = await api.review(request, signal);
+        signal.throwIfAborted();
+        if (review.mode !== submission.mode || review.operationId !== operationId || review.state !== 'pending')
+          throw Error();
+      }
       const participants = people.map((p, index) =>
         append && index === 0
           ? {
@@ -605,6 +640,14 @@ export function AnnualRegistration({
             }
           : {
               ...approval(index===0&&edits?{...p,registrationName:edits.registrationName}:p),
+              ...(index === 0 && confirmedContact ? {
+                confirmedContact: {
+                  mobile: confirmedContact.mobile.trim(),
+                  gender: confirmedContact.gender,
+                  birthDate: confirmedContact.birthDate,
+                },
+                ...(dirty ? {syncProfile: true} : {}),
+              } : {}),
               ...(index === 0 && confirmPassport ? {passportConfirmed: true} : {}),
               ...(index === 0 && syncTravel && directory?.passportSync
                 ? {updatePassport: true, passportProfileVersion: directory.passportSync.version}
@@ -645,6 +688,8 @@ export function AnnualRegistration({
       checkAnnualAuthorization(result,operationId);
       authorizedTravel = syncTravel;
       signal.throwIfAborted();
+      submitted = {operationId, subjectId: people[0].profile.subjectId};
+      if (confirmedContact) sessionStorage.setItem(pendingKey, operationId + '/' + result.expiresAt);
       sending = true;
       const receipt = await api.submit(request, signal);
       if (receipt.mode !== submission.mode || !receipt.entryId || (append && receipt.entryId !== append))
@@ -661,7 +706,11 @@ export function AnnualRegistration({
         }catch{family.setUncertain(true);family.refresh();}
         family.select(undefined);
       }
-      if (!signal.aborted) {recovery.discard();done(receipt, added);}
+      if (!signal.aborted) {
+        if (confirmedContact) forgetSubmission();
+        recovery.discard();
+        done(receipt, added, !!confirmedContact && (dirty || syncTravel));
+      }
     } catch (cause) {
       if (signal.aborted) return;
       const failure = cause as {status?: number; saved?: boolean};
@@ -690,7 +739,16 @@ export function AnnualRegistration({
                 found.participants?.some((p) => p.subjectId === added &&
                   (p.state === 'active' || p.state === 'append_pending')))
               {recovery.discard();done(found.receipt, added);}
-            else setError('checkParty');
+            else if (!append && submitted && directory?.confirmedContactEnabled &&
+                ['pending', 'confirmed'].includes(found.receipt.state)) {
+              const result = await annualRequest({
+                action: 'annual_result', eventId, entryId: found.receipt.entryId, ...submitted,
+              }, auth, signal) as {profileSyncStatus?: string};
+              signal.throwIfAborted();
+              forgetSubmission();
+              recovery.discard();
+              done(found.receipt, undefined, result.profileSyncStatus === 'pending');
+            } else setError('checkParty');
             return;
           }
         } catch {

@@ -159,7 +159,7 @@ function useDocumentView(status: CurrentStatus | undefined, eventId: string, aut
   return status && view?.status === status ? view : undefined;
 }
 
-function PassportValues({value, labels: t, locale}: {value: PassportDocument; labels: Labels; locale: Locale}) {
+function PassportValues({value, labels: t, locale}: {value?: PassportDocument; labels: Labels; locale: Locale}) {
   return (
     <dl className="divide-y divide-line wrap-anywhere">
       {passportInputKeys.map((key) => (
@@ -168,7 +168,7 @@ function PassportValues({value, labels: t, locale}: {value: PassportDocument; la
             {t[key]}
           </dt>
           <dd className="min-w-0 font-semibold" dir="auto">
-            {key === 'nationality' || key === 'issuingCountry'
+            {!value ? '—' : key === 'nationality' || key === 'issuingCountry'
               ? passportCountryName(locale, value[key])
               : key === 'passportName' ? passportNameOf(value) : value[key]}
           </dd>
@@ -200,6 +200,7 @@ type Props = {
   awaitingPassport?: boolean;
   name?: string;
   summary?: boolean;
+  readOnly?: boolean;
   blocked?: boolean;
   scopeVersion?: string;
   onVersion?: (version: string | undefined) => void;
@@ -227,6 +228,7 @@ function Ticket({
   awaitingPassport,
   name,
   summary,
+  readOnly,
   blocked,
   scopeVersion,
   onVersion,
@@ -385,13 +387,13 @@ function Ticket({
   // suppresses another prefetch until a new review or a fresh expansion.
   const intent = canView && disclosure?.status === current ? disclosure : undefined;
   if (disclosure && !intent) setDisclosure(undefined);
-  const requested = intent?.open === true;
+  const requested = canView && (!!card || intent?.open === true);
   const view = useDocumentView(canView && intent?.open !== false && retryDocument !== current ? current : undefined, eventId, auth);
   const passport = requested ? view?.passport : undefined;
-  const canChange = !existing || !!passport;
+  const canChange = !readOnly && (!existing || !!passport);
   const version =
     current && [current.revision, current.agentVersion, current.returnId, current.travelVersion, current.state, current.canConfirmPassport].join('/');
-  const editableVersion = !hidden && !summary && !expired ? version : undefined;
+  const editableVersion = !readOnly && !hidden && !summary && !expired ? version : undefined;
   useLayoutEffect(() => {
     onVersion?.(editableVersion);
     return () => onVersion?.(undefined);
@@ -514,7 +516,8 @@ function Ticket({
   if (!current || !scopeReady) return <p role="status">{t.loading}</p>;
   const missing = current.state === 'missing' || current.state === 'returned';
   const returned = current.state === 'returned' && !awaitingPassport;
-  const action = missing ? (returned ? t.party.fix : t.party.fill) : t.party.edit;
+  const action = card ? (missing ? t.passportSupplement : t.passportChange) :
+    missing ? (returned ? t.party.fix : t.party.fill) : t.party.edit;
   const show = filling || editing;
   const subject = name || current.participant;
   function open() {
@@ -554,8 +557,7 @@ function Ticket({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-lg font-bold">{t.passportTitle}</h4>
           {card.editing && <strong className="text-primary">{t.editingCard}</strong>}
-          {disclosureButton}
-          {!expired && !card.editing && (missing || (existing && requested)) && (
+          {!readOnly && !expired && !card.editing && (missing || !summary && existing && !!passport) && (
             <button type="button" data-section-action
               className="min-h-11 min-w-12 font-semibold text-primary disabled:opacity-50"
               disabled={!summary && !canChange} onClick={card.open}
@@ -611,6 +613,7 @@ function Ticket({
           </div>
         ) : <p role="status">{t.passportDetailsLoading}</p>
       )}
+      {card && missing && !summary && !hidden && !card.editing && <PassportValues labels={t} locale={locale} />}
       {passport && ((!card?.editing && !editing) || expired || stale) && (
         <PassportValues value={passport} labels={t} locale={locale} />
       )}

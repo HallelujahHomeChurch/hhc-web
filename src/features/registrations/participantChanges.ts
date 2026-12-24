@@ -68,6 +68,7 @@ export type Snapshot = {
   basicUntil?: string;
   basicUpdated?: string;
   identityLocked?: boolean;
+  profileSyncStatus?: "pending" | "updated" | "rejected";
   identityLockReason?: 'downloaded' | 'booked' | 'unverified';
   subjectId: string;
   name: string;
