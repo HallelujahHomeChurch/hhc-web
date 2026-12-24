@@ -158,6 +158,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
         tell(c.saved + ' · ' + c.refresh);
         return;
       }
+      if(e instanceof AnnualTransportError && e.status===409 && image && details && "Operation" in details && typeof details.Operation==="string")
+        staged.current.delete(details.Operation);
       tell(c.error);
     } finally {
       if (active.current === request) {
@@ -435,7 +437,7 @@ function Editor({
   const [image, photo] = useState<string>();
   const [picking, pick] = useState(false);
   const [scanning, scan] = useState(false);
-  const imageRequired = !p && page.PhotoRequired;
+  const imageRequired = page.PhotoRequired && (!p || provide && p.PhotoProvided);
   const [consent, agree] = useState(false);
   const operation = useRef<{key: string; id: string} | null>(null);
   const basicClosed = useStayDeadline(page.BasicUntil);

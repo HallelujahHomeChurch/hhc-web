@@ -53,6 +53,8 @@ export function officeBooking(member: Person) {
 }
 export type Snapshot = {
   photoVersion?:string;
+  pendingPhotoVersion?:string;
+  sourcePhotoVersion?:string;
   eventPassportFields?:Passport;
   canSupplementPhoto?:boolean;
   passportMode?: 'booking' | 'event';

@@ -496,9 +496,12 @@ function Ticket({
       if (!controller.signal.aborted) setBusy(false);
     }
   }
+  const isolatedPhoto = (photoPreview || photoSupplement) && <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="flex items-center gap-2"><h4 className="text-lg font-bold">{t.passportTitle}</h4>{photoPreview}</div>{photoSupplement}
+  </div>;
   if (failed)
     return (
-      <div role="alert">
+      <>{isolatedPhoto}<div role="alert">
         {t.party.passportError}{' '}
         <button
           type="button"
@@ -515,9 +518,9 @@ function Ticket({
         >
           {t.retry}
         </button>
-      </div>
+      </div></>
     );
-  if (!current || !scopeReady) return <p role="status">{t.loading}</p>;
+  if (!current || !scopeReady) return <>{isolatedPhoto}<p role="status">{t.loading}</p></>;
   const missing = current.state === 'missing' || current.state === 'returned';
   const returned = current.state === 'returned' && !awaitingPassport;
   const action = card ? (missing ? t.passportSupplement : t.passportChange) :

@@ -171,6 +171,7 @@ export function AnnualRegistration({
   function removePerson(index: number) {
     if(appendMode&&returnToEntry){recovery.discard();returnToEntry();return;}
     focusAfterChange.current = index + 1 < party.length ? index : index - 1;
+    clearGuestPhoto(party[index].profile.subjectId);
     setParty(party.filter((_, i) => i !== index));
   }
   const focusChangedPerson=useEffectEvent(focusPerson);
@@ -203,6 +204,11 @@ export function AnnualRegistration({
   const [photo, setPhoto] = useState<string>();
   const [sourcePhoto, setSourcePhoto] = useState<string>();
   const [guestPhotos, setGuestPhotos] = useState<Record<string, string | undefined>>({});
+  const [guestScanKeys,setGuestScanKeys]=useState<Record<string,number>>({});
+  function clearGuestPhoto(subject:string){
+    setGuestPhotos(current=>{const next={...current};delete next[subject];return next});
+    setGuestScanKeys(current=>({...current,[subject]:(current[subject]??0)+1}));
+  }
   const eventPhotos = !!directory?.eventPhotoEnabled;
   const photoRequired = !!directory?.eventPhotoRequired;
   const selectedPhoto = (index: number) => index === 0 ? photo : guestPhotos[party[index]?.profile.subjectId];
@@ -299,12 +305,13 @@ export function AnnualRegistration({
         );
         if (!profile) {
           changed = true;
+          if(index>0)clearGuestPhoto(p.profile.subjectId);
           return [];
         }
         if (
           profile.basicVersion !== p.profile.basicVersion ||
           profile.additionalVersion !== p.profile.additionalVersion ||
-          (p.ticket === 'saved' && profile.travelVersion !== p.profile.travelVersion) ||
+          ((eventPhotos || p.ticket === 'saved') && profile.travelVersion !== p.profile.travelVersion) ||
           (index === 0 &&
             !p.independent && p.ticket === 'manual' &&
             (sync?.version !== data.passportSync?.version ||
@@ -315,7 +322,7 @@ export function AnnualRegistration({
           if (index === 0) {
             clearPhoto();
             setFields({...asInput(data.editable),...(nameEdited&&fields&&{registrationName:fields.registrationName})});
-          }
+          } else clearGuestPhoto(p.profile.subjectId);
           return [
             {
               ...person(profile),
@@ -1139,7 +1146,11 @@ export function AnnualRegistration({
                         items:[{id:'fill',label:t.fillPassport},{id:'later',label:t.deferPassport}],
                         value:p.ticket==='pending'?'later':'fill',
                         change:id=>{
-                          if(id==='fill') update({ticket:person(p.profile).ticket,passport:undefined});
+                          if(id==='fill') {
+                            const next=person(p.profile).ticket;
+                            if(next==='saved' && eventPhotos){if(index===0)clearPhoto();else clearGuestPhoto(p.profile.subjectId);}
+                            update({ticket:next,passport:undefined});
+                          }
                           else {
                             if ((p.passport || (index===0 && photo)) && !window.confirm(t.discardPassport)) return;
                             if(index===0 && !eventPhotos)clearPhoto();
@@ -1202,7 +1213,8 @@ export function AnnualRegistration({
                           type="button"
                           disabled={index > 0 && guestScans.includes('scan-' + p.profile.subjectId)}
                           onClick={() => {
-                            if (index === 0 && !eventPhotos) clearPhoto();
+                            if (index === 0) clearPhoto();
+                            else if(eventPhotos)clearGuestPhoto(p.profile.subjectId);
                             update({ticket: 'saved', passport: undefined});
                           }}
                         >
@@ -1233,7 +1245,7 @@ export function AnnualRegistration({
                           </div>
                         )}
                         <PassportScan
-                          key={index === 0 ? scanKey : p.profile.subjectId}
+                          key={index === 0 ? scanKey : p.profile.subjectId+":"+String(guestScanKeys[p.profile.subjectId]??0)}
                           eventPhoto
                           locale={locale}
                           value={documentFields}

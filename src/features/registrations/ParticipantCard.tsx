@@ -317,8 +317,8 @@ export function ParticipantCard({
   }, [eventOnly, person.eventPassportUnverified, eventProvided, eventEditable, eventClosed, subjectId, person.passportUntil, onTicket]);
   const photoPreview = !masked && active && !peer && !delegated && person.kind==='self' && validId(person.photoVersion) &&
     <PhotoPreview key={person.photoVersion} locale={locale} auth={auth} version={person.photoVersion} request={{action:'annual_photo_preview',subjectId,eventId,entryId,version:person.photoVersion}}/>;
-  const photoSupplement = !masked && active && !peer && person.canSupplementPhoto && !eventClosed &&
-    <SupplementPhoto key={subjectId+'/'+entryId} locale={locale} t={t} auth={auth} eventId={eventId} entryId={entryId} subjectId={subjectId} refresh={refresh}/>;
+  const photoSupplement = !masked && active && person.canSupplementPhoto && !eventClosed &&
+    <SupplementPhoto key={subjectId+'/'+entryId} locale={locale} t={t} auth={auth} eventId={eventId} entryId={entryId} subjectId={subjectId} refresh={refresh} scopeId={peer?.scopeId} eventVersion={row.eventVersion} pendingPhotoVersion={person.pendingPhotoVersion} sourcePhotoVersion={person.sourcePhotoVersion}/>;
   const showPassport = (eventOnly && active && member.ticketChange !== 'pending') ||
     active &&
     officeBooking(member) &&

@@ -8,6 +8,7 @@ export type Basic = {
 };
 type PassportWindow = {PassportUntil?: string; EditPassport?: boolean};
 export type Person = PassportWindow & {
+  PhotoProvided?:boolean;
   Entry: string;
   Room: string;
   Guardian: string;

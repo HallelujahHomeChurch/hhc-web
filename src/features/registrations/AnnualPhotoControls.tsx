@@ -62,12 +62,14 @@ export function PhotoPreview({locale, auth, request, version, onUsePhoto}: {
   </>;
 }
 
-export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh}:{
+export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh,eventVersion,scopeId,pendingPhotoVersion,sourcePhotoVersion}:{
   locale:Locale;t:Labels;auth:Auth;eventId:string;entryId:string;subjectId:string;refresh:()=>void;
+  eventVersion?:string;scopeId?:string;pendingPhotoVersion?:string;sourcePhotoVersion?:string;
 }){
   const c=photoCopy[locale];
   const [open,show]=useState(false);
   const [image,select]=useState<string>();
+  const [reuse,setReuse]=useState<"pending"|"source">();
   const [consent,agree]=useState(false);
   const [busy,setBusy]=useState(false);
   const [picking,pick]=useState(false);
@@ -76,12 +78,15 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh
   const active=useRef<AbortController | undefined>(undefined);
   useEffect(()=>()=>active.current?.abort(),[]);
   async function save(){
-    if(!image || !consent || active.current)return;
+    if((!image&&!reuse) || !consent || active.current)return;
     const controller=new AbortController();
     active.current=controller;
     setBusy(true);fail(false);
     try{
-      const result=await annualRequest({action:'annual_photo_supplement',eventId,entryId,subjectId,operationId:operation.current,imageBase64:image,dataUseConsent:true,samePassport:true},auth,controller.signal) as {attachmentVersion?:string};
+      const result=await annualRequest({action:'annual_photo_supplement',eventId,entryId,subjectId,operationId:operation.current,
+        ...(scopeId ? {scopeId,eventVersion} : {}),
+        ...(reuse==='pending'?{pendingPhotoVersion}:reuse==='source'?{sourcePhotoVersion}:{imageBase64:image}),
+        dataUseConsent:true,samePassport:true},auth,controller.signal) as {attachmentVersion?:string};
       if(!validId(result.attachmentVersion))throw Error();
       if(!controller.signal.aborted){select(undefined);show(false);refresh()}
     }catch{if(!controller.signal.aborted)fail(true)}
@@ -89,10 +94,12 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh
   }
   if(!open)return <Button variant="ghost" onPress={()=>show(true)}>{c[1]}</Button>;
   return <div className="grid gap-2">
-    <PassportScan locale={locale} eventPhoto photoOnly onPicking={pick} onBusy={setBusy} onSelected={()=>!active.current} onPhoto={value=>{select(value);operation.current=crypto.randomUUID();agree(false)}}/>
+    <PassportScan locale={locale} eventPhoto photoOnly onPicking={pick} onBusy={setBusy} onSelected={()=>!active.current} onPhoto={value=>{select(value);setReuse(undefined);operation.current=crypto.randomUUID();agree(false)}}/>
+    {validId(pendingPhotoVersion) && <div className="flex items-center gap-2"><PhotoPreview locale={locale} auth={auth} version={pendingPhotoVersion} request={{action:'annual_photo_preview',eventId,entryId,subjectId,version:pendingPhotoVersion}} onUsePhoto={()=>{setReuse('pending');select(undefined);agree(true)}}/>{reuse==='pending'?c[9]:c[4]}</div>}
+    {validId(sourcePhotoVersion) && <div className="flex items-center gap-2"><PhotoPreview locale={locale} auth={auth} version={sourcePhotoVersion} request={{action:'annual_photo_supplement_source_preview',eventId,entryId,subjectId,version:sourcePhotoVersion}} onUsePhoto={()=>{setReuse('source');select(undefined);agree(true)}}/>{reuse==='source'?c[9]:c[4]}</div>}
     <label className="flex min-h-11 items-center gap-2"><Checkbox checked={consent} onChange={e=>agree(e.target.checked)}/>{c[5]}</label>
     {failed && <p role="alert">{t.party.reconnect} · {t.checkWithOffice}</p>}
-    <div className="flex gap-2"><Button isDisabled={!image||!consent||busy||picking} onPress={()=>void save()}>{t.saveChanges}</Button>
-      <Button variant="ghost" isDisabled={busy} onPress={()=>{select(undefined);show(false);agree(false)}}>{t.cancelEdit}</Button></div>
+    <div className="flex gap-2"><Button isDisabled={(!image&&!reuse)||!consent||busy||picking} onPress={()=>void save()}>{t.saveChanges}</Button>
+      <Button variant="ghost" isDisabled={busy} onPress={()=>{select(undefined);setReuse(undefined);show(false);agree(false)}}>{t.cancelEdit}</Button></div>
   </div>;
 }

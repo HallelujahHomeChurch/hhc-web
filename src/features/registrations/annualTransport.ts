@@ -26,6 +26,7 @@ const actions = new Set([
   'annual_photo_preview',
   'annual_photo_source_preview',
   'annual_photo_supplement',
+  'annual_photo_supplement_source_preview',
   'annual_resume',
   'annual_result',
   'annual_ticket_status',
@@ -205,7 +206,7 @@ export async function annualRequest(
     if (body.action === 'general_review' && body.mode !== 'live') throw new AnnualTransportError();
     const stage = body.action === 'annual_photo_stage';
     const supplement = body.action === 'annual_photo_supplement';
-    const preview = body.action === 'annual_photo_preview' || body.action === 'annual_photo_source_preview';
+    const preview = body.action === 'annual_photo_preview' || body.action === 'annual_photo_source_preview' || body.action==='annual_photo_supplement_source_preview';
     const photo = body.action === 'annual_authorize_photo' || stage || preview || supplement;
     if (((photo && !preview) || body.action === 'annual_authorize' || body.action === 'general_review') && body.dataUseConsent !== true)
       throw new AnnualTransportError();
@@ -217,7 +218,7 @@ export async function annualRequest(
       applicant?.kind === 'self' && applicant.choice === 'office' && applicant.updatePassport === true &&
       (body.photoVersion === null || validId(body.photoVersion));
     if (
-      photo && !preview && !(stage && validId(body.sourcePhotoVersion))
+      photo && !preview && !((stage || supplement) && validId(body.sourcePhotoVersion)) && !(supplement && validId(body.pendingPhotoVersion))
         ? typeof image !== 'string' ||
           !image.length ||
           image.length > photoLimit ||
