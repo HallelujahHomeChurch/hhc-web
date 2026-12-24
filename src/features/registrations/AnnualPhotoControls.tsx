@@ -7,12 +7,17 @@ import {validId, type Auth} from './annual';
 import {PassportScan} from './PassportScan';
 import type {Labels} from './PassportFields';
 
-import {photoCopy} from './annualPhotoCopy';
+import {memberPhotoCopy, photoCopy} from './annualPhotoCopy';
 
-export function PhotoPreview({locale, auth, request, version, onUsePhoto}: {
-  locale:Locale; auth:Auth; request:Record<string,unknown>; version:string; onUsePhoto?:()=>void;
-}) {
+type PreviewProps = {locale: Locale; textButton?: boolean; onUsePhoto?: () => void} & (
+  {imageBase64: string; auth?: never; request?: never; version?: never} |
+  {imageBase64?: never; auth: Auth; request: Record<string, unknown>; version: string}
+);
+
+export function PhotoPreview(props: PreviewProps) {
+  const {locale, version, onUsePhoto, textButton} = props;
   const c=photoCopy[locale];
+  const member = memberPhotoCopy[locale];
   const [image,setImage]=useState<string>();
   const [failed,fail]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -42,20 +47,27 @@ export function PhotoPreview({locale, auth, request, version, onUsePhoto}: {
     fail(false);
     dialog.current?.showModal();
     try{
-      const result=await annualRequest(request,auth,active.signal) as {version?:string;imageBase64?:string};
+      const result = props.imageBase64 === undefined
+        ? await annualRequest(props.request, props.auth, active.signal) as {version?: string; imageBase64?: string}
+        : {imageBase64: props.imageBase64, version};
       if(result.version!==version || !result.imageBase64 || !/^[A-Za-z0-9_-]+$/.test(result.imageBase64))throw Error();
       if(!active.signal.aborted && !document.hidden)setImage('data:image/jpeg;base64,'+result.imageBase64.replace(/-/g,'+').replace(/_/g,'/'));
     }catch{if(!active.signal.aborted)fail(true)}
     finally{if(controller.current===active){controller.current=undefined;setBusy(false)}}
   }
   return <>
-    <Button variant="ghost" aria-label={c[0]} className="min-h-11 min-w-11 rounded-full" isDisabled={busy} onPress={()=>void preview()}><ImageIcon size={20} aria-hidden="true"/></Button>
+    <Button variant="ghost" aria-label={textButton ? undefined : c[0]} className="min-h-11 min-w-11 rounded-full"
+      isDisabled={busy} onPress={()=>void preview()}>
+      {textButton ? onUsePhoto ? member.previewToUse : member.preview : <ImageIcon size={20} aria-hidden="true"/>}
+    </Button>
     <dialog ref={dialog} onCancel={close} onClose={close} aria-label={c[0]} className="sentry-block m-auto max-h-[90vh] max-w-[min(95vw,50rem)] overflow-auto rounded-xl bg-paper p-4 text-foreground backdrop:bg-black/50" data-sentry-block>
       {busy && <p role="status" aria-busy="true">{c[0]}…</p>}
       {failed && <p role="alert">{c[6]}</p>}
+      {/* eslint-disable-next-line @next/next/no-img-element -- Render the private preview directly from memory. */}
       {image && <img src={image} alt={c[0]} className="max-h-[70vh] max-w-full object-contain" />}
+      {image && onUsePhoto && textButton && <p>{c[5]}</p>}
       <div className="mt-3 flex flex-wrap gap-3">
-        {image && onUsePhoto && <Button onPress={()=>{onUsePhoto();close()}}>{c[4]} · {c[5]}</Button>}
+        {image && onUsePhoto && <Button onPress={()=>{onUsePhoto();close()}}>{textButton ? member.use : c[4] + ' · ' + c[5]}</Button>}
         <Button variant="ghost" onPress={close}>{c[7]}</Button>
       </div>
     </dialog>

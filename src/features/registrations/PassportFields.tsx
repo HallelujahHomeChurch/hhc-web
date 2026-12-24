@@ -42,6 +42,8 @@ export function PassportFields({
   const masked = useContext(RegistrationMasked);
   const blank = passportBlankPart(value);
   const invalidName = nameIssue(blank ? {...value, passportNameBlank: blank} : value);
+  const confirmBlank = blank && !invalidName;
+  const showError = !!(value.passportFamilyName || value.passportGivenName) && invalidName;
   return (
     <div className="grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 sm:gap-4">
       {(['passportFamilyName', 'passportGivenName'] as const).map(key =>
@@ -51,15 +53,14 @@ export function PassportFields({
           isInvalid={!optional && invalidName}
           onChange={text => change({...value, passportNameBlank: '', [key]: text})} />
       )}
-      {!disabled && (
+      {!disabled && (confirmBlank || showError) && (
         <div className="col-span-full space-y-1">
-          <p className="text-sm text-muted">{t.passportNameHint}</p>
-          {blank && !invalidName && <label className="flex min-h-11 items-center gap-3 text-sm font-semibold">
+          {confirmBlank && <label className="flex min-h-11 items-center gap-3 text-sm font-semibold">
             <Checkbox checked={value.passportNameBlank === blank}
               onChange={event => change({...value, passportNameBlank: event.target.checked ? blank : ''})} />
             {t.passportBlankConfirm.replace('{field}', blank === 'family' ? t.passportFamilyName : t.passportGivenName)}
           </label>}
-          {(value.passportFamilyName || value.passportGivenName) && invalidName && (
+          {showError && (
             <p role="alert" className="text-sm text-danger">{t.passportNameError}</p>
           )}
         </div>

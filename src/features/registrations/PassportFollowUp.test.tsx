@@ -458,5 +458,5 @@ it.each(['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'] as const)('labels both passport
   render(<PassportFields locale={locale} labels={t} value={passport} change={vi.fn()} />);
   expect(screen.getByLabelText(t.passportFamilyName)).toBeVisible();
   expect(screen.getByLabelText(t.passportGivenName)).toBeVisible();
-  expect(screen.getByText(t.passportNameHint)).toBeVisible();
+  expect(screen.queryByRole('checkbox', {name: t.passportBlankConfirm.replace('{field}', t.passportFamilyName)})).toBeNull();
 });

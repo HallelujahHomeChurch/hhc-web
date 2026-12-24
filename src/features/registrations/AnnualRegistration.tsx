@@ -15,12 +15,13 @@ import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
 import {PhotoPreview} from './AnnualPhotoControls';
-import {photoCopy} from './annualPhotoCopy';
-import {ArrowRight, CalendarDays} from 'lucide-react';
+import {memberPhotoCopy} from './annualPhotoCopy';
+import {ArrowRight, CalendarDays, ChevronDown} from 'lucide-react';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {eventPassportDeadline} from './AnnualDates';
 import {SectionDeadline} from './SectionDeadline';
-import {Choices, NeedsField, participantCardClass, ParticipantForm} from './ParticipantForm';
+import {NeedsField, participantCardClass, ParticipantForm} from './ParticipantForm';
+import {Choices} from './RegistrationControls';
 import {GuestFields, guestName, newGuest} from './GuestFields';
 import {useStaySelection, StayFields, stayRequest, type Selection} from './Stay';
 import {useEffect, useEffectEvent, useLayoutEffect, useRef, useState} from 'react';
@@ -102,6 +103,7 @@ export function AnnualRegistration({
   setBusy,
 }: Props) {
   const {eventId, eventVersion, programRevision, surfaceRevision} = row;
+  const photoLabels = memberPhotoCopy[locale];
   const [dataUseConsent, consent] = useState(false);
   const locked = 'stayLocked' in row && row.stayLocked === true;
   const showStay = !append && canApply(row) && !!row.stayEnabled && !locked;
@@ -162,7 +164,8 @@ export function AnnualRegistration({
       }
       return field.tagName === 'A' || field.dataset.registrationInvalid === 'true';
     }) ?? ((!party[id]?.firstTime && section.querySelector<HTMLInputElement>('[data-survey-person] input')) || section);
-    const control = target === section ? null : target.querySelector<HTMLElement>('[role="spinbutton"], button');
+    const control = target === section ? null : target.querySelector<HTMLElement>('[role="spinbutton"], button') ??
+      target.querySelector<HTMLElement>('input:checked') ?? target.querySelector<HTMLElement>('input');
     (control ?? target).focus();
     target?.scrollIntoView?.({block: 'center'});
   }
@@ -386,6 +389,8 @@ export function AnnualRegistration({
       (p.profile.kind === 'eventGuest' && ruleFor(p) === 'adultOnly' && !adult(p.guest?.birthDate)))) return t.applicant;
     if (p.ticket === 'unselected') return travel?.Label ?? t.party.flight;
     if (!emergencyValue(p.emergencyContact)) return t.emergency.title;
+    if (photoRequired && !(eventPhotos && (selectedPhoto(index) || (index === 0 && reusablePhoto))))
+      return photoLabels.title;
     if (incompletePassport(p)) return t.passportTitle;
     if (!p.firstTime) return initial?.Label || t.party.first;
   });
@@ -482,7 +487,6 @@ export function AnnualRegistration({
     (!append || party.length === 2) &&
     !stayBlocked &&
     (eventPhotos || !photo || applicant?.independent || (syncTravel && sync?.photoUpload)) &&
-    (!photoRequired || (eventPhotos && party.every((_, index) => (append && index === 0) || !!selectedPhoto(index) || index===0 && reusablePhoto))) &&
     party.length > 0 &&
     missingPerson === -1;
   async function submit() {
@@ -1013,6 +1017,10 @@ export function AnnualRegistration({
         const original = index === 0 ? directory.passport : undefined;
         const documentFields = p.passport ?? original;
         const savedWithoutValues = index > 0 && p.ticket === 'saved' && !documentFields;
+        const image = selectedPhoto(index);
+        const sourceSelected = index === 0 && reusablePhoto;
+        const memberPhotoVersion = index === 0 && p.ticket === 'saved' && validId(sync?.photoVersion) &&
+          validId(p.profile.travelVersion) ? sync.photoVersion : undefined;
         return (
           <fieldset
             disabled={busy}
@@ -1095,7 +1103,6 @@ export function AnnualRegistration({
                   update({independent, ...(p.ticket==='unselected' && {ticket:person(p.profile).ticket}), ...(mustFill && p.ticket==='pending' && {ticket:'manual',passport:{}})});
                 },
               }}
-              travel={assisted && <p className="text-sm text-muted">{t.party.delegate}</p>}
               stay={
                 index === 0 &&
                 showStay && (
@@ -1123,7 +1130,7 @@ export function AnnualRegistration({
                     <CalendarDays size={19} aria-hidden="true" className="me-2 inline text-primary" />{t.activityDetails}<span className="sr-only"> · {nameOf(p, index)}</span>
                   </legend>
                   <SectionDeadline labels={t} locale={locale} until={row.activityUntil} signup />
-                  <Choices compact question={{
+                  <Choices question={{
                     title: initial?.Label ?? t.party.first,
                     items: (initial?.Options ?? []).map((o) => ({id: o.ID, label: o.Label})),
                     value: p.firstTime,
@@ -1143,25 +1150,69 @@ export function AnnualRegistration({
                 p.ticket !== 'unselected' && (
                   <fieldset className="min-w-0 space-y-3 border-t border-line pt-4">
                     {cutoffPassed(p) ? <p>{t.passportTitle} · {t.passportClosed}</p> :
-                      <Choices compact question={{
+                      <Choices question={{
                         title:t.passportTitle,
                         deadline:p.independent ? <SectionDeadline labels={t} locale={locale} until={eventPassportDeadline(row)} signup /> : basicDeadline,
                         disabled:busy||scanning||picking||guestScans.includes('scan-'+p.profile.subjectId),
-                        items:[{id:'fill',label:t.fillPassport},{id:'later',label:t.deferPassport}],
+                        items:[{id:'fill',label:t.fillPassport},{id:'later',label:eventPhotos ? photoLabels.defer : t.deferPassport}],
                         value:p.ticket==='pending'?'later':'fill',
                         change:id=>{
                           if(id==='fill') {
                             const next=person(p.profile).ticket;
-                            if(next==='saved' && eventPhotos){if(index===0)clearPhoto();else clearGuestPhoto(p.profile.subjectId);}
                             update({ticket:next,passport:undefined});
                           }
                           else {
-                            if ((p.passport || (index===0 && photo)) && !window.confirm(t.discardPassport)) return;
+                            if ((p.passport || (!eventPhotos && index===0 && photo)) &&
+                              !window.confirm(eventPhotos ? photoLabels.discard : t.discardPassport)) return;
                             if(index===0 && !eventPhotos)clearPhoto();
                             update({ticket:'pending',passport:undefined});
                           }
                         },
                       }}/>}
+                    {eventPhotos && (
+                      <PassportScan
+                        key={index === 0 ? scanKey : p.profile.subjectId+":"+String(guestScanKeys[p.profile.subjectId]??0)}
+                        eventPhoto
+                        photoOnly={p.ticket === 'pending' && !cutoffPassed(p)}
+                        hidden={rechecking}
+                        locale={locale}
+                        value={documentFields}
+                        replaceable={original}
+                        memberUpload={{
+                          required: photoRequired,
+                          disabled: busy,
+                          selected: image ? 'file' : sourceSelected ? 'member' : undefined,
+                          removeMemberPhoto: () => setSourcePhoto(undefined),
+                          actions: !rechecking && (
+                            image ? <PhotoPreview locale={locale} imageBase64={image} textButton /> :
+                              memberPhotoVersion ? <PhotoPreview key={memberPhotoVersion} locale={locale} auth={auth}
+                                version={memberPhotoVersion} request={{
+                                  action:'annual_photo_source_preview',subjectId:p.profile.subjectId,eventId,eventVersion,programRevision,surfaceRevision,
+                                  version:memberPhotoVersion,travelVersion:p.profile.travelVersion,fields:[],
+                                }} textButton onUsePhoto={sourceSelected ? undefined : () => {
+                                  clearPhoto();
+                                  setSourcePhoto(memberPhotoVersion);
+                                }} /> :
+                                index === 0 && p.ticket === 'pending' && sourcePhoto &&
+                                <p role="status" className="text-sm text-muted">{photoLabels.deferredSource}</p>
+                          ),
+                        }}
+                        onSelected={() => !busy}
+                        onPicking={index === 0 ? onPicking : (busy) => guestBusy('pick-' + p.profile.subjectId, busy)}
+                        onBusy={index === 0 ? setScanning : (busy) => guestBusy('scan-' + p.profile.subjectId, busy)}
+                        onPhoto={(image, recognized) => {
+                          if (index === 0) {
+                            setSourcePhoto(undefined);
+                            if (p.ticket === 'pending') setPhoto(image);
+                            else scanned(image, recognized);
+                          } else {
+                            setGuestPhotos(files => ({...files, [p.profile.subjectId]: image}));
+                            if (p.ticket !== 'pending' && recognized && Object.keys(recognized).length)
+                              update({ticket: 'manual', passport: {...documentFields, ...recognized}});
+                          }
+                        }}
+                      />
+                    )}
                     {p.independent && <p className="text-sm text-muted">{t.eventPassportConsent}</p>}
                     {p.ticket === 'manual' && !p.passport && original && !complete(original) && <p role="alert">{t.passportNotUsed}</p>}
                     {p.ticket !== 'pending' || cutoffPassed(p) ? <>
@@ -1236,41 +1287,6 @@ export function AnnualRegistration({
                       )}
                     </div>
                     </> : null}
-                    {eventPhotos && !(append && index === 0) && (
-                      <div className="space-y-2">
-                        {photoRequired && !selectedPhoto(index) && !(index===0 && reusablePhoto) && <p role="status">{photoCopy[locale][3]}</p>}
-                        {index===0 && p.ticket==='saved' && validId(sync?.photoVersion) && validId(p.profile.travelVersion) && (
-                          <div className="flex items-center gap-2">
-                            <PhotoPreview key={sync.photoVersion} locale={locale} auth={auth} version={sync.photoVersion} request={{
-                              action:'annual_photo_source_preview',subjectId:p.profile.subjectId,eventId,eventVersion,programRevision,surfaceRevision,
-                              version:sync.photoVersion,travelVersion:p.profile.travelVersion,fields:[],
-                            }} onUsePhoto={()=>{clearPhoto();setSourcePhoto(sync.photoVersion)}}/>
-                            <span>{reusablePhoto ? photoCopy[locale][9] : photoCopy[locale][4]}</span>
-                          </div>
-                        )}
-                        <PassportScan
-                          key={index === 0 ? scanKey : p.profile.subjectId+":"+String(guestScanKeys[p.profile.subjectId]??0)}
-                          eventPhoto
-                          locale={locale}
-                          value={documentFields}
-                          replaceable={original}
-                          onSelected={() => !busy}
-                          onPicking={index === 0 ? onPicking : (busy) => guestBusy('pick-' + p.profile.subjectId, busy)}
-                          onBusy={index === 0 ? setScanning : (busy) => guestBusy('scan-' + p.profile.subjectId, busy)}
-                          onPhoto={(image, recognized) => {
-                            if (index === 0) {
-                              setSourcePhoto(undefined);
-                              if (p.ticket === 'pending') setPhoto(image);
-                              else scanned(image, recognized);
-                            } else {
-                              setGuestPhotos(files => ({...files, [p.profile.subjectId]: image}));
-                              if (p.ticket !== 'pending' && recognized && Object.keys(recognized).length)
-                                update({ticket: 'manual', passport: {...documentFields, ...recognized}});
-                            }
-                          }}
-                        />
-                      </div>
-                    )}
                   </fieldset>
                 )
               }
@@ -1329,16 +1345,20 @@ export function AnnualRegistration({
         <div ref={reviewRef} tabIndex={-1} className="scroll-mt-24 space-y-3">
           {append&&party[1]&&family.enabled&&<section className="space-y-2 rounded-xl bg-primary-soft p-3">
             <h3 className="font-bold">{t.familyAdd.confirm} · {nameOf(party[1],1)}</h3>
-            <p>{t.number} · {append.slice(0,8).toUpperCase()} · {t.familyAdd.original}</p>
-            {row.stayEnabled&&<p>{locked||appendStay?.locked?t.familyAdd.locked:stayClosed?t.familyAdd.stayClosed:
-              <>
-                {t.familyAdd.inherit}{currentStay&&<> · {t.party[currentStay]}</>}{' '}
-                {external?t.party.familyLocked:t.familyAdd.firstStay}
-              </>}</p>}
-            <p className="text-sm">{t.familyAdd.unaffected}</p>
+            <p>{t.familyAdd.original} · {append.slice(0,8).toUpperCase()}</p>
+            {row.stayEnabled && <p>{locked || appendStay?.locked ? t.familyAdd.locked : stayClosed ? t.familyAdd.stayClosed :
+              <>{t.familyAdd.inherit}{currentStay && <> · {t.party[currentStay]}</>}</>}</p>}
+            <details className="group text-sm">
+              <summary className="flex min-h-11 cursor-pointer items-center gap-2 [&::-webkit-details-marker]:hidden">
+                <ChevronDown size={16} aria-hidden="true" className="shrink-0 group-open:rotate-180" />{t.familyAdd.details}
+              </summary>
+              {row.stayEnabled && !locked && !appendStay?.locked && !stayClosed &&
+                <p>{external ? t.party.familyLocked : t.familyAdd.firstStay}</p>}
+              <p>{t.familyAdd.unaffected}</p>
+            </details>
           </section>}
-          {family.enabled && <div className="space-y-1">
-            <p className="font-semibold">{t.signupReview.sent} · {append ? 1 : party.length}</p>
+          {family.enabled && (!append || pendingInvites.length > 0) && <div className="space-y-1">
+            {!append && <p className="font-semibold">{t.signupReview.sent} · {party.length}</p>}
             {pendingInvites.length > 0 && <p className="text-sm text-muted">
               {t.signupReview.invited} · {pendingInvites.length} · {t.co.pending} · {pendingInvites.map(p => p.name).join('、')}
             </p>}
@@ -1353,7 +1373,7 @@ export function AnnualRegistration({
             revisit={i => revisit(append ? i + 1 : i)} />}
           {syncFields.length>0&&<p className="text-sm">{t.familyAdd.sync} · {syncFields.join('、')}</p>}
           <p id="annual-data-use" className="text-sm leading-relaxed text-muted">
-            {t.party.dataUse}
+            {t.party.dataUse.replace('{assisted}', t.assisted)}
           </p>
           <label className="flex min-h-11 cursor-pointer items-center gap-3 font-semibold">
             <Checkbox
