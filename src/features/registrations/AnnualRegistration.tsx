@@ -14,6 +14,8 @@ import {awaitingChoice,canRefresh,guestPolicy,possibleGuests,category,adult,gues
 import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
+import {PhotoPreview} from './AnnualPhotoControls';
+import {photoCopy} from './annualPhotoCopy';
 import {ArrowRight, CalendarDays} from 'lucide-react';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {eventPassportDeadline} from './AnnualDates';
@@ -48,6 +50,7 @@ import {
   person,
   passportEdit,
   passportKeys,
+  passportWire,
   passportNameKeys,
   isPassportDraft,
   keepScannedName,
@@ -198,6 +201,11 @@ export function AnnualRegistration({
   const nameEdited = !append && !!directory && edits?.registrationName !== directory.editable.registrationName;
   const recognized = useRef<Passport>({});
   const [photo, setPhoto] = useState<string>();
+  const [sourcePhoto, setSourcePhoto] = useState<string>();
+  const [guestPhotos, setGuestPhotos] = useState<Record<string, string | undefined>>({});
+  const eventPhotos = !!directory?.eventPhotoEnabled;
+  const photoRequired = !!directory?.eventPhotoRequired;
+  const selectedPhoto = (index: number) => index === 0 ? photo : guestPhotos[party[index]?.profile.subjectId];
   const [picking, onPicking] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [guestScans, setGuestScans] = useState<string[]>([]);
@@ -206,6 +214,7 @@ export function AnnualRegistration({
   }
   const [scanKey, resetScan] = useState(0);
   const sync = directory?.passportSync;
+  const reusablePhoto = eventPhotos && !!sourcePhoto && sourcePhoto === sync?.photoVersion && party[0]?.ticket === "saved" && !!party[0]?.profile.travelVersion;
   const applicant = party[0];
   // A saved version alone does not mean the person has seen the document.
   const confirmPassport = !append && !applicant?.independent && applicant?.profile.kind === 'self' && (
@@ -216,6 +225,7 @@ export function AnnualRegistration({
   const clearPhoto = () => {
     recognized.current = {};
     setPhoto(undefined);
+    setSourcePhoto(undefined);
     setScanning(false);
     resetScan((n) => n + 1);
     onPicking(false);
@@ -322,6 +332,7 @@ export function AnnualRegistration({
       });
       if (next[0]?.profile.kind !== 'self') {
         clearPhoto();
+        setGuestPhotos({});
         setParty([]);
         setFields(undefined);
         setDirectory(undefined);
@@ -459,7 +470,8 @@ export function AnnualRegistration({
     guestScans.length === 0 &&
     (!append || party.length === 2) &&
     !stayBlocked &&
-    (!photo || applicant?.independent || (syncTravel && sync?.photoUpload)) &&
+    (eventPhotos || !photo || applicant?.independent || (syncTravel && sync?.photoUpload)) &&
+    (!photoRequired || (eventPhotos && party.every((_, index) => (append && index === 0) || !!selectedPhoto(index) || index===0 && reusablePhoto))) &&
     party.length > 0 &&
     missingPerson === -1;
   async function submit() {
@@ -476,7 +488,7 @@ export function AnnualRegistration({
     const controller = new AbortController();
     pending.current = controller;
     const {signal} = controller;
-    const confirmedContact = !append && directory?.confirmedContactEnabled && !photo ? edits : undefined;
+    const confirmedContact = !append && directory?.confirmedContactEnabled && (eventPhotos || !photo) ? edits : undefined;
     let submitted: {operationId: string; subjectId: string} | undefined;
     const pendingKey = ['annual-submission', eventId, eventVersion, party[0]?.profile.subjectId].join('/');
     const forgetSubmission = () => sessionStorage.removeItem(pendingKey);
@@ -632,6 +644,23 @@ export function AnnualRegistration({
         if (review.mode !== submission.mode || review.operationId !== operationId || review.state !== 'pending')
           throw Error();
       }
+      const attachments = new Map<number, string>();
+      if (eventPhotos) {
+        for (let index = append ? 1 : 0; index < people.length; index++) {
+          const imageBase64 = selectedPhoto(index);
+          const source = index===0 && reusablePhoto ? sourcePhoto : undefined;
+          if (!imageBase64 && !source) continue;
+          const p = people[index];
+          const attachment = await annualRequest({
+            action: 'annual_photo_stage', submission, kind: p.profile.kind, subjectId: p.profile.subjectId,
+            ...(source ? {sourcePhotoVersion:source} : {imageBase64}), dataUseConsent,
+            ...(p.ticket === 'saved' ? {travelVersion: p.profile.travelVersion} :
+              p.ticket === 'manual' ? {passport: passportWire(p.passport)} : {}),
+          }, auth, signal) as {attachmentVersion?: string};
+          if (!validId(attachment.attachmentVersion)) throw Error();
+          attachments.set(index, attachment.attachmentVersion!);
+        }
+      }
       const participants = people.map((p, index) =>
         append && index === 0
           ? {
@@ -644,6 +673,7 @@ export function AnnualRegistration({
             }
           : {
               ...approval(index===0&&edits?{...p,registrationName:edits.registrationName}:p),
+              ...(attachments.has(index) ? {attachmentVersion: attachments.get(index)} : {}),
               ...(index === 0 && confirmedContact ? {
                 confirmedContact: {
                   mobile: confirmedContact.mobile.trim(),
@@ -664,7 +694,7 @@ export function AnnualRegistration({
           dataUseConsent,
           participants,
           ...(syncTravel ? {photoVersion: sync?.photoVersion ?? null} : {}),
-          ...(photo && syncTravel
+          ...(!eventPhotos && photo && syncTravel
             ? {action: 'annual_authorize_photo', imageBase64: photo}
             : {action: 'annual_authorize'}),
         },
@@ -1112,7 +1142,7 @@ export function AnnualRegistration({
                           if(id==='fill') update({ticket:person(p.profile).ticket,passport:undefined});
                           else {
                             if ((p.passport || (index===0 && photo)) && !window.confirm(t.discardPassport)) return;
-                            if(index===0)clearPhoto();
+                            if(index===0 && !eventPhotos)clearPhoto();
                             update({ticket:'pending',passport:undefined});
                           }
                         },
@@ -1139,7 +1169,7 @@ export function AnnualRegistration({
                         )
                       }
                     />}
-                    {index === 0 && sync?.photoUpload && (
+                    {!eventPhotos && index === 0 && sync?.photoUpload && (
                       <div hidden={!assisted}><PassportScan hidden={!assisted}
                         key={scanKey}
                         locale={locale}
@@ -1151,7 +1181,7 @@ export function AnnualRegistration({
                         onSelected={() => assisted}
                       /></div>
                     )}
-                    {index > 0 && (
+                    {!eventPhotos && index > 0 && (
                       <PassportScan
                         key={category(p)}
                         local={t.party}
@@ -1172,7 +1202,7 @@ export function AnnualRegistration({
                           type="button"
                           disabled={index > 0 && guestScans.includes('scan-' + p.profile.subjectId)}
                           onClick={() => {
-                            if (index === 0) clearPhoto();
+                            if (index === 0 && !eventPhotos) clearPhoto();
                             update({ticket: 'saved', passport: undefined});
                           }}
                         >
@@ -1190,6 +1220,41 @@ export function AnnualRegistration({
                       )}
                     </div>
                     </> : null}
+                    {eventPhotos && !(append && index === 0) && (
+                      <div className="space-y-2">
+                        {photoRequired && !selectedPhoto(index) && !(index===0 && reusablePhoto) && <p role="status">{photoCopy[locale][3]}</p>}
+                        {index===0 && p.ticket==='saved' && validId(sync?.photoVersion) && validId(p.profile.travelVersion) && (
+                          <div className="flex items-center gap-2">
+                            <PhotoPreview key={sync.photoVersion} locale={locale} auth={auth} version={sync.photoVersion} request={{
+                              action:'annual_photo_source_preview',subjectId:p.profile.subjectId,eventId,eventVersion,programRevision,surfaceRevision,
+                              version:sync.photoVersion,travelVersion:p.profile.travelVersion,fields:[],
+                            }} onUsePhoto={()=>{clearPhoto();setSourcePhoto(sync.photoVersion)}}/>
+                            <span>{reusablePhoto ? photoCopy[locale][9] : photoCopy[locale][4]}</span>
+                          </div>
+                        )}
+                        <PassportScan
+                          key={index === 0 ? scanKey : p.profile.subjectId}
+                          eventPhoto
+                          locale={locale}
+                          value={documentFields}
+                          replaceable={original}
+                          onSelected={() => !busy}
+                          onPicking={index === 0 ? onPicking : (busy) => guestBusy('pick-' + p.profile.subjectId, busy)}
+                          onBusy={index === 0 ? setScanning : (busy) => guestBusy('scan-' + p.profile.subjectId, busy)}
+                          onPhoto={(image, recognized) => {
+                            if (index === 0) {
+                              setSourcePhoto(undefined);
+                              if (p.ticket === 'pending') setPhoto(image);
+                              else scanned(image, recognized);
+                            } else {
+                              setGuestPhotos(files => ({...files, [p.profile.subjectId]: image}));
+                              if (p.ticket !== 'pending' && recognized && Object.keys(recognized).length)
+                                update({ticket: 'manual', passport: {...documentFields, ...recognized}});
+                            }
+                          }}
+                        />
+                      </div>
+                    )}
                   </fieldset>
                 )
               }

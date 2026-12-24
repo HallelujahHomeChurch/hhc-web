@@ -4,6 +4,7 @@ import {Checkbox, Field, passportCountryName} from '@hallelujahhomechurch/ui';
 import {
   useImperativeHandle,
   type Ref,
+  type ReactNode,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -184,6 +185,8 @@ export type TicketSave = {
   ready: boolean;
 };
 type Props = {
+  photoPreview?:ReactNode;
+  photoSupplement?:ReactNode;
   card?: {
     editing: boolean;
     open: () => void;
@@ -221,6 +224,7 @@ export function PassportFollowUp(props: Props) {
 
 function Ticket({
   card,
+  photoPreview,photoSupplement,
   locale,
   resume = 0,
   onTicket,
@@ -527,7 +531,7 @@ function Ticket({
     if (missing) setFilling(true);
     else setEditing(true);
   }
-  if (summary && !missing && !show && !updated && !rechecked) return null;
+  if (summary && !missing && !show && !updated && !rechecked && !photoPreview && !photoSupplement) return null;
   const disclosureButton = canView && (!card?.editing || !requested) && (
     <button type="button" className="min-h-11 font-semibold text-primary" aria-expanded={requested}
       onClick={() => setDisclosure({status: current, open: !requested})}>
@@ -555,7 +559,8 @@ function Ticket({
       {updated && !card && <p role="status">{t.originalEntry}</p>}
       {card && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="text-lg font-bold">{t.passportTitle}</h4>
+          <div className="flex items-center gap-2"><h4 className="text-lg font-bold">{t.passportTitle}</h4>{photoPreview}</div>
+          {photoSupplement}
           {card.editing && <strong className="text-primary">{t.editingCard}</strong>}
           {!readOnly && !expired && !card.editing && (missing || !summary && existing && !!passport) && (
             <button type="button" data-section-action

@@ -6,7 +6,7 @@ import type {
 import {basicChange} from './basicChange';
 import type {EmergencyContact} from './EmergencyFields';
 import type {TicketDraft, TicketSave} from './PassportFields';
-import {independentFlights, office, splitFlights, self, validId, type Editable, type Auth} from './annual';
+import {independentFlights, office, splitFlights, self, validId, type Editable, type Auth, type Passport} from './annual';
 import {annualRequest} from './annualTransport';
 import {stayRequest, type Selection} from './Stay';
 
@@ -52,6 +52,9 @@ export function officeBooking(member: Person) {
   return member.choice === 'office' || member.choice === 'pending';
 }
 export type Snapshot = {
+  photoVersion?:string;
+  eventPassportFields?:Passport;
+  canSupplementPhoto?:boolean;
   passportMode?: 'booking' | 'event';
   passportUntil?: string;
   eventPassportVersion?: string;

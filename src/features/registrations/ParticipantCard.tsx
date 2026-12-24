@@ -18,9 +18,10 @@ import {CancellationDialog, dangerButton} from './CancellationDialog';
 import {savedType, guestLabel} from './GuestPolicy';
 import {useEditor, EditScope} from './RegistrationField';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
-import {complete, passportWire, isPassportDraft, receiptLabel, self, validId} from './annual';
+import {complete, passportWire, isPassportDraft, passportNameOf, receiptLabel, self, validId} from './annual';
 import {StayFields, useStaySelection, sameStay, familyNotice} from './Stay';
 import {annualRequest} from './annualTransport';
+import {PhotoPreview, SupplementPhoto} from './AnnualPhotoControls';
 import {PassportFields, PassportFollowUp, type TicketSave, type Labels} from './PassportFields';
 import {
   saveParticipant,
@@ -314,6 +315,10 @@ export function ParticipantCard({
   useEffect(() => {
     if (eventOnly) onTicket(subjectId, person.eventPassportUnverified ? 'failed' : eventProvided ? 'ready' : eventClosed ? 'closed' : eventEditable ? 'missing' : 'failed', person.passportUntil);
   }, [eventOnly, person.eventPassportUnverified, eventProvided, eventEditable, eventClosed, subjectId, person.passportUntil, onTicket]);
+  const photoPreview = !masked && active && !peer && !delegated && person.kind==='self' && validId(person.photoVersion) &&
+    <PhotoPreview key={person.photoVersion} locale={locale} auth={auth} version={person.photoVersion} request={{action:'annual_photo_preview',subjectId,eventId,entryId,version:person.photoVersion}}/>;
+  const photoSupplement = !masked && active && !peer && person.canSupplementPhoto && !eventClosed &&
+    <SupplementPhoto key={subjectId+'/'+entryId} locale={locale} t={t} auth={auth} eventId={eventId} entryId={entryId} subjectId={subjectId} refresh={refresh}/>;
   const showPassport = (eventOnly && active && member.ticketChange !== 'pending') ||
     active &&
     officeBooking(member) &&
@@ -990,15 +995,20 @@ export function ParticipantCard({
               </>
             </>,
           )}
-        passport={showPassport && <div hidden={compactFamily && !expanded}>{area(
+        passport={(showPassport || photoPreview || photoSupplement) && <div hidden={compactFamily && !expanded}>{area(
             'passport',
             t.passportTitle,
             undefined,
             eventOnly ? (
               <div className="space-y-3">
+                <div className="flex items-center gap-2"><h4 className="text-lg font-bold">{t.passportTitle}</h4>{photoPreview}</div>
+                {photoSupplement}
                 <p className="font-semibold">{person.eventPassportUnverified ? t.passportUnavailable : eventProvided ? t.passportProvided :
                   eventClosed ? t.passportOverdue : eventEditable ? t.passportPending : member.contactPending ? t.party.pendingContact : t.eventPassportLocked}</p>
                 <SectionDeadline until={person.passportUntil} locale={locale} labels={t} closedLabel={t.passportClosed} />
+                {!passportEdit && !masked && !peer && !delegated && person.kind==='self' && isPassportDraft(person.eventPassportFields) &&
+                  <dl className="grid gap-2 sm:grid-cols-2">{(['passportName','passportNumber','passportExpiry','nationality','issuingCountry'] as const).map(key=>
+                    <div key={key}><dt className="text-sm text-muted">{t[key]}</dt><dd>{(key==='passportName'?passportNameOf(person.eventPassportFields):person.eventPassportFields?.[key]) || '—'}</dd></div>)}</dl>}
                 {eventEditable && (passportEdit ? (
                   <>
                     <PassportFields locale={locale} labels={t} disabled={busy}
@@ -1013,6 +1023,8 @@ export function ParticipantCard({
                 ))}
               </div>
             ) : <PassportFollowUp
+              photoPreview={photoPreview}
+              photoSupplement={photoSupplement}
               card={{
                 editing: passportEdit,
                 open: () => open('passport'),

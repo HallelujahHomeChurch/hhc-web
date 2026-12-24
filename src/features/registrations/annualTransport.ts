@@ -22,6 +22,10 @@ const actions = new Set([
   'annual_profile_update',
   'annual_authorize',
   'annual_authorize_photo',
+  'annual_photo_stage',
+  'annual_photo_preview',
+  'annual_photo_source_preview',
+  'annual_photo_supplement',
   'annual_resume',
   'annual_result',
   'annual_ticket_status',
@@ -199,8 +203,11 @@ export async function annualRequest(
     )
       throw new AnnualTransportError();
     if (body.action === 'general_review' && body.mode !== 'live') throw new AnnualTransportError();
-    const photo = body.action === 'annual_authorize_photo';
-    if ((photo || body.action === 'annual_authorize' || body.action === 'general_review') && body.dataUseConsent !== true)
+    const stage = body.action === 'annual_photo_stage';
+    const supplement = body.action === 'annual_photo_supplement';
+    const preview = body.action === 'annual_photo_preview' || body.action === 'annual_photo_source_preview';
+    const photo = body.action === 'annual_authorize_photo' || stage || preview || supplement;
+    if (((photo && !preview) || body.action === 'annual_authorize' || body.action === 'general_review') && body.dataUseConsent !== true)
       throw new AnnualTransportError();
     const image = body.imageBase64;
     // A version is a precondition for editing text without uploading a photo.
@@ -210,7 +217,7 @@ export async function annualRequest(
       applicant?.kind === 'self' && applicant.choice === 'office' && applicant.updatePassport === true &&
       (body.photoVersion === null || validId(body.photoVersion));
     if (
-      photo
+      photo && !preview && !(stage && validId(body.sourcePhotoVersion))
         ? typeof image !== 'string' ||
           !image.length ||
           image.length > photoLimit ||
@@ -218,7 +225,7 @@ export async function annualRequest(
         : 'imageBase64' in body || ('photoVersion' in body && !textCorrection)
     )
       throw new AnnualTransportError();
-    if (size > 80 * 1024 + (photo ? (image as string).length : 0)) throw new AnnualTransportError(413);
+    if (size > 80 * 1024 + (photo && typeof image === 'string' ? image.length : 0)) throw new AnnualTransportError(413);
     const target = photo ? path + '/passport-photo' : path;
     const token = await authorization.getAccessToken();
     if (!token) throw new AnnualTransportError(401);
@@ -287,7 +294,7 @@ export async function annualRequest(
       },
     });
     const {plaintext, protectedHeader} = await compactDecrypt(
-      await read(response, 'application/jose', 128 * 1024),
+      await read(response, 'application/jose', preview ? 4 * 1024 * 1024 : 128 * 1024),
       responseKey,
       {keyManagementAlgorithms: ['dir'], contentEncryptionAlgorithms: ['A256GCM']},
     );
@@ -296,7 +303,7 @@ export async function annualRequest(
       if (
         !exact(protectedHeader, ['alg', 'enc', 'typ']) ||
         protectedHeader.typ !== 'hhc-member-response+jwe' ||
-        plaintext.length > 84 * 1024
+        plaintext.length > (preview ? 2800 * 1024 : 84 * 1024)
       )
         throw new AnnualTransportError();
       result = JSON.parse(decoder.decode(plaintext));
@@ -334,9 +341,9 @@ export async function annualRequest(
   }
 }
 
-export async function overseasRequest<T>(body: object, signal: AbortSignal): Promise<T> {
+export async function overseasRequest<T>(body: object, signal: AbortSignal, photo = false): Promise<T> {
   const csrf = await fetchCsrf(signal);
-  const response = await fetch(base + '/registrations/overseas', {
+  const response = await fetch(base + '/registrations/overseas' + (photo ? '/passport-photo' : ''), {
     ...sameOrigin, method: 'POST', signal,
     headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf},
     body: JSON.stringify(body),
