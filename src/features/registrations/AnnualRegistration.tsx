@@ -1,4 +1,5 @@
 import {useProtectedDraft} from './ProtectedDraft';
+import type {Snapshot} from './participantChanges';
 import {AddFamily} from './FamilyInvites';
 import {SignupReview} from './SignupReview';
 import {MemberMark} from './AnnualVisuals';
@@ -71,7 +72,7 @@ type Props = {
   auth: Auth;
   api: ReturnType<typeof createRegistrationWindowsClient>['me'];
   labels: Labels;
-  done: (r: RegistrationWindowReceipt, added?: string, syncPending?: boolean) => void;
+  done: (r: RegistrationWindowReceipt, added?: string, syncStatus?: Snapshot['profileSyncStatus']) => void;
   records: () => void;
   busy: boolean;
   setBusy: (v: boolean) => void;
@@ -497,11 +498,11 @@ export function AnnualRegistration({
           if (record?.receipt?.mode === 'live' && ['pending', 'confirmed'].includes(record.receipt.state)) {
             const result = await annualRequest({
               action: 'annual_result', subjectId, eventId, operationId, entryId: record.receipt.entryId,
-            }, auth, signal) as {profileSyncStatus?: string};
+            }, auth, signal) as Pick<Snapshot, 'profileSyncStatus'>;
             signal.throwIfAborted();
             forgetSubmission();
             recovery.discard();
-            done(record.receipt, undefined, result.profileSyncStatus === 'pending');
+            done(record.receipt, undefined, result.profileSyncStatus);
             return;
           }
           // A stale tab cannot use an earlier lease to submit a new operation.
@@ -710,7 +711,7 @@ export function AnnualRegistration({
       if (!signal.aborted) {
         if (confirmedContact) forgetSubmission();
         recovery.discard();
-        done(receipt, added, !!confirmedContact && (dirty || syncTravel));
+        done(receipt, added, confirmedContact && (dirty || syncTravel) ? 'pending' : undefined);
       }
     } catch (cause) {
       if (signal.aborted) return;
@@ -744,11 +745,11 @@ export function AnnualRegistration({
                 ['pending', 'confirmed'].includes(found.receipt.state)) {
               const result = await annualRequest({
                 action: 'annual_result', eventId, entryId: found.receipt.entryId, ...submitted,
-              }, auth, signal) as {profileSyncStatus?: string};
+              }, auth, signal) as Pick<Snapshot, 'profileSyncStatus'>;
               signal.throwIfAborted();
               forgetSubmission();
               recovery.discard();
-              done(found.receipt, undefined, result.profileSyncStatus === 'pending');
+              done(found.receipt, undefined, result.profileSyncStatus);
             } else setError('checkParty');
             return;
           }

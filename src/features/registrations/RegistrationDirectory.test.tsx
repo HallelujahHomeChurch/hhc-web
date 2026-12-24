@@ -3565,6 +3565,41 @@ it('submits confirmed phone details while the Account profile write is independe
   ]);
 });
 
+it.each([
+  ['pending', '會員資料同步狀態待確認。'],
+  ['rejected', '報名成功，會員資料尚未更新。'],
+])('displays the %s profile result after recovering a lost annual submit response', async (status, notice) => {
+  const {submit} = start();
+  const entryId = crypto.randomUUID();
+  const send = vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId: id};
+    if (body.action === 'annual_review') return {...source, confirmedContactEnabled: true};
+    if (body.action === 'annual_authorize')
+      return {operationId: (body.submission as {operationId: string}).operationId, expiresAt: newExpiry()};
+    if (body.action === 'annual_result') return {profileSyncStatus: status};
+    throw Error();
+  });
+  submit.mockImplementationOnce(async () => {
+    api.query.mockResolvedValue({
+      rows: [{...event, annualConsent: true, receipt: {entryId, mode: 'live', state: 'pending'}}],
+    });
+    throw Error('lost response');
+  });
+  fireEvent.click(await screen.findByText('報名'));
+  await screen.findByLabelText('手機');
+  fireEvent.click(screen.getByLabelText('否'));
+  fireEvent.click(screen.getByLabelText(overseasLabel));
+  deferPassports();
+  acknowledge();
+  fireEvent.change(screen.getByLabelText('手機'), {target: {value: '0923456789'}});
+  fireEvent.click(screen.getByText('更新會員資料並報名'));
+  expect(await screen.findByText(notice)).toBeVisible();
+  expect(submit).toHaveBeenCalledOnce();
+  expect(send.mock.calls.find(([body]) => body.action === 'annual_result')?.[0]).toMatchObject({
+    entryId, subjectId: id, operationId: submit.mock.calls[0][0].operationId,
+  });
+});
+
 it.each([false,true])('N02 N13 N17 keeps the same snapshot name in the editor and protects contact-only changes (phone=%s)',async phone=>{
   participantFixture(['active']);
   const basicVersion=crypto.randomUUID(),name='Mary-Jane O’Connor';
