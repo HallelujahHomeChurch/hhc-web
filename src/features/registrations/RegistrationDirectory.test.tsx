@@ -235,6 +235,20 @@ it('shows only the last accepted Taiwan date for an annual window', async () => 
   expect(screen.queryByText(/23:59:59/)).toBeNull();
 });
 
+it.each(['報名','管理'])('uses the configured Taiwan dates in the list and %s, ignoring stale schedule text', async action => {
+  const receipt = action==='管理' ? {entryId:crypto.randomUUID(), mode:'live', state:'confirmed'} : undefined;
+  api.query.mockResolvedValue({rows:[{...event,receipt,startsAt:'2027-04-02T16:00:00Z',endsAt:'2027-04-08T16:00:00Z',
+    layout:[{Kind:'schedule',Text:'舊日期 17:00'}]}]});
+  api.group.mockResolvedValue({joined:false});
+  render(directory());
+  const range='2027/04/03 – 2027/04/08';
+  expect(await screen.findByText(range)).toBeVisible();
+  fireEvent.click(screen.getByText(action));
+  expect(await screen.findByRole('heading',{level:1,name:event.title})).toBeVisible();
+  expect(screen.getByText(range)).toBeVisible();
+  expect(screen.queryByText(/舊日期/)).toBeNull();
+});
+
 it('shows schedule and location directly above the participant cards', async () => {
   const layout = [
     {Kind: 'schedule', Text: '4/3–4/8'},

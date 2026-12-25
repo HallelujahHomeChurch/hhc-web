@@ -330,7 +330,7 @@
     "profileFailed": "无法加载报名资料，请刷新后再试。",
     "updatePassport": "补填护照资料",
     "passportPending": "护照待补件",
-    "passportValidity": "护照有效期须至少到出发日后六个月。",
+    "passportValidity": "护照有效期须至少到活动开始日后六个月。",
     "passportPhotoRequired": "请补交护照照片。",
     "passportOverdue": "护照补件已逾期",
     "passportProvided": "护照已提供",
