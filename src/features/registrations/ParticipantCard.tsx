@@ -1,4 +1,4 @@
-import {BedDouble, CalendarDays, ChevronDown, Phone, Plane, UserRound} from 'lucide-react';
+import {BedDouble, CalendarDays, ChevronDown, IdCard, Phone, Plane, UserRound} from 'lucide-react';
 import {MemberMark} from './AnnualVisuals';
 import {RoomCode,RoomNavigation,type RoomInfo} from './PersonalRoom';
 import {SectionDeadline} from './SectionDeadline';
@@ -671,7 +671,7 @@ export function ParticipantCard({
           )}
         </div>
       )}
-      <div className={formSection ? 'grid grid-cols-2 gap-3 sm:ms-auto sm:max-w-64' : 'grid grid-cols-2 gap-3'}>
+      <div className={'border-t border-line pt-3 ' + (formSection ? 'grid grid-cols-2 gap-3 sm:ms-auto sm:max-w-64' : 'grid grid-cols-2 gap-3')}>
         <Button
           variant="outline"
           isDisabled={busy || scanBusy}
@@ -726,11 +726,8 @@ export function ParticipantCard({
     }
     return null;
   }
-  const [disclosed, disclose] = useState<Partial<Record<ReceiptSection, boolean>>>({});
   function area(key: ReceiptSection, title: string, action: string | undefined, content: ReactNode) {
     const current = section === key;
-    const fold = row.annualHousehold && !current && !compactFamily && !delegated && !peer && members.length === 1 && active &&
-      ((key === 'basic' && canBasic && !person.identityLocked) || (key === 'emergency' && !!person.emergencyContact));
     const Icon = {basic: UserRound, emergency: Phone, flight: Plane, activity: CalendarDays, stay: BedDouble, passport: null}[key];
     return (
       <section
@@ -742,7 +739,7 @@ export function ParticipantCard({
         onKeyDownCapture={current ? event => {if(event.key!=='Tab')touchEditor();} : undefined}
         tabIndex={-1}
         aria-label={person.name + ' · ' + title}
-        className={'min-w-0 scroll-mt-24 space-y-3 border-t border-line pt-4 wrap-anywhere ' + (current ? 'reg-edit-surface mt-2 border-t-0' : '')}
+        className={'min-w-0 scroll-mt-24 space-y-3 border-t border-line pt-4 wrap-anywhere focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ' + (current ? 'reg-edit-surface mt-2 border-t-0' : '')}
       >
         {key === 'basic' && person.profileSyncStatus === 'rejected' && (
           <p role="status" className="text-sm text-muted">{t.profileSyncRejected}</p>
@@ -754,13 +751,7 @@ export function ParticipantCard({
           <div className="space-y-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="min-w-0 flex-1 text-base font-bold sm:text-lg">
-                {fold ? <button type="button" aria-expanded={!!disclosed[key]}
-                  className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 text-start"
-                  onClick={() => disclose(old => ({...old, [key]: !old[key]}))}>
-                  {Icon && <span className="reg-sec-icon"><Icon aria-hidden="true" size={16} /></span>}
-                  <span>{title}</span>
-                  <ChevronDown aria-hidden="true" size={16} className={'text-muted transition-transform ' + (disclosed[key] ? 'rotate-180' : '')} />
-                </button> : <span className="inline-flex items-center gap-2.5">{Icon && <span className="reg-sec-icon"><Icon aria-hidden="true" size={16} /></span>}<span>{title}</span></span>}
+                <span className="inline-flex items-center gap-2.5">{Icon && <span className="reg-sec-icon"><Icon aria-hidden="true" size={16} /></span>}<span>{title}</span></span>
               </h4>
               {current ? (
                 <strong className="reg-pill reg-pill--primary">{t.editingCard}</strong>
@@ -781,9 +772,9 @@ export function ParticipantCard({
             {deadline(key, !!action)}
           </div>
         )}
-        {(!fold || disclosed[key]) && <fieldset className="min-w-0 space-y-3" disabled={current && (stale || saveError === t.partialSave)}>
+        <fieldset className="min-w-0 space-y-3" disabled={current && (stale || saveError === t.partialSave)}>
           {content}
-        </fieldset>}
+        </fieldset>
         {current && controls}
       </section>
     );
@@ -806,7 +797,7 @@ export function ParticipantCard({
       id={'person-' + entryId + '-' + subjectId}
       tabIndex={-1}
       disabled={busy}
-      className={'scroll-mt-24 ' + (compactFamily&&!expanded?'reg-card min-w-0 px-3.5 py-2.5 [&_[data-participant-form]]:hidden':participantCardClass)}
+      className={'scroll-mt-24 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ' + (compactFamily&&!expanded?'reg-card min-w-0 px-3.5 py-2.5 [&_[data-participant-form]]:hidden':participantCardClass)}
     >
       <div className="flex flex-wrap items-center gap-2">
         {compactFamily || delegated || members.length > 1 ? (
@@ -1000,25 +991,43 @@ export function ParticipantCard({
             undefined,
             eventOnly ? (
               <div className="space-y-3">
-                <div className="flex items-center gap-2"><h4 className="text-lg font-bold">{t.passportTitle}</h4>{photoPreview}</div>
-                {photoSupplement}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <h4 className="inline-flex items-center gap-2.5 text-base font-bold sm:text-lg">
+                      <span className="reg-sec-icon"><IdCard size={16} aria-hidden="true" /></span>
+                      <span>{t.passportTitle}</span>
+                    </h4>
+                    {photoPreview}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {photoSupplement}
+                    {passportEdit ? (
+                      <strong className="reg-pill reg-pill--primary">{t.editingCard}</strong>
+                    ) : eventEditable && (
+                      <button
+                        type="button"
+                        data-section-action
+                        className="reg-btn-outline min-h-9 min-w-12 text-xs sm:text-sm"
+                        onClick={() => open('passport')}
+                      >
+                        {eventProvided ? t.passportChange : t.passportSupplement} · {t.passportTitle}
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <p className="font-semibold">{person.eventPassportUnverified ? t.passportUnavailable : eventProvided ? t.passportProvided :
                   eventClosed ? t.passportOverdue : eventEditable ? t.passportPending : member.contactPending ? t.party.pendingContact : t.eventPassportLocked}</p>
                 <SectionDeadline until={person.passportUntil} locale={locale} labels={t} closedLabel={t.passportClosed} />
                 {!passportEdit && !masked && !peer && !delegated && person.kind==='self' && !person.eventPassportUnverified &&
                   <PassportValues labels={t} locale={locale} value={readPassport(person.eventPassportFields)}/>}
-                {eventEditable && (passportEdit ? (
+                {eventEditable && passportEdit && (
                   <>
                     <PassportFields locale={locale} labels={t} disabled={busy}
                       value={draft?.ticket.passport ?? {}}
                       change={(passport) => patch({ticket: {passport}})} />
                     <p className="text-sm text-muted">{t.eventPassportConsent}</p>
                   </>
-                ) : (
-                  <Button variant="outline" onPress={() => open('passport')}>
-                    {eventProvided ? t.passportChange : t.passportSupplement} · {t.passportTitle}
-                  </Button>
-                ))}
+                )}
               </div>
             ) : <PassportFollowUp
               photoPreview={photoPreview}

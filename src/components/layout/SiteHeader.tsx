@@ -141,7 +141,7 @@ function SiteHeaderContent({layout, locale, pathname, showNavigation = true, sea
   return (
     <>
       {showNavigation && <button type="button" tabIndex={0} className="site-skip" onClick={skipNavigation}>{t('nav.skip')}</button>}
-      <div ref={chromeRef} className="site-top-chrome sticky top-0 z-10" data-mobile-hidden={!mobileChromeVisible}>
+      <div ref={chromeRef} className="site-top-chrome sticky top-0 z-30" data-mobile-hidden={!mobileChromeVisible}>
         <header data-search-open={searchOpen} data-search-replaces-nav={searchLayout.replaceNav} className="site-header border-b border-line/70 backdrop-blur-xl" data-iphone-standalone={iphoneStandalone || undefined}>
           <div ref={rowRef} style={{'--site-search-start': `${searchLayout.start}px`, '--site-search-end': `${searchLayout.end}px`} as CSSProperties} className="site-header-row relative flex min-h-[76px] w-full items-center gap-6 px-6 max-[768px]:min-h-[68px] max-[768px]:px-4">
             <Link ref={brandRef} href={videoWatchPage ? videoRoot : homeHref} aria-label={`${t(videoWatchPage ? 'nav.memberVideos' : 'nav.home')} · ${layout.siteName}`} className="site-header-brand relative inline-flex min-h-11 min-w-max items-center gap-2.5 max-[768px]:min-w-0 max-[768px]:flex-1">
