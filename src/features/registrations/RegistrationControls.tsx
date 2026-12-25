@@ -14,6 +14,7 @@ export type Question = Options & {
   icon?: ReactNode;
   deadline?: ReactNode;
   disabled?: boolean;
+  fieldLabel?: boolean;
 };
 
 export function ChoiceTiles({items, value, change, required = true}: Options) {
@@ -36,8 +37,8 @@ export function ChoiceTiles({items, value, change, required = true}: Options) {
 
 export function Choices({question}: {question: Question}) {
   return (
-    <fieldset disabled={question.disabled} className="min-w-0 space-y-2">
-      <legend className={question.icon ? 'text-lg font-bold' : 'font-semibold'}>{question.icon}{question.title}</legend>
+    <fieldset disabled={question.disabled} className={'min-w-0 ' + (question.fieldLabel ? 'space-y-1.5' : 'space-y-2')}>
+      <legend className={question.icon ? 'text-lg font-bold' : question.fieldLabel ? 'text-sm leading-5 font-semibold text-muted' : 'font-semibold'}>{question.icon}{question.title}</legend>
       {question.deadline}
       <ChoiceTiles {...question} />
     </fieldset>
@@ -100,6 +101,7 @@ export function RegistrationGender({labels: t, value, onChange, disabled, origin
     >
       <Choices question={{
         title: t.profileFields.gender,
+        fieldLabel: true,
         value: value || undefined,
         change: onChange,
         disabled,

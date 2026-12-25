@@ -1,4 +1,5 @@
 import {SectionDeadline} from './SectionDeadline';
+import {IdCard} from 'lucide-react';
 import {formatDeadlineDate} from './deadlineDate';
 import {RegistrationField, useEditor} from './RegistrationField';
 import {Checkbox, Field, passportCountryName} from '@hallelujahhomechurch/ui';
@@ -507,7 +508,14 @@ function Ticket({
     }
   }
   const isolatedPhoto = (photoPreview || photoSupplement) && <div className="flex flex-wrap items-center justify-between gap-2">
-    <div className="flex items-center gap-2"><h4 className="text-lg font-bold">{t.passportTitle}</h4>{photoPreview}</div>{photoSupplement}
+    <div className="flex items-center gap-2">
+      <h4 className="inline-flex items-center gap-2.5 text-base font-bold sm:text-lg">
+        <span className="reg-sec-icon"><IdCard size={16} aria-hidden="true" /></span>
+        <span>{t.passportTitle}</span>
+      </h4>
+      {photoPreview}
+    </div>
+    {photoSupplement}
   </div>;
   if (failed)
     return (
@@ -572,17 +580,25 @@ function Ticket({
       {updated && !card && <p role="status">{t.originalEntry}</p>}
       {card && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2"><h4 className="text-lg font-bold">{t.passportTitle}</h4>{photoPreview}</div>
-          {photoSupplement}
-          {card.editing && <strong className="text-primary">{t.editingCard}</strong>}
-          {!readOnly && !expired && !card.editing && (missing || !summary && existing && !!passport) && (
-            <button type="button" data-section-action
-              className="min-h-11 min-w-12 font-semibold text-primary disabled:opacity-50"
-              disabled={!summary && !canChange} onClick={card.open}
-              aria-label={[action, subject, t.passportTitle].filter(Boolean).join(' · ')}>
-              {action}
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            <h4 className="inline-flex items-center gap-2.5 text-base font-bold sm:text-lg">
+              <span className="reg-sec-icon"><IdCard size={16} aria-hidden="true" /></span>
+              <span>{t.passportTitle}</span>
+            </h4>
+            {photoPreview}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {photoSupplement}
+            {card.editing && <strong className="reg-pill reg-pill--primary">{t.editingCard}</strong>}
+            {!readOnly && !expired && !card.editing && (missing || !summary && existing && !!passport) && (
+              <button type="button" data-section-action
+                className="reg-btn-outline min-h-9 min-w-12 text-xs sm:text-sm"
+                disabled={!summary && !canChange} onClick={card.open}
+                aria-label={[action, subject, t.passportTitle].filter(Boolean).join(' · ')}>
+                {action}
+              </button>
+            )}
+          </div>
         </div>
       )}
       {card && (missing || existing) && !expired && (
