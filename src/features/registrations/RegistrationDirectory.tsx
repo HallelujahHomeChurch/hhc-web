@@ -420,22 +420,6 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
                         )}
                       </p>
                     )}
-                    {receipt && (
-                      <details key={receipt.entryId} className="reg-inset px-3.5 py-1.5 text-sm">
-                        <summary className="min-h-10 cursor-pointer py-1.5 font-semibold text-muted hover:text-ink">
-                          {receipt.state === 'confirmed' ? t.receipt : t.progress}
-                        </summary>
-                        <div className="mt-1 space-y-1 border-t border-line pt-2.5 pb-1 text-xs sm:text-sm">
-                          <p className="tabular-nums">
-                            {t.number} · <span className="font-mono font-semibold">{receipt.entryId.slice(0, 8).toUpperCase()}</span>
-                          </p>
-                          <p>
-                            {t.submitted} ·{' '}
-                            <time dateTime={receipt.submittedAt} className="tabular-nums">{format(receipt.submittedAt)}</time>
-                          </p>
-                        </div>
-                      </details>
-                    )}
                   </div>
                   {row && (receipt || delegated || canRegister) && (
                     <button
