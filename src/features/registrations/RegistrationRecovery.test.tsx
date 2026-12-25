@@ -167,6 +167,7 @@ it.each(['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'] as const)(
     expect(screen.getByRole('radio', {name: copy.privateGender})).toBeChecked();
     expect(copy.privateGender).not.toBe(copy.unspecified);
     rerender(field(''));
-    expect(screen.getByRole('radio', {name: copy.unspecified})).toBeChecked();
+    expect(screen.queryByRole('radio', {name: copy.unspecified})).toBeNull();
+    expect(screen.getAllByRole('radio').every((radio) => !(radio as HTMLInputElement).checked)).toBe(true);
   },
 );
