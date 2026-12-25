@@ -5,7 +5,7 @@ import type {Labels} from './PassportFields';
 import {Choices, type Question} from './RegistrationControls';
 import {Phone, Plane} from 'lucide-react';
 
-export const participantCardClass = 'min-w-0 space-y-4 rounded-2xl border border-line bg-paper p-4 sm:p-6';
+export const participantCardClass = 'reg-card min-w-0 space-y-5 p-4 sm:p-6';
 
 // Keep visual, keyboard and screen-reader order identical for signup and corrections.
 export function ParticipantSections({basic, emergency, activity, flight, passport, stay}: {
@@ -52,14 +52,17 @@ export function ParticipantForm({
     <ParticipantSections
       basic={identity}
       emergency={!identityOnly && emergency && (
-        <section className="space-y-3 border-t border-line pt-4">
-          <h4 className="text-lg font-bold"><Phone size={18} aria-hidden="true" className="me-2 inline text-primary" />{t.emergency.title}</h4>
+        <section className="space-y-3 border-t border-line pt-5">
+          <h4 className="flex items-center gap-2.5 text-base font-bold sm:text-lg">
+            <span className="reg-sec-icon"><Phone size={16} aria-hidden="true" /></span>
+            <span>{t.emergency.title}</span>
+          </h4>
           <EmergencyFields labels={t} {...emergency} />
         </section>
       )}
       flight={!identityOnly && (
-        <section className="space-y-3 border-t border-line pt-4">
-          <Choices question={{...flight, icon: <Plane size={19} aria-hidden="true" className="me-2 inline text-primary" />}} />
+        <section className="space-y-3 border-t border-line pt-5">
+          <Choices question={{...flight, icon: <span className="reg-sec-icon me-2.5 inline-flex"><Plane size={16} aria-hidden="true" /></span>}} />
         </section>
       )}
       passport={!identityOnly && passport}

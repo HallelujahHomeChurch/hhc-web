@@ -36,14 +36,16 @@ export function FamilyProgress({family, entry, reports, labels: t, busy}: {
   const waiting = entries.reduce((sum, id) => sum + reports[id].waiting, 0);
   const next = entries.filter(id => reports[id].waiting > 0)
     .sort((a,b) => (reports[a].nextAt ?? Infinity) - (reports[b].nextAt ?? Infinity))[0];
-  return <section aria-label={t.co.progress} className="flex flex-wrap items-center justify-between gap-x-4 rounded-2xl bg-primary-soft px-4 py-3">
-    <div aria-live="polite">
-      <h2 className="text-lg font-bold">{t.co.progress} · {total} {t.party.count}</h2>
-      {waiting > 0 && <p>{waiting} {t.party.count} {t.actionNeeded}</p>}
-      {entries.some(id => reports[id].uncertain) && <p className="text-sm">{t.taskIssue}</p>}
+  return <section aria-label={t.co.progress} className="reg-callout reg-callout--primary flex flex-wrap items-center justify-between gap-3">
+    <div aria-live="polite" className="space-y-0.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-base font-bold">{t.co.progress} · {total} {t.party.count}</h2>
+        {waiting > 0 && <span className="reg-pill reg-pill--primary">{waiting} {t.party.count} {t.actionNeeded}</span>}
+      </div>
+      {entries.some(id => reports[id].uncertain) && <p className="text-xs text-muted">{t.taskIssue}</p>}
     </div>
     {next && <button aria-label={t.pendingJump} aria-describedby={'next-' + entry} type="button" disabled={busy}
-      className="min-h-11 min-w-0 cursor-pointer text-start font-bold text-primary wrap-anywhere hover:underline"
+      className="reg-btn-outline min-h-9 min-w-0 text-start text-xs font-bold text-primary wrap-anywhere sm:text-sm"
       onClick={() => document.getElementById('waiting-' + next)?.querySelector('button')?.click()}>
       <span id={'next-' + entry}>{reports[next].nextLabel || t.pendingJump}</span> <span aria-hidden="true">→</span>
     </button>}

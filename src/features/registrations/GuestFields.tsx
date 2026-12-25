@@ -58,13 +58,13 @@ export function GuestFields({
       <NameFields labels={t} disabled={disabled} value={p.registrationName}
         change={registrationName => change({registrationName})} />
       {(p.local || missing?.includes('birthday')) && (
-        <div className="col-span-full min-w-0 min-[390px]:col-span-1">
+        <div className="col-span-full min-w-0 sm:col-span-1">
           <RegistrationDate labels={t} label={t.profileFields.birthday} value={p.guest?.birthDate}
             disabled={disabled} onChange={(date) => set('birthDate', date)} />
         </div>
       )}
       {(p.local || missing?.includes('gender')) && (
-        <div className="col-span-full min-w-0 min-[390px]:col-span-1">
+        <div className="col-span-full min-w-0 sm:col-span-1">
           <RegistrationGender labels={t} value={p.guest?.gender} disabled={disabled} onChange={(id) => set('gender', id)} />
         </div>
       )}

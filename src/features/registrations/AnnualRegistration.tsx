@@ -963,10 +963,13 @@ export function AnnualRegistration({
         </div>}
       </div>}
       {append && (
-        <div className="space-y-1">
-          <h2 className="text-xl font-bold">{t.party.append}</h2>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-xl font-bold">{t.party.append}</h2>
+            {family.enabled && <span className="reg-code-badge">#{append.slice(0, 8).toUpperCase()}</span>}
+          </div>
           {party.length === 1 && appendMode ? (
-            <p role="alert">{directory.familyUnavailable?t.familyAdd.failed:t.familyAdd.reselect}</p>
+            <p role="alert" className="reg-callout reg-callout--danger">{directory.familyUnavailable?t.familyAdd.failed:t.familyAdd.reselect}</p>
           ) : party.length === 1 && (
             <p className="text-sm text-muted">
               {available.length || canAdd
@@ -984,25 +987,33 @@ export function AnnualRegistration({
           apply={async ids=>setParty(current=>current.map(p=>ids.includes(p.profile.subjectId)&&emptyContact(p.emergencyContact)
             ?{...p,emergencyContact:emergencyValue(current[0].emergencyContact)}:p))}/>}
       {!append && party.length > 1 && (
-        <nav aria-label={t.applicant} className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-paper">
-          {party.map((p, i) => (
-            <button type="button" key={p.profile.subjectId} onClick={() => focusPerson(i)}
-              aria-current={switching && activePerson === i ? 'step' : undefined}
-              className="flex min-h-14 w-full cursor-pointer items-center gap-2 px-3 py-2 text-start hover:bg-primary-soft focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary aria-current:bg-primary-soft">
-              <MemberMark name={nameOf(p,i)} />
-              <span className="line-clamp-2 min-w-0 flex-1 font-semibold">{i + 1} · {nameOf(p, i)}<span className="sr-only"> · </span></span>
-              <span className={'max-w-[49%] text-end text-sm ' + (missingFields[i] ? 'font-semibold text-primary' : 'text-muted')}>
-                {missingFields[i] ? `${t.missingAnswer} · ${missingFields[i]}` : p.ticket === 'pending' ? t.passportLater : t.signupReview.ready}
-              </span>
-              <ArrowRight size={18} aria-hidden="true" className="shrink-0 text-primary" />
-            </button>
-          ))}
+        <nav aria-label={t.applicant} className="reg-card p-3">
+          <div className="reg-scrollbar-none flex items-stretch gap-2 overflow-x-auto pb-0.5">
+            {party.map((p, i) => {
+              const isCurrent = switching && activePerson === i;
+              const isMissing = !!missingFields[i];
+              return (
+                <button type="button" key={p.profile.subjectId} onClick={() => focusPerson(i)}
+                  aria-current={isCurrent ? 'step' : undefined}
+                  className={'flex min-h-14 min-w-[10.5rem] max-w-[16rem] shrink-0 cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 text-start transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ' +
+                    (isCurrent ? 'border-primary bg-primary-soft' : 'border-line bg-paper hover:bg-primary-soft/50')}>
+                  <MemberMark name={nameOf(p,i)} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-bold text-ink">{i + 1} · {nameOf(p, i)}<span className="sr-only"> · </span></span>
+                    <span className={'block truncate text-xs font-semibold ' + (isMissing ? 'text-primary' : 'text-muted')}>
+                      {isMissing ? `${t.missingAnswer} · ${missingFields[i]}` : p.ticket === 'pending' ? t.passportLater : t.signupReview.ready}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </nav>
       )}
       {switching && activePerson !== 0 && showStay && (
-        <div className="flex flex-wrap items-center justify-between gap-x-2 rounded-xl bg-primary-soft px-3 text-sm">
+        <div className="reg-callout reg-callout--primary flex flex-wrap items-center justify-between gap-2">
           <p>{stayClosed ? t.stayClosed : familyUI.locked ? t.party.familyLocked : t.familyAdd.firstStay}</p>
-          <button type="button" className={link} onClick={() => activate(0, () => jumpTo(stayRef.current))}>
+          <button type="button" className="reg-btn-outline min-h-9 text-xs" onClick={() => activate(0, () => jumpTo(stayRef.current))}>
             {t.party.stay} · {t.party[stay.choice]}
           </button>
         </div>
@@ -1036,15 +1047,15 @@ export function AnnualRegistration({
               identity={
                 <>
                   {index===0 && fields && family.enabled && !editProfile && !applicantIssue && !dirty ? (
-                    <div className="flex items-start gap-3">
+                    <div className="reg-inset flex items-start gap-3 p-3.5 sm:p-4">
                       <MemberMark name={nameOf(p,0)} />
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center justify-between gap-x-2">
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <h3 className="min-w-0 flex-1 basis-20 text-lg font-bold">{nameOf(p,0)}</h3>
-                          <button type="button" className="min-h-11 text-start text-sm font-semibold text-primary" onClick={()=>showProfile(true)}>{t.party.edit} · {t.basicTitle}</button>
+                          <button type="button" className="reg-btn-outline min-h-9 text-xs" onClick={()=>showProfile(true)}>{t.party.edit} · {t.basicTitle}</button>
                         </div>
                         {basicDeadline}
-                        <p className="text-sm text-muted">{fields.mobile} · <span className="inline-block">{fields.birthDate}</span></p>
+                        <p className="text-sm text-muted tabular-nums">{fields.mobile} · <span className="inline-block">{fields.birthDate}</span></p>
                       </div>
                     </div>
                   ) : index === 0 && fields && (
@@ -1125,9 +1136,10 @@ export function AnnualRegistration({
                 )
               }
               activity={
-                <fieldset data-survey-person={index} className="min-w-0 space-y-3 border-t border-line pt-4">
-                  <legend className="pe-3 text-lg font-bold">
-                    <CalendarDays size={19} aria-hidden="true" className="me-2 inline text-primary" />{t.activityDetails}<span className="sr-only"> · {nameOf(p, index)}</span>
+                <fieldset data-survey-person={index} className="min-w-0 space-y-3 border-t border-line pt-5">
+                  <legend className="flex items-center gap-2.5 pe-3 text-base font-bold sm:text-lg">
+                    <span className="reg-sec-icon"><CalendarDays size={16} aria-hidden="true" /></span>
+                    <span>{t.activityDetails}</span><span className="sr-only"> · {nameOf(p, index)}</span>
                   </legend>
                   <SectionDeadline labels={t} locale={locale} until={row.activityUntil} signup />
                   <Choices question={{
@@ -1292,13 +1304,13 @@ export function AnnualRegistration({
               }
             />
             {family.enabled && !append && party.length > 1 && !missingFields[index] && (
-              <div className="flex justify-end border-t border-line pt-2">
+              <div className="reg-card-footer -mx-4 -mb-4 mt-2 justify-end sm:-mx-6 sm:-mb-6">
                 {nextPerson >= 0 ? (
-                  <button type="button" className={link} onClick={() => focusPerson(nextPerson)}>
+                  <button type="button" className="reg-btn-soft" onClick={() => focusPerson(nextPerson)}>
                     {t.signupReview.next} · {nextPerson + 1} · {nameOf(party[nextPerson], nextPerson)} · {missingFields[nextPerson]}
                   </button>
                 ) : index < party.length - 1 && (stayPrompt || (reviewing &&
-                  <button type="button" className={link} onClick={() => jumpTo(reviewRef.current)}>{t.signupReview.jump}</button>))}
+                  <button type="button" className="reg-btn-soft" onClick={() => jumpTo(reviewRef.current)}>{t.signupReview.jump}</button>))}
               </div>
             )}
           </fieldset>
@@ -1338,14 +1350,14 @@ export function AnnualRegistration({
         </>
       )}
       </div>
-      <div className={family.enabled && !append ? 'min-w-0 space-y-4 rounded-2xl border border-line bg-paper p-4 sm:p-5' : 'space-y-4 empty:hidden'}>
-      {intakeClosed && row.mode==='live' && <p role="status">{t.closed}</p>}
-      {!append && row.stayEnabled && locked && <p>{t.party.locked}</p>}
+      <div className={family.enabled && !append ? 'reg-card min-w-0 space-y-4 p-4 sm:p-5 lg:sticky lg:top-24' : 'space-y-4 empty:hidden'}>
+      {intakeClosed && row.mode==='live' && <p role="status" className="reg-callout reg-callout--info">{t.closed}</p>}
+      {!append && row.stayEnabled && locked && <p className="reg-callout reg-callout--info">{t.party.locked}</p>}
       {(!append || party.length > 1) && (
         <div ref={reviewRef} tabIndex={-1} className="scroll-mt-24 space-y-3">
-          {append&&party[1]&&family.enabled&&<section className="space-y-2 rounded-xl bg-primary-soft p-3">
+          {append&&party[1]&&family.enabled&&<section className="reg-callout reg-callout--primary space-y-2">
             <h3 className="font-bold">{t.familyAdd.confirm} · {nameOf(party[1],1)}</h3>
-            <p>{t.familyAdd.original} · {append.slice(0,8).toUpperCase()}</p>
+            <p className="tabular-nums">{t.familyAdd.original} · <span className="font-mono font-semibold">{append.slice(0,8).toUpperCase()}</span></p>
             {row.stayEnabled && <p>{locked || appendStay?.locked ? t.familyAdd.locked : stayClosed ? t.familyAdd.stayClosed :
               <>{t.familyAdd.inherit}{currentStay && <> · {t.party[currentStay]}</>}</>}</p>}
             <details className="group text-sm">
@@ -1371,7 +1383,7 @@ export function AnnualRegistration({
               blankNameField: p.ticket === 'manual' ? p.passport?.passportNameBlank : undefined,
             }))}
             revisit={i => revisit(append ? i + 1 : i)} />}
-          {syncFields.length>0&&<p className="text-sm">{t.familyAdd.sync} · {syncFields.join('、')}</p>}
+          {syncFields.length>0&&<p className="text-sm text-muted">{t.familyAdd.sync} · {syncFields.join('、')}</p>}
           <p id="annual-data-use" className="text-sm leading-relaxed text-muted">
             {t.party.dataUse.replace('{assisted}', t.assisted)}
           </p>
@@ -1389,12 +1401,15 @@ export function AnnualRegistration({
           </label>
         </div>
       )}
-      {notice && <p role="alert">{notice}</p>}
+      {notice && <p role="alert" className="reg-callout reg-callout--danger">{notice}</p>}
       {missingPerson < 0 && (familyUI.loading ? <p role="status">{t.loading}</p> : stayPrompt)}
       {missingPerson >= 0 && (
-        <button className={link} type="button" onClick={() => focusPerson(missingPerson)}>
-          {t.completeFirst} · {nameOf(party[missingPerson], missingPerson)} ·{' '}
-          {missingFields[missingPerson]}
+        <button className="reg-callout reg-callout--warning flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 text-start font-semibold text-ink hover:opacity-90" type="button" onClick={() => focusPerson(missingPerson)}>
+          <span>
+            {t.completeFirst} · {nameOf(party[missingPerson], missingPerson)} ·{' '}
+            {missingFields[missingPerson]}
+          </span>
+          <ArrowRight size={16} aria-hidden="true" className="shrink-0 text-primary" />
         </button>
       )}
       {(!append || party.length > 1) && (

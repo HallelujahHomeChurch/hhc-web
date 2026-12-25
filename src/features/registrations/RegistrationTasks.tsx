@@ -87,12 +87,12 @@ export function RegistrationTasks({
   return (
     <>
       {pending.size > 0 && (
-        <p className="font-semibold text-amber-800 dark:text-amber-300">
+        <p className="reg-pill reg-pill--warning w-fit">
           {t.travelActionNeeded} · {pending.size} {t.party.count}
         </p>
       )}
       {result?.scope === scope && result.incomplete && (
-        <p className="text-sm" role="status">
+        <p className="text-sm text-muted" role="status">
           {t.taskIssue} ·{' '}
           <button
             type="button"

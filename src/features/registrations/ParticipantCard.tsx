@@ -742,7 +742,7 @@ export function ParticipantCard({
         onKeyDownCapture={current ? event => {if(event.key!=='Tab')touchEditor();} : undefined}
         tabIndex={-1}
         aria-label={person.name + ' · ' + title}
-        className="min-w-0 scroll-mt-24 space-y-3 border-t border-line pt-4 wrap-anywhere"
+        className={'min-w-0 scroll-mt-24 space-y-3 border-t border-line pt-4 wrap-anywhere ' + (current ? 'reg-edit-surface mt-2 border-t-0' : '')}
       >
         {key === 'basic' && person.profileSyncStatus === 'rejected' && (
           <p role="status" className="text-sm text-muted">{t.profileSyncRejected}</p>
@@ -751,25 +751,25 @@ export function ParticipantCard({
           <p role="status" className="text-sm text-muted">{t.profileSyncPending}</p>
         )}
         {key !== 'passport' && (
-          <div>
+          <div className="space-y-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="min-w-0 flex-1 text-lg font-bold">
+              <h4 className="min-w-0 flex-1 text-base font-bold sm:text-lg">
                 {fold ? <button type="button" aria-expanded={!!disclosed[key]}
-                  className="flex min-h-11 w-full items-center gap-2 text-start"
+                  className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 text-start"
                   onClick={() => disclose(old => ({...old, [key]: !old[key]}))}>
-                  {Icon && <Icon aria-hidden="true" size={19} className="shrink-0 text-primary" />}
-                  {title}
-                  <ChevronDown aria-hidden="true" size={17} className={disclosed[key] ? 'rotate-180' : ''} />
-                </button> : <>{Icon && <Icon aria-hidden="true" size={19} className="me-2 inline text-primary" />}{title}</>}
+                  {Icon && <span className="reg-sec-icon"><Icon aria-hidden="true" size={16} /></span>}
+                  <span>{title}</span>
+                  <ChevronDown aria-hidden="true" size={16} className={'text-muted transition-transform ' + (disclosed[key] ? 'rotate-180' : '')} />
+                </button> : <span className="inline-flex items-center gap-2.5">{Icon && <span className="reg-sec-icon"><Icon aria-hidden="true" size={16} /></span>}<span>{title}</span></span>}
               </h4>
               {current ? (
-                <strong className="text-primary">{t.editingCard}</strong>
+                <strong className="reg-pill reg-pill--primary">{t.editingCard}</strong>
               ) : (
                 action && (
                   <button
                     type="button"
                     data-section-action
-                    className="min-h-11 min-w-12 font-semibold text-primary"
+                    className="reg-btn-outline min-h-9 min-w-12 text-xs sm:text-sm"
                     aria-label={[action, person.name, title].join(' · ')} aria-describedby={'position-'+entryId+'-'+subjectId}
                     onClick={() => open(key)}
                   >
@@ -806,13 +806,13 @@ export function ParticipantCard({
       id={'person-' + entryId + '-' + subjectId}
       tabIndex={-1}
       disabled={busy}
-      className={'scroll-mt-24 ' + (compactFamily&&!expanded?'min-w-0 rounded-xl border border-line bg-paper px-3 py-2 [&_[data-participant-form]]:hidden':participantCardClass)}
+      className={'scroll-mt-24 ' + (compactFamily&&!expanded?'reg-card min-w-0 px-3.5 py-2.5 [&_[data-participant-form]]:hidden':participantCardClass)}
     >
       <div className="flex flex-wrap items-center gap-2">
         {compactFamily || delegated || members.length > 1 ? (
           <button
             type="button"
-            className="flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-3 rounded-lg py-1 text-start hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary"
+            className="flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl px-1 py-1 text-start transition-colors hover:bg-primary-soft/50 focus-visible:outline-2 focus-visible:outline-primary"
             aria-labelledby={positionId + '-name'}
             aria-describedby={positionId + '-role ' + positionId + (status ? ' ' + positionId + '-status' : '')}
             data-person-toggle
@@ -823,26 +823,26 @@ export function ParticipantCard({
           >
             <MemberMark name={person.name} />
             <span className="min-w-0 flex-1">
-              <span className="flex flex-wrap items-baseline gap-x-2">
-                <span id={positionId + '-name'} className={'min-w-0 text-lg font-bold text-ink wrap-anywhere' + (expanded ? '' : ' line-clamp-2')}>
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span id={positionId + '-name'} className={'min-w-0 text-base font-bold text-ink sm:text-lg wrap-anywhere' + (expanded ? '' : ' line-clamp-2')}>
                   {person.name}
                 </span>
-                <span id={positionId + '-role'} className="text-sm text-muted">{identity}</span>
+                {identity && <span id={positionId + '-role'} className="reg-pill reg-pill--muted">{identity}</span>}
               </span>
-              <span id={positionId} className={compactFamily ? 'block text-xs tabular-nums text-muted' : 'sr-only'}>
+              <span id={positionId} className={compactFamily ? 'mt-0.5 block text-xs tabular-nums text-muted' : 'sr-only'}>
                 {position}
-                {nextTask && <span className="mt-1 block text-sm font-semibold text-primary wrap-anywhere">{t.actionNeeded} · {nextTask}</span>}
+                {nextTask && <span className="mt-1 block text-xs font-semibold text-primary sm:text-sm wrap-anywhere">{t.actionNeeded} · {nextTask}</span>}
               </span>
             </span>
-            {status && <span id={positionId + '-status'} className={'max-w-[37%] rounded-lg px-2 py-1 text-end text-sm font-semibold ' + (status === t.annualConfirmed ? 'bg-emerald-600/10 text-ink' : 'bg-primary-soft')}>{status}</span>}
-            <ChevronDown size={20} aria-hidden="true" className={'shrink-0 text-primary' + (expanded ? ' rotate-180' : '')} />
+            {status && <span id={positionId + '-status'} className={'reg-pill max-w-[38%] shrink-0 text-end ' + (status === t.annualConfirmed ? 'reg-pill--success' : 'reg-pill--primary')}>{status}</span>}
+            <ChevronDown size={18} aria-hidden="true" className={'shrink-0 text-muted transition-transform' + (expanded ? ' rotate-180' : '')} />
           </button>
         ) : (
           <>
             <MemberMark name={person.name} />
             <h3 className="min-w-0 text-lg font-bold wrap-anywhere">{person.name}</h3>
-            <span className="text-sm text-muted">{identity}</span>
-            {status && <span className="ms-auto text-sm font-semibold">{status}</span>}
+            {identity && <span className="reg-pill reg-pill--muted">{identity}</span>}
+            {status && <span className={'reg-pill ms-auto ' + (status === t.annualConfirmed ? 'reg-pill--success' : 'reg-pill--primary')}>{status}</span>}
             <span id={positionId} className="sr-only">{position}</span>
           </>
         )}
@@ -1133,9 +1133,9 @@ export function ParticipantCard({
                       <RoomCode key={[entryId,subjectId,revision,stayStatus?.revision,resume].join('/')} api={api} eventId={eventId}
                         entryId={entryId} member={member} labels={t} primary={isFirst?stayStatus:undefined} refresh={refresh}/>
                     ) : (!member.stay.groupId || details?.invitationInvalid) && (flexible || sharedAllowed) &&
-                      <div className="flex flex-wrap gap-x-4">
-                        <button type="button" className={button} onClick={()=>open('stay',{choice:'friends',create:true})}>{t.party.inviteRoommate}</button>
-                        <button type="button" className={button} onClick={()=>open('stay',{choice:'friends',code:''})}>{t.party.enterCode}</button>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <button type="button" className="reg-btn-soft min-h-9 text-xs sm:text-sm" onClick={()=>open('stay',{choice:'friends',create:true})}>{t.party.inviteRoommate}</button>
+                        <button type="button" className="reg-btn-outline min-h-9 text-xs sm:text-sm" onClick={()=>open('stay',{choice:'friends',code:''})}>{t.party.enterCode}</button>
                       </div>)}
                 </>
               )}

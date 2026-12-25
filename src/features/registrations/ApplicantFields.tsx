@@ -55,7 +55,7 @@ export function ApplicantFields({
       {signupDeadline && <div className="col-span-full">{signupDeadline}</div>}
       <NameFields labels={t} original={originalName} value={value.registrationName} disabled={disabled || identityLocked}
         change={registrationName => change({...value, registrationName})} />
-      <div className="col-span-full min-w-0 min-[390px]:col-span-1">
+      <div className="col-span-full min-w-0 sm:col-span-1">
         <RegistrationDate
           labels={t}
           label={t.profileFields.birthday}
@@ -64,7 +64,7 @@ export function ApplicantFields({
           onChange={(date) => set('birthDate', date)}
         />
       </div>
-      <div className="col-span-full min-w-0 min-[390px]:col-span-1">
+      <div className="col-span-full min-w-0 sm:col-span-1">
         <RegistrationGender
           labels={t}
           original={originalGender}
