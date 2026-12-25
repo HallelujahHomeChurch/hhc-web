@@ -330,6 +330,8 @@
     "profileFailed": "Unable to load the registration details. Refresh and try again.",
     "updatePassport": "Add passport details",
     "passportPending": "Passport details pending",
+    "passportValidity": "Your passport must be valid for at least six months after departure.",
+    "passportPhotoRequired": "Please add a photo of your passport.",
     "passportOverdue": "Passport details overdue",
     "passportProvided": "Passport details provided",
     "revealPassport": "View passport details",

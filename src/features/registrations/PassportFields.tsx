@@ -219,6 +219,7 @@ type Props = {
   onVersion?: (version: string | undefined) => void;
   personId?: string;
   onTicket?: (subjectId: string, state: string, until?: string) => void;
+  passportLabel?: string;
   eventId: string;
   entryId: string;
   peer?: import('./peer').Peer;
@@ -233,6 +234,7 @@ export function PassportFollowUp(props: Props) {
 }
 
 function Ticket({
+  passportLabel,
   card,
   photoPreview,photoSupplement,
   locale,
@@ -601,13 +603,13 @@ function Ticket({
           trigger={editor.trigger}
         >
           <p role="status">
-            {missing
+            {passportLabel ?? (missing
               ? expired
                 ? t.passportOverdue
                 : returned
                   ? t.party.returned
                   : t.passportPending
-              : t.passportProvided}
+              : t.passportProvided)}
           </p>
           {!card && current.until && !expired && (
             <p className="text-sm text-muted">

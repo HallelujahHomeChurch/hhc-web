@@ -3012,6 +3012,20 @@ it('keeps failed corrections local and saves only the selected registration with
   expect(attempts).toBe(2);
 });
 
+it('counts missing passports for purchased and independent travelers without requesting passport fields',async()=>{
+  const entryId=crypto.randomUUID();
+  const participants=[{subjectId:id,position:1,state:'active',choice:'office',bookingState:'issued'},
+    {subjectId:crypto.randomUUID(),position:2,state:'active',choice:'independent'}];
+  api.query.mockResolvedValue({rows:[{...event,passportUntil:'2099-01-01T00:00:00Z',mode:'live',phase:'open',participants,
+    receipt:{entryId,state:'confirmed',mode:'live'}}]});
+  const reads=vi.mocked(annualRequest).mockImplementation(async q=>q.action==='annual_self'?{subjectId:id}:
+    {people:participants.map((p,i)=>({subjectId:p.subjectId,passportStatus:i?'missing':'overdue'}))});
+  render(directory());
+  expect(await screen.findByText('護照或聯絡方式待確認 · 2 人',{},{timeout:3000})).toBeVisible();
+  expect(reads.mock.calls.at(-1)?.[0]).toEqual({action:'annual_people',subjectId:id,entryId,eventId:event.eventId,
+    subjects:participants.map(p=>p.subjectId),passportStatusOnly:true});
+});
+
 it('counts missing passport and contact once per active person without requesting a document',async()=>{
   const entryId=crypto.randomUUID(),subjectId=crypto.randomUUID();
   const participants=[{subjectId,position:1,state:'active',contactPending:true},

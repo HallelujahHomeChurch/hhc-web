@@ -119,10 +119,10 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     const actions: {target: Task; label: string; until?: string}[] = [];
     if (pendingContacts.has(p.subjectId)) actions.push({target: 'emergency', label: t.party.fill + ' · ' + t.emergency.title, until: props.row.endsAt});
     if (canConfirm(p)) actions.push({target: 'contact', label: t.party.pendingContact});
-    const state = ticketStates[p.subjectId];
-    if ((officeBooking(p) || person.passportMode === 'event') && p.ticketChange !== 'pending' && (state === 'missing' || state === 'returned')) {
+    const state = person.passportStatus ?? ticketStates[p.subjectId];
+    if ((person.passportStatus || ((officeBooking(p) || person.passportMode === 'event') && p.ticketChange !== 'pending')) && (state === 'missing' || state === 'overdue' || state === 'returned')) {
       actions.push({target: 'ticket', label: state === 'returned' ? t.party.returned : t.passportTitle + ' · ' + t.party.missingDocument,
-        until: ticketEnds[p.subjectId] ?? props.row.basicUntil});
+        until: person.passportUntil ?? ticketEnds[p.subjectId] ?? props.row.basicUntil});
     }
     if (activities[p.subjectId]) actions.push({target: 'activity', label: t.party.first, until: activities[p.subjectId]});
     const position = props.compactFamily ? ` · ${entryId.slice(0, 8).toUpperCase()} / ${p.position}` : '';
@@ -194,7 +194,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   useReportCounts(entryId, !loading && !failed && !props.delegated && !namesOnly, {
     total: members.filter(p => p.state !== 'canceled' && p.state !== 'rejected').length,
     waiting, nextAt, nextLabel,
-    uncertain: members.some(p => (p.contactPending && !canConfirm(p)) || ticketStates[p.subjectId] === 'failed' || !people?.some(person => person.subjectId === p.subjectId)),
+    uncertain: members.some(p => (p.contactPending && !canConfirm(p)) || ticketStates[p.subjectId] === 'failed' || !people?.some(person => person.subjectId === p.subjectId && person.passportStatus !== 'unverified')),
   });
   // Only the people/authorization check blocks the cards. Ticket status and
   // document reads belong to the passport section, including for solo entries.
