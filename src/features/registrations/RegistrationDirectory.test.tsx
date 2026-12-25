@@ -156,12 +156,11 @@ it('keeps confirmed receipts accessible during a pause', async () => {
   });
   render(directory());
   fireEvent.click(screen.getByText('我的報名'));
-  expect(await screen.findByText('查看回執')).toBeVisible();
-  fireEvent.click(screen.getByText('查看回執'));
-  expect(screen.getByText(/ABCD1234/)).toBeVisible();
-  expect(screen.getByText(/14:00/)).toBeVisible();
-  expect(screen.getByText('管理')).toBeVisible();
+  expect(await screen.findByText('管理')).toBeVisible();
+  expect(screen.queryByText('查看回執')).toBeNull();
   expect(screen.queryByText('報名')).toBeNull();
+  fireEvent.click(screen.getByText('管理'));
+  expect(await screen.findByText('報名編號 · ABCD1234')).toBeVisible();
 });
 
 it('keeps sign-in visible when public listings are disabled', async () => {
@@ -492,7 +491,7 @@ it.each([[overseasLabel, overseasId], [specialLabel, specialId]])(
     ]);
     expect(assisted).toBeChecked();
     expect(screen.queryByLabelText('自行購票或有特殊情況')).toBeNull();
-    expect(screen.getAllByRole('radio')).toHaveLength(10);
+    expect(screen.getAllByRole('radio')).toHaveLength(9);
     fireEvent.click(screen.getByLabelText('是'));
     fireEvent.click(screen.getByLabelText(overseasLabel));
     fireEvent.click(assisted);
@@ -551,7 +550,7 @@ it('requires only the three active choices on early admission', async () => {
   fireEvent.click(await screen.findByText('活動詳情'));
   expect(screen.getByText('活動細節')).toBeVisible();
   expect(await screen.findByLabelText('教會協助')).toBeChecked();
-  expect(screen.getAllByRole('radio')).toHaveLength(10);
+  expect(screen.getAllByRole('radio')).toHaveLength(9);
   fireEvent.click(screen.getByLabelText(overseasLabel));
   fireEvent.click(screen.getByLabelText('是'));
   deferPassports();
@@ -804,8 +803,9 @@ it('creates incomplete sections in one submit and registers with verified new ve
     fireEvent.change(screen.getByLabelText(label), {target: {value}});
   await enterDate('生日', '1990-03-11');
   const choices = within(screen.getByRole('group', {name: '性別'}));
-  expect(choices.getAllByRole('radio')).toHaveLength(3);
-  expect(choices.getByRole('radio', {name: '未提供'})).toBeChecked();
+  expect(choices.getAllByRole('radio')).toHaveLength(2);
+  expect(choices.queryByRole('radio', {name: '未提供'})).toBeNull();
+  expect(choices.getAllByRole('radio').every((radio) => !(radio as HTMLInputElement).checked)).toBe(true);
   await userEvent.click(choices.getByRole('radio', {name: '女'}));
   fireEvent.click(screen.getByLabelText('否'));
   fireEvent.click(screen.getByLabelText(overseasLabel));
@@ -2109,7 +2109,7 @@ it('shows the early applicant, special needs, dependent options and linked famil
   await userEvent.click(kind.getByRole('radio', {name: '長輩'}));
   expect(kind.getByRole('radio', {name: '長輩'})).toBeChecked();
   const gender = within(screen.getAllByRole('group', {name: '性別'})[1]);
-  expect(gender.getAllByRole('radio')).toHaveLength(3);
+  expect(gender.getAllByRole('radio')).toHaveLength(2);
   await userEvent.click(gender.getByRole('radio', {name: '男'}));
   expect(gender.getByRole('radio', {name: '男'})).toBeChecked();
 });
@@ -2542,13 +2542,10 @@ it('focuses missing birthday and gender before the guest and clears both hints a
   expect(progress()).toHaveTextContent('尚未填寫');
   fireEvent.click(screen.getByRole('button', {name: /請先填寫.*性別/}));
   const gender = within(screen.getAllByRole('group', {name: '性別'})[0]);
-  const notProvided = gender.getByRole('radio', {name: '未提供'});
-  expect(notProvided).toHaveFocus();
+  expect(gender.queryByRole('radio', {name: '未提供'})).toBeNull();
+  expect(gender.getByRole('radio', {name: '男'})).toHaveFocus();
   await userEvent.click(gender.getByRole('radio', {name: '女'}));
   expect(progress()).toHaveTextContent('報名後待補護照');
-  await userEvent.click(notProvided);
-  expect(progress()).toHaveTextContent('尚未填寫');
-  expect(screen.getByRole('button', {name: /請先填寫.*性別/})).toBeVisible();
 });
 
 it.each(['生日', '護照效期'])('allows year and month navigation for %s', async (label) => {
@@ -3387,7 +3384,7 @@ it.each([
   expect(screen.getByText(label)).toBeVisible();
   fireEvent.click(edit);
   const field = within(screen.getByRole('group', {name: '性別'}));
-  expect(field.getAllByRole('radio')).toHaveLength(4);
+  expect(field.getAllByRole('radio')).toHaveLength(3);
   await userEvent.click(field.getByRole('radio', {name: '女'}));
   await userEvent.click(field.getByRole('radio', {name: label}));
   expect(screen.getByText('儲存')).toBeDisabled();

@@ -24,7 +24,7 @@ export function ChoiceTiles({items, value, change, required = true}: Options) {
     <div className={`grid gap-2 ${width}`}>
       {items.map(({id, label, disabled}) => (
         <label key={id}
-          className="flex min-h-11 min-w-0 cursor-pointer items-center justify-center rounded-xl border border-line px-1.5 py-2 text-center text-sm wrap-anywhere has-checked:border-primary has-checked:bg-primary-soft has-checked:font-semibold has-checked:ring-1 has-checked:ring-primary has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary has-disabled:cursor-default has-disabled:opacity-60">
+          className="flex min-h-11 min-w-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--hhc-control-border)] bg-[var(--hhc-surface-raised)] px-2.5 py-2 text-center text-sm font-medium text-ink shadow-[0_1px_2px_rgb(55_45_43/6%)] transition-colors wrap-anywhere hover:border-primary/60 hover:bg-primary-soft/45 has-checked:border-primary has-checked:bg-primary-soft has-checked:font-semibold has-checked:text-primary has-checked:ring-1 has-checked:ring-primary has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary has-disabled:cursor-default has-disabled:opacity-60">
           <Radio className="sr-only" name={name} required={required} disabled={disabled} checked={value === id}
             onChange={() => change(id)} />
           {label}
@@ -100,12 +100,11 @@ export function RegistrationGender({labels: t, value, onChange, disabled, origin
     >
       <Choices question={{
         title: t.profileFields.gender,
-        value: value || 'unset',
-        change: (id) => onChange(id === 'unset' ? '' : id),
+        value: value || undefined,
+        change: onChange,
         disabled,
-        required: false,
+        required: true,
         items: [
-          {id: 'unset', label: t.unspecified},
           {id: 'male', label: t.male},
           {id: 'female', label: t.female},
           ...retained,
