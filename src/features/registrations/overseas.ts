@@ -7,7 +7,13 @@ export type Basic = {
   needs: string;
 };
 type PassportWindow = {PassportUntil?: string; EditPassport?: boolean};
+export type GroupLeg = {
+  direction: 'out' | 'back';
+  flight: string; route: string; date: string; time: string; zone: string;
+  bookingCode?: string; ticketNumber?: string;
+};
 export type Person = PassportWindow & {
+  Journey?: {Entry: string; Revision: string; Legs: GroupLeg[]; OneWay: boolean};
   PhotoProvided?:boolean;
   Entry: string;
   Room: string;
