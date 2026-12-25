@@ -6,9 +6,9 @@ import type {Labels} from './PassportFields';
 
 export function Value({label, value}: {label: string; value?: string}) {
   return (
-    <dl className="grid grid-cols-[minmax(5rem,30%)_1fr] gap-3 wrap-anywhere">
-      <dt className="text-sm text-muted">{label}</dt>
-      <dd className="min-w-0 whitespace-pre-wrap">{value || '—'}</dd>
+    <dl className="grid grid-cols-[minmax(5.5rem,32%)_1fr] items-baseline gap-x-3 gap-y-1 border-b border-line/60 py-1.5 last:border-b-0 wrap-anywhere">
+      <dt className="text-xs font-semibold text-muted sm:text-sm">{label}</dt>
+      <dd className="min-w-0 whitespace-pre-wrap text-sm font-medium text-ink">{value || '—'}</dd>
     </dl>
   );
 }

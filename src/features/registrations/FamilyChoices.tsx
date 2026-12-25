@@ -24,12 +24,12 @@ export function availableFamily<T extends Saved>(family: T[], choices: GuestType
 
 export function FamilyChoice({name, detail, action, choose}: {name:string;detail?:string;action:string;choose:()=>void}) {
   return <button type="button" onClick={choose}
-    className="flex min-h-12 w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border border-line px-3 py-2 text-start hover:bg-primary-soft">
+    className="flex min-h-12 w-full min-w-0 cursor-pointer flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border border-[var(--hhc-control-border)] bg-[var(--hhc-surface-raised)] px-3.5 py-2.5 text-start shadow-[0_1px_2px_rgb(55_45_43/5%)] transition-colors hover:border-primary/50 hover:bg-primary-soft/50">
     <span className="min-w-0 flex-1 basis-28 wrap-anywhere">
-      <strong>{name}</strong>
-      {detail && <span className="block text-sm text-muted">{detail}</span>}
+      <strong className="text-sm sm:text-base">{name}</strong>
+      {detail && <span className="block text-xs text-muted sm:text-sm">{detail}</span>}
     </span>
-    <span className="font-semibold text-primary">{action}</span>
+    <span className="reg-pill reg-pill--primary shrink-0">{action}</span>
   </button>;
 }
 
