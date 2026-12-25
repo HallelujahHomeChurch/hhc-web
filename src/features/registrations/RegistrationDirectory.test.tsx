@@ -156,12 +156,11 @@ it('keeps confirmed receipts accessible during a pause', async () => {
   });
   render(directory());
   fireEvent.click(screen.getByText('我的報名'));
-  expect(await screen.findByText('查看回執')).toBeVisible();
-  fireEvent.click(screen.getByText('查看回執'));
-  expect(screen.getByText(/ABCD1234/)).toBeVisible();
-  expect(screen.getByText(/14:00/)).toBeVisible();
-  expect(screen.getByText('管理')).toBeVisible();
+  expect(await screen.findByText('管理')).toBeVisible();
+  expect(screen.queryByText('查看回執')).toBeNull();
   expect(screen.queryByText('報名')).toBeNull();
+  fireEvent.click(screen.getByText('管理'));
+  expect(await screen.findByText('報名編號 · ABCD1234')).toBeVisible();
 });
 
 it('keeps sign-in visible when public listings are disabled', async () => {
