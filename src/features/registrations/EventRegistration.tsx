@@ -76,6 +76,7 @@ export function EventRegistration({
   const [appendMode,setAppendMode]=useState<AppendChoice>();
   const [append, setAppend] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [datesOpen, setDatesOpen] = useState(false);
   useEffect(() => {
     if (!append && !receipt) return;
     title.current?.focus({preventScroll: true});
@@ -260,17 +261,27 @@ export function EventRegistration({
       <header className={annualLayout ? 'reg-card text-sm sm:text-base' : compact ? 'text-sm sm:text-base' : 'space-y-1.5 text-sm sm:space-y-3 sm:text-base'}>
         <div className={annualLayout ? 'relative overflow-hidden' : 'contents'}>
           {annualLayout && <AnnualSkyline />}
-          <div className={annualLayout ? 'relative z-10 space-y-2 p-4 sm:min-h-32 sm:p-6 sm:pe-[38%] lg:min-h-36 lg:pe-[41%]' : 'contents'}>
-            <h1 ref={title} tabIndex={-1} className={'text-2xl font-bold text-ink sm:text-3xl ' + (annualLayout ? 'lg:text-4xl' : '')}>{row.title}</h1>
+          <div className={annualLayout ? 'relative z-[1] space-y-2 p-4 sm:min-h-32 sm:p-6 sm:pe-[38%] lg:min-h-36 lg:pe-[41%]' : 'contents'}>
+            <h1 ref={title} tabIndex={-1} className={'text-2xl font-bold text-ink focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:text-3xl ' + (annualLayout ? 'lg:text-4xl' : '')}>{row.title}</h1>
             {eventFacts}
             <div className={'flex flex-wrap items-center gap-2.5 pt-1 text-sm empty:hidden ' + (annualLayout ? 'pe-[28%] sm:pe-0' : '')}>
-              {manageLayout && row.basicUntil && row.activityUntil ? (
+              {row.basicUntil && row.activityUntil && (manageLayout ? (
                 <button type="button" className="reg-btn-outline min-h-9 text-xs sm:text-sm" onClick={() => {
                   const dates = document.getElementById('registration-annual-dates');
                   dates?.focus({preventScroll:true});
                   dates?.scrollIntoView({block:'center'});
                 }}>{t.annualDates.title}</button>
-              ) : <AnnualDates row={row} labels={t} locale={locale} />}
+              ) : (
+                <button
+                  type="button"
+                  aria-expanded={datesOpen}
+                  className="reg-btn-outline min-h-9 text-xs sm:text-sm"
+                  onClick={() => setDatesOpen((open) => !open)}
+                >
+                  {t.annualDates.title}
+                  <ChevronDown size={15} aria-hidden="true" className={datesOpen ? 'rotate-180 transition-transform' : 'transition-transform'} />
+                </button>
+              ))}
               {notes.length > 0 && (
                 <button
                   type="button"
@@ -285,6 +296,11 @@ export function EventRegistration({
             </div>
           </div>
         </div>
+        {!manageLayout && row.basicUntil && row.activityUntil && datesOpen && (
+          <div className={annualLayout ? 'border-t border-line bg-[var(--reg-surface-inset)] px-4 py-3.5 text-sm sm:px-6' : 'reg-inset mt-2 p-4 text-sm'}>
+            <AnnualDates row={row} labels={t} locale={locale} bodyOnly />
+          </div>
+        )}
         {notes.length > 0 && detailsOpen && (
           <div className={annualLayout ? 'space-y-1.5 border-t border-line bg-[var(--reg-surface-inset)] px-4 py-3.5 text-sm leading-relaxed sm:px-6' : 'reg-inset mt-2 space-y-1.5 p-4 text-sm leading-relaxed'}>
             {notes.map((b, i) => (
@@ -396,7 +412,7 @@ export function EventRegistration({
         </p>
       ) : saved && !append ? (
         <div className={manageLayout ? 'contents' : 'space-y-4'}>
-          <div className="min-w-0 space-y-4 empty:hidden">
+          <div className={'min-w-0 space-y-4 empty:hidden ' + (manageLayout ? 'lg:sticky lg:top-24' : '')}>
           <div hidden={!fromInvitation && !!participants?.length && !bySubject} className="min-w-0 space-y-4 empty:hidden">
           {usesStay && (!fromInvitation || bySubject) && (
               <StayRecord locale={locale}

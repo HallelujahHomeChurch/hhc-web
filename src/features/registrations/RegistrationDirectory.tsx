@@ -315,7 +315,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   return (
     <main data-registration-page className="shell max-w-5xl space-y-6 py-8 sm:py-10 [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <h1 ref={listHeading} tabIndex={-1} className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">{t.heading}</h1>
+        <h1 ref={listHeading} tabIndex={-1} className="text-2xl font-bold tracking-tight text-ink focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:text-3xl">{t.heading}</h1>
         <div className="reg-segmented">
           {[false, true].map((value) => (
             <button

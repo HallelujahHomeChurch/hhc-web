@@ -452,7 +452,7 @@ it('confirms member photo reuse and keeps a new required photo when deferring or
   expect(confirm).toBeDisabled();
   fireEvent.click(await screen.findByRole('button', {name: '確認沿用'}));
   expect(confirm).toBeEnabled();
-  fireEvent.click(screen.getByRole('radio', {name: '稍後補填護照文字'}));
+  fireEvent.click(screen.getByRole('radio', {name: '稍後補填'}));
   expect(screen.queryByLabelText('護照號碼')).toBeNull();
   expect(screen.getByText('稍後補填護照文字時，請另選照片。')).toBeVisible();
   expect(confirm).toBeDisabled();
@@ -461,7 +461,7 @@ it('confirms member photo reuse and keeps a new required photo when deferring or
   fireEvent.click(screen.getByRole('radio', {name: '填寫'}));
   expect(screen.getByLabelText('護照號碼')).toHaveValue(examplePassport.passportNumber);
   expect(confirm).toBeEnabled();
-  fireEvent.click(screen.getByRole('radio', {name: '稍後補填護照文字'}));
+  fireEvent.click(screen.getByRole('radio', {name: '稍後補填'}));
   expect(confirm).toBeEnabled();
   fireEvent.click(confirm);
   await waitFor(() => expect(submit).toHaveBeenCalledOnce());

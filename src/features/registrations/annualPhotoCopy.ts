@@ -15,7 +15,7 @@ export const memberPhotoCopy = {
     selected: '已選照片，送出時附上。', reused: '已選用會員照片，送出時附上。',
     preparing: '正在處理照片…', check: '請核對帶入的護照資料。', manual: '未能辨識，請手動填寫。',
     preview: '預覽', previewToUse: '預覽並沿用會員照片', use: '確認沿用',
-    defer: '稍後補填護照文字', discard: '要清除尚未送出的護照文字資料嗎？',
+    defer: '稍後補填', discard: '要清除尚未送出的護照文字資料嗎？',
     deferredSource: '稍後補填護照文字時，請另選照片。',
   },
   'zh-Hans': {

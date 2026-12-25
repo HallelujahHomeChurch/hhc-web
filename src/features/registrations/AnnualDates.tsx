@@ -20,7 +20,7 @@ function Cutoff({title,until,closed,locale}:{title:string;until:string;closed:st
     <dd className="font-medium tabular-nums">{expired && <strong>{closed} · </strong>}<time dateTime={new Date(boundary - 1).toISOString()}>{formatDeadlineDate(locale, boundary)}</time></dd>
   </div>;
 }
-export function AnnualDates({row,labels:t,locale,panel,loading}:{row:AnnualWindow;labels:Labels;locale:Locale;panel?:boolean;loading?:boolean}){
+export function AnnualDates({row,labels:t,locale,panel,bodyOnly,loading}:{row:AnnualWindow;labels:Labels;locale:Locale;panel?:boolean;bodyOnly?:boolean;loading?:boolean}){
   if(!row.basicUntil||!row.activityUntil)return null;
   const deadlines = [
     {title: t.annualDates.registration, until: row.closesAt},
@@ -34,8 +34,9 @@ export function AnnualDates({row,labels:t,locale,panel,loading}:{row:AnnualWindo
     </dl>
     {row.stayLocked&&<p className="text-muted">{t.party.locked}</p>}
   </>;
+  if (bodyOnly) return body;
   if (panel) return <section id="registration-annual-dates" tabIndex={-1} aria-labelledby="registration-annual-dates-heading"
-    aria-busy={loading} className="reg-card min-w-0 scroll-mt-24 space-y-2.5 p-4 text-sm sm:p-5">
+    aria-busy={loading} className="reg-card min-w-0 scroll-mt-24 space-y-2.5 p-4 text-sm focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:p-5">
     <h3 id="registration-annual-dates-heading" className="border-b border-line pb-2 text-base font-bold">{t.annualDates.title}</h3>
     {loading ? (
       <div aria-hidden="true" className="divide-y divide-line">
