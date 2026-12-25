@@ -25,7 +25,7 @@ import {RegistrationMasked} from './RegistrationControls';
 import {EventRegistration, type InvitationGuard} from './EventRegistration';
 import {annualForm, currentWindow, canApply, isAnnualWindow, receiptLabel} from './annual';
 import {publicClient} from './client';
-import {formatDeadlineDate} from './deadlineDate';
+import {eventDates, formatDeadlineDate} from './deadlineDate';
 
 const RegistrationHistory = dynamic(() => import('./RegistrationHistory'));
 
@@ -354,7 +354,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
             const policyUnavailable = row && 'guestPolicyUnavailable' in row && row.guestPolicyUnavailable === true;
             const canRegister = row && canApply(row);
             const startsLater = row?.phase === 'scheduled' && !canRegister;
-            const schedule = layout.find((b) => b.Kind === 'schedule')?.Text;
+            const schedule = eventDates(locale,row) ?? layout.find((b) => b.Kind === 'schedule')?.Text;
             const location = layout.find((b) => b.Kind === 'location')?.Text;
             const receiptStatus = receipt
               ? row && noActivePeople(row)

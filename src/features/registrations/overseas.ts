@@ -15,6 +15,8 @@ export type Person = PassportWindow & {
   Adult: boolean;
   First: boolean;
   Provided: boolean;
+  PassportStatus?: 'provided'|'missing'|'overdue'|'unverified';
+  PassportMissing?: string[];
   Locked: boolean;
   IdentityLocked: boolean;
   Basic: Basic;

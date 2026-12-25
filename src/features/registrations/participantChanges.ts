@@ -52,6 +52,8 @@ export function officeBooking(member: Person) {
   return member.choice === 'office' || member.choice === 'pending';
 }
 export type Snapshot = {
+  passportStatus?: 'missing' | 'provided' | 'overdue' | 'unverified';
+  passportMissing?: string[];
   photoVersion?:string;
   pendingPhotoVersion?:string;
   sourcePhotoVersion?:string;
@@ -91,6 +93,9 @@ export function eventSnapshot(person: Snapshot): Snapshot {
     basicVersion, basicUntil, basicUpdated, identityLocked, identityLockReason, subjectId, name, kind,
     needs, canSave, canEditEmergency, emergencyContact, emergencyVersion, basic} = person;
   return {
+    passportStatus: person.passportStatus, passportMissing: person.passportMissing,
+    canSupplementPhoto: person.canSupplementPhoto, pendingPhotoVersion: person.pendingPhotoVersion,
+    sourcePhotoVersion: person.sourcePhotoVersion,
     photoVersion, passportMode, passportUntil, eventPassportVersion, eventPassportProvided, eventPassportUnverified, canEditEventPassport, peerTicket, registrationEmail, registrationContactSource, activityVersion, activityUntil,
     basicVersion, basicUntil, basicUpdated, identityLocked, identityLockReason, subjectId, name, kind,
     needs, canSave, canEditEmergency, emergencyContact, emergencyVersion,

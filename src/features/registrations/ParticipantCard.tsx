@@ -1,5 +1,6 @@
 import {BedDouble, CalendarDays, ChevronDown, IdCard, Phone, Plane, UserRound} from 'lucide-react';
 import {MemberMark} from './AnnualVisuals';
+import {passportReasons} from './passportIssues';
 import {RoomCode,RoomNavigation,type RoomInfo} from './PersonalRoom';
 import {SectionDeadline} from './SectionDeadline';
 import {familyIssue} from './household';
@@ -313,6 +314,10 @@ export function ParticipantCard({
   const eventClosed = useStayDeadline(person.passportUntil);
   const eventEditable = eventOnly && person.canEditEventPassport && !eventClosed;
   const eventProvided = !!person.eventPassportVersion || !!person.eventPassportProvided;
+  const passportLabel = person.passportStatus === 'provided' ? t.passportProvided :
+    person.passportStatus === 'unverified' ? t.passportUnavailable :
+    person.passportStatus === 'missing' || person.passportStatus === 'overdue' ? t.passportPending : undefined;
+  const passportIssues = !masked && passportReasons(t,person.passportMissing).map(reason=><p className="text-sm" key={reason}>{reason}</p>);
   useEffect(() => {
     if (eventOnly) onTicket(subjectId, person.eventPassportUnverified ? 'failed' : eventProvided ? 'ready' : eventClosed ? 'closed' : eventEditable ? 'missing' : 'failed', person.passportUntil);
   }, [eventOnly, person.eventPassportUnverified, eventProvided, eventEditable, eventClosed, subjectId, person.passportUntil, onTicket]);
@@ -519,6 +524,11 @@ export function ParticipantCard({
         if (scope?.release() === false) return;
         expand(true);
         focusSection('contact');
+      } else if (task === 'ticket' && passportLabel && (!showPassport || eventClosed || person.identityLocked ||
+        member.bookingState === 'issued' || person.passportMissing?.includes('passportPhoto'))) {
+        if (scope?.release() === false) return;
+        expand(true);
+        focusSection('passport');
       } else if (task === 'ticket' ? showPassport : canContact) {
         open(task === 'ticket' ? 'passport' : 'emergency');
       }
@@ -985,7 +995,7 @@ export function ParticipantCard({
               </>
             </>,
           )}
-        passport={(showPassport || photoPreview || photoSupplement) && <div hidden={compactFamily && !expanded}>{area(
+        passport={(showPassport || photoPreview || photoSupplement || passportLabel) && <div hidden={compactFamily && !expanded}>{area(
             'passport',
             t.passportTitle,
             undefined,
@@ -1015,8 +1025,9 @@ export function ParticipantCard({
                     )}
                   </div>
                 </div>
-                <p className="font-semibold">{person.eventPassportUnverified ? t.passportUnavailable : eventProvided ? t.passportProvided :
-                  eventClosed ? t.passportOverdue : eventEditable ? t.passportPending : member.contactPending ? t.party.pendingContact : t.eventPassportLocked}</p>
+                <p className="font-semibold">{passportLabel ?? (person.eventPassportUnverified ? t.passportUnavailable : eventProvided ? t.passportProvided :
+                  eventClosed ? t.passportOverdue : eventEditable ? t.passportPending : member.contactPending ? t.party.pendingContact : t.eventPassportLocked)}</p>
+                {passportIssues}
                 <SectionDeadline until={person.passportUntil} locale={locale} labels={t} closedLabel={t.passportClosed} />
                 {!passportEdit && !masked && !peer && !delegated && person.kind==='self' && !person.eventPassportUnverified &&
                   <PassportValues labels={t} locale={locale} value={readPassport(person.eventPassportFields)}/>}
@@ -1029,9 +1040,10 @@ export function ParticipantCard({
                   </>
                 )}
               </div>
-            ) : <PassportFollowUp
+            ) : !showPassport && passportLabel ? <>{passportLabel}{passportIssues}{photoPreview}{photoSupplement}</> : <PassportFollowUp
+              passportLabel={passportLabel}
               photoPreview={photoPreview}
-              photoSupplement={photoSupplement}
+              photoSupplement={passportIssues && passportIssues.length ? <>{passportIssues}{photoSupplement}</> : photoSupplement}
               card={{
                 editing: passportEdit,
                 open: () => open('passport'),

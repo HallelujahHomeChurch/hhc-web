@@ -14,6 +14,7 @@ import {useStayDeadline} from './stayDeadline';
 import {SectionDeadline} from './SectionDeadline';
 import {PassportScan} from './PassportScan';
 import {photoCopy} from './annualPhotoCopy';
+import {passportReasons} from './passportIssues';
 import {PassportFields, type Labels} from './PassportFields';
 import {NameFields} from './NameFields';
 import {validRegistrationName} from './registrationName';
@@ -25,7 +26,13 @@ const card = 'reg-card grid min-w-0 gap-4 p-5 sm:p-7';
 const select = 'mt-1 block min-h-11 w-full rounded-xl border border-line bg-paper px-3 py-2.5 text-ink';
 function PassportStatus({person, until, labels: t}: {person?: Person | null; until: string; labels: Labels}) {
   const closed = useStayDeadline(until);
-  return person?.Provided ? t.passportProvided : closed && person ? t.passportOverdue : t.passportPending;
+  if (person?.PassportStatus === 'unverified') return t.passportUnavailable;
+  if (person?.PassportStatus) return needsPassport(person) ?
+    [t.passportPending,...passportReasons(t,person.PassportMissing)].join(' · ') : t.passportProvided;
+  return person && !needsPassport(person) ? t.passportProvided : closed && person ? t.passportOverdue : t.passportPending;
+}
+function needsPassport(p: Person) {
+  return p.PassportStatus ? p.PassportStatus === 'missing' || p.PassportStatus === 'overdue' : !p.Provided;
 }
 
 function PersonEdit({person, page, busy, open, labels}: {
@@ -172,7 +179,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const normalize = (v: string) => v.replace(/\s/g, '').normalize('NFKC').toLowerCase();
   const shown =
     page?.People.filter(
-      (p) => (!missing || !p.Provided) && normalize(fullName(p)).includes(normalize(search)),
+      (p) => (!missing || needsPassport(p)) && normalize(fullName(p)).includes(normalize(search)),
     ) ?? [];
   const numbers = roomNumbers(page?.People ?? []);
   const stayClosed = useStayDeadline(page?.ActivityUntil);
@@ -227,7 +234,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
                   {page.Label} · {page.People.length}
                 </h2>
                 <span className="reg-pill reg-pill--warning">
-                  {c.missing} · {page.People.filter((p) => !p.Provided).length}
+                  {c.missing} · {page.People.filter(needsPassport).length}
                 </span>
               </div>
               <Button variant="ghost" isDisabled={busy} onPress={() => void run('logout')}>
@@ -309,7 +316,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-base font-bold sm:text-lg">{fullName(p)}</h2>
-                          <span className={'reg-pill ' + (p.Provided ? 'reg-pill--success' : 'reg-pill--warning')}>
+                          <span className={'reg-pill ' + (!needsPassport(p) && p.PassportStatus !== 'unverified' ? 'reg-pill--success' : 'reg-pill--warning')}>
                             <PassportStatus person={p} until={p.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil} labels={t} />
                           </span>
                           <span className="reg-pill reg-pill--muted">

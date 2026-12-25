@@ -234,6 +234,20 @@ it('shows only the last accepted Taiwan date for an annual window', async () => 
   expect(screen.queryByText(/23:59:59/)).toBeNull();
 });
 
+it.each(['報名','管理'])('uses the configured Taiwan dates in the list and %s, ignoring stale schedule text', async action => {
+  const receipt = action==='管理' ? {entryId:crypto.randomUUID(), mode:'live', state:'confirmed'} : undefined;
+  api.query.mockResolvedValue({rows:[{...event,receipt,startsAt:'2027-04-02T16:00:00Z',endsAt:'2027-04-08T16:00:00Z',
+    layout:[{Kind:'schedule',Text:'舊日期 17:00'}]}]});
+  api.group.mockResolvedValue({joined:false});
+  render(directory());
+  const range='2027/04/03 – 2027/04/08';
+  expect(await screen.findByText(range)).toBeVisible();
+  fireEvent.click(screen.getByText(action));
+  expect(await screen.findByRole('heading',{level:1,name:event.title})).toBeVisible();
+  expect(screen.getByText(range)).toBeVisible();
+  expect(screen.queryByText(/舊日期/)).toBeNull();
+});
+
 it('shows schedule and location directly above the participant cards', async () => {
   const layout = [
     {Kind: 'schedule', Text: '4/3–4/8'},
@@ -3007,6 +3021,20 @@ it('keeps failed corrections local and saves only the selected registration with
   fireEvent.click(screen.getByText('儲存'));
   expect(await screen.findByText('+886923456789', {selector: 'dd'})).toBeVisible();
   expect(attempts).toBe(2);
+});
+
+it('counts missing passports for purchased and independent travelers without requesting passport fields',async()=>{
+  const entryId=crypto.randomUUID();
+  const participants=[{subjectId:id,position:1,state:'active',choice:'office',bookingState:'issued'},
+    {subjectId:crypto.randomUUID(),position:2,state:'active',choice:'independent'}];
+  api.query.mockResolvedValue({rows:[{...event,passportUntil:'2099-01-01T00:00:00Z',mode:'live',phase:'open',participants,
+    receipt:{entryId,state:'confirmed',mode:'live'}}]});
+  const reads=vi.mocked(annualRequest).mockImplementation(async q=>q.action==='annual_self'?{subjectId:id}:
+    {people:participants.map((p,i)=>({subjectId:p.subjectId,passportStatus:i?'missing':'overdue'}))});
+  render(directory());
+  expect(await screen.findByText('護照或聯絡方式待確認 · 2 人',{},{timeout:3000})).toBeVisible();
+  expect(reads.mock.calls.at(-1)?.[0]).toEqual({action:'annual_people',subjectId:id,entryId,eventId:event.eventId,
+    subjects:participants.map(p=>p.subjectId),passportStatusOnly:true});
 });
 
 it('counts missing passport and contact once per active person without requesting a document',async()=>{

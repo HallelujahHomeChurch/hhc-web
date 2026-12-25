@@ -330,6 +330,8 @@
     "profileFailed": "無法載入報名資料，請重新整理後再試。",
     "updatePassport": "補填護照資料",
     "passportPending": "護照待補件",
+    "passportValidity": "護照效期須至少到活動開始日後六個月。",
+    "passportPhotoRequired": "請補上護照照片。",
     "passportOverdue": "護照補件已逾期",
     "passportProvided": "護照已提供",
     "revealPassport": "查看護照明細",

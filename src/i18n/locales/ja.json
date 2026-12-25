@@ -330,6 +330,8 @@
     "profileFailed": "申し込み情報を読み込めません。再読み込みしてからやり直してください。",
     "updatePassport": "旅券情報を追加",
     "passportPending": "旅券情報の提出待ち",
+    "passportValidity": "イベント開始日から6か月以上有効な旅券が必要です。",
+    "passportPhotoRequired": "旅券の写真を追加してください。",
     "passportOverdue": "旅券情報の提出期限超過",
     "passportProvided": "パスポート情報は提出済みです",
     "revealPassport": "パスポート情報を表示",

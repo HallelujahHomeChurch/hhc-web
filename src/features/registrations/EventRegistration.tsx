@@ -23,6 +23,7 @@ import {AddFamily,FamilyInvites} from './FamilyInvites';
 import {AppendChoices,type AppendChoice} from './FamilyChoices';
 import {mayAppend,useHousehold} from './household';
 import {AnnualDates} from './AnnualDates';
+import {eventDates} from './deadlineDate';
 import {AnnualSkyline} from './AnnualVisuals';
 import {ArrowLeft, CalendarDays, ChevronDown, MapPin} from 'lucide-react';
 import {createRoomNavigation, RoomNavigation} from './PersonalRoom';
@@ -110,7 +111,9 @@ export function EventRegistration({
   }));
   const compact = !append && (!!row.delegations?.length ||
     (!!saved && (row.form?.ID === annualForm || !!participants?.length)));
-  const facts = row.layout.filter((b) => b.Kind === 'schedule' || b.Kind === 'location');
+  const dates = eventDates(locale,row);
+  const facts = row.layout.filter((b) => (!dates && b.Kind === 'schedule') || b.Kind === 'location');
+  if (dates) facts.unshift({Kind:'schedule',Text:dates});
   const notes = row.layout.filter((b) => b.Kind === 'paragraph');
   const eventFacts = facts.map(({Kind, Text}, i) => {
     const Icon = Kind === 'schedule' ? CalendarDays : MapPin;
