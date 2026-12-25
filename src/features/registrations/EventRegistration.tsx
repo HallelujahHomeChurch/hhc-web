@@ -24,7 +24,7 @@ import {AppendChoices,type AppendChoice} from './FamilyChoices';
 import {mayAppend,useHousehold} from './household';
 import {AnnualDates} from './AnnualDates';
 import {AnnualSkyline} from './AnnualVisuals';
-import {ArrowLeft, CalendarDays, MapPin} from 'lucide-react';
+import {ArrowLeft, CalendarDays, ChevronDown, MapPin} from 'lucide-react';
 import {createRoomNavigation, RoomNavigation} from './PersonalRoom';
 import type {
   createRegistrationWindowsClient,
@@ -74,6 +74,7 @@ export function EventRegistration({
   const [reports, report] = useFamilyReports();
   const [appendMode,setAppendMode]=useState<AppendChoice>();
   const [append, setAppend] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   useEffect(() => {
     if (!append && !receipt) return;
     title.current?.focus({preventScroll: true});
@@ -253,40 +254,56 @@ export function EventRegistration({
         <ArrowLeft size={18} aria-hidden="true" />
         {append ? t.party.back + ' · ' + t.manage : backLabel}
       </button>
-      <header className={annualLayout ? 'relative border-b border-line pb-2 text-sm sm:min-h-28 sm:pe-[37%] sm:text-base lg:min-h-36 lg:pe-[41%] has-[details[open]]:pe-0 [&:has(details[open])>svg]:hidden' : compact ? 'text-sm sm:text-base' : 'space-y-1.5 text-sm sm:space-y-3 sm:text-base'}>
-        {annualLayout && <AnnualSkyline />}
-        <h1 ref={title} tabIndex={-1} className={'text-2xl font-bold text-ink sm:text-3xl ' + (annualLayout ? 'lg:text-4xl' : '')}>{row.title}</h1>
-        {eventFacts}
-        <div className={'flex flex-wrap items-center gap-x-5 text-sm empty:hidden ' + (annualLayout ? 'pe-[29%] sm:pe-0 has-[details[open]]:pe-0' : '')}>
-          {manageLayout && row.basicUntil && row.activityUntil ? (
-            <button type="button" className="min-h-11 font-semibold text-primary" onClick={() => {
-              const dates = document.getElementById('registration-annual-dates');
-              dates?.focus({preventScroll:true});
-              dates?.scrollIntoView({block:'center'});
-            }}>{t.annualDates.title}</button>
-          ) : <AnnualDates row={row} labels={t} locale={locale} />}
-          {notes.length > 0 && (
-            <details className="min-w-0 open:basis-full">
-              <summary className="min-h-11 cursor-pointer py-3 font-semibold text-primary">{t.eventDetails}</summary>
-              {notes.map((b, i) => (
-                <p key={i} className="whitespace-pre-wrap py-1 text-base">
-                  {b.Text}
-                </p>
-              ))}
-            </details>
-          )}
+      <header className={annualLayout ? 'reg-card text-sm sm:text-base' : compact ? 'text-sm sm:text-base' : 'space-y-1.5 text-sm sm:space-y-3 sm:text-base'}>
+        <div className={annualLayout ? 'relative overflow-hidden' : 'contents'}>
+          {annualLayout && <AnnualSkyline />}
+          <div className={annualLayout ? 'relative z-10 space-y-2 p-4 sm:min-h-32 sm:p-6 sm:pe-[38%] lg:min-h-36 lg:pe-[41%]' : 'contents'}>
+            <h1 ref={title} tabIndex={-1} className={'text-2xl font-bold text-ink sm:text-3xl ' + (annualLayout ? 'lg:text-4xl' : '')}>{row.title}</h1>
+            {eventFacts}
+            <div className={'flex flex-wrap items-center gap-2.5 pt-1 text-sm empty:hidden ' + (annualLayout ? 'pe-[28%] sm:pe-0' : '')}>
+              {manageLayout && row.basicUntil && row.activityUntil ? (
+                <button type="button" className="reg-btn-outline min-h-9 text-xs sm:text-sm" onClick={() => {
+                  const dates = document.getElementById('registration-annual-dates');
+                  dates?.focus({preventScroll:true});
+                  dates?.scrollIntoView({block:'center'});
+                }}>{t.annualDates.title}</button>
+              ) : <AnnualDates row={row} labels={t} locale={locale} />}
+              {notes.length > 0 && (
+                <button
+                  type="button"
+                  aria-expanded={detailsOpen}
+                  className="reg-btn-outline min-h-9 text-xs sm:text-sm"
+                  onClick={() => setDetailsOpen((open) => !open)}
+                >
+                  {t.eventDetails}
+                  <ChevronDown size={15} aria-hidden="true" className={detailsOpen ? 'rotate-180 transition-transform' : 'transition-transform'} />
+                </button>
+              )}
+            </div>
+          </div>
         </div>
+        {notes.length > 0 && detailsOpen && (
+          <div className={annualLayout ? 'space-y-1.5 border-t border-line bg-[var(--reg-surface-inset)] px-4 py-3.5 text-sm leading-relaxed sm:px-6' : 'reg-inset mt-2 space-y-1.5 p-4 text-sm leading-relaxed'}>
+            {notes.map((b, i) => (
+              <p key={i} className="whitespace-pre-wrap text-ink">
+                {b.Text}
+              </p>
+            ))}
+          </div>
+        )}
       </header>
       {saved&&!append&&!added&&<FamilyProgress family={family} entry={saved.entryId} reports={reports} labels={t} busy={busy}/>}
       {!manageLayout && invites}
       {saved && !append && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-          <div role="status">
-            <h2 className="text-lg font-bold text-ink">
-              {saved.state === 'pending' ? <><span>{t.registered}</span> · {t.pending}</> :
-                noActivePeople(row) ? t.noActivePeople : t[receiptLabel(row, saved.state)]}
-            </h2>
-            <p className="text-sm text-muted">{t.number} · {saved.entryId.slice(0, 8).toUpperCase()}</p>
+        <div className="reg-card flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
+          <div role="status" className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className={'reg-pill ' + (saved.state === 'confirmed' && !noActivePeople(row) ? 'reg-pill--success' : saved.state === 'canceled' || noActivePeople(row) ? 'reg-pill--muted' : 'reg-pill--primary')}>
+                {saved.state === 'pending' ? <><span>{t.registered}</span> · {t.pending}</> :
+                  noActivePeople(row) ? t.noActivePeople : t[receiptLabel(row, saved.state)]}
+              </h2>
+              <p className="reg-code-badge">{t.number} · {saved.entryId.slice(0, 8).toUpperCase()}</p>
+            </div>
             {syncReceipt?.entryId === saved.entryId && !bySubject &&
               (syncReceipt.status === 'pending' || syncReceipt.status === 'rejected') && (
                 <p className="text-sm text-muted">{syncReceipt.status === 'rejected' ? t.profileSyncRejected : t.profileSyncPending}</p>
@@ -451,16 +468,21 @@ export function EventRegistration({
               <div hidden={!!participants?.length && !bySubject} className="col-span-full space-y-3">
                 {stayPending ? <p>{t.cancelStayBlocked}</p> : bySubject && !completeList &&
                   <p>{t.cancelListBlocked} <button className="underline" onClick={()=>retryNames(n=>n+1)}>{t.retry}</button></p>}
-                <div ref={requestButton} className="col-span-full flex justify-end border-t border-line pt-3"><Button variant="outline"
-                  type="button"
-                  className={dangerButton+' registration-cancel-entry'}
-                  aria-haspopup="dialog"
-                  isDisabled={busy || checking || !cancellation || confirm}
-                  aria-expanded={confirm}
-                  onPress={() => { if (editor.release()) confirmCancellation(cancellation); }}
-                >
-                  {cancelLabel}{sharing && " · "+saved.entryId.slice(0,8).toUpperCase()}
-                </Button></div>
+                <div ref={requestButton} className="reg-inset col-span-full flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                  <span className="text-xs font-medium text-muted tabular-nums">
+                    {t.number} · <span className="font-mono font-bold text-ink">{saved.entryId.slice(0, 8).toUpperCase()}</span>
+                  </span>
+                  <Button variant="outline"
+                    type="button"
+                    className={dangerButton+' registration-cancel-entry'}
+                    aria-haspopup="dialog"
+                    isDisabled={busy || checking || !cancellation || confirm}
+                    aria-expanded={confirm}
+                    onPress={() => { if (editor.release()) confirmCancellation(cancellation); }}
+                  >
+                    {cancelLabel}{sharing && " · "+saved.entryId.slice(0,8).toUpperCase()}
+                  </Button>
+                </div>
                 {confirm && (
                   <CancellationDialog labels={t} title={direct ? t.confirmDirect : t.confirmCancel} heading={cancelLabel} busy={busy} dismiss={dismiss} confirm={()=>void cancel()}>
                     <strong>{row.title}</strong>

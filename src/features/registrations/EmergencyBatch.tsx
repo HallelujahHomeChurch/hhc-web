@@ -46,15 +46,15 @@ export function EmergencyBatch({source,targets,labels:t,apply,refresh,disabled}:
       if(!task.signal.aborted)setBusy(false);
     }
   }
-  if(failed)return <div role="alert">{t.partialSave}
-    <ul>{selected.map(p=><li key={p.id}>{p.name} · {status[p.id]===true?t.savedSections:status[p.id]===false?t.unknownSections:t.unsentSections}</li>)}</ul> <button type="button" className="min-h-11 underline" onClick={()=>{setFailed(false);toggle(false);setChosen([]);refresh?.();}}>{t.retry}</button></div>;
+  if(failed)return <div role="alert" className="reg-callout reg-callout--danger space-y-2">{t.partialSave}
+    <ul className="list-disc ps-5">{selected.map(p=><li key={p.id}>{p.name} · {status[p.id]===true?t.savedSections:status[p.id]===false?t.unknownSections:t.unsentSections}</li>)}</ul> <button type="button" className="reg-btn-outline min-h-9 text-xs" onClick={()=>{setFailed(false);toggle(false);setChosen([]);refresh?.();}}>{t.retry}</button></div>;
   if(!targets.length)return null;
   return <div className="space-y-2">
-    <button ref={trigger} type="button" disabled={disabled||busy} className="min-h-11 font-semibold text-primary" aria-expanded={open}
+    <button ref={trigger} type="button" disabled={disabled||busy} className="reg-btn-soft" aria-expanded={open}
       onClick={()=>{if(open){toggle(false);setChosen([]);}else if(!refresh||start())toggle(true);}}>{t.annualDates.applyEmergency}</button>
-    {open&&<fieldset disabled={busy||disabled} className="min-w-0 rounded-xl border border-line bg-paper p-3">
-      <legend className="px-1 font-semibold">{source.name} · {source.phone}</legend>
-      {targets.map((p,i)=><label key={p.id} className="flex min-h-11 items-center gap-3">
+    {open&&<fieldset disabled={busy||disabled} className="reg-inset min-w-0 space-y-2 p-3.5">
+      <legend className="px-1 text-sm font-bold">{source.name} · {source.phone}</legend>
+      {targets.map((p,i)=><label key={p.id} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
         <Checkbox checked={chosen.includes(p.id)} onChange={e=>setChosen(e.target.checked?[...chosen,p.id]:chosen.filter(id=>id!==p.id))}/>
         {i+1}. {p.name}
       </label>)}

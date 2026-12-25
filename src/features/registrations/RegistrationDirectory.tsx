@@ -3,6 +3,7 @@
 import {CancellationContext, noActivePeople, resultMessage, useCancellationChecks} from './cancellation';
 import dynamic from 'next/dynamic';
 import {useCallback, useEffect, useState, useRef, useMemo} from 'react';
+import {CalendarDays, MapPin} from 'lucide-react';
 import {
   createRegistrationWindowsClient,
   type RegistrationWindowMember,
@@ -312,26 +313,30 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
       hourCycle: 'h23',
     });
   return (
-    <main data-registration-page className="shell space-y-6 py-10 [overflow-wrap:anywhere]">
-      <h1 ref={listHeading} tabIndex={-1} className="text-3xl font-bold text-ink">{t.heading}</h1>
-      <div className="flex flex-wrap gap-2">
-        {[false, true].map((value) => (
-          <button
-            type="button"
-            key={String(value)}
-            aria-pressed={mine === value}
-            className="min-h-11 rounded-full px-5 font-semibold aria-pressed:bg-primary-soft aria-pressed:text-primary"
-            onClick={() => choose(value)}
-          >
-            {value ? t.mine : t.list}
-          </button>
-        ))}
+    <main data-registration-page className="shell max-w-5xl space-y-6 py-8 sm:py-10 [overflow-wrap:anywhere]">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <h1 ref={listHeading} tabIndex={-1} className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">{t.heading}</h1>
+        <div className="reg-segmented">
+          {[false, true].map((value) => (
+            <button
+              type="button"
+              key={String(value)}
+              aria-pressed={mine === value}
+              className="reg-seg-btn"
+              onClick={() => choose(value)}
+            >
+              {value ? t.mine : t.list}
+            </button>
+          ))}
+        </div>
       </div>
       {feedback}
       {!member && (
-        <button className={primary} onClick={() => void signIn?.()}>
-          {t.login}
-        </button>
+        <div className="reg-inset flex flex-wrap items-center justify-between gap-3 p-4">
+          <button className={primary} onClick={() => void signIn?.()}>
+            {t.login}
+          </button>
+        </div>
       )}
       {/* Discard details on every window refresh. Requery only the list. */}
       {mine && member && api && !masked && !selected && (
@@ -340,9 +345,9 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
       {recovery ? recovery : !events ? (
         <p role="status">{t.loading}</p>
       ) : !rows.length ? (
-        !mine && <p role="status">{member ? t.empty : t.publicEmpty}</p>
+        !mine && <p role="status" className="reg-callout reg-callout--info">{member ? t.empty : t.publicEmpty}</p>
       ) : (
-        <ul className="@container divide-y divide-line overflow-hidden rounded-2xl border border-line bg-paper">
+        <ul className="@container space-y-4">
           {rows.map(({member: row, title, layout}, i) => {
             const receipt = row?.receipt;
             const delegated = !!row?.delegations?.length;
@@ -351,78 +356,105 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
             const startsLater = row?.phase === 'scheduled' && !canRegister;
             const schedule = layout.find((b) => b.Kind === 'schedule')?.Text;
             const location = layout.find((b) => b.Kind === 'location')?.Text;
+            const receiptStatus = receipt
+              ? row && noActivePeople(row)
+                ? t.noActivePeople
+                : t[receiptLabel(row, receipt.state)]
+              : undefined;
+            const pillTone = receipt?.state === 'confirmed' && !(row && noActivePeople(row))
+              ? 'reg-pill--success'
+              : receipt?.state === 'canceled' || (row && noActivePeople(row))
+                ? 'reg-pill--muted'
+                : 'reg-pill--primary';
             return (
-              <li key={row?.eventId ?? i} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-3 py-5 @lg:flex @lg:gap-5 @lg:px-6">
-                <div
-                  aria-hidden="true"
-                  className="hidden size-12 shrink-0 @[16rem]:grid place-items-center overflow-hidden rounded-xl bg-primary-soft text-primary @lg:h-18 @lg:w-24"
-                >
-                  <EventArtwork location={location} />
-                </div>
-                <div className="col-span-full min-w-0 flex-1 space-y-1 @[16rem]:col-span-1">
-                  <h2 className="text-base font-bold leading-snug text-ink sm:text-xl">{title}</h2>
-                  {(schedule || location) && (
-                    <p className="flex flex-wrap gap-x-3 text-sm text-muted">
-                      {schedule && <span>{schedule}</span>}
-                      {location && <span>{location}</span>}
-                    </p>
-                  )}
-                  {row && !masked && (receipt || delegated) && (
-                    <RegistrationTasks key={resume} row={row} auth={authorization} labels={t}/>
-                  )}
-                  {policyUnavailable && <p role="alert">{t.guestPolicyUnavailable}</p>}
-                  {row && !receipt && !policyUnavailable && (
-                    <p className="text-sm">
-                      {canRegister ? (
-                        <>
-                          {t.deadline} {isAnnualWindow(row)
-                            ? formatDeadlineDate(locale, Date.parse(row.closesAt))
-                            : format(row.closesAt, true)}
-                        </>
-                      ) : startsLater ? (
-                        <>
-                          {t.opening} {format(row.opensAt)}
-                        </>
-                      ) : (
-                        t[row.phase]
-                      )}
-                    </p>
-                  )}
-                  {receipt && (
-                    <div className="text-sm">
-                      <strong>{row && noActivePeople(row) ? t.noActivePeople : t[receiptLabel(row, receipt.state)]}</strong>
-                      <details key={receipt.entryId}>
-                        <summary className="cursor-pointer py-2 font-semibold underline">
+              <li key={row?.eventId ?? i} className="reg-card">
+                <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3.5 p-4 @lg:flex @lg:items-center @lg:gap-5 @lg:p-6">
+                  <div
+                    aria-hidden="true"
+                    className="hidden size-14 shrink-0 @[16rem]:grid place-items-center overflow-hidden rounded-2xl bg-primary-soft text-primary @lg:h-20 @lg:w-24"
+                  >
+                    <EventArtwork location={location} />
+                  </div>
+                  <div className="col-span-full min-w-0 flex-1 space-y-2 @[16rem]:col-span-1">
+                    {receipt && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <strong className={`reg-pill ${pillTone}`}>{receiptStatus}</strong>
+                      </div>
+                    )}
+                    <h2 className="text-lg font-bold leading-snug text-ink sm:text-xl">{title}</h2>
+                    {(schedule || location) && (
+                      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
+                        {schedule && (
+                          <span className="inline-flex items-center gap-1.5">
+                            <CalendarDays size={15} aria-hidden="true" className="shrink-0" />
+                            {schedule}
+                          </span>
+                        )}
+                        {location && (
+                          <span className="inline-flex items-center gap-1.5">
+                            <MapPin size={15} aria-hidden="true" className="shrink-0" />
+                            {location}
+                          </span>
+                        )}
+                      </p>
+                    )}
+                    {row && !masked && (receipt || delegated) && (
+                      <RegistrationTasks key={resume} row={row} auth={authorization} labels={t}/>
+                    )}
+                    {policyUnavailable && <p role="alert" className="reg-callout reg-callout--danger">{t.guestPolicyUnavailable}</p>}
+                    {row && !receipt && !policyUnavailable && (
+                      <p className="text-sm text-muted">
+                        {canRegister ? (
+                          <span className="reg-pill reg-pill--primary tabular-nums">
+                            {t.deadline}{' '}
+                            {isAnnualWindow(row)
+                              ? formatDeadlineDate(locale, Date.parse(row.closesAt))
+                              : format(row.closesAt, true)}
+                          </span>
+                        ) : startsLater ? (
+                          <>
+                            {t.opening} <span className="tabular-nums">{format(row.opensAt)}</span>
+                          </>
+                        ) : (
+                          <span className="reg-pill reg-pill--muted">{t[row.phase]}</span>
+                        )}
+                      </p>
+                    )}
+                    {receipt && (
+                      <details key={receipt.entryId} className="reg-inset px-3.5 py-1.5 text-sm">
+                        <summary className="min-h-10 cursor-pointer py-1.5 font-semibold text-muted hover:text-ink">
                           {receipt.state === 'confirmed' ? t.receipt : t.progress}
                         </summary>
-                        <p>
-                          {t.number} · {receipt.entryId.slice(0, 8).toUpperCase()}
-                        </p>
-                        <p>
-                          {t.submitted} ·{' '}
-                          <time dateTime={receipt.submittedAt}>{format(receipt.submittedAt)}</time>
-                        </p>
+                        <div className="mt-1 space-y-1 border-t border-line pt-2.5 pb-1 text-xs sm:text-sm">
+                          <p className="tabular-nums">
+                            {t.number} · <span className="font-mono font-semibold">{receipt.entryId.slice(0, 8).toUpperCase()}</span>
+                          </p>
+                          <p>
+                            {t.submitted} ·{' '}
+                            <time dateTime={receipt.submittedAt} className="tabular-nums">{format(receipt.submittedAt)}</time>
+                          </p>
+                        </div>
                       </details>
-                    </div>
+                    )}
+                  </div>
+                  {row && (receipt || delegated || canRegister) && (
+                    <button
+                      type="button"
+                      id={'register-' + row.eventId}
+                      className={primary + ' col-span-full w-full cursor-pointer py-2 text-center transition-colors hover:bg-primary-solid-hover @lg:w-auto @lg:max-w-[40%] @lg:shrink-0'}
+                      onClick={() => {
+                        origin.current = row.eventId;
+                        listScroll.current = window.scrollY;
+                        setFromMine(mine);
+                        window.location.hash = 'event-' + row.eventId;
+                        select(row.eventId);
+                      }}
+                    >
+                      {receipt?.state === 'canceled' && !delegated ? t.viewRecord :
+                        receipt || delegated ? t.manageShort : t.register}
+                    </button>
                   )}
                 </div>
-                {row && (receipt || delegated || canRegister) && (
-                  <button
-                    type="button"
-                    id={'register-' + row.eventId}
-                    className={primary + ' col-span-full w-full py-2 text-center @lg:w-auto @lg:max-w-[40%]'}
-                    onClick={() => {
-                      origin.current = row.eventId;
-                      listScroll.current = window.scrollY;
-                      setFromMine(mine);
-                      window.location.hash = 'event-' + row.eventId;
-                      select(row.eventId);
-                    }}
-                  >
-                    {receipt?.state === 'canceled' && !delegated ? t.viewRecord :
-                      receipt || delegated ? t.manageShort : t.register}
-                  </button>
-                )}
               </li>
             );
           })}

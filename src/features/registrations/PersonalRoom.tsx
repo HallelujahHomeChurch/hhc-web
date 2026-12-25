@@ -68,32 +68,35 @@ export function RoomGroups({people,labels}:{people:SummaryPerson[];labels:Labels
     if (inconsistent.has(id) || row.size < 2) groups.delete(id);
   }
   if(!groups.size && targets.length < 2 && !inconsistent.size)return null;
-  return <section className="space-y-3 rounded-2xl border border-line bg-paper p-4 sm:p-6">
-    <h3 className="text-lg font-bold"><BedDouble aria-hidden="true" size={20} className="me-2 inline text-primary" />{labels.room.title}</h3>
+  return <section className="reg-card space-y-3 p-4 sm:p-5">
+    <h3 className="flex items-center gap-2.5 border-b border-line pb-2.5 text-base font-bold">
+      <span className="reg-sec-icon"><BedDouble aria-hidden="true" size={16} /></span>
+      <span>{labels.room.title}</span>
+    </h3>
     {[...groups].map(([id,{names,size}])=><div key={id} className="flex flex-wrap items-center gap-3 border-b border-line pb-3">
       <div className="flex -space-x-2 empty:hidden">{names.slice(0,3).map((name,index)=><MemberMark key={index} name={name} />)}</div>
-      <div className="min-w-0 flex-1 basis-36 wrap-anywhere"><p className={targets.length > 1 ? 'line-clamp-2 font-semibold' : 'font-semibold'}>{names.join('、')}</p>
-      <p className="text-sm text-muted">{labels.party.stayGroupSize.replace('{count}',String(size))}
+      <div className="min-w-0 flex-1 basis-36 wrap-anywhere"><p className={targets.length > 1 ? 'line-clamp-2 text-sm font-semibold' : 'text-sm font-semibold'}>{names.join('、')}</p>
+      <p className="text-xs text-muted">{labels.party.stayGroupSize.replace('{count}',String(size))}
         {size>names.length && ' · '+labels.room.others.replace('{count}',String(size-names.length))}</p></div>
     </div>)}
-    {inconsistent.size > 0 && <p role="alert">{labels.room.refresh}</p>}
-    {navigation && targets.length > 1 && <details className="rounded-xl bg-primary-soft px-3">
-      <summary className="min-h-11 cursor-pointer py-3 font-semibold text-primary">{labels.room.byPerson}</summary>
-      <ul className="divide-y divide-primary/15 border-t border-primary/15">
+    {inconsistent.size > 0 && <p role="alert" className="reg-callout reg-callout--warning">{labels.room.refresh}</p>}
+    {navigation && targets.length > 1 && <details className="reg-inset px-3.5 py-0.5">
+      <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-primary">{labels.room.byPerson}</summary>
+      <ul className="divide-y divide-line border-t border-line">
         {targets.map(person => <li key={`${person.entryId}/${person.subjectId}`}>
-          <button type="button" className="flex min-h-12 w-full items-center gap-2 py-3 text-start hover:underline"
+          <button type="button" className="flex min-h-12 w-full cursor-pointer items-center gap-2 py-2.5 text-start hover:underline"
             onClick={() => navigation.show(person)}>
             <span className="min-w-0 flex-1 wrap-anywhere">
-              <strong>{person.name}</strong>
+              <strong className="text-sm">{person.name}</strong>
               <span className="block text-xs tabular-nums text-muted">{labels.number} · {person.entryId.slice(0,8).toUpperCase()} / {person.position}</span>
             </span>
-            <span className="max-w-[42%] text-end text-sm wrap-anywhere">{person.stay && labels.party[person.stay.choice]}</span>
-            <ArrowRight aria-hidden="true" className="shrink-0 text-primary" size={16} />
+            <span className="max-w-[42%] text-end text-xs text-muted wrap-anywhere">{person.stay && labels.party[person.stay.choice]}</span>
+            <ArrowRight aria-hidden="true" className="shrink-0 text-primary" size={15} />
           </button>
         </li>)}
       </ul>
     </details>}
-    <p className="text-sm text-muted">{labels.room.preference}</p>
+    <p className="text-xs text-muted">{labels.room.preference}</p>
   </section>;
 }
 

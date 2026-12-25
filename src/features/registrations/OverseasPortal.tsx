@@ -3,6 +3,8 @@
 import {useReleaseHold} from '@/lib/use-release-hold';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Button, Field, type PhoneDraft} from '@hallelujahhomechurch/ui';
+import {BedDouble, IdCard, Lock, Phone, UserRound} from 'lucide-react';
+import {MemberMark} from './AnnualVisuals';
 import type {Locale} from '@/i18n/locales';
 import {validId} from './registrationId';
 import {AnnualTransportError, overseasRequest} from './annualTransport';
@@ -19,8 +21,8 @@ import {complete, passportWire, type Passport} from './annual';
 import {overseasCopy} from './overseasCopy';
 import {fullName, minor, roomNumbers, partition, type Page, type Person} from './overseas';
 type Props = {locale: Locale; labels: Labels};
-const card = 'grid min-w-0 gap-4 rounded-2xl border border-line bg-paper p-5 sm:p-7';
-const select = 'block w-full rounded-lg border border-line bg-paper p-3';
+const card = 'reg-card grid min-w-0 gap-4 p-5 sm:p-7';
+const select = 'mt-1 block min-h-11 w-full rounded-xl border border-line bg-paper px-3 py-2.5 text-ink';
 function PassportStatus({person, until, labels: t}: {person?: Person | null; until: string; labels: Labels}) {
   const closed = useStayDeadline(until);
   return person?.Provided ? t.passportProvided : closed && person ? t.passportOverdue : t.passportPending;
@@ -177,19 +179,20 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const idle = edit === undefined && !rooms;
   return (
     <main
-      className="sentry-block mx-auto grid w-full max-w-3xl gap-5 px-4 py-10"
+      data-registration-page
+      className="sentry-block mx-auto grid w-full max-w-4xl gap-5 px-4 py-8 sm:py-10 [overflow-wrap:anywhere]"
       data-sentry-block=""
       aria-busy={busy}
     >
-      <h1 className="text-3xl font-bold">{c.title}</h1>
+      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{c.title}</h1>
       {notice && (
-        <p role="status" className="font-semibold">
+        <p role="status" className="reg-callout reg-callout--primary font-semibold">
           {notice}
         </p>
       )}
       {!page ? (
         <form
-          className={card}
+          className={card + ' mx-auto w-full max-w-md'}
           onSubmit={(e) => {
             e.preventDefault();
             const Password = new FormData(e.currentTarget).get('password');
@@ -197,7 +200,11 @@ export function OverseasPortal({locale, labels: t}: Props) {
             void run('login', {Password});
           }}
         >
-          <label>
+          <div className="flex items-center gap-2.5 border-b border-line pb-3">
+            <span className="reg-sec-icon"><Lock size={16} aria-hidden="true" /></span>
+            <span className="text-base font-bold">{c.title}</span>
+          </div>
+          <label className="text-sm font-semibold text-muted">
             {c.password}
             <input
               className={select}
@@ -214,35 +221,39 @@ export function OverseasPortal({locale, labels: t}: Props) {
       ) : (
         <>
           <header className={card}>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-xl font-semibold">
-                {page.Label} · {page.People.length}
-              </h2>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xl font-bold">
+                  {page.Label} · {page.People.length}
+                </h2>
+                <span className="reg-pill reg-pill--warning">
+                  {c.missing} · {page.People.filter((p) => !p.Provided).length}
+                </span>
+              </div>
               <Button variant="ghost" isDisabled={busy} onPress={() => void run('logout')}>
                 {c.logout}
               </Button>
             </div>
-            <p>{c.info}</p>
-            <p>
-              {c.missing} · {page.People.filter((p) => !p.Provided).length}
-            </p>
-            {(
-              [
-                [c.expires, page.Expires],
-                [c.basic, page.BasicUntil],
-                [t.annualDates.passport, page.PassportUntil ?? page.ActivityUntil],
-                [t.annualDates.survey, page.ActivityUntil],
-              ] as const
-            ).map(([label, until]) => (
-              <SectionDeadline
-                key={label}
-                label={label}
-                closedLabel={label + ' · ' + c.locked}
-                until={until}
-                labels={t}
-                locale={locale}
-              />
-            ))}
+            <p className="reg-callout reg-callout--info text-sm">{c.info}</p>
+            <div className="grid gap-1.5 border-t border-line pt-3 text-xs sm:grid-cols-2 sm:text-sm">
+              {(
+                [
+                  [c.expires, page.Expires],
+                  [c.basic, page.BasicUntil],
+                  [t.annualDates.passport, page.PassportUntil ?? page.ActivityUntil],
+                  [t.annualDates.survey, page.ActivityUntil],
+                ] as const
+              ).map(([label, until]) => (
+                <SectionDeadline
+                  key={label}
+                  label={label}
+                  closedLabel={label + ' · ' + c.locked}
+                  until={until}
+                  labels={t}
+                  locale={locale}
+                />
+              ))}
+            </div>
           </header>
           {refreshOnly && (
             <Button isDisabled={busy} onPress={() => void run('list')}>
@@ -251,7 +262,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
           )}
           {idle && !refreshOnly && (
             <>
-              <div className="flex flex-wrap gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
                 {page.Create && (
                   <Button
                     isDisabled={busy}
@@ -265,6 +276,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
                 )}
                 {page.EditStay && !stayClosed && page.People.some((p) => !p.Locked) && (
                   <Button
+                    variant="outline"
                     isDisabled={busy}
                     onPress={() => {
                       tell('');
@@ -279,30 +291,44 @@ export function OverseasPortal({locale, labels: t}: Props) {
                 </Button>
               </div>
               {page.People.length > 0 && (
-                <div className="flex flex-wrap items-center gap-4">
-                  <Field label={c.search} value={search} onChange={query} autoComplete="off" />
-                  <label>
-                    <input type="checkbox" checked={missing} onChange={(e) => filter(e.target.checked)} />{' '}
-                    {c.missing} · {shown.length}/{page.People.length}
+                <div className="reg-inset flex flex-wrap items-end gap-4 p-3.5">
+                  <div className="min-w-[12rem] flex-1">
+                    <Field label={c.search} value={search} onChange={query} autoComplete="off" />
+                  </div>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-line bg-paper px-3.5 text-sm font-semibold">
+                    <input type="checkbox" className="size-4 accent-primary-solid" checked={missing} onChange={(e) => filter(e.target.checked)} />
+                    <span>{c.missing} · {shown.length}/{page.People.length}</span>
                   </label>
                 </div>
               )}
-              {shown.map((p) => (
-                <article key={p.Entry} className={card}>
-                  <h2 className="text-lg font-semibold">{fullName(p)}</h2>
-                  <p>
-                    <PassportStatus person={p} until={p.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil} labels={t} /> ·{' '}
-                    {numbers[p.Entry] ? c.group + ' ' + numbers[p.Entry] : c.office} {p.Locked && c.locked}
-                  </p>
-                  {p.PassportUntil && p.PassportUntil !== page.PassportUntil && (
-                    <SectionDeadline labels={t} locale={locale} until={p.PassportUntil} label={t.due} closedLabel={t.passportClosed} />
-                  )}
-                  <PersonEdit person={p} page={page} busy={busy} labels={t} open={() => {
-                    tell('');
-                    setEdit(p);
-                  }} />
-                </article>
-              ))}
+              <div className="space-y-3">
+                {shown.map((p) => (
+                  <article key={p.Entry} className="reg-card flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                      <MemberMark name={fullName(p)} />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-base font-bold sm:text-lg">{fullName(p)}</h2>
+                          <span className={'reg-pill ' + (p.Provided ? 'reg-pill--success' : 'reg-pill--warning')}>
+                            <PassportStatus person={p} until={p.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil} labels={t} />
+                          </span>
+                          <span className="reg-pill reg-pill--muted">
+                            {numbers[p.Entry] ? c.group + ' ' + numbers[p.Entry] : c.office}
+                          </span>
+                          {p.Locked && <span className="reg-pill reg-pill--muted">{c.locked}</span>}
+                        </div>
+                        {p.PassportUntil && p.PassportUntil !== page.PassportUntil && (
+                          <SectionDeadline labels={t} locale={locale} until={p.PassportUntil} label={t.due} closedLabel={t.passportClosed} />
+                        )}
+                      </div>
+                    </div>
+                    <PersonEdit person={p} page={page} busy={busy} labels={t} open={() => {
+                      tell('');
+                      setEdit(p);
+                    }} />
+                  </article>
+                ))}
+              </div>
             </>
           )}
           {rooms && stayClosed && <div role="status">{t.stayClosed} <Button onPress={dismiss}>{t.cancelEdit}</Button></div>}
@@ -353,30 +379,37 @@ function Rooms({page, locale, labels: t, busy, cancel, save}: FormProps) {
   const [confirmed, confirm] = useState(false);
   return (
     <section className={card}>
-      <h2>{c.rooms}</h2>
-      <p>{c.hint}</p>
-      {page.People.filter((p) => !p.Locked && p.Adult).map((p) => (
-        <label key={p.Entry}>
-          {names([p.Entry, ...page.People.filter((x) => x.Guardian === p.Entry).map((x) => x.Entry)])}·{' '}
-          {before[p.Entry] ? c.group + ' ' + before[p.Entry] : c.office} →{' '}
-          <select
-            className={select}
-            disabled={busy}
-            value={choices[p.Entry]}
-            onChange={(e) => {
-              confirm(false);
-              change({...choices, [p.Entry]: Number(e.target.value)});
-            }}
-          >
-            {options.map((n) => (
-              <option value={n} key={n}>
-                {n ? c.group + ' ' + n : c.office}
-              </option>
-            ))}
-          </select>
-        </label>
-      ))}
-      <h3>{c.preview}</h3>
+      <div className="flex items-center gap-2.5 border-b border-line pb-3">
+        <span className="reg-sec-icon"><BedDouble size={16} aria-hidden="true" /></span>
+        <h2 className="text-lg font-bold">{c.rooms}</h2>
+      </div>
+      <p className="text-sm text-muted">{c.hint}</p>
+      <div className="space-y-2.5">
+        {page.People.filter((p) => !p.Locked && p.Adult).map((p) => (
+          <label key={p.Entry} className="reg-inset grid gap-2 p-3.5 text-sm sm:flex sm:items-center sm:justify-between">
+            <span className="font-semibold">
+              {names([p.Entry, ...page.People.filter((x) => x.Guardian === p.Entry).map((x) => x.Entry)])} ·{' '}
+              <span className="font-normal text-muted">{before[p.Entry] ? c.group + ' ' + before[p.Entry] : c.office}</span>
+            </span>
+            <select
+              className={select + ' mt-0 sm:w-48'}
+              disabled={busy}
+              value={choices[p.Entry]}
+              onChange={(e) => {
+                confirm(false);
+                change({...choices, [p.Entry]: Number(e.target.value)});
+              }}
+            >
+              {options.map((n) => (
+                <option value={n} key={n}>
+                  {n ? c.group + ' ' + n : c.office}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+      </div>
+      <h3 className="border-t border-line pt-3 text-base font-bold">{c.preview}</h3>
       {groups.map(
         (ids, n) =>
           ids.length > 0 && (
@@ -502,8 +535,11 @@ function Editor({
   }
   return (
     <section className={card}>
-      <h2 className="text-xl font-semibold">{p ? fullName(p) : c.add}</h2>
-      {!p && (basicClosed || activityClosed || !page.EditBasic || !page.EditActivity || !canEditPassport) && <p>{c.late}</p>}
+      <div className="flex items-center gap-2.5 border-b border-line pb-3">
+        <span className="reg-sec-icon"><UserRound size={16} aria-hidden="true" /></span>
+        <h2 className="text-xl font-bold">{p ? fullName(p) : c.add}</h2>
+      </div>
+      {!p && (basicClosed || activityClosed || !page.EditBasic || !page.EditActivity || !canEditPassport) && <p className="reg-callout reg-callout--warning">{c.late}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         <NameFields labels={t} disabled={locked} original={p?.Basic.registrationName}
           value={b.registrationName} change={(registrationName) => update({...b, registrationName})} />
@@ -514,7 +550,7 @@ function Editor({
           disabled={locked}
           onChange={(birthDate) => update({...b, birthDate})}
         />
-        <label>
+        <label className="text-sm font-semibold text-muted">
           {t.profileFields.gender}
           <select
             className={select}
@@ -529,21 +565,23 @@ function Editor({
             <option value="other">{t.otherGender}</option>
           </select>
         </label>
-        <RegistrationPhone
-          labels={t}
-          draft={mobile}
-          value={b.mobile}
-          disabled={locked}
-          change={(d, mobile) => {
-            phone(d);
-            update({...b, mobile});
-          }}
-        />
+        <div className="sm:col-span-2">
+          <RegistrationPhone
+            labels={t}
+            draft={mobile}
+            value={b.mobile}
+            disabled={locked}
+            change={(d, mobile) => {
+              phone(d);
+              update({...b, mobile});
+            }}
+          />
+        </div>
         {child && (
-          <label>
+          <label className="reg-inset p-3.5 text-sm font-semibold text-muted sm:col-span-2">
             {c.guardian}
             {!p && !page.People.some((x) => x.Adult && !x.Locked && !validId(x.Room)) && (
-              <strong className="block">{c.cancelGuardian}</strong>
+              <strong className="mt-1 block text-danger">{c.cancelGuardian}</strong>
             )}
             <select
               className={select}
@@ -563,7 +601,10 @@ function Editor({
           </label>
         )}
       </div>
-      <h3>{t.emergency.title}</h3>
+      <h3 className="flex items-center gap-2.5 border-t border-line pt-4 text-base font-bold">
+        <span className="reg-sec-icon"><Phone size={16} aria-hidden="true" /></span>
+        <span>{t.emergency.title}</span>
+      </h3>
       {!p && !emergency.name && !emergency.phone && !other?.raw && page.People.length > 0 && (
         <label>
           {c.copy}
@@ -629,7 +670,10 @@ function Editor({
           onChange={(e) => update({...b, needs: e.target.value})}
         />
       </label>
-      <h3><PassportStatus person={p} until={until} labels={t} /></h3>
+      <h3 className="flex items-center gap-2.5 border-t border-line pt-4 text-base font-bold">
+        <span className="reg-sec-icon"><IdCard size={16} aria-hidden="true" /></span>
+        <PassportStatus person={p} until={until} labels={t} />
+      </h3>
       {canEditPassport && <SectionDeadline labels={t} locale={locale} until={until} label={t.due} />}
       {staleBasic && <p role="alert">{t.expiredBasic}</p>}
       {staleActivity && <p role="alert">{t.annualDates.survey} · {t.closed}</p>}
@@ -684,17 +728,21 @@ function Editor({
           {c.distinct}
         </label>
       )}
-      <Button isDisabled={busy || !valid} onPress={() => submit(false)}>
-        {t.saveChanges}
-      </Button>
-      {!p && (
-        <Button isDisabled={busy || !valid} onPress={() => submit(true)}>
-          {c.again}
+      <div className="reg-card-footer -mx-5 -mb-5 mt-2 sm:-mx-7 sm:-mb-7">
+        <Button variant="ghost" isDisabled={busy} onPress={cancel}>
+          {t.cancelEdit}
         </Button>
-      )}
-      <Button variant="ghost" isDisabled={busy} onPress={cancel}>
-        {t.cancelEdit}
-      </Button>
+        <div className="flex flex-wrap gap-2">
+          {!p && (
+            <Button variant="outline" isDisabled={busy || !valid} onPress={() => submit(true)}>
+              {c.again}
+            </Button>
+          )}
+          <Button isDisabled={busy || !valid} onPress={() => submit(false)}>
+            {t.saveChanges}
+          </Button>
+        </div>
+      </div>
     </section>
   );
 }

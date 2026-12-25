@@ -35,8 +35,8 @@ export function AnnualDates({row,labels:t,locale,panel,loading}:{row:AnnualWindo
     {row.stayLocked&&<p className="text-muted">{t.party.locked}</p>}
   </>;
   if (panel) return <section id="registration-annual-dates" tabIndex={-1} aria-labelledby="registration-annual-dates-heading"
-    aria-busy={loading} className="min-w-0 scroll-mt-24 space-y-2 rounded-2xl border border-line bg-paper p-4 text-sm sm:p-6">
-    <h3 id="registration-annual-dates-heading" className="text-lg font-bold">{t.annualDates.title}</h3>
+    aria-busy={loading} className="reg-card min-w-0 scroll-mt-24 space-y-2.5 p-4 text-sm sm:p-5">
+    <h3 id="registration-annual-dates-heading" className="border-b border-line pb-2 text-base font-bold">{t.annualDates.title}</h3>
     {loading ? (
       <div aria-hidden="true" className="divide-y divide-line">
         {deadlines.map(({title}) => (
@@ -49,7 +49,7 @@ export function AnnualDates({row,labels:t,locale,panel,loading}:{row:AnnualWindo
     ) : body}
   </section>;
   return <details className="min-w-0 text-sm open:basis-full">
-    <summary className="min-h-11 cursor-pointer py-3 font-semibold text-primary">{t.annualDates.title}</summary>
-    {body}
+    <summary className="reg-btn-outline min-h-9 cursor-pointer list-none text-xs sm:text-sm [&::-webkit-details-marker]:hidden">{t.annualDates.title}</summary>
+    <div className="reg-inset mt-2 p-3.5">{body}</div>
   </details>;
 }
