@@ -83,6 +83,29 @@ it('retains save acknowledgement when the read fails and clears data on failed l
   ]);
 });
 
+it('submits only selected group members with their flight revisions', async () => {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const until = new Date(Date.now() + 3600000).toISOString();
+  const page = {
+    Revision: crypto.randomUUID(), Label: 'Demo', Expires: until, BasicUntil: until, ActivityUntil: until,
+    People: people.map(p => ({...p, Journey: {Entry: p.Entry, Revision: crypto.randomUUID(), Legs: [], OneWay: false}})),
+  };
+  const mock = vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page)
+    .mockResolvedValueOnce({saved: true}).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.click(await screen.findByText('登記或編輯機票'));
+  for (const box of screen.getAllByLabelText(/Test Person/).slice(0, 2)) fireEvent.click(box);
+  fireEvent.click(screen.getByLabelText('回程'));
+  for (const [field,value] of Object.entries({'航班號碼':'CI721','航線':'TPE-KUL','當地日期':'2027-05-01','起飛時間':'12:00','起飛地時區':'Asia/Taipei'})) {
+    fireEvent.change(screen.getByLabelText(field), {target:{value}});
+  }
+  fireEvent.click(screen.getByText(/儲存變更 · 2/));
+  await screen.findByText('已儲存');
+  expect(mock.mock.calls[2][0]).toMatchObject({Action:'journeys',Expected:page.Revision,
+    Journeys:page.People.slice(0,2).map(p => ({...p.Journey,OneWay:true,Legs:[{direction:'out',flight:'CI721'}]}))});
+});
+
 it('clears the roster if authority expires between commit and refresh', async () => {
   history.replaceState(null, '', '#' + crypto.randomUUID());
   const until = new Date(Date.now() + 3600000).toISOString();

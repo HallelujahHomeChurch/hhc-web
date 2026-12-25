@@ -6,6 +6,7 @@ import {Button, Field, type PhoneDraft} from '@hallelujahhomechurch/ui';
 import {BedDouble, IdCard, Lock, Phone, UserRound} from 'lucide-react';
 import {MemberMark} from './AnnualVisuals';
 import type {Locale} from '@/i18n/locales';
+import type {GroupLeg} from './overseas';
 import {validId} from './registrationId';
 import {AnnualTransportError, overseasRequest} from './annualTransport';
 import {Choices, RegistrationDate} from './RegistrationControls';
@@ -52,8 +53,9 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const [page, setPage] = useState<Page>();
   const [edit, setEdit] = useState<Person | null>();
   const [rooms, setRooms] = useState(false);
+  const [flights, setFlights] = useState(false);
   const [busy, setBusy] = useState(false);
-  useReleaseHold(busy || edit != null || rooms);
+  useReleaseHold(busy || edit != null || rooms || flights);
   const [search, query] = useState('');
   const [missing, filter] = useState(false);
   const [notice, tell] = useState('');
@@ -64,6 +66,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const dismiss = useCallback(() => {
     setEdit(undefined);
     setRooms(false);
+    setFlights(false);
   }, []);
   const clear = useCallback(() => {
     staged.current.clear();
@@ -183,7 +186,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
     ) ?? [];
   const numbers = roomNumbers(page?.People ?? []);
   const stayClosed = useStayDeadline(page?.ActivityUntil);
-  const idle = edit === undefined && !rooms;
+  const idle = edit === undefined && !rooms && !flights;
   return (
     <main
       data-registration-page
@@ -281,6 +284,11 @@ export function OverseasPortal({locale, labels: t}: Props) {
                     ＋ {c.add}
                   </Button>
                 )}
+                {page.People.some(p => p.Journey) && (
+                  <Button variant="secondary" isDisabled={busy} onPress={() => setFlights(true)}>
+                    {flightCopy[locale][0]}
+                  </Button>
+                )}
                 {page.EditStay && !stayClosed && page.People.some((p) => !p.Locked) && (
                   <Button
                     variant="outline"
@@ -338,6 +346,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
               </div>
             </>
           )}
+          {flights && <Flights page={page} locale={locale} labels={t} busy={busy} cancel={dismiss}
+            save={Journeys => void run('journeys', {Journeys, Operation: crypto.randomUUID()})} />}
           {rooms && stayClosed && <div role="status">{t.stayClosed} <Button onPress={dismiss}>{t.cancelEdit}</Button></div>}
           {rooms && !stayClosed && (
             <Rooms
@@ -372,6 +382,67 @@ type FormProps = Props & {
   cancel: () => void;
   save: (data: object, again?: boolean, image?: string) => void;
 };
+const flightCopy = {
+  'zh-Hant': ['登記或編輯機票','同班機的團員可一起勾選（最多 50 人）。已有行程請單獨編輯。','去程','回程','航班號碼','航線','當地日期','起飛時間','起飛地時區','訂位代號','機票號碼'],
+  'zh-Hans': ['登记或编辑机票','同一航班的团员可一起勾选（最多 50 人）。已有行程请单独编辑。','去程','回程','航班号','航线','当地日期','起飞时间','出发地时区','订位代号','机票号码'],
+  en: ['Register or edit flights','Select up to 50 people sharing flights. Edit existing trips individually.','Outbound','Return','Flight number','Route','Local date','Departure time','Departure time zone','Booking code','Ticket number'],
+  ja: ['航空券の登録・編集','同じ便の方を最大50人選択できます。登録済みの旅程は個別に編集してください。','往路','復路','便名','区間','現地日付','出発時刻','出発地のタイムゾーン','予約番号','航空券番号'],
+  ko: ['항공권 등록 및 수정','같은 항공편을 이용하는 일행을 최대 50명까지 선택하세요. 등록된 일정은 개별 수정하세요.','가는 편','오는 편','항공편 번호','구간','현지 날짜','출발 시간','출발지 시간대','예약 번호','항공권 번호'],
+};
+
+function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
+  const [title, hint, out, back, ...fields] = flightCopy[locale];
+  const [selected, select] = useState<Person[]>([]);
+  const [legs, setLegs] = useState<GroupLeg[]>([]);
+  const existing = selected[0]?.Journey;
+  const blank = (direction: GroupLeg['direction']): GroupLeg => ({
+    direction, flight: '', route: '', date: '', time: '', zone: Intl.DateTimeFormat().resolvedOptions().timeZone
+  });
+  return <form className="grid gap-4" onSubmit={e => {
+    e.preventDefault();
+    if (busy || !selected.length || !legs.length) return;
+    save(selected.map(p => ({Entry: p.Entry, Revision: p.Journey!.Revision, Legs: legs, OneWay: legs.length === 1})));
+  }}>
+    <h2 className="text-lg font-bold">{title}</h2>
+    <p>{hint}</p>
+    <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
+      {page.People.map(p => {
+        const trip = p.Journey;
+        if (!trip) return null;
+        const checked = selected.includes(p);
+        return <label key={p.Entry}>
+          <input type="checkbox" checked={checked} disabled={!checked && (selected.length >= 50 ||
+            !!existing?.Legs.length || !!trip.Legs.length && !!selected.length || legs.some(l => l.ticketNumber || l.bookingCode))}
+            onChange={() => {
+              if (!selected.length) setLegs(trip.Legs.length ? trip.Legs : [blank('out'), blank('back')]);
+              select(checked ? selected.filter(x => x !== p) : [...selected, p]);
+              if (checked && selected.length === 1) setLegs([]);
+            }} /> {fullName(p)} {trip.Legs.map(l => `${l.flight} ${l.date}`).join(' / ')}
+        </label>;
+      })}
+    </fieldset>
+    {!!selected.length && <div className="grid gap-4 sm:grid-cols-2">
+      {(['out','back'] as const).map(direction => {
+        const leg = legs.find(l => l.direction === direction);
+        return <fieldset key={direction} disabled={busy} className="grid content-start gap-3">
+          <label><input type="checkbox" checked={!!leg} disabled={!!existing?.OneWay ||
+            !!existing?.Legs.some(l => l.direction === direction) || !!leg && legs.length === 1}
+            onChange={() => setLegs(leg ? legs.filter(l => l !== leg) : [...legs, blank(direction)])} /> {direction === 'out' ? out : back}</label>
+          {leg && (['flight','route','date','time','zone','bookingCode','ticketNumber'] as const).map((key,i) =>
+            i >= 5 && selected.length > 1 ? null : <label key={key} className="grid gap-1">{fields[i]}
+              <input className="rounded border p-2" type={key === 'date' || key === 'time' ? key : 'text'}
+                list={key === 'zone' ? 'flight-zones' : undefined} required={i < 5} maxLength={i < 5 ? 80 : 64}
+                value={leg[key] ?? ''} onChange={e => setLegs(legs.map(l => l === leg ? {...l, [key]: e.target.value} : l))} />
+            </label>)}
+        </fieldset>;
+      })}
+      <datalist id="flight-zones">{Intl.supportedValuesOf('timeZone').map(zone => <option key={zone} value={zone} />)}</datalist>
+    </div>}
+    <Button type="submit" isDisabled={busy || !selected.length}>{t.saveChanges} · {selected.length}</Button>
+    <Button type="button" variant="ghost" isDisabled={busy} onPress={cancel}>{t.cancelEdit}</Button>
+  </form>;
+}
+
 function Rooms({page, locale, labels: t, busy, cancel, save}: FormProps) {
   const c = overseasCopy(locale);
   const [choices, change] = useState(() => roomNumbers(page.People));
