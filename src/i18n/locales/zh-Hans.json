@@ -275,6 +275,7 @@
     "profileSyncPending": "会员资料同步状态待确认。",
     "profileSyncRejected": "报名成功，会员资料尚未更新。",
     "profileSaved": "会员资料已更新，报名尚未完成。",
+    "checkGuest": "尚未添加家人。请核对家人资料后重试。",
     "checkProfile": "请检查会员资料，尚未提交报名。",
     "savedOnly": "仅用于本场",
     "savedSync": "同步至会员资料",

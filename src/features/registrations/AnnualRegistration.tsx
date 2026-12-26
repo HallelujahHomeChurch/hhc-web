@@ -772,8 +772,9 @@ export function AnnualRegistration({
     } catch (cause) {
       if (signal.aborted) return;
       const failure = cause as {status?: number; saved?: boolean};
-      if (!sending && !saved && !authorizedTravel && !failure?.saved && failure?.status === 400) {
-        setNotice(t.checkProfile);
+      if (!sending && !saved && !authorizedTravel && !failure?.saved &&
+          (failure?.status === 400 || (append && failure?.status === 422))) {
+        setNotice(append ? t.checkGuest : t.checkProfile);
         return;
       }
       if (photo && (sending || authorizedTravel || saved || failure?.saved)) {

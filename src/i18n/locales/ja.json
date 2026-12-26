@@ -275,6 +275,7 @@
     "profileSyncPending": "会員情報の更新を確認中です。",
     "profileSyncRejected": "申込は完了しました。会員情報は更新されていません。",
     "profileSaved": "会員情報を更新しました。申込は未完了です。",
+    "checkGuest": "ご家族はまだ追加されていません。ご家族の情報を確認して、もう一度お試しください。",
     "checkProfile": "会員情報をご確認ください。まだ送信していません。",
     "savedOnly": "このイベントのみ",
     "savedSync": "会員情報に保存",
