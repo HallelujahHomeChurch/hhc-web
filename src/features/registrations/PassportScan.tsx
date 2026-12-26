@@ -7,8 +7,8 @@ import {useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type React
 import type {ProductLocale} from '@/i18n/locales';
 import {keepScannedName, passportInputKeys, passportNameKeys, samePassport, type Passport} from './annual';
 import type {Labels} from './PassportFields';
-import {preparePassportPhoto} from '@hallelujahhomechurch/passport-scanner';
-import {copy, partialCopy, retainedCopy} from './ocr/copy';
+import {preparePassportPhoto, type PassportLighting} from '@hallelujahhomechurch/passport-scanner';
+import {copy, lightingCopy, partialCopy, retainedCopy} from './ocr/copy';
 import {memberPhotoCopy, photoCopy} from './annualPhotoCopy';
 
 type Props = {
@@ -39,13 +39,13 @@ type Props = {
     }
   | {local: Labels['party']; onFields: (fields: Passport) => void}
 );
-type Job = {controller: AbortController; edited: Set<keyof Passport>; restoring: boolean};
+type Job = {controller: AbortController; edited: Set<keyof Passport>; restoring: boolean; reading: boolean};
 
-async function recognize(file: File, controller: AbortController) {
+async function recognize(file: File, controller: AbortController, onUnreadable: (issue: PassportLighting) => void) {
   const {signal} = controller;
   const timer = window.setTimeout(() => controller.abort(), 30000);
   try {
-    const scan = import('./ocr/passport-scan').then(({scanPassport}) => scanPassport(file, signal));
+    const scan = import('./ocr/passport-scan').then(({scanPassport}) => scanPassport(file, signal, onUnreadable));
     // Worker termination does not settle an outstanding recognize() promise.
     const stopped = new Promise<undefined>((resolve) => {
       signal.addEventListener('abort', () => resolve(undefined), {once: true});
@@ -62,14 +62,16 @@ export function PassportScan(props: Props) {
   const [choose, hint, working, ready, manual, invalid, remove] = copy[props.locale];
   const member = props.memberUpload;
   const memberCopy = memberPhotoCopy[props.locale];
-  const [status, setStatus] = useState<'idle' | 'busy' | 'ready' | 'selected' | 'partial' | 'manual' | 'invalid' | 'retained' | 'unchanged'>('idle');
-  if (props.photoOnly && (status === 'manual' || status === 'partial' || status === 'ready')) {
+  const [status, setStatus] = useState<PassportLighting | 'idle' | 'busy' | 'reading' | 'ready' | 'selected' | 'partial' | 'manual' | 'invalid' | 'retained' | 'unchanged'>('idle');
+  if (props.photoOnly && (status === 'glare' || status === 'shadow' || status === 'manual' || status === 'partial' || status === 'ready')) {
     setStatus('selected');
   }
+  const stopReading = props.photoOnly || props.hidden || props.disabled || member?.disabled;
+  if (status === 'reading' && stopReading) setStatus(props.local ? 'idle' : 'selected');
   const compact = !!member?.selected || status === 'busy';
   const [proposal, propose] = useState<{before: Passport; changes: Passport}>();
   const t = props.labels;
-  const visible = proposal && !props.hidden && samePassport(proposal.before, props.value);
+  const visible = proposal && !stopReading && samePassport(proposal.before, props.value);
   if (proposal && !visible) propose(undefined);
   const latest = useRef(props);
   const active = useRef<Job | undefined>(undefined);
@@ -81,7 +83,10 @@ export function PassportScan(props: Props) {
     // Deferring passport entry discards the suggestions but keeps the photo.
     if (props.photoOnly && attached.current && !latest.current.photoOnly) attached.current = {};
     const job = active.current;
-    if (job && !latest.current.hidden && !props.hidden) {
+    if (job?.reading && stopReading) {
+      active.current = undefined;
+      job.controller.abort();
+    } else if (job && !latest.current.hidden && !props.hidden) {
       // Remember typed values even if the applicant clears them before OCR ends.
       for (const key of Object.keys(after) as (keyof Passport)[]) {
         // Removing the prior photo restores the member copy in the first render after replacement.
@@ -109,7 +114,9 @@ export function PassportScan(props: Props) {
     attached.current = undefined;
     if (current.onRemoveFields) {
       const remaining = {...current.value};
+      const nameEdited = passportNameKeys.some(key => remaining[key] !== previous[key]);
       for (const key of passportInputKeys) {
+        if (nameEdited && passportNameKeys.some(part => part === key)) continue;
         if (previous[key] && previous[key] === remaining[key]) delete remaining[key];
       }
       current.onRemoveFields(remaining);
@@ -140,40 +147,62 @@ export function PassportScan(props: Props) {
     if (!latest.current.local && !latest.current.onSelected()) return;
     active.current?.controller.abort();
     propose(undefined);
-    const job: Job = {controller: new AbortController(), edited: new Set(), restoring: false};
+    const job: Job = {controller: new AbortController(), edited: new Set(), restoring: false, reading: false};
     active.current = job;
     latest.current.onBusy(true);
     setStatus('busy');
     try {
       const file = await preparePassportPhoto(source, job.controller.signal);
       if (active.current !== job) return;
-      if (attached.current && !latest.current.local) {
-        job.restoring = true;
-        // Restore the original fields before a fast replacement can merge its suggestions.
-        flushSync(detach);
-        if (active.current !== job) return;
-      }
-      const result = latest.current.photoOnly ? undefined : await recognize(file, job.controller);
-      if (active.current !== job) return;
-      const outcome = result && (!result.family || !result.given) ? 'partial' : 'ready';
-      const fields: Passport = {};
-      if (result) {
-        const values: Passport = {
-          passportFamilyName: result.family,
-          passportGivenName: result.given,
-          passportNumber: result.number,
-          passportExpiry: result.expiry,
-          nationality: result.nationality,
-          issuingCountry: result.issuer,
-        };
-        for (const key of Object.keys(values) as (keyof Passport)[]) {
-          const current = latest.current.value?.[key];
-          // A manually cleared field is also an edit to an existing document.
-          if (latest.current.local && latest.current.replaceable &&
-              current !== latest.current.replaceable[key]) continue;
-          if (values[key] && !job.edited.has(key) && (current === undefined || current === latest.current.replaceable?.[key]))
-            fields[key] = values[key];
+      // Only photo preparation blocks submission. OCR may finish after the user submits.
+      let image: string | undefined;
+      if (!latest.current.local) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        try {
+          if (active.current !== job) return;
+          image = base64url.encode(bytes);
+        } finally {
+          bytes.fill(0);
         }
+        if (attached.current) {
+          job.restoring = true;
+          flushSync(detach);
+          if (active.current !== job) return;
+        }
+        latest.current.onPhoto(image, undefined);
+        attached.current = {};
+        if (latest.current.photoOnly) {
+          setStatus('selected');
+          return;
+        }
+      }
+      job.reading = true;
+      latest.current.onBusy(false);
+      setStatus('reading');
+      let failure: PassportLighting | 'manual' = 'manual';
+      const result = await recognize(file, job.controller, issue => { failure = issue; });
+      if (active.current !== job) return;
+      if (!result) {
+        setStatus(failure);
+        return;
+      }
+      const outcome = (!result.family || !result.given) ? 'partial' : 'ready';
+      const fields: Passport = {};
+      const values: Passport = {
+        passportFamilyName: result.family,
+        passportGivenName: result.given,
+        passportNumber: result.number,
+        passportExpiry: result.expiry,
+        nationality: result.nationality,
+        issuingCountry: result.issuer,
+      };
+      for (const key of Object.keys(values) as (keyof Passport)[]) {
+        const current = latest.current.value?.[key];
+        // A manually cleared field is also an edit to an existing document.
+        if (latest.current.local && latest.current.replaceable &&
+            current !== latest.current.replaceable[key]) continue;
+        if (values[key] && !job.edited.has(key) && (current === undefined || current === latest.current.replaceable?.[key]))
+          fields[key] = values[key];
       }
       // The pair belongs to the scanned passport. Keep both out of a form
       // whose printed name the applicant has already entered or edited.
@@ -183,11 +212,7 @@ export function PassportScan(props: Props) {
       }
       keepScannedName(fields, latest.current.local ? undefined : latest.current.replaceable);
       if (latest.current.local) {
-        const {value = {}, replaceable, hidden, labels, onFields} = latest.current;
-        if (!result || hidden) {
-          setStatus('manual');
-          return;
-        }
+        const {value = {}, replaceable, labels, onFields} = latest.current;
         // Keep the pair intact in the proposal, even if one part is unchanged.
         if (fields.passportFamilyName === value.passportFamilyName && fields.passportGivenName === value.passportGivenName)
           for (const key of passportNameKeys) delete fields[key];
@@ -206,24 +231,15 @@ export function PassportScan(props: Props) {
         }
         return;
       }
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      try {
-        if (active.current !== job) return;
-        // Encoding is asynchronous, so also honor edits made after recognition.
-        for (const key of job.edited) delete fields[key];
-        keepScannedName(fields, latest.current.replaceable);
-        latest.current.onPhoto(base64url.encode(bytes), result ? fields : undefined);
-        attached.current = fields;
-        setStatus(latest.current.photoOnly ? 'selected' : result ? outcome : 'manual');
-      } finally {
-        bytes.fill(0);
-      }
+      if (image && Object.keys(fields).length) latest.current.onPhoto(image, fields);
+      attached.current = fields;
+      setStatus(outcome);
     } catch {
       if (active.current === job) setStatus(attached.current ? 'retained' : 'invalid');
     } finally {
       if (active.current === job) {
         active.current = undefined;
-        latest.current.onBusy(false);
+        if (!job.reading) latest.current.onBusy(false);
       }
     }
   }
@@ -239,14 +255,16 @@ export function PassportScan(props: Props) {
   }, [props.hidden]);
 
   const removable = member ? !!member.selected || status === 'busy'
-    : status === 'busy' || (!props.local && ['ready', 'selected', 'partial', 'manual', 'retained'].includes(status));
+    : status === 'busy' || status === 'reading' || (!props.local && ['ready', 'selected', 'partial', 'manual', 'glare', 'shadow', 'retained'].includes(status));
   const message = {
     idle: '',
-    busy: props.photoOnly ? memberCopy.preparing : working,
+    busy: memberCopy.preparing,
+    reading: working,
     selected: member ? '' : photoCopy[props.locale][8],
     ready: member ? memberCopy.check : props.local?.checkScan ?? ready,
     unchanged: t?.scanUnchanged ?? props.local?.failedScan,
     partial: partialCopy[props.locale],
+    ...lightingCopy[props.locale],
     manual: member ? memberCopy.manual : props.local?.failedScan ?? manual,
     invalid: '',
     retained: '',
@@ -267,8 +285,9 @@ export function PassportScan(props: Props) {
         isDisabled={props.disabled || member?.disabled}
         onFile={receive}
         onPicking={props.onPicking}
-        pending={status === 'busy'}
-        status={message}
+        pending={status === 'busy' || status === 'reading'}
+        status={!member && !props.local && (status === 'glare' || status === 'shadow')
+          ? photoCopy[props.locale][8] + ' · ' + message : message}
         error={status === 'retained' ? retainedCopy[props.locale] : status === 'invalid' ? invalid : undefined}
         onRemove={removable ? () => {
           cancelReading();
@@ -281,7 +300,7 @@ export function PassportScan(props: Props) {
         <PassportScanReview title={t.scanCompare} applyLabel={t.applyScan} skipLabel={t.skipScan}
           rows={passportInputKeys.map(key => ({label: t[key], before: proposal.before[key], value: proposal.changes[key]}))}
           onApply={() => {
-            if (!props.local || props.hidden || !samePassport(proposal.before, props.value)) return;
+            if (!props.local || stopReading || !samePassport(proposal.before, props.value)) return;
             props.onFields(proposal.changes);
             propose(undefined);
             setStatus('ready');

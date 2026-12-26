@@ -561,7 +561,7 @@ function Ticket({
     ? expired ? t.passportOverdue : returned ? t.party.returned : t.passportPending
     : t.passportProvided);
   function changeDocument(next: Passport) {
-    if (hidden || !canChange || stale || expired) return;
+    if (hidden || !canChange || stale || expired || busy || card?.busy) return;
     const changed = !samePassport(next, passport);
     if (card) card.change(changed ? {version, passport: next} : {});
     else setManual(changed ? next : undefined);
@@ -677,6 +677,7 @@ function Ticket({
                     value={correction ?? passport}
                     replaceable={passport}
                     hidden={!canChange || hidden}
+                    disabled={card.busy || busy || stale}
                     labels={t}
                     local={t.party}
                     onPicking={setPicking}
@@ -721,6 +722,7 @@ function Ticket({
               value={manual ?? passport}
               replaceable={passport}
               hidden={!canChange || hidden}
+              disabled={busy}
               labels={t}
               local={t.party}
               onPicking={setPicking}
