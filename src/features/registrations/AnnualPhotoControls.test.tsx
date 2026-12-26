@@ -59,7 +59,7 @@ it('routes a missing photo to the photo action without showing empty passport fi
   expect(screen.getByRole('button', {name:'Sample · '+labels.passportPhotoPending})).toBeVisible();
   expect(screen.queryByText(labels.passportPhotoRequired)).toBeNull();
   expect(screen.queryByText(labels.passportNumber)).toBeNull();
-  expect(screen.queryByRole('button', {name:labels.viewPassportDetails})).toBeNull();
+  expect(screen.queryByRole('button', {name:/View details|Hide details/})).toBeNull();
   expect(vi.mocked(annualRequest).mock.calls.some(([q])=>q.viewPassport || q.includePassport)).toBe(false);
 });
 
