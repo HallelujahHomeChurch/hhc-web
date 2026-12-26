@@ -1,13 +1,14 @@
 'use client';
 
+import {flushSync} from 'react-dom';
 import {base64url} from 'jose';
-import {Button, FileUploadField} from '@hallelujahhomechurch/ui';
-import {useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
+import {PassportPhotoField, PassportScanReview} from '@hallelujahhomechurch/ui/passport';
+import {useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import type {ProductLocale} from '@/i18n/locales';
 import {keepScannedName, passportInputKeys, passportNameKeys, samePassport, type Passport} from './annual';
 import type {Labels} from './PassportFields';
-import {preparePassportPhoto} from './ocr/prepare-passport-photo';
-import {copy} from './ocr/copy';
+import {preparePassportPhoto} from '@hallelujahhomechurch/passport-scanner';
+import {copy, partialCopy, retainedCopy} from './ocr/copy';
 import {memberPhotoCopy, photoCopy} from './annualPhotoCopy';
 
 type Props = {
@@ -15,6 +16,7 @@ type Props = {
   value?: Passport;
   replaceable?: Passport;
   hidden?: boolean;
+  disabled?: boolean;
   eventPhoto?: boolean;
   photoOnly?: boolean;
   memberUpload?: {
@@ -32,6 +34,7 @@ type Props = {
       local?: never;
       onPhoto: (photo: string | undefined, fields?: Passport) => void;
       onSelected: () => boolean;
+      onRemoveFields?: (remaining: Passport) => void;
     }
   | {local: Labels['party']; onFields: (fields: Passport) => void}
 );
@@ -58,27 +61,26 @@ export function PassportScan(props: Props) {
   const [choose, hint, working, ready, manual, invalid, remove] = copy[props.locale];
   const member = props.memberUpload;
   const memberCopy = memberPhotoCopy[props.locale];
-  const [status, setStatus] = useState<'idle' | 'busy' | 'ready' | 'manual' | 'invalid' | 'unchanged'>('idle');
+  const [status, setStatus] = useState<'idle' | 'busy' | 'ready' | 'partial' | 'manual' | 'invalid' | 'retained' | 'unchanged'>('idle');
   const compact = !!member?.selected || status === 'busy';
   const [proposal, propose] = useState<{before: Passport; changes: Passport}>();
   const t = props.labels;
   const visible = proposal && !props.hidden && samePassport(proposal.before, props.value);
   if (proposal && !visible) propose(undefined);
-  const hintId = useId();
   const latest = useRef(props);
   const active = useRef<Job | undefined>(undefined);
-  const picker = useRef<HTMLDivElement>(null);
   const deferredPhoto = useRef<File | undefined>(undefined);
-  const attached = useRef(false);
-  const picking = useRef(false);
+  const attached = useRef<Passport | undefined>(undefined);
   useLayoutEffect(() => {
     const before = latest.current.value ?? {};
     const after = props.value ?? {};
+    // Deferring passport entry discards the suggestions but keeps the photo.
+    if (props.photoOnly && attached.current && !latest.current.photoOnly) attached.current = {};
     const job = active.current;
     if (job && !latest.current.hidden && !props.hidden) {
       // Remember typed values even if the applicant clears them before OCR ends.
       for (const key of Object.keys(after) as (keyof Passport)[]) {
-        // clear() restores the member copy in the first render after replacement.
+        // Removing the prior photo restores the member copy in the first render after replacement.
         if (job.restoring && after[key] === props.replaceable?.[key]) continue;
         if (after[key] !== before[key]) job.edited.add(key);
       }
@@ -87,17 +89,7 @@ export function PassportScan(props: Props) {
     latest.current = props;
   });
   useLayoutEffect(() => {
-    const element = picker.current;
-    function cancel() {
-      if (picking.current) latest.current.onPicking(false);
-      picking.current = false;
-    }
-    // FileUploadField opens a native input. Capture its cancel event even on
-    // browsers that don't bubble it, and keep the picker mounted on resume.
-    element?.addEventListener('cancel', cancel, true);
     return () => {
-      element?.removeEventListener('cancel', cancel, true);
-      cancel();
       if (active.current) {
         active.current.controller.abort();
         active.current = undefined;
@@ -106,40 +98,53 @@ export function PassportScan(props: Props) {
     };
   }, []);
 
+  function detach() {
+    const current = latest.current;
+    const previous = attached.current;
+    if (!previous || current.local) return;
+    attached.current = undefined;
+    if (current.onRemoveFields) {
+      const remaining = {...current.value};
+      for (const key of passportInputKeys) {
+        if (previous[key] && previous[key] === remaining[key]) delete remaining[key];
+      }
+      current.onRemoveFields(remaining);
+    }
+    current.onPhoto(undefined);
+  }
+
   function clear() {
     propose(undefined);
     active.current?.controller.abort();
     active.current = undefined;
-    if (attached.current && !latest.current.local) latest.current.onPhoto(undefined);
-    attached.current = false;
+    detach();
   }
 
-  function receive(file?: File) {
-    if (picking.current) latest.current.onPicking(false);
-    picking.current = false;
-    if (!file) return;
+  function receive(file: File) {
     if (latest.current.hidden) deferredPhoto.current = file;
     else void select(file);
   }
 
   async function select(source: File) {
     if (!latest.current.local && !latest.current.onSelected()) return;
-    const restoring = attached.current;
-    if (latest.current.memberUpload) active.current?.controller.abort();
-    else clear();
-    const job: Job = {controller: new AbortController(), edited: new Set(), restoring};
+    active.current?.controller.abort();
+    propose(undefined);
+    const job: Job = {controller: new AbortController(), edited: new Set(), restoring: false};
     active.current = job;
     latest.current.onBusy(true);
     setStatus('busy');
     try {
       const file = await preparePassportPhoto(source, job.controller.signal);
       if (active.current !== job) return;
-      if (latest.current.memberUpload && attached.current && !latest.current.local) {
-        latest.current.onPhoto(undefined);
-        attached.current = false;
+      if (attached.current && !latest.current.local) {
+        job.restoring = true;
+        // Restore the original fields before a fast replacement can merge its suggestions.
+        flushSync(detach);
+        if (active.current !== job) return;
       }
       const result = latest.current.photoOnly ? undefined : await recognize(file, job.controller);
       if (active.current !== job) return;
+      const outcome = result && (!result.family || !result.given) ? 'partial' : 'ready';
       const fields: Passport = {};
       if (result) {
         const values: Passport = {
@@ -155,7 +160,7 @@ export function PassportScan(props: Props) {
           // A manually cleared field is also an edit to an existing document.
           if (latest.current.local && latest.current.replaceable &&
               current !== latest.current.replaceable[key]) continue;
-          if (values[key] && !job.edited.has(key) && (!current || current === latest.current.replaceable?.[key]))
+          if (values[key] && !job.edited.has(key) && (current === undefined || current === latest.current.replaceable?.[key]))
             fields[key] = values[key];
         }
       }
@@ -183,10 +188,10 @@ export function PassportScan(props: Props) {
           setStatus('unchanged');
         } else if (replaceable && labels) {
           propose({before: value, changes: fields});
-          setStatus('idle');
+          setStatus(outcome === 'partial' ? 'partial' : 'idle');
         } else {
           onFields(fields);
-          setStatus('ready');
+          setStatus(outcome);
         }
         return;
       }
@@ -197,13 +202,13 @@ export function PassportScan(props: Props) {
         for (const key of job.edited) delete fields[key];
         keepScannedName(fields, latest.current.replaceable);
         latest.current.onPhoto(base64url.encode(bytes), result ? fields : undefined);
-        attached.current = true;
-        setStatus(result || latest.current.photoOnly ? 'ready' : 'manual');
+        attached.current = fields;
+        setStatus(result || latest.current.photoOnly ? outcome : 'manual');
       } finally {
         bytes.fill(0);
       }
     } catch {
-      if (active.current === job) setStatus('invalid');
+      if (active.current === job) setStatus(attached.current ? 'retained' : 'invalid');
     } finally {
       if (active.current === job) {
         active.current = undefined;
@@ -222,108 +227,55 @@ export function PassportScan(props: Props) {
     void resumePhoto(photo);
   }, [props.hidden]);
 
+  const removable = member ? !!member.selected || status === 'busy'
+    : status === 'busy' || (!props.local && ['ready', 'partial', 'manual', 'retained'].includes(status));
+  const message = {
+    idle: '',
+    busy: member && props.photoOnly ? memberCopy.preparing : working,
+    ready: member ? props.photoOnly ? '' : memberCopy.check : props.photoOnly ? photoCopy[props.locale][8] : props.local?.checkScan ?? ready,
+    unchanged: t?.scanUnchanged ?? props.local?.failedScan,
+    partial: partialCopy[props.locale],
+    manual: member ? memberCopy.manual : props.local?.failedScan ?? manual,
+    invalid: '',
+    retained: '',
+  }[status];
   return (
     <div hidden={props.hidden} data-member-upload={member ? '' : undefined}
       data-registration-invalid={member?.required && !member.selected ? true : undefined} className="grid min-w-0 gap-2">
-      {member && compact && <p className="text-sm">
-        <strong>{memberCopy.title}{member.required && ` · ${memberCopy.required}`}</strong>
-        {member.selected && <> · <span role="status">{member.selected === 'member' ? memberCopy.reused : memberCopy.selected}</span></>}
-      </p>}
-      <div className={member && !compact ? 'grid min-w-0 gap-2' : 'flex flex-wrap items-center gap-x-2'}>
-        <div ref={picker} onClickCapture={event => {
-          if (!(event.target instanceof HTMLInputElement) || event.target.type !== 'file' || picking.current) return;
-          picking.current = true;
-          props.onPicking(true);
-        }} data-member-upload-compact={member && compact ? '' : undefined}>
-        {member ? (
-          <FileUploadField label={memberCopy.title + (member.required ? ` · ${memberCopy.required}` : '')}
-            description={compact ? undefined : memberCopy.format}
-            accept="image/jpeg,image/png" maxFiles={1} items={[]} isDisabled={member.disabled}
-            error={status === 'invalid' ? invalid : undefined}
-            labels={{add: member.selected ? memberCopy.replace : memberCopy.choose, drop: memberCopy.drop,
-              selectedFiles: memberCopy.title, tooManyFiles: memberCopy.one, totalSizeExceeded: memberCopy.format,
-              filesAdded: () => '', fileRemoved: () => ''}}
-            removeLabel={() => remove} onFilesAdded={files => receive(files[0])} onRemove={() => {}} />
-        ) : <label className="relative inline-flex min-h-11 items-center rounded-full border border-line px-4 font-semibold focus-within:outline-2 focus-within:outline-primary">
-          {choose}
-          <input
-            type="file"
-            accept="image/jpeg,image/png"
-            aria-describedby={hintId}
-            className="absolute inset-0 size-full cursor-pointer opacity-0"
-            onChange={(e) => {
-              const file = e.currentTarget.files?.[0];
-              e.currentTarget.value = '';
-              receive(file);
-            }}
-          />
-        </label>}
-        </div>
-        {member?.actions}
-        {member ? (member.selected || status === 'busy') && (
-          <Button variant="ghost" type="button" isDisabled={member.disabled} onPress={() => {
-            clear();
-            if (member.selected === 'member') member.removeMemberPhoto();
-            props.onBusy(false);
-            setStatus('idle');
-            picker.current?.querySelector('button')?.focus();
-          }}>{remove}</Button>
-        ) : (!props.local || status === 'busy') && ['busy', 'ready', 'manual'].includes(status) && (
-          <button
-            type="button"
-            className="min-h-11 underline"
-            onClick={() => {
-              clear();
-              props.onBusy(false);
-              setStatus('idle');
-            }}
-          >
-            {remove}
-          </button>
-        )}
-      </div>
-      {!member && <p className="text-sm text-muted" id={hintId}>
-        {props.local && props.replaceable && t ? t.scanLocalHint : props.local?.localScan ?? (props.eventPhoto ? photoCopy[props.locale][2] : hint)}
-      </p>}
+      <PassportPhotoField
+        label={member ? memberCopy.title + (member.required ? ' · ' + memberCopy.required : '') : choose}
+        description={member ? compact ? undefined : memberCopy.format
+          : props.local && props.replaceable && t ? t.scanLocalHint : props.local?.localScan ?? (props.eventPhoto ? photoCopy[props.locale][2] : hint)}
+        labels={{add: member ? memberCopy.choose : choose, replace: memberCopy.replace,
+          drop: memberCopy.drop, tooManyFiles: memberCopy.one, remove}}
+        compact={!member || compact}
+        selected={member?.selected === 'member' ? memberCopy.reused : member?.selected ? memberCopy.selected : undefined}
+        actions={member?.actions}
+        isDisabled={props.disabled || member?.disabled}
+        onFile={receive}
+        onPicking={props.onPicking}
+        pending={status === 'busy'}
+        status={message}
+        error={status === 'retained' ? retainedCopy[props.locale] : status === 'invalid' ? invalid : undefined}
+        onRemove={removable ? () => {
+          clear();
+          if (member?.selected === 'member') member.removeMemberPhoto();
+          props.onBusy(false);
+          setStatus('idle');
+        } : undefined}
+      />
       {proposal && visible && t && (
-        <div data-sentry-block data-sentry-mask className="space-y-2 rounded-lg border border-line p-3">
-          <strong role="status">{t.scanCompare}</strong>
-          <dl className="wrap-anywhere">
-            {passportInputKeys.map((key) => proposal.changes[key] && (
-              <div key={key} className="py-1">
-                <dt>{t[key]}</dt>
-                <dd>{proposal.before[key]} → <strong>{proposal.changes[key]}</strong></dd>
-              </div>
-            ))}
-          </dl>
-          <div className="flex flex-wrap gap-x-4">
-            <button type="button" className="min-h-11 font-semibold text-primary underline"
-              onClick={() => {
-                if (!props.local || props.hidden || !samePassport(proposal.before, props.value)) return;
-                props.onFields(proposal.changes);
-                propose(undefined);
-                setStatus('ready');
-              }}>
-              {t.applyScan}
-            </button>
-            <button type="button" className="min-h-11 underline" onClick={() => propose(undefined)}>
-              {t.skipScan}
-            </button>
-          </div>
-        </div>
+        <PassportScanReview title={t.scanCompare} applyLabel={t.applyScan} skipLabel={t.skipScan}
+          rows={passportInputKeys.map(key => ({label: t[key], before: proposal.before[key], value: proposal.changes[key]}))}
+          onApply={() => {
+            if (!props.local || props.hidden || !samePassport(proposal.before, props.value)) return;
+            props.onFields(proposal.changes);
+            propose(undefined);
+            setStatus('ready');
+          }}
+          onSkip={() => {propose(undefined); setStatus('idle');}}
+        />
       )}
-      <p role="status" className="text-sm">
-        {
-          {
-            idle: '',
-            busy: member && props.photoOnly ? memberCopy.preparing : working,
-            ready: member ? props.photoOnly ? '' : memberCopy.check : props.photoOnly ? photoCopy[props.locale][8] : props.local?.checkScan ?? ready,
-            unchanged: t?.scanUnchanged ?? props.local?.failedScan,
-            manual: member ? memberCopy.manual : props.local?.failedScan ?? manual,
-            invalid: member ? '' : invalid,
-          }[status]
-        }
-      </p>
     </div>
   );
 }

@@ -590,7 +590,7 @@ function Ticket({
             {photoPreview}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {photoSupplement}
+            <RegistrationMasked key={version} value={hidden}>{photoSupplement}</RegistrationMasked>
             {card.editing && <strong className="reg-pill reg-pill--primary">{t.editingCard}</strong>}
             {!readOnly && !expired && !card.editing && (missing || !summary && existing && !!passport) && (
               <button type="button" data-section-action

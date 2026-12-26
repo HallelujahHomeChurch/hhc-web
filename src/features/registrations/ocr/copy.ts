@@ -7,3 +7,19 @@ export const copy = {
   ja: ['パスポートの写真を選択', '端末で読み取り、送信時に会員情報に保存します。', '読み取り中…', '写真を選択しました。内容をご確認ください。', '写真を選択しました。読み取れないため手入力してください。', '16 MB 以下の JPG または PNG を選ぶか、手入力してください。', '写真を削除'],
   ko: ['여권 사진 선택', '기기에서 인식하고 제출할 때 회원 정보에 저장합니다.', '여권 인식 중…', '사진을 선택했습니다. 여권 정보를 확인하세요.', '사진을 선택했지만 인식하지 못했습니다. 직접 입력하세요.', '16 MB 이하의 JPG 또는 PNG를 선택하거나 직접 입력하세요.', '사진 삭제'],
 } satisfies Record<ProductLocale, [string, string, string, string, string, string, string]>;
+
+export const partialCopy = {
+  'zh-Hant': '僅辨識出護照號碼及效期。請核對資料，並依護照填寫英文姓名及連字號。',
+  'zh-Hans': '仅识别出护照号码和有效期。请核对资料，并按护照填写英文姓名和连字符。',
+  en: 'Only the passport number and expiry were read. Check your passport and enter the printed name, including hyphens.',
+  ja: '旅券番号と有効期限のみ読み取れました。内容を確認し、氏名はハイフンも含め旅券どおりに入力してください。',
+  ko: '여권 번호와 만료일만 인식했습니다. 내용을 확인하고 여권에 인쇄된 영문 이름을 하이픈까지 입력하세요.',
+} satisfies Record<ProductLocale, string>;
+
+export const retainedCopy = {
+  'zh-Hant': '更換失敗，已保留上一張照片。請選 16 MB 以內的 JPG 或 PNG。',
+  'zh-Hans': '更换失败，已保留上一张照片。请选择 16 MB 以内的 JPG 或 PNG。',
+  en: 'The previous photo was kept. Choose a JPG or PNG up to 16 MB.',
+  ja: '以前の写真を保持しました。16 MB 以下の JPG または PNG を選択してください。',
+  ko: '이전 사진을 유지했습니다. 16 MB 이하의 JPG 또는 PNG를 선택하세요.',
+} satisfies Record<ProductLocale, string>;

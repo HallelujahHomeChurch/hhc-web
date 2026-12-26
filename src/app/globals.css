@@ -810,26 +810,6 @@ html:has(.site-top-chrome) {
   display: none;
 }
 
-[data-member-upload] .hhc-button {
-  min-height: 2.75rem;
-}
-
-[data-member-upload-compact] .hhc-file-upload {
-  gap: 0;
-}
-
-[data-member-upload-compact] .hhc-file-upload > .hhc-field__label,
-[data-member-upload-compact] .hhc-file-upload__drop-copy {
-  display: none;
-}
-
-[data-member-upload-compact] .hhc-file-upload__dropzone {
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-
 [data-registration-page] .hhc-phone .hhc-searchable-select__trigger > span {
   font-size: .875rem;
   overflow-wrap: anywhere;

@@ -655,6 +655,14 @@ applicant through `useCurrentProfile`. Profile updates carry mobile, gender and
 birth date only. Corrections limited to contact details use `contactOnly`.
 Passport names and the member's profile name remain separate.
 
+The shared passport scanner reads the normalized photo on the device using
+same-origin assets at `/assets/passport-ocr-7-2.0.6`. A partial read may
+suggest a number and expiry only. Keep manual edits when replacing a photo,
+discard suggestions tied to the old photo and review spelling against the
+printed page. Consent to reuse an existing photo applies to its reviewed
+version only. The picker and preview come from `@hallelujahhomechurch/ui/passport`.
+The registration flow owns upload and authorization.
+
 Read older encrypted drafts only after the usual owner, scope and version checks.
 Keep draft saves and restore in the background: restore only before the user
 starts filling, and for an existing receipt only inside the matching editor.

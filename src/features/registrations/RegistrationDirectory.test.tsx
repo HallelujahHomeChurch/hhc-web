@@ -450,6 +450,9 @@ it('confirms member photo reuse and keeps a new required photo when deferring or
   expect(scan).toHaveFocus();
   fireEvent.click(screen.getByRole('button', {name: '預覽並沿用會員照片'}));
   expect(confirm).toBeDisabled();
+  const image = await screen.findByRole('img', {name: '預覽護照照片'});
+  expect(screen.queryByRole('button', {name: '確認沿用'})).toBeNull();
+  fireEvent.load(image);
   fireEvent.click(await screen.findByRole('button', {name: '確認沿用'}));
   expect(confirm).toBeEnabled();
   fireEvent.click(screen.getByRole('radio', {name: '稍後補填'}));
