@@ -3660,11 +3660,12 @@ it.each([false,true])('N01 N06 N07 N08 N09 sends only the event name to Account 
   expect(JSON.stringify([review.mock.calls,submit.mock.calls,profileUpdates])).not.toContain(name);
 });
 
-it('submits confirmed phone details while the Account profile write is independent',async()=>{
+it.each([false,true])('submits confirmed phone details independently (broken prefill: %s)',async broken=>{
   const {review,submit}=start();
   const calls=vi.mocked(annualRequest).mockImplementation(async body=>{
     if(body.action==='annual_self')return {subjectId:id};
-    if(body.action==='annual_review')return {...source, confirmedContactEnabled:true};
+    if(body.action==='annual_review')return {...source, confirmedContactEnabled:true,
+      ...(broken && {editable:{...source.editable,mobile:null},passport:{},dependents:[null]})};
     if(body.action==='annual_authorize')return {operationId:(body.submission as {operationId:string}).operationId,expiresAt:newExpiry()};
     if(body.action==='annual_profile_update')throw Object.assign(Error(),{status:503});
     throw Error();
@@ -3674,8 +3675,9 @@ it('submits confirmed phone details while the Account profile write is independe
   fireEvent.click(screen.getByLabelText('否'));
   fireEvent.click(screen.getByLabelText(overseasLabel));
   deferPassports();
+  if (broken) expect(screen.getByLabelText('手機')).toHaveValue('');
+  fireEvent.change(screen.getByLabelText('手機'),{target:{value:broken ? '+886923456789' : '0923456789'}});
   acknowledge();
-  fireEvent.change(screen.getByLabelText('手機'),{target:{value:'0923456789'}});
   fireEvent.click(screen.getByText('更新會員資料並報名'));
   expect(await screen.findByText('報名已送出')).toBeVisible();
   expect(review).not.toHaveBeenCalled();
@@ -3773,16 +3775,15 @@ it('N16 asks for verification when My Family already has a possible match',async
   expect(calls.mock.calls.filter(([b])=>b.action==='annual_save_guest')).toHaveLength(1);
 });
 
-it('L13-9 refuses to use a legacy-only review for event writes', async () => {
+it('L13-9 asks for a name instead of inferring it from legacy fields', async () => {
   const {review, submit} = start();
   vi.mocked(annualRequest)
     .mockResolvedValueOnce({subjectId:id})
     .mockResolvedValueOnce({...source,registrationName:undefined,
       editable:{...source.editable,familyName:'測試',givenName:'會員'}});
   fireEvent.click(await screen.findByText('報名'));
-  expect(await screen.findByText(getMessages('zh-Hant').registrations.profileFailed)).toBeVisible();
+  expect(await screen.findByLabelText('姓名')).toHaveValue('');
   expect(screen.queryByLabelText('姓氏')).toBeNull();
-  expect(screen.queryByLabelText('姓名')).toBeNull();
   expect(review).not.toHaveBeenCalled();
   expect(submit).not.toHaveBeenCalled();
 });
