@@ -234,10 +234,16 @@ it('requires a fresh choice after a stale passport response and never retries th
 
 it('closes a stale photo form when household access is revoked during revalidation', async () => {
   const scopeId = crypto.randomUUID();
-  const people = vi.fn().mockResolvedValueOnce([{...person, sourcePhotoVersion:undefined, pendingPhotoVersion:undefined}])
+  const child = {...props.members[0], position:2, joint:true};
+  const peerOrder = {
+    stayPending:false,
+    receipt:{entryId, entryVersion:crypto.randomUUID(), mode:'live' as const, state:'confirmed' as const, submittedAt:new Date().toISOString()},
+    participants:[{...props.members[0], position:1, subjectId:crypto.randomUUID(), kind:'self' as const}, child],
+  };
+  const people = vi.fn().mockResolvedValueOnce([{...person, kind:'child', sourcePhotoVersion:undefined, pendingPhotoVersion:undefined}])
     .mockRejectedValueOnce({status:403});
   const peer = {scopeId, people, read:vi.fn(), change:vi.fn(), update:vi.fn(), passport:vi.fn()};
-  render(<AnnualPeople {...props} peer={peer} resume={0} />);
+  render(<AnnualPeople {...props} members={[child]} peer={peer} peerOrder={peerOrder} resume={0} />);
   await userEvent.click(await screen.findByRole('button', {name:'Add photo'}));
   upload();
   await screen.findByText('Photo selected');
@@ -246,6 +252,7 @@ it('closes a stale photo form when household access is revoked during revalidati
   await userEvent.click(save());
   expect(await screen.findByRole('alert')).toHaveTextContent(labels.failed);
   expect(people).toHaveBeenCalledTimes(2);
+  expect(people.mock.calls[0][0]).toEqual([child]);
   expect(annualRequest).toHaveBeenCalledOnce();
   expect(vi.mocked(annualRequest).mock.calls[0][0]).toMatchObject({
     action:'annual_photo_supplement', scopeId, eventVersion:props.row.eventVersion,
