@@ -556,13 +556,8 @@
   }
   @media (width < 768px) {
     /* Overlay changes must not animate or flex-shrink the search back to zero. */
-    .site-header-search .hhc-expandable-search { flex: none; width: 44px; height: 44px; transition: none; }
-    .site-header-search .hhc-expandable-search__trigger,
-    .site-header-search .hhc-expandable-search__clear,
-    .site-header-search .hhc-expandable-search__close { width: 44px; height: 44px; }
+    .site-header-search .hhc-expandable-search { --hhc-search-action-size: 44px; flex: none; width: 44px; height: 44px; transition: none; }
     .site-header[data-search-open="true"] .hhc-expandable-search { width: 100%; }
-    .site-header-search .hhc-expandable-search__clear { right: 44px; }
-    .site-header-search .hhc-expandable-search__field input { padding-inline-end: 88px; }
     .site-mobile-account > .hhc-icon-button,
     .site-mobile-account .hhc-account-menu__trigger {
       position: absolute;
