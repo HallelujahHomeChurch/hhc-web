@@ -154,6 +154,11 @@ it('filters only the current group by name and missing passport, without sending
   expect(screen.queryByText('Test Name0')).toBeNull();
   fireEvent.click(screen.getByRole('checkbox'));
   expect(screen.queryByText('Test Name1')).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: '清除搜尋'}));
+  expect(screen.getByRole('searchbox', {name: '搜尋姓名'})).toHaveFocus();
+  expect(screen.getByRole('checkbox')).toBeChecked();
+  expect(screen.getByText('Test Name0')).toBeTruthy();
+  expect(screen.queryByText('Test Name1')).toBeNull();
   expect(mock).toHaveBeenCalledTimes(2);
 });
 

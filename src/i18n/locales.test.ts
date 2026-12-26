@@ -42,7 +42,7 @@ describe('locales', () => {
       '@hallelujahhomechurch/operations-client': '1.1.90',
       '@hallelujahhomechurch/preferences': '1.0.47',
       '@hallelujahhomechurch/passport-scanner': '1.1.93',
-      '@hallelujahhomechurch/ui': '1.1.94'
+      '@hallelujahhomechurch/ui': '1.1.95'
     });
   });
 
