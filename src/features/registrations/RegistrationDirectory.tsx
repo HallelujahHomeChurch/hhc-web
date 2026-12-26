@@ -66,7 +66,8 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   const hiddenSince = useRef(0);
   const retryButton = useRef<HTMLButtonElement>(null);
   const detail = useRef<HTMLDivElement>(null);
-  const lastInput = useRef<HTMLElement | null>(null);
+  const lastInput = useRef<{field: HTMLElement; start?: number; end?: number} | null>(null);
+  const awaitingShow = useRef(false);
   const [pageResume, setPageResume] = useState(0);
   const backgrounded = useRef(false);
   const [selected, select] = useState<string>();
@@ -169,8 +170,12 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
     const hide = () => {
       if (signal.aborted) return;
       const field = document.activeElement;
-      lastInput.current = field instanceof HTMLElement && detail.current?.contains(field) &&
-        field.matches('input:not([type=file]),textarea,select') ? field : null;
+      if (field instanceof HTMLElement && detail.current?.contains(field) &&
+          field.matches('input:not([type=file]),textarea,select')) {
+        lastInput.current = field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement
+          ? {field, start: field.selectionStart ?? undefined, end: field.selectionEnd ?? undefined}
+          : {field};
+      }
       if (detail.current) detail.current.style.minHeight = detail.current.offsetHeight + 'px';
       controller.abort();
       window.clearTimeout(timer);
@@ -186,9 +191,12 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
       if (hiddenSince.current && Date.now() - hiddenSince.current >= 300000) setEvents(undefined);
       refresh();
     };
+    // A late pageshow can arrive after the visibility read has already finished.
+    const leave = () => { awaitingShow.current = true; hide(); };
     const show = () => {
       if (backgrounded.current) visibility();
-      else if (!document.hidden && !detail.current) refresh();
+      else if (!awaitingShow.current && !document.hidden && !detail.current) refresh();
+      awaitingShow.current = false;
     };
     async function load(): Promise<Event[]> {
       if (member) {
@@ -241,13 +249,13 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
           suspend('failed');
         });
     document.addEventListener('visibilitychange', visibility);
-    window.addEventListener('pagehide', hide);
+    window.addEventListener('pagehide', leave);
     window.addEventListener('pageshow', show);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', visibility);
-      window.removeEventListener('pagehide', hide);
+      window.removeEventListener('pagehide', leave);
       window.removeEventListener('pageshow', show);
     };
   }, [api, member, revision, t.heading, startRead]);
@@ -275,7 +283,8 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
     }
     if (!container) { lastInput.current = null; return; }
     if (masked) return;
-    const input = lastInput.current;
+    const saved = lastInput.current;
+    const input = saved?.field;
     lastInput.current = null;
     if (!input) { container.style.minHeight = ''; return; }
     // A second grant check can still be masking the form or the selected participant.
@@ -289,6 +298,9 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
           (document.activeElement !== document.body && document.activeElement !== input)) return release();
       if (input.closest('[hidden],[inert]') || input.matches(':disabled')) return;
       input.focus({preventScroll: true});
+      if ((input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement) &&
+          saved?.start !== undefined && saved.end !== undefined && input.selectionStart !== null)
+        input.setSelectionRange(saved.start, saved.end);
       release();
     }
     const observer = new MutationObserver(restore);
@@ -321,12 +333,14 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
     </p>;
   });
   if (active && owner && api && showDetail) {
+    const checkingAnnual = availability === 'checking' && isAnnualWindow(active);
     return (
       <RegistrationMasked value={masked}>
         <div ref={detail}>
-        {recovery}
+        {checkingAnnual && <span className="sr-only" role="status">{t.loading}</span>}
+        {!checkingAnnual && recovery}
         {feedback}
-        <div hidden={masked} inert={masked} onSubmitCapture={masked ? (e) => {
+        <div hidden={masked && !checkingAnnual} inert={masked} onSubmitCapture={masked ? (e) => {
           e.preventDefault();
           e.stopPropagation();
         } : undefined}>

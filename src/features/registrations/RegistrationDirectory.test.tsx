@@ -4992,10 +4992,16 @@ it('restores the verified draft and focus once after visibility and pageshow, wi
   const input=await screen.findByLabelText('姓名');
   fireEvent.change(input,{target:{value:'未送出的名字'}});
   input.focus();
+  (input as HTMLInputElement).setSelectionRange(1, 3);
   const hidden=vi.spyOn(document,'hidden','get').mockReturnValue(true);
   try {
     fireEvent(document,new Event('visibilitychange'));
     input.blur();
+    (input as HTMLInputElement).setSelectionRange(0, 0);
+    const page = input.closest('main')!;
+    expect(page).toBeVisible();
+    expect(page.closest('[inert]')).not.toBeNull();
+    expect(page.querySelector('h1')).toBeNull();
     expect(input).not.toBeVisible();
     api.query.mockClear();
     hidden.mockReturnValue(false);
@@ -5003,6 +5009,7 @@ it('restores the verified draft and focus once after visibility and pageshow, wi
     fireEvent(window,new Event('pageshow'));
     await waitFor(()=>expect(input).toHaveFocus());
     expect(input).toHaveValue('未送出的名字');
+    expect(input).toMatchObject({selectionStart: 1, selectionEnd: 3});
     expect(api.query).toHaveBeenCalledTimes(1);
     expect(submit).not.toHaveBeenCalled();
   } finally { hidden.mockRestore(); }
@@ -5073,4 +5080,23 @@ it('updates only the obsolete annual ticket guidance in event details', async ()
   expect(screen.queryByText(legacy)).toBeNull();
   expect(screen.getByText(/可先報名、購票.*護照資料可後補.*照片必填.*報名時提供.*基本資料期限.*海外及特殊狀況.*護照補件期限/)).toBeVisible();
   expect(screen.getByText(custom)).toBeVisible();
+});
+
+it('refreshes the directory and history once even when pageshow arrives after both requests settle', async () => {
+  api.history.mockResolvedValue(historyPage);
+  mine();
+  await screen.findByText('報到碼 · 報名 12340001');
+  api.history.mockClear();
+  api.query.mockClear();
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  try {
+    fireEvent(document, new Event('visibilitychange'));
+    fireEvent(window, new Event('pagehide'));
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    await screen.findByText('報到碼 · 報名 12340001');
+    await act(async () => { fireEvent(window, new Event('pageshow')); });
+    expect(api.history).toHaveBeenCalledTimes(1);
+    expect(api.query.mock.calls.filter(([body]) => !body.annualSettlement)).toHaveLength(1);
+  } finally { hidden.mockRestore(); }
 });
