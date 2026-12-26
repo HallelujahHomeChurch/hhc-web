@@ -1,21 +1,50 @@
 import type {Locale} from '@/i18n/locales';
 
+export const photoOriginCopy = {
+  'zh-Hant': {
+    local: '預覽剛選的照片',
+    pending: '預覽本次報名已上傳的照片', pendingLabel: '本次報名',
+    source: '預覽會員護照照片', sourceLabel: '會員中心', use: '使用這張',
+  },
+  'zh-Hans': {
+    local: '预览刚选的照片',
+    pending: '预览本次报名已上传的照片', pendingLabel: '本次报名',
+    source: '预览会员护照照片', sourceLabel: '会员中心', use: '使用这张',
+  },
+  en: {
+    local: 'Preview selected photo',
+    pending: 'Preview photo uploaded for this registration', pendingLabel: 'This registration',
+    source: 'Preview member passport photo', sourceLabel: 'Member profile', use: 'Use this photo',
+  },
+  ja: {
+    local: '選択した写真を確認',
+    pending: '今回の申込でアップロードした写真を確認', pendingLabel: '今回の申込',
+    source: '会員情報のパスポート写真を確認', sourceLabel: '会員情報', use: 'この写真を使う',
+  },
+  ko: {
+    local: '선택한 사진 미리 보기',
+    pending: '이번 신청에 업로드한 사진 미리 보기', pendingLabel: '이번 신청',
+    source: '회원 정보의 여권 사진 미리 보기', sourceLabel: '회원 정보', use: '이 사진 사용',
+  },
+} satisfies Record<Locale, Record<string, string>>;
+
 export const photoCopy = {
-  'zh-Hant': ['預覽護照照片','補照片','照片將保存於本次報名。','請提供護照照片','沿用已上傳照片','我確認是本次報名使用的同一本護照。','無法讀取護照照片','關閉','照片已選好','已附照片'],
-  'zh-Hans': ['预览护照照片','补照片','照片将保存于本次报名。','请提供护照照片','沿用已上传照片','我确认是本次报名使用的同一本护照。','无法读取护照照片','关闭','已选择照片','已附照片'],
-  en: ['Preview passport photo','Add photo','The photo will be saved with this registration.','Passport photo required','Use uploaded photo','I confirm this is the same passport used for this registration.','Unable to load passport photo','Close','Photo selected','Photo attached'],
-  ja: ['パスポートの写真を確認','写真を追加','写真は今回の登録に保存します。','パスポートの写真が必要です','登録済みの写真を使用','今回の登録に使用した同じパスポートであることを確認します。','写真を読み込めません','閉じる','写真を選択しました','写真登録済み'],
-  ko: ['여권 사진 미리 보기','사진 추가','사진은 이번 등록에 저장됩니다.','여권 사진이 필요합니다','업로드한 사진 사용','이번 등록에 사용한 동일한 여권임을 확인합니다.','여권 사진을 불러올 수 없습니다','닫기','사진을 선택했습니다','사진 첨부됨'],
+  'zh-Hant': ['預覽護照照片','補照片','照片將保存於本次報名。','請提供護照照片','已選用會員護照照片','我確認是本次報名使用的同一本護照。','無法讀取護照照片','關閉','照片已選好','已選用本次報名照片'],
+  'zh-Hans': ['预览护照照片','补照片','照片将保存于本次报名。','请提供护照照片','已选用会员护照照片','我确认是本次报名使用的同一本护照。','无法读取护照照片','关闭','已选择照片','已选用本次报名照片'],
+  en: ['Preview passport photo','Add photo','The photo will be saved with this registration.','Passport photo required','Member passport photo selected','I confirm this is the same passport used for this registration.','Unable to load passport photo','Close','Photo selected','Registration photo selected'],
+  ja: ['パスポートの写真を確認','写真を追加','写真は今回の登録に保存します。','パスポートの写真が必要です','会員情報のパスポート写真を選択済み','今回の登録に使用した同じパスポートであることを確認します。','写真を読み込めません','閉じる','写真を選択しました','今回の申込の写真を選択済み'],
+  ko: ['여권 사진 미리 보기','사진 추가','사진은 이번 등록에 저장됩니다.','여권 사진이 필요합니다','회원 정보의 여권 사진 선택됨','이번 등록에 사용한 동일한 여권임을 확인합니다.','여권 사진을 불러올 수 없습니다','닫기','사진을 선택했습니다','이번 신청 사진 선택됨'],
 } satisfies Record<Locale,string[]>;
 
 export const memberPhotoCopy = {
   'zh-Hant': {
-    title: '護照照片', required: '必填', choose: '選擇照片', replace: '更換照片', drop: '或將照片拖到這裡',
-    format: 'JPEG 或 PNG，最多 16 MiB，自動轉正與壓縮。', one: '每位報名人只能選一張照片。',
+    title: '護照照片', required: '必填', choose: '選照片', replace: '換照', drop: '或將照片拖到這裡',
+    format: 'JPG、PNG · 16 MiB 以內', one: '每位報名人只能選一張照片。',
     selected: '已選照片，送出時附上。', reused: '已選用會員照片，送出時附上。',
     preparing: '正在處理照片…', check: '請核對帶入的護照資料。', manual: '未能辨識，請手動填寫。',
-    preview: '預覽', previewToUse: '預覽並沿用會員照片', use: '確認沿用',
+    preview: '預覽', previewToUse: '預覽會員照片', use: '確認沿用',
     defer: '稍後補填', discard: '要清除尚未送出的護照文字資料嗎？',
+    deferWithPhoto: '只清除護照文字，保留照片隨報名送出。可另行移除照片。確定繼續？',
     deferredSource: '稍後補填護照文字時，請另選照片。',
   },
   'zh-Hans': {
@@ -25,6 +54,7 @@ export const memberPhotoCopy = {
     preparing: '正在处理照片…', check: '请核对自动填入的护照资料。', manual: '未能识别，请手动填写。',
     preview: '预览', previewToUse: '预览并沿用会员照片', use: '确认沿用',
     defer: '稍后补填护照文字', discard: '要清除尚未提交的护照文字资料吗？',
+    deferWithPhoto: '只清除护照文字，保留照片随报名提交。可另行移除照片。确定继续？',
     deferredSource: '稍后补填护照文字时，请另选照片。',
   },
   en: {
@@ -34,6 +64,7 @@ export const memberPhotoCopy = {
     preparing: 'Preparing photo…', check: 'Check the passport details filled in for you.', manual: 'Could not read the details. Enter them manually.',
     preview: 'Preview', previewToUse: 'Preview and use member photo', use: 'Confirm and use photo',
     defer: 'Enter passport details later', discard: 'Discard the unsent passport details?',
+    deferWithPhoto: 'Clear the passport details and keep the photo for submission? You can remove the photo separately.',
     deferredSource: 'Choose a photo if you are entering passport details later.',
   },
   ja: {
@@ -43,6 +74,7 @@ export const memberPhotoCopy = {
     preparing: '写真を処理中…', check: '読み取ったパスポート情報を確認してください。', manual: '読み取れませんでした。手入力してください。',
     preview: 'プレビュー', previewToUse: '会員情報の写真を確認して使用', use: '確認して使用',
     defer: 'パスポート情報を後で入力', discard: '未送信のパスポート情報を破棄しますか？',
+    deferWithPhoto: '入力したパスポート情報だけを消去しますか？写真は申込時に送信されます。写真は別途削除できます。',
     deferredSource: 'パスポート情報を後で入力する場合は、写真を選んでください。',
   },
   ko: {
@@ -52,6 +84,7 @@ export const memberPhotoCopy = {
     preparing: '사진 처리 중…', check: '자동 입력된 여권 정보를 확인하세요.', manual: '정보를 인식하지 못했습니다. 직접 입력하세요.',
     preview: '미리 보기', previewToUse: '회원 사진 미리 보고 사용', use: '확인 후 사용',
     defer: '여권 정보 나중에 입력', discard: '아직 제출하지 않은 여권 정보를 지울까요?',
+    deferWithPhoto: '입력한 여권 정보만 지울까요? 사진은 신청할 때 함께 제출됩니다. 사진은 따로 삭제할 수 있습니다.',
     deferredSource: '여권 정보를 나중에 입력할 경우 사진을 선택해 주세요.',
   },
 } satisfies Record<Locale, Record<string, string>>;

@@ -1174,9 +1174,13 @@ export function AnnualRegistration({
                             update({ticket:next,passport:undefined});
                           }
                           else {
-                            if ((p.passport || (!eventPhotos && index===0 && photo)) &&
-                              !window.confirm(eventPhotos ? photoLabels.discard : t.discardPassport)) return;
-                            if(index===0 && !eventPhotos)clearPhoto();
+                            const warning = !eventPhotos ? t.discardPassport :
+                              image ? photoLabels.deferWithPhoto : photoLabels.discard;
+                            if ((p.passport || (!eventPhotos && index===0 && photo)) && !window.confirm(warning)) return;
+                            if (index === 0) {
+                              if (eventPhotos) recognized.current = {};
+                              else clearPhoto();
+                            }
                             update({ticket:'pending',passport:undefined});
                           }
                         },
@@ -1197,7 +1201,7 @@ export function AnnualRegistration({
                           removeMemberPhoto: () => setSourcePhoto(undefined),
                           actions: !rechecking && (
                             image ? <PhotoPreview locale={locale} imageBase64={image} textButton /> :
-                              memberPhotoVersion ? <PhotoPreview key={memberPhotoVersion} locale={locale} auth={auth}
+                              memberPhotoVersion ? <PhotoPreview key={memberPhotoVersion} locale={locale} auth={auth} autoFocus={sourceSelected}
                                 version={memberPhotoVersion} request={{
                                   action:'annual_photo_source_preview',subjectId:p.profile.subjectId,eventId,eventVersion,programRevision,surfaceRevision,
                                   version:memberPhotoVersion,travelVersion:p.profile.travelVersion,fields:[],
@@ -1212,6 +1216,7 @@ export function AnnualRegistration({
                         onSelected={() => !busy}
                         onPicking={index === 0 ? onPicking : (busy) => guestBusy('pick-' + p.profile.subjectId, busy)}
                         onBusy={index === 0 ? setScanning : (busy) => guestBusy('scan-' + p.profile.subjectId, busy)}
+                        onRemoveFields={index > 0 && p.ticket !== 'pending' ? passport => update({passport}) : undefined}
                         onPhoto={(image, recognized) => {
                           if (index === 0) {
                             setSourcePhoto(undefined);

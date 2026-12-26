@@ -1,3 +1,4 @@
+import {onlyPassportPhotoMissing} from './passportIssues';
 import {ArrowRight} from 'lucide-react';
 import {LoadingBlock} from '@/components/ui/ContentLoading';
 import {useReportCounts} from './FamilyProgress';
@@ -121,7 +122,10 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     if (canConfirm(p)) actions.push({target: 'contact', label: t.party.pendingContact});
     const state = person.passportStatus ?? ticketStates[p.subjectId];
     if ((person.passportStatus || ((officeBooking(p) || person.passportMode === 'event') && p.ticketChange !== 'pending')) && (state === 'missing' || state === 'overdue' || state === 'returned')) {
-      actions.push({target: 'ticket', label: state === 'returned' ? t.party.returned : t.passportTitle + ' · ' + t.party.missingDocument,
+      const label = state === 'overdue' ? t.passportOverdue : state === 'returned' ? t.party.returned :
+        onlyPassportPhotoMissing(person.passportMissing) ? t.passportPhotoPending :
+          t.passportTitle + ' · ' + t.party.missingDocument;
+      actions.push({target: 'ticket', label,
         until: person.passportUntil ?? ticketEnds[p.subjectId] ?? props.row.basicUntil});
     }
     if (activities[p.subjectId]) actions.push({target: 'activity', label: t.party.first, until: activities[p.subjectId]});

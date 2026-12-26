@@ -167,8 +167,24 @@ function useDocumentView(status: CurrentStatus | undefined, eventId: string, aut
   return status && view?.status === status ? view : undefined;
 }
 
-export function PassportValues({value, labels: t, locale}: {value?: Passport; labels: Labels; locale: Locale}) {
-  const blank = value?.passportNameBlank;
+export function PassportHeading({labels: t, status, locked}: {labels: Labels; status?: string; locked?: boolean}) {
+  const tone = status === t.passportProvided ? 'reg-pill--success'
+    : status === t.passportOverdue ? 'reg-pill--danger'
+    : status === t.passportPending || status === t.passportPhotoPending || status === t.party.returned ? 'reg-pill--warning' : undefined;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <h4 className="inline-flex items-center gap-2.5 text-base font-bold sm:text-lg">
+        <span className="reg-sec-icon"><IdCard size={16} aria-hidden="true" /></span>
+        {t.passportTitle}
+      </h4>
+      {status && <span role="status" className={tone ? 'reg-pill ' + tone : 'text-sm'}>{status}</span>}
+      {locked && <span className="reg-pill reg-pill--muted">{t.passportLocked}</span>}
+    </div>
+  );
+}
+
+function PassportValues({value, labels: t, locale}: {value: Passport; labels: Labels; locale: Locale}) {
+  const blank = value.passportNameBlank;
   return (
     <dl className="divide-y divide-line wrap-anywhere">
       {passportInputKeys.map((key) => (
@@ -177,7 +193,7 @@ export function PassportValues({value, labels: t, locale}: {value?: Passport; la
             {t[key]}
           </dt>
           <dd className="min-w-0 font-semibold" dir="auto">
-            {!value?.[key] ? (
+            {!value[key] ? (
               (key === 'passportFamilyName' && blank === 'family') || (key === 'passportGivenName' && blank === 'given')
                 ? t.passportBlank : '—'
             ) : key === 'nationality' || key === 'issuingCountry'
@@ -400,12 +416,13 @@ function Ticket({
   const hidden = masked || !visible || !scopeReady || resume !== lastResume;
   const existing = !dependent && !peer && (current?.state === 'ready' || current?.state === 'review');
   const canView = !hidden && !summary && existing;
-  // Prefetch is not disclosure. Closing the details clears the envelope and
-  // suppresses another prefetch until a new review or a fresh expansion.
-  const intent = canView && disclosure?.status === current ? disclosure : undefined;
+  // Receipt cards request the document only for an explicit view or edit.
+  // Standalone follow-up keeps its existing foreground prefetch.
+  const intent = canView && !card?.editing && disclosure?.status === current ? disclosure : undefined;
   if (disclosure && !intent) setDisclosure(undefined);
-  const requested = canView && (!!card || intent?.open === true);
-  const view = useDocumentView(canView && intent?.open !== false && retryDocument !== current ? current : undefined, eventId, auth);
+  const requested = canView && (!!card?.editing || intent?.open === true);
+  const loadDocument = card ? requested : canView && intent?.open !== false;
+  const view = useDocumentView(loadDocument && retryDocument !== current ? current : undefined, eventId, auth);
   const passport = requested ? view?.passport : undefined;
   const canChange = !readOnly && (!existing || !!passport);
   const version =
@@ -510,13 +527,8 @@ function Ticket({
     }
   }
   const isolatedPhoto = (photoPreview || photoSupplement) && <div className="flex flex-wrap items-center justify-between gap-2">
-    <div className="flex items-center gap-2">
-      <h4 className="inline-flex items-center gap-2.5 text-base font-bold sm:text-lg">
-        <span className="reg-sec-icon"><IdCard size={16} aria-hidden="true" /></span>
-        <span>{t.passportTitle}</span>
-      </h4>
-      {photoPreview}
-    </div>
+    <PassportHeading labels={t} />
+    {photoPreview}
     {photoSupplement}
   </div>;
   if (failed)
@@ -555,10 +567,13 @@ function Ticket({
     else setEditing(true);
   }
   if (summary && !missing && !show && !updated && !rechecked && !photoPreview && !photoSupplement) return null;
-  const disclosureButton = canView && (!card?.editing || !requested) && (
-    <button type="button" className="min-h-11 font-semibold text-primary" aria-expanded={requested}
+  const statusLabel = passportLabel ?? (missing
+    ? expired ? t.passportOverdue : returned ? t.party.returned : t.passportPending
+    : t.passportProvided);
+  const disclosureButton = canView && !card?.editing && (
+    <button type="button" className={card ? 'reg-btn-soft' : 'min-h-11 font-semibold text-primary'} aria-expanded={requested}
       onClick={() => setDisclosure({status: current, open: !requested})}>
-      {requested ? t.concealPassport : t.revealPassport}
+      {card ? (requested ? t.hidePassportDetails : t.viewPassportDetails) : (requested ? t.concealPassport : t.revealPassport)}
     </button>
   );
   function changeDocument(next: Passport) {
@@ -582,59 +597,48 @@ function Ticket({
       {updated && !card && <p role="status">{t.originalEntry}</p>}
       {card && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <h4 className="inline-flex items-center gap-2.5 text-base font-bold sm:text-lg">
-              <span className="reg-sec-icon"><IdCard size={16} aria-hidden="true" /></span>
-              <span>{t.passportTitle}</span>
-            </h4>
+          <PassportHeading labels={t} status={statusLabel} locked={readOnly} />
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {disclosureButton}
             {photoPreview}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {photoSupplement}
             {card.editing && <strong className="reg-pill reg-pill--primary">{t.editingCard}</strong>}
-            {!readOnly && !expired && !card.editing && (missing || !summary && existing && !!passport) && (
+            {!readOnly && !expired && !card.editing && (missing || (canView && (!view || !!passport))) && (
               <button type="button" data-section-action
-                className="reg-btn-outline min-h-9 min-w-12 text-xs sm:text-sm"
-                disabled={!summary && !canChange} onClick={card.open}
+                className="reg-btn-outline min-h-11 min-w-12 text-sm"
+                onClick={card.open}
                 aria-label={[action, subject, t.passportTitle].filter(Boolean).join(' · ')}>
                 {action}
               </button>
             )}
+            <RegistrationMasked key={version} value={hidden}>{photoSupplement}</RegistrationMasked>
           </div>
         </div>
       )}
-      {card && (missing || existing) && !expired && (
-        <SectionDeadline labels={t} locale={locale} until={current.until} label={missing ? t.due : undefined} />
+      {card && (missing || (existing && !readOnly) || passportLabel === t.passportPhotoPending) && !expired && (
+        <SectionDeadline labels={t} locale={locale} until={current.until}
+          label={missing || passportLabel === t.passportPhotoPending ? t.due : undefined} />
       )}
-      {!card && disclosureButton}
-      <div className={card?.editing && existing ? 'sr-only' : card && missing ? 'rounded-xl border border-amber-500 bg-amber-500/10 p-3' : ''}>
+      {!card && <>
+        {disclosureButton}
         <RegistrationField
-          label={card ? '' : t.passportTitle}
+          label={t.passportTitle}
           action={action}
           name={subject}
           expanded={show}
-          open={expired || card ? undefined : open}
+          open={expired ? undefined : open}
           primary={missing}
           disabled={busy || !canChange}
           trigger={editor.trigger}
         >
-          <p role="status">
-            {passportLabel ?? (missing
-              ? expired
-                ? t.passportOverdue
-                : returned
-                  ? t.party.returned
-                  : t.passportPending
-              : t.passportProvided)}
-          </p>
-          {!card && current.until && !expired && (
+          <p role="status">{statusLabel}</p>
+          {current.until && !expired && (
             <p className="text-sm text-muted">
               {missing ? t.due : t.party.editUntil} ·{' '}
               {formatDeadlineDate(locale, Date.parse(current.until))}
             </p>
           )}
         </RegistrationField>
-      </div>
+      </>}
       {existing && requested && !summary && !hidden && !passport && (
         view ? (
           <div role="alert">
@@ -649,7 +653,6 @@ function Ticket({
           </div>
         ) : <p role="status">{t.passportDetailsLoading}</p>
       )}
-      {card && missing && !summary && !hidden && !card.editing && <PassportValues labels={t} locale={locale} />}
       {passport && ((!card?.editing && !editing) || expired || stale) && (
         <PassportValues value={passport} labels={t} locale={locale} />
       )}

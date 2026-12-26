@@ -59,6 +59,7 @@ export type Snapshot = {
   sourcePhotoVersion?:string;
   eventPassportFields?:Passport;
   canSupplementPhoto?:boolean;
+  supplementPassportVersion?:string;
   passportMode?: 'booking' | 'event';
   passportUntil?: string;
   eventPassportVersion?: string;
@@ -94,6 +95,7 @@ export function eventSnapshot(person: Snapshot): Snapshot {
     needs, canSave, canEditEmergency, emergencyContact, emergencyVersion, basic} = person;
   return {
     passportStatus: person.passportStatus, passportMissing: person.passportMissing,
+    supplementPassportVersion: person.supplementPassportVersion,
     canSupplementPhoto: person.canSupplementPhoto, pendingPhotoVersion: person.pendingPhotoVersion,
     sourcePhotoVersion: person.sourcePhotoVersion,
     photoVersion, passportMode, passportUntil, eventPassportVersion, eventPassportProvided, eventPassportUnverified, canEditEventPassport, peerTicket, registrationEmail, registrationContactSource, activityVersion, activityUntil,

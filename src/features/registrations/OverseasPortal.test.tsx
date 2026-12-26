@@ -240,3 +240,67 @@ it('closes an open room editor at the lodging cutoff without closing intake', as
     now.mockRestore();
   }
 });
+
+vi.mock('@hallelujahhomechurch/passport-scanner', () => ({preparePassportPhoto: async (file: File) => file}));
+vi.mock('./ocr/passport-scan', () => ({scanPassport: vi.fn(async () => ({number:'TEST1', expiry:'2032-10-24'}))}));
+
+async function editWithPhoto(existing: boolean) {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const later = new Date(Date.now() + 86400000).toISOString();
+  const page = {
+    Revision: crypto.randomUUID(), Label: 'Demo', Expires: later, Create: !existing,
+    EditBasic: true, EditActivity: true, EditPassport: true, PhotoEnabled: true, PhotoRequired: true,
+    BasicUntil: later, ActivityUntil: later, PassportUntil: later,
+    People: existing ? [{...people[0], PhotoProvided:true}] : [],
+  };
+  vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.click(await screen.findByText(existing ? '編輯' : /新增報名人/));
+  if (existing) fireEvent.click(screen.getByLabelText('填寫或更新護照'));
+  const file = new File([Uint8Array.of(255,216,255,217)], 'test.jpg', {type:'image/jpeg'});
+  fireEvent.change(screen.getByLabelText('選擇護照照片'), {target: {files: [file]}});
+  await screen.findByDisplayValue('TEST1');
+}
+
+it('previews only the selected local attachment without requesting the stored passport', async () => {
+  await editWithPhoto(true);
+  const name = '預覽剛選的照片';
+  fireEvent.click(screen.getByRole('button', {name}));
+  expect(await screen.findByRole('img', {name})).toHaveAttribute('src', 'data:image/jpeg;base64,/9j/2Q');
+  expect(overseasRequest).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', {name:'關閉'}));
+  fireEvent.click(screen.getByRole('button', {name:'移除照片'}));
+  expect(screen.queryByRole('button', {name})).toBeNull();
+});
+
+it('discards the attachment when an existing participant cancels the passport update', async () => {
+  await editWithPhoto(true);
+  const checkbox = screen.getByLabelText('填寫或更新護照');
+  fireEvent.click(checkbox);
+  fireEvent.click(checkbox);
+  expect(screen.getByText('請提供護照照片')).toBeVisible();
+});
+
+it('keeps an identical manual number after deferring and returning to the document', async () => {
+  await editWithPhoto(false);
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  try {
+    confirm.mockReturnValueOnce(false);
+    fireEvent.click(screen.getByLabelText('稍後補件'));
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/保留照片.*送出.*移除/));
+    expect(screen.getByLabelText('護照號碼')).toHaveValue('TEST1');
+    expect(screen.getByText(/僅辨識出護照號碼/)).toBeVisible();
+    fireEvent.click(screen.getByLabelText('稍後補件'));
+    expect(screen.queryByText(/僅辨識出護照號碼/)).toBeNull();
+    expect(screen.getByRole('button', {name:'預覽剛選的照片'})).toBeEnabled();
+    fireEvent.click(screen.getByLabelText('填寫'));
+    expect(screen.queryByText(/僅辨識出護照號碼/)).toBeNull();
+    const number = screen.getByLabelText('護照號碼');
+    fireEvent.change(number, {target:{value:'TEST1'}});
+    fireEvent.click(screen.getByRole('button', {name:'移除照片'}));
+    expect(number).toHaveValue('TEST1');
+  } finally {
+    confirm.mockRestore();
+  }
+});
