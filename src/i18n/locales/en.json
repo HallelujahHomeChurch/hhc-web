@@ -102,6 +102,7 @@
       "relationship": "Spouse,Father,Mother,Son,Daughter,Older brother,Older sister,Younger brother,Younger sister,Grandfather,Grandmother,Maternal grandfather,Maternal grandmother,Grandson,Granddaughter,Daughter’s son,Daughter’s daughter",
       "general": "General access",
       "joint": "Shared care of dependents",
+      "jointSelection": "Check the consent box below, then select at least one dependent. Choose only those who have given consent.",
       "jointScope": "Both of you can update details, add passports and manage flights, lodging and cancellations within the original rules. Children and elders without accounts added later this year require individual consent.",
       "inviteConsent": "I have the consent of each dependent or their legal representative to invite my spouse to help.",
       "agreeJoint": "I agree to help manage these dependents’ registrations for this event.",

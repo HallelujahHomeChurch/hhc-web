@@ -13,9 +13,10 @@ const link='min-h-11 text-start font-semibold text-primary';
 type Props={family:FamilyAccess;labels:Labels};
 type Candidate={name:string;token?:string;linkId?:string;upgrade?:string};
 
-function Scope({labels:t,dependents,checked,change,receiving,upgrade,group}:{
+function Scope({labels:t,dependents,checked,change,receiving,upgrade,group,selection}:{
   labels:Labels;dependents?:FamilyLink['dependents'];checked:boolean;change:(value:boolean)=>void;
   receiving?:boolean;upgrade?:boolean;group?:boolean;
+  selection?:{indices:number[];toggle:(index:number)=>void};
 }){
   const c=t.co;
   return <>
@@ -24,7 +25,13 @@ function Scope({labels:t,dependents,checked,change,receiving,upgrade,group}:{
     {dependents&&<>
       <div className="reg-inset space-y-2 p-3.5">
         <h3 className="font-bold text-primary">{c.joint}</h3>
-        <ul className="font-semibold">{dependents.map((d,index)=><li key={index}>{d.name} · {t.party[d.kind]}</li>)}</ul>
+        {!receiving&&dependents.length>0&&<p className="text-sm">{c.jointSelection}</p>}
+        <ul className="font-semibold">{dependents.map((d,index)=><li key={index}>
+          {selection?<label className="flex min-h-11 items-center gap-3">
+            <Checkbox checked={selection.indices.includes(index)} onChange={()=>selection.toggle(index)}/>
+            {d.name} · {t.party[d.kind]}
+          </label>:<span>{d.name} · {t.party[d.kind]}</span>}
+        </li>)}</ul>
         <p className="text-sm">{c.jointScope}</p>
       </div>
       <label className="flex min-h-11 items-center gap-3">
@@ -47,10 +54,11 @@ function InviteForm({family,labels:t,candidate,onDone,back,closed}:Props&{candid
   const {linkId,token,upgrade}=candidate;
   const linked=family.data?.linked.find(l=>l.linkId===linkId);
   const [relationship,setRelation]=useState(linked?.canJoint?'spouse':'');
-  const [approved,approve]=useState<string>();
+  const [approved,approve]=useState<{confirmationId:string;indices:number[]}>();
   const [operationId]=useState(()=>crypto.randomUUID());
   const eligible=linked?.canJoint&&relationship==='spouse'&&linked.confirmationId;
-  const joint=!!eligible&&approved===eligible;
+  const joint=!!eligible&&approved?.confirmationId===eligible;
+  const needsSelection=joint&&!!linked?.dependents?.length&&!approved.indices.length;
   const delivered=family.data?.items.some(i=>i.direction==='sent'&&i.operationId===operationId);
   const blocked=family.pending||!family.data||!!delivered||family.data.items.some(i=>i.state==='incomplete')||
     (family.data.registered&&!family.data.supported)||!!(linkId&&!linked);
@@ -65,12 +73,16 @@ function InviteForm({family,labels:t,candidate,onDone,back,closed}:Props&{candid
       </select>
     </label>}
     <Scope labels={t} upgrade={!!upgrade} dependents={eligible?linked.dependents??[]:undefined}
-      checked={joint} change={value=>approve(value?linked?.confirmationId:undefined)}/>
+      checked={joint} change={value=>approve(value&&eligible?{confirmationId:eligible,indices:[]}:undefined)}
+      selection={joint?{indices:approved.indices,toggle:index=>{
+        const selected=approved.indices;
+        approve({...approved,indices:selected.includes(index)?selected.filter(i=>i!==index):[...selected,index].sort((a,b)=>a-b)});
+      }}:undefined}/>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <button type="button" className={link} onClick={back}>← {t.party.back}</button>
-      <SubmitChoice disabled={!!blocked||!relationship||!!upgrade&&!joint} label={joint?c.sendJoint:c.send} run={async()=>{
+      <SubmitChoice disabled={!!blocked||!relationship||needsSelection||!!upgrade&&!joint} label={joint?c.sendJoint:c.send} run={async()=>{
         if(true===await family.act('invite',{operationId,relationship,consent:true,
-          ...(upgrade&&{scopeId:upgrade}),...(joint&&{joint:true,confirmationId:approved}),...(linkId?{linkId}:{token})}))onDone();
+          ...(upgrade&&{scopeId:upgrade}),...(joint&&{joint:true,confirmationId:approved.confirmationId,jointIndices:approved.indices}),...(linkId?{linkId}:{token})}))onDone();
       }}/>
     </div>
   </fieldset>;

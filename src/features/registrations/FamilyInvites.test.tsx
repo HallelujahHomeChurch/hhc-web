@@ -22,9 +22,9 @@ function Form({resume=0}:{resume?:number}){
   const family=useHousehold(auth,row,resume,true);
   return <><input aria-label="draft"/><FamilyInvites family={family} labels={labels} locale="zh-Hant" busy={false}/></>;
 }
-function setup(items:object[]=[item]){
+function setup(items:object[]=[item],offer=link){
   const calls:Record<string,unknown>[]=[];
-  const data={items,linked:[link],registered:true,supported:true,open:true,revision:'one'};
+  const data={items,linked:[offer],registered:true,supported:true,open:true,revision:'one'};
   vi.mocked(annualRequest).mockImplementation(async q=>{
     const cmd=q.command as Record<string,unknown>;
     calls.push(cmd);
@@ -44,21 +44,30 @@ it.each([false,true])('only sends the displayed spouse offer with explicit conse
   expect(dialog.getByText(/測試長輩/)).toBeVisible();
   const check=dialog.getByRole('checkbox');
   expect(check).not.toBeChecked();
-  if(joint)fireEvent.click(check);
+  if(joint){
+    fireEvent.click(check);
+    expect(dialog.getByText(c.sendJoint)).toBeDisabled();
+    fireEvent.click(dialog.getByRole('checkbox',{name:/測試長輩/}));
+    expect(dialog.getByRole('checkbox',{name:/測試孩子/})).not.toBeChecked();
+  }
   await act(async()=>{fireEvent.click(dialog.getByText(joint?c.sendJoint:c.send));});
   const invite=calls.find(q=>q.task==='invite');
   expect(invite).toMatchObject({linkId,relationship:'spouse',consent:true});
   expect(invite).not.toHaveProperty('permanent');
-  if(joint)expect(invite).toMatchObject({joint:true,confirmationId:'offer'});
-  else expect(invite).not.toHaveProperty('joint');
+  if(joint)expect(invite).toMatchObject({joint:true,confirmationId:'offer',jointIndices:[1]});
+  else {
+    expect(invite).not.toHaveProperty('joint');
+    expect(invite).not.toHaveProperty('jointIndices');
+  }
 });
 it('pins a joint upgrade to the original group',async()=>{
   const {calls}=setup([{...item,state:'active',joint:false,linkId,canJoint:true}]);
   fireEvent.click(await screen.findByText(c.upgrade));
   const dialog=within(screen.getByRole('dialog'));
   fireEvent.click(dialog.getByRole('checkbox'));
+  fireEvent.click(dialog.getByRole('checkbox',{name:/測試長輩/}));
   await act(async()=>{fireEvent.click(dialog.getByText(c.sendJoint));});
-  expect(calls.find(q=>q.task==='invite')).toMatchObject({scopeId:item.scopeId,joint:true,confirmationId:'offer'});
+  expect(calls.find(q=>q.task==='invite')).toMatchObject({scopeId:item.scopeId,joint:true,confirmationId:'offer',jointIndices:[1]});
 });
 it.each([false,true])('requires a separate decision for the displayed scope (%s)',async joint=>{
   const {calls}=setup();
@@ -149,4 +158,23 @@ it('blocks old invitations without a fresh confirmation',async()=>{
   expect(await screen.findByText(c.incomplete)).toBeVisible();
   expect(screen.queryByText(c.respond)).toBeNull();
   expect(calls.map(q=>q.task)).toEqual(['list']);
+});
+
+it('shows only the proposed subset to the recipient',async()=>{
+  setup([{...item,dependents:[dependents[1]]}]);
+  fireEvent.click(await screen.findByText(c.respond));
+  const dialog=within(screen.getByRole('dialog'));
+  expect(dialog.getByText(/測試長輩/)).toBeVisible();
+  expect(dialog.queryByText(/測試孩子/)).toBeNull();
+  expect(dialog.getAllByRole('checkbox')).toHaveLength(1);
+});
+
+it('keeps future consent available when there are no existing dependents',async()=>{
+  const {calls}=setup([],{...link,dependents:[]});
+  fireEvent.click(await screen.findByText('＋ '+c.invite));
+  fireEvent.click(screen.getByText('測試配偶'));
+  const dialog=within(screen.getByRole('dialog'));
+  fireEvent.click(dialog.getByRole('checkbox'));
+  await act(async()=>{fireEvent.click(dialog.getByText(c.sendJoint));});
+  expect(calls.find(q=>q.task==='invite')).toMatchObject({joint:true,confirmationId:'offer',jointIndices:[]});
 });
