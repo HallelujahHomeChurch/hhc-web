@@ -18,7 +18,8 @@ export type FamilyMatch={token:string;nickname:string;maskedEmail:string;linked?
 export type FamilyLink=JointScope & {linkId:string;displayName?:string};
 export type FamilyData={revision?:string;items:FamilyInvite[];linked:FamilyLink[];registered:boolean;supported:boolean;open:boolean};
 export function mayAppend(data?:FamilyData){
-  return !!data?.registered && data.open && !data.items.some(i=>i.state==='incomplete');
+  // Shared access may be unavailable while the original receipt is still valid.
+  return data?.registered===true && data.open===true && data.supported===true;
 }
 export type AnnualScope=Pick<AnnualWindow,'eventId'|'eventVersion'>;
 export function familyRequest<T>(auth:Auth,scope:AnnualScope,task:string,fields:Record<string,unknown>,signal:AbortSignal){
@@ -41,7 +42,7 @@ export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:bo
   const scope=useMemo(()=>({eventId,eventVersion}),[eventId,eventVersion]);
   const [attempt,retry]=useState(0);
   const key=[eventId,eventVersion,row.receipt?.entryId,row.receipt?.entryVersion,resume,attempt,enabled].join('/');
-  const [state,update]=useState<{key:string;auth:Auth;data?:FamilyData;issue?:ReturnType<typeof familyIssue>}>();
+  const [state,update]=useState<{key:string;auth:Auth;data?:FamilyData;checking?:boolean;issue?:ReturnType<typeof familyIssue>}>();
   const [decision,report]=useState<{entryId:string;position:number;state:'canceled'|'cancel_pending'|'unknown'}>();
   const [pending,setPending]=useState<string>();
   const [possibleMatch,review]=useState<string>();
@@ -66,6 +67,8 @@ export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:bo
           signal.throwIfAborted();
           if(!revision||typeof revision!=='string')throw Error();
           if(revision===previous.revision)return;
+          // Another device may have revoked access. Mask peers during the list read.
+          update({key,auth,data:previous,checking:true});
         }
         const data=await familyRequest<FamilyData>(auth,scope,'list',{},signal);
         signal.throwIfAborted();
@@ -75,14 +78,17 @@ export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:bo
         update({key,auth,data});
       }catch(error){
         if(request!==next)return;
+        const reason=familyIssue(error);
+        const recheck=previous?.revision&&(reason==='access'||reason==='late');
         previous=undefined;
         failures++;
-        update({key,auth,issue:familyIssue(error)});
+        update({key,auth,issue:reason});
+        if(recheck) failures=0;
       }finally{
         window.clearTimeout(deadline);
         if(request===next&&!document.hidden){
           const watching=previous?.items.some(i=>['pending','review','ready','active','incomplete'].includes(i.state));
-          const delay=failures?Math.min(120000,5000*2**Math.min(failures,5)):watching?10000:60000;
+          const delay=!previous&&!failures?0:failures?Math.min(120000,5000*2**Math.min(failures,5)):watching?10000:60000;
           timer=window.setTimeout(poll,delay);
         }
       }
@@ -104,7 +110,7 @@ export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:bo
     };
   },[key,scope,enabled,auth]);
   useEffect(()=>()=>{controller.current?.abort();controller.current=null;},[auth,key]);
-  const data=enabled&&state?.auth===auth&&state.key===key?state.data:undefined;
+  const data=enabled&&state?.auth===auth&&state.key===key&&!state.checking?state.data:undefined;
   async function act(task:string,fields:Record<string,unknown>){
     if(controller.current||document.hidden||!data)return false;
     const request=new AbortController();
@@ -128,5 +134,5 @@ export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:bo
     return ok;
   }
   return {scope,enabled,auth,data,retained:enabled&&state?.auth===auth?state.data:undefined,decision,report,possibleMatch,refresh,act,issue:issue??(state?.key===key?state.issue:undefined),unknown:issue==='unavailable',ack:()=>mark(undefined),
-    pending:pending===key,failed:enabled&&state?.key===key&&!data};
+    pending:pending===key,failed:enabled&&state?.key===key&&!state.checking&&!data};
 }

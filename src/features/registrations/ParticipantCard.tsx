@@ -177,14 +177,14 @@ export function ParticipantCard({
       }
       succeeded = true;
       if (!signal.aborted && !finish) refresh();
-    } catch {
+    } catch (error) {
       if (!signal.aborted && !finish) {
         unclear(peerOrder);
         setError(true);
         if(peer&&action==='cancel'){
           reportCancel?.({entryId,position:member.position??members.indexOf(member)+1,state:'unknown'});
-          refresh();
         }
+        if(peer&&(action==='cancel'||['access','late'].includes(familyIssue(error))))refresh();
       }
     } finally {
       finish?.();
@@ -627,7 +627,12 @@ export function ParticipantCard({
         if (firstChanged || flightChanged || stayChanged || ticketChanged) refresh();
       }
     } catch (error) {
-      if (!signal.aborted){setSaveIssue(peer?familyIssue(error):undefined);setSaveError(t.partialSave);}
+      if (!signal.aborted){
+        const issue=peer?familyIssue(error):undefined;
+        setSaveIssue(issue);
+        setSaveError(t.partialSave);
+        if(issue==='access'||issue==='late') refresh();
+      }
     } finally {
       pending.current = null;
       if (!signal.aborted) setBusy(false);
@@ -1252,7 +1257,7 @@ export function ParticipantCard({
                 {cancelLabel}
               </Button>
             )}
-            {!general && !peerOrder?.stayPending && state === 'canceled' &&
+            {!general && !peerOrder?.stayPending && (state === 'canceled' || (state === 'rejected' && !isFirst)) &&
               row.phase === 'open' &&
               (needsCaregiver ? (
                 <p>{t.party.caregiverFirst}</p>

@@ -290,7 +290,7 @@ it('opens a scoped stay editor and backs out without changing the booking',async
 
 it.each([false,true])('binds an invitation preview to one eligible adult (sole choice %s)', async sole=>{
   const person=vi.fn().mockResolvedValue({});
-  const stay=vi.fn(async({stay})=>stay.action==='preview'?{groupId,people:1}:current);
+  const stay=vi.fn(async({stay})=>stay.action==='preview'?{groupId,people:1}:sole?{...current,groupId:undefined,code:undefined}:current);
   const api={stay,person} as unknown as ReturnType<typeof createRegistrationWindowsClient>['me'];
   const people=['甲','乙','孩子'].map((name,i)=>({
     name,subjectId:crypto.randomUUID(),position:i+1,revision:crypto.randomUUID(),
@@ -306,16 +306,31 @@ it.each([false,true])('binds an invitation preview to one eligible adult (sole c
     expect(await screen.findByLabelText(labels.party.code)).toHaveValue(newCode);
     expect(screen.queryByRole('radio',{name:/2 · 乙/})).toBeNull();
   }else{
-  const first=await screen.findByRole('radio',{name:/甲.*孩子/});
-  expect(screen.queryByLabelText(labels.party.code)).toBeNull();
-  fireEvent.click(first);
-  click(labels.party.join);
-  await waitFor(()=>expect(action(labels.party.requestStay)).toBeEnabled());
-  fireEvent.click(screen.getByRole('radio',{name:/2 · 乙/}));
+    const first=await screen.findByRole('radio',{name:/甲.*孩子/});
+    expect(screen.queryByLabelText(labels.party.code)).toBeNull();
+    fireEvent.click(first);
+    click(labels.party.join);
+    await waitFor(()=>expect(action(labels.party.requestStay)).toBeEnabled());
+    fireEvent.click(screen.getByRole('radio',{name:/2 · 乙/}));
   }
   expect(action(labels.party.requestStay)).toBeDisabled();
   click(labels.party.join);
   await waitFor(()=>expect(action(labels.party.requestStay)).toBeEnabled());
+  expect(screen.queryByLabelText(labels.party.office)).toBeNull();
+  expect(screen.queryByLabelText(labels.party.friends)).toBeNull();
+  const confirm=vi.spyOn(window,'confirm').mockReturnValue(true);
+  try{click(labels.party.back);}finally{confirm.mockRestore();}
+  const resume=await screen.findByRole('button',{name:labels.party.edit+' · '+labels.party.stay});
+  expect(screen.queryByText(labels.party.inviteRoommate)).toBeNull();
+  expect(screen.queryByText(labels.party.enterCode)).toBeNull();
+  expect(screen.queryByText(code)).toBeNull();
+  fireEvent.click(resume);
+  expect(screen.getByLabelText(labels.party.code)).toHaveValue(newCode);
+  if(!sole)expect(screen.getByRole('radio',{name:/2 · 乙/})).toBeChecked();
+  expect(action(labels.party.requestStay)).toBeDisabled();
+  click(labels.party.join);
+  await waitFor(()=>expect(action(labels.party.requestStay)).toBeEnabled());
+  expect(person).not.toHaveBeenCalled();
   click(labels.party.requestStay);
   await waitFor(()=>expect(person).toHaveBeenCalledWith({eventId,entryId,person:{
     action:'stay',choice:'friends',subjectId:people[1].subjectId,revision:people[1].revision,code:newCode,
