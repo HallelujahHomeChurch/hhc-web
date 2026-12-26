@@ -14,7 +14,7 @@ import {FamilyGroup} from './FamilyGroup';
 import {AnnualRegistration} from './AnnualRegistration';
 import type {Snapshot} from './participantChanges';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
-import {annualForm, currentWindow, canApply, receiptLabel} from './annual';
+import {annualForm, isAnnualWindow, currentWindow, canApply, receiptLabel} from './annual';
 import {GeneralRegistration} from './GeneralRegistration';
 import {PassportFollowUp} from './PassportFields';
 import {useAccountAuthorization} from '@/components/layout/AccountControl';
@@ -34,6 +34,12 @@ import type {
   RegistrationStayResult,
 } from '@hallelujahhomechurch/operations-client';
 import type {getMessages} from '@/i18n/messages';
+
+// Only the two original annual templates have this obsolete booking instruction.
+const legacyPassportNotes = new Set([
+  '每位參加者都須提供護照資料。委託辦公室訂票者請在基本資料期限前補齊，海外及特殊狀況者請依護照補件期限完成。申辦或換發中可先報名，補齊並經同工核對後才能訂票。',
+  '自行購票者請自行確認旅行證件。委託辦公室訂票請帶入或填寫護照英文姓名、號碼及效期。申辦或換發中可先報名，補齊並經同工核對後才能訂票。',
+]);
 
 export type InvitationGuard = {returnHash: string; release: () => boolean};
 type Props = {
@@ -305,7 +311,7 @@ export function EventRegistration({
           <div className={annualLayout ? 'space-y-1.5 border-t border-line bg-[var(--reg-surface-inset)] px-4 py-3.5 text-sm leading-relaxed sm:px-6' : 'reg-inset mt-2 space-y-1.5 p-4 text-sm leading-relaxed'}>
             {notes.map((b, i) => (
               <p key={i} className="whitespace-pre-wrap text-ink">
-                {b.Text}
+                {isAnnualWindow(row) && legacyPassportNotes.has(b.Text) ? t.passportDeferred : b.Text}
               </p>
             ))}
           </div>

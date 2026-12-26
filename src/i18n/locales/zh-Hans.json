@@ -307,6 +307,7 @@
     "replaceFields": "选择新照片将替换已填的护照资料，确定继续？",
     "passportUnavailable": "暂时无法读取本次护照。请刷新，仍无法查看请联系办公室。",
     "passportRestricted": "目前无法查看本次护照。请确认登录的是本人账号，或联系办公室。",
+    "passportDeferred": "护照申办或换发中，可先报名、购票。教会代订请在基本资料期限前补齐护照，海外及特殊情况请依护照补件期限办理。",
     "passportClosed": "已超过护照修改期限，如需帮助请联系办公室。",
     "familyPassportPrivate": "为保护隐私，代填时不显示原护照内容。",
     "passportNotUsed": "下方的会员护照资料不会提交。请更正资料，或先报名再补交。",

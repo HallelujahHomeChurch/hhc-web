@@ -2433,6 +2433,7 @@ it.each([299,301])('respects draft lifetime when returning after %i seconds', as
 
 it.each([true, false])('keeps the selected ticket on a same-version refresh (split=%s)', async (split) => {
   await interruptDirectory(503, split);
+  expect(screen.getByText('重新整理')).toHaveFocus();
   api.query.mockResolvedValue({rows: [{...event, form: extendedForm, annualConsent: true}]});
   await act(async () => { fireEvent.click(screen.getByText('重新整理')); });
   expect(await screen.findByRole('textbox', {name:'姓名'})).toHaveValue('原稿');
@@ -4980,4 +4981,103 @@ it.each(['none', 'live'])('isolates an unavailable annual guest policy in %s mod
   render(directory());
   expect(await screen.findByText(getMessages('zh-Hant').registrations.guestPolicyUnavailable)).toBeVisible();
   expect(screen.getAllByRole('button', {name: '報名'})).toHaveLength(1);
+});
+
+it('does not reset a visible history on foreground focus alone', async () => {
+  api.history.mockResolvedValue(historyPage);
+  mine();
+  const button=await screen.findByText('報到碼 · 報名 12340001');
+  api.history.mockClear();
+  fireEvent(window,new Event('focus'));
+  expect(button).toBeVisible();
+  expect(api.history).not.toHaveBeenCalled();
+});
+
+it('restores the verified draft and focus once after visibility and pageshow, without resubmitting', async () => {
+  const {submit}=start();
+  fireEvent.click(await screen.findByText('報名'));
+  const input=await screen.findByLabelText('姓名');
+  fireEvent.change(input,{target:{value:'未送出的名字'}});
+  input.focus();
+  const hidden=vi.spyOn(document,'hidden','get').mockReturnValue(true);
+  try {
+    fireEvent(document,new Event('visibilitychange'));
+    input.blur();
+    expect(input).not.toBeVisible();
+    api.query.mockClear();
+    hidden.mockReturnValue(false);
+    fireEvent(document,new Event('visibilitychange'));
+    fireEvent(window,new Event('pageshow'));
+    await waitFor(()=>expect(input).toHaveFocus());
+    expect(input).toHaveValue('未送出的名字');
+    expect(api.query).toHaveBeenCalledTimes(1);
+    expect(submit).not.toHaveBeenCalled();
+  } finally { hidden.mockRestore(); }
+});
+
+it('loads once when the directory first opens in a background tab', async () => {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  try {
+    start();
+    fireEvent(window, new Event('pageshow'));
+    expect(api.query).not.toHaveBeenCalled();
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await screen.findByText('報名')).toBeVisible();
+    expect(api.query).toHaveBeenCalledTimes(1);
+  } finally { hidden.mockRestore(); }
+});
+
+it('keeps the history page after a background check, without retaining a pass', async () => {
+  api.history.mockResolvedValue({...historyPage, total: 6});
+  mine();
+  fireEvent.click(await screen.findByText('下一頁'));
+  await screen.findByText('上一頁');
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  try {
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.queryByText('上一頁')).toBeNull();
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await screen.findByText('上一頁')).toBeVisible();
+    expect(api.history).toHaveBeenLastCalledWith({page: 2, pageSize: 5}, expect.any(AbortSignal));
+  } finally { hidden.mockRestore(); }
+});
+
+it.each([true, false])('defers an expired passport with optional photos (confirmed contact=%s)', async confirmedContactEnabled => {
+  const {submit} = start();
+  const travelVersion = crypto.randomUUID();
+  const expired = {...examplePassport, passportExpiry: '2000-01-01'};
+  vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId: id};
+    if (body.action === 'annual_review') return {...source, confirmedContactEnabled, ...(!confirmedContactEnabled && {travelVersion}), passport: expired,
+      passportSync: {version: travelVersion}, eventPhotoEnabled: true, eventPhotoRequired: false};
+    if (body.action === 'annual_authorize' || body.action === 'annual_authorize_photo')
+      return {operationId: (body.submission as {operationId: string}).operationId, expiresAt: newExpiry()};
+    throw Error();
+  });
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByLabelText('是'));
+  fireEvent.click(screen.getByRole('radio', {name: '稍後補填'}));
+  acknowledge();
+  fireEvent.click(screen.getByText('確認報名'));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  const write = vi.mocked(annualRequest).mock.calls.find(([body]) => body.action === 'annual_authorize' || body.action === 'annual_authorize_photo')![0];
+  expect(write.participants).toMatchObject([{choice:'pending'}]);
+  const [person] = write.participants as Record<string, unknown>[];
+  for (const field of ['passport', 'travelVersion', 'updatePassport', 'passportConfirmed']) expect(person[field]).toBeUndefined();
+  if (confirmedContactEnabled) expect(person.confirmedContact).toMatchObject({mobile: source.editable.mobile});
+  expect(JSON.stringify(write)).not.toContain(expired.passportNumber);
+});
+
+it('updates only the obsolete annual ticket guidance in event details', async () => {
+  const legacy = '每位參加者都須提供護照資料。委託辦公室訂票者請在基本資料期限前補齊，海外及特殊狀況者請依護照補件期限完成。申辦或換發中可先報名，補齊並經同工核對後才能訂票。';
+  const custom = '自訂活動說明';
+  api.query.mockResolvedValueOnce({rows: [{...event, annualConsent: true, layout: [legacy, custom].map(Text => ({Kind: 'paragraph', Text}))}]});
+  start();
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByText('活動詳情'));
+  expect(screen.queryByText(legacy)).toBeNull();
+  expect(screen.getByText(/可先報名、購票.*基本資料期限.*海外及特殊狀況.*護照補件期限/)).toBeVisible();
+  expect(screen.getByText(custom)).toBeVisible();
 });
