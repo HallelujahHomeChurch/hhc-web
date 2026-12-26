@@ -278,7 +278,6 @@ function Ticket({
   const visible = useSyncExternalStore(subscribeVisibility, foreground, serverForeground);
   const [current, setCurrent] = useState<CurrentStatus>();
   const [verified, setVerified] = useState<{auth: Auth; scopeVersion?: string}>();
-  const [disclosure, setDisclosure] = useState<{status: CurrentStatus; open: boolean}>();
   const [retryDocument, setRetryDocument] = useState<CurrentStatus>();
   const [picking, setPicking] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -360,9 +359,6 @@ function Ticket({
     setFailed(false);
     setExpired(!!info.until && !(Date.parse(info.until) > Date.now()));
     const next = {...info, subjectId};
-    if (retryDocument && !changed && disclosure?.status === retryDocument) {
-      setDisclosure({status: next, open: disclosure.open});
-    }
     setRetryDocument(undefined);
     setCurrent(next);
     setVerified({auth, scopeVersion});
@@ -416,14 +412,8 @@ function Ticket({
   const hidden = masked || !visible || !scopeReady || resume !== lastResume;
   const existing = !dependent && !peer && (current?.state === 'ready' || current?.state === 'review');
   const canView = !hidden && !summary && existing;
-  // Receipt cards request the document only for an explicit view or edit.
-  // Standalone follow-up keeps its existing foreground prefetch.
-  const intent = canView && !card?.editing && disclosure?.status === current ? disclosure : undefined;
-  if (disclosure && !intent) setDisclosure(undefined);
-  const requested = canView && (!!card?.editing || intent?.open === true);
-  const loadDocument = card ? requested : canView && intent?.open !== false;
-  const view = useDocumentView(loadDocument && retryDocument !== current ? current : undefined, eventId, auth);
-  const passport = requested ? view?.passport : undefined;
+  const view = useDocumentView(canView && retryDocument !== current ? current : undefined, eventId, auth);
+  const passport = view?.passport;
   const canChange = !readOnly && (!existing || !!passport);
   const version =
     current && [current.revision, current.agentVersion, current.returnId, current.travelVersion, current.state, current.canConfirmPassport].join('/');
@@ -570,12 +560,6 @@ function Ticket({
   const statusLabel = passportLabel ?? (missing
     ? expired ? t.passportOverdue : returned ? t.party.returned : t.passportPending
     : t.passportProvided);
-  const disclosureButton = canView && !card?.editing && (
-    <button type="button" className={card ? 'reg-btn-soft' : 'min-h-11 font-semibold text-primary'} aria-expanded={requested}
-      onClick={() => setDisclosure({status: current, open: !requested})}>
-      {card ? (requested ? t.hidePassportDetails : t.viewPassportDetails) : (requested ? t.concealPassport : t.revealPassport)}
-    </button>
-  );
   function changeDocument(next: Passport) {
     if (hidden || !canChange || stale || expired) return;
     const changed = !samePassport(next, passport);
@@ -599,7 +583,6 @@ function Ticket({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <PassportHeading labels={t} status={statusLabel} locked={readOnly} />
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {disclosureButton}
             {photoPreview}
             {card.editing && <strong className="reg-pill reg-pill--primary">{t.editingCard}</strong>}
             {!readOnly && !expired && !card.editing && (missing || (canView && (!view || !!passport))) && (
@@ -618,8 +601,7 @@ function Ticket({
         <SectionDeadline labels={t} locale={locale} until={current.until}
           label={missing || passportLabel === t.passportPhotoPending ? t.due : undefined} />
       )}
-      {!card && <>
-        {disclosureButton}
+      {!card && (
         <RegistrationField
           label={t.passportTitle}
           action={action}
@@ -638,8 +620,8 @@ function Ticket({
             </p>
           )}
         </RegistrationField>
-      </>}
-      {existing && requested && !summary && !hidden && !passport && (
+      )}
+      {canView && !passport && (
         view ? (
           <div role="alert">
             {view.restricted ? t.passportRestricted : t.passportUnavailable}{' '}
