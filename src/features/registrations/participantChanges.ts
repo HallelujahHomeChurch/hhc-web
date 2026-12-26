@@ -94,6 +94,7 @@ export function eventSnapshot(person: Snapshot): Snapshot {
     basicVersion, basicUntil, basicUpdated, identityLocked, identityLockReason, subjectId, name, kind,
     needs, canSave, canEditEmergency, emergencyContact, emergencyVersion, basic} = person;
   return {
+    ...(person.kind === 'self' && person.profileSyncStatus && {profileSyncStatus: person.profileSyncStatus}),
     passportStatus: person.passportStatus, passportMissing: person.passportMissing,
     canSupplementPhoto: person.canSupplementPhoto, pendingPhotoVersion: person.pendingPhotoVersion,
     sourcePhotoVersion: person.sourcePhotoVersion,

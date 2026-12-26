@@ -14,7 +14,7 @@ import {FamilyGroup} from './FamilyGroup';
 import {AnnualRegistration} from './AnnualRegistration';
 import type {Snapshot} from './participantChanges';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
-import {annualForm, currentWindow, canApply, receiptLabel} from './annual';
+import {annualForm, currentWindow, canApply, receiptLabel, validId, type AnnualOwnerRow} from './annual';
 import {GeneralRegistration} from './GeneralRegistration';
 import {PassportFollowUp} from './PassportFields';
 import {useAccountAuthorization} from '@/components/layout/AccountControl';
@@ -29,7 +29,6 @@ import {ArrowLeft, BedDouble, CalendarDays, ChevronDown, ClipboardList, MapPin, 
 import {createRoomNavigation, RoomNavigation} from './PersonalRoom';
 import type {
   createRegistrationWindowsClient,
-  RegistrationWindowMember,
   RegistrationWindowReceipt,
   RegistrationStayResult,
 } from '@hallelujahhomechurch/operations-client';
@@ -40,7 +39,7 @@ type Props = {
   invitationGuard?: Ref<InvitationGuard>;
   locale: Locale;
   resume: number;
-  row: RegistrationWindowMember;
+  row: AnnualOwnerRow;
   api: ReturnType<typeof createRegistrationWindowsClient>['me'];
   labels: ReturnType<typeof getMessages>['registrations'];
   back: () => void;
@@ -249,7 +248,10 @@ export function EventRegistration({
     !completeList||!family.data?.supported?t.co.incomplete:
     !mayAppend(family.data)||!canApply(row)||row.form?.ID!==annualForm||
       (saved?.state!=='confirmed'&&saved?.state!=='pending')?t.co.blocked:undefined;
-  const addedMember=lastAdded&&participants?.find(p=>p.subjectId===lastAdded);
+  // A new device can show an outstanding addition, but only this tab's
+  // acknowledged submission can display the one-time success notice.
+  const addedMember = lastAdded ? participants?.find(p => p.subjectId === lastAdded) :
+    participants?.find(p => p.state === 'append_pending' && validId(p.appendOperationId));
   if (expired || !currentWindow(row) || (saved && saved.mode !== 'live'))
     return (
       <main className="shell py-8">

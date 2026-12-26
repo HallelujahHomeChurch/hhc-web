@@ -38,6 +38,7 @@ import {
   allocateGuests,
   checkAnnualAuthorization,
   annualLeaseMayBeLive,
+  matchesAnnualSubmission,
   guestReady,
   approval,
   complete,
@@ -534,7 +535,12 @@ export function AnnualRegistration({
           const {rows} = await api.query({}, signal);
           const record = rows.find(r => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion);
           const subjectId = party[0].profile.subjectId;
-          if (record?.receipt?.mode === 'live' && ['pending', 'confirmed'].includes(record.receipt.state)) {
+          signal.throwIfAborted();
+          if (record?.receipt) {
+            if (!matchesAnnualSubmission(record, {operationId, subjectId})) {
+              setError('checkParty');
+              return;
+            }
             const result = await annualRequest({
               action: 'annual_result', subjectId, eventId, operationId, entryId: record.receipt.entryId,
             }, auth, signal) as Pick<Snapshot, 'profileSyncStatus'>;
@@ -545,7 +551,7 @@ export function AnnualRegistration({
             return;
           }
           // A stale tab cannot use an earlier lease to submit a new operation.
-          if (!record || record.receipt || annualLeaseMayBeLive(lease)) {
+          if (!record || annualLeaseMayBeLive(lease)) {
             setError('submit');
             return;
           }
@@ -779,23 +785,21 @@ export function AnnualRegistration({
           );
           if (signal.aborted) return;
           if (found?.receipt) {
-            // A receipt has no operation id. Another tab could have registered
-            // the same applicant with a different party or different answers.
-            if (append && added && found.receipt.entryId === append &&
-                ['pending', 'confirmed'].includes(found.receipt.state) &&
-                found.participants?.some((p) => p.subjectId === added &&
-                  (p.state === 'active' || p.state === 'append_pending')))
-              {recovery.discard();done(found.receipt, added);}
-            else if (!append && submitted && directory?.confirmedContactEnabled &&
-                ['pending', 'confirmed'].includes(found.receipt.state)) {
+            if (!submitted || !matchesAnnualSubmission(found, submitted, append, added)) {
+              setError('checkParty');
+              return;
+            }
+            let syncStatus: Snapshot['profileSyncStatus'];
+            if (!append && directory?.confirmedContactEnabled) {
               const result = await annualRequest({
                 action: 'annual_result', eventId, entryId: found.receipt.entryId, ...submitted,
               }, auth, signal) as Pick<Snapshot, 'profileSyncStatus'>;
               signal.throwIfAborted();
               forgetSubmission();
-              recovery.discard();
-              done(found.receipt, undefined, result.profileSyncStatus);
-            } else setError('checkParty');
+              syncStatus = result.profileSyncStatus;
+            }
+            recovery.discard();
+            done(found.receipt, added, syncStatus);
             return;
           }
         } catch {

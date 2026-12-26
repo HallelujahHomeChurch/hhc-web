@@ -402,6 +402,30 @@ export function checkAnnualAuthorization(result:{operationId:string;expiresAt:nu
       result.expiresAt * 1000 <= Date.now()) throw Error();
 }
 
+// The published client passes through additive member-query fields. They are
+// issued on the applicant's original order only, never for a shared order.
+export type AnnualOwnerRow = Omit<RegistrationWindowMember, 'participants'> & {
+  annualOperationId?: string;
+  participants?: (NonNullable<RegistrationWindowMember['participants']>[number] & {appendOperationId?: string})[];
+};
+
+export function matchesAnnualSubmission(
+  row: AnnualOwnerRow,
+  submitted: {operationId: string; subjectId: string},
+  append?: string,
+  added?: string,
+) {
+  const {receipt, participants, annualOperationId} = row;
+  if (!currentWindow(row) || receipt?.mode !== 'live' || !validId(receipt.entryId) ||
+      !['pending', 'confirmed'].includes(receipt.state) || !validId(submitted.operationId) ||
+      !validId(annualOperationId) || !participants?.some(p => p.position === 1 &&
+        p.subjectId === submitted.subjectId && p.state === 'active')) return false;
+  if (!append) return annualOperationId === submitted.operationId;
+  return receipt.entryId === append && validId(added) && annualOperationId !== submitted.operationId &&
+    participants.some(p => p.subjectId === added && (p.position ?? 0) > 1 &&
+      p.appendOperationId === submitted.operationId && (p.state === 'active' || p.state === 'append_pending'));
+}
+
 export function annualLeaseMayBeLive(expiresAt: string) {
   return Date.now() <= (Number(expiresAt) + 30) * 1000;
 }

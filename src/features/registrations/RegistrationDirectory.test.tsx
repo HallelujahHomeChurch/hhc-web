@@ -684,8 +684,8 @@ it('does not treat another tab’s existing receipt as proof that this submissio
   const {submit} = start();
   const receipt = {mode: 'live', entryId: crypto.randomUUID(), state: 'pending'};
   submit.mockImplementationOnce(async () => {
-    api.query.mockResolvedValueOnce({rows: [{...event, receipt,
-      participants: [{subjectId: id, state: 'active'}, {subjectId: crypto.randomUUID(), state: 'active'}],
+    api.query.mockResolvedValueOnce({rows: [{...event, receipt, annualOperationId: crypto.randomUUID(),
+      participants: [{subjectId: id, position: 1, state: 'active'}, {subjectId: crypto.randomUUID(), state: 'active'}],
     }]});
     throw Error('lost response');
   });
@@ -1203,7 +1203,9 @@ it('accepts returned documents from the delegated original entry while contact i
   expect(vi.mocked(annualRequest).mock.calls.find(([b])=>b.action==='annual_ticket_manual')![0]).not.toHaveProperty('photo');
 });
 
-it.each([false, true])('appends a dependent on the original entry after a lost response (split=%s)', async (split) => {
+it.each([
+  [false, 'match'], [true, 'match'], [false, 'other'], [false, 'missing'],
+] as const)('checks the exact append after a lost response (split=%s, proof=%s)', async (split, proof) => {
   const entryId = crypto.randomUUID(),
     guest = crypto.randomUUID(),
     revision = crypto.randomUUID();
@@ -1236,8 +1238,9 @@ it.each([false, true])('appends a dependent on the original entry after a lost r
   const record = {...event, form: split ? extendedForm : event.form, mode: 'live', phase: 'open', annualConsent: true, receipt};
   const review = vi.fn(async (body) => ({operationId: body.operationId, state: 'pending', mode: 'live'}));
   const refreshed = Promise.withResolvers<void>();
-  const submit = vi.fn(async () => {
-    const next = {rows: [{...record, participants: [applicant, child]}]};
+  const submit = vi.fn(async (body: {operationId: string}) => {
+    const appendOperationId = proof === 'match' ? body.operationId : proof === 'other' ? crypto.randomUUID() : undefined;
+    const next = {rows: [{...record, annualOperationId: crypto.randomUUID(), participants: [applicant, {...child, appendOperationId}]}]};
     api.query.mockResolvedValueOnce(next).mockImplementation(async () => {
       await refreshed.promise;
       return next;
@@ -1288,6 +1291,11 @@ it.each([false, true])('appends a dependent on the original entry after a lost r
   deferPassports();
   acknowledge();
   fireEvent.click(screen.getByRole('button', {name: '新增家人'}));
+  if (proof !== 'match') {
+    expect(await screen.findByText(getMessages('zh-Hant').registrations.checkParty)).toBeVisible();
+    expect(submit).toHaveBeenCalledOnce();
+    return;
+  }
   await screen.findByRole('button', {name: '重新整理'});
   expect(screen.queryByText(/合成本人/)).toBeNull();
   expect(screen.queryByText('＋ 新增家人')).toBeNull();
@@ -3682,9 +3690,11 @@ it.each([
     if (body.action === 'annual_result') return {profileSyncStatus: status};
     throw Error();
   });
-  submit.mockImplementationOnce(async () => {
+  submit.mockImplementationOnce(async (body) => {
     api.query.mockResolvedValue({
-      rows: [{...event, annualConsent: true, receipt: {entryId, mode: 'live', state: 'pending'}}],
+      rows: [{...event, annualConsent: true, annualOperationId: body.operationId,
+        participants: [{subjectId: id, position: 1, state: 'active', choice: 'independent', revision: crypto.randomUUID()}],
+        receipt: {entryId, mode: 'live', state: 'pending'}}],
     });
     throw Error('lost response');
   });
@@ -3953,6 +3963,39 @@ function familyFixture(existing=false,match=false,unsupported=false,failure=0,st
   const page=render(directory());
   return {page,scopeId,calls,review,submit,entryId,member};
 }
+
+it('shows committed pending additions and profile sync progress on a new device without resubmitting', async () => {
+  sessionStorage.clear();
+  const child = crypto.randomUUID();
+  const submit = vi.fn();
+  api.client.mockReturnValue({me: {query: api.query, submit}});
+  api.query.mockResolvedValue({rows: [{
+    ...event, ...sharedDates, annualConsent: true, annualOperationId: crypto.randomUUID(),
+    receipt: {entryId: crypto.randomUUID(), entryVersion: crypto.randomUUID(), mode: 'live', state: 'confirmed'},
+    participants: [
+      {subjectId: id, position: 1, state: 'active', choice: 'independent', revision: crypto.randomUUID()},
+      {subjectId: child, position: 2, state: 'append_pending', choice: 'independent', revision: crypto.randomUUID(), appendOperationId: crypto.randomUUID()},
+    ],
+  }]});
+  vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId: id};
+    if (body.action === 'annual_household') return {items: [], linked: [], registered: true, supported: true};
+    if (body.action === 'annual_people') return {people: [
+      {subjectId: id, kind: 'self', name: '合成本人', profileSyncStatus: 'rejected',
+        basic: {...source.editable, registrationName: '合成本人'}, basicVersion: crypto.randomUUID()},
+      {subjectId: child, kind: 'child', name: '合成追加'},
+    ]};
+    throw Error();
+  });
+  render(directory());
+  const t = getMessages('zh-Hant').registrations;
+  fireEvent.click(await screen.findByText('管理'));
+  expect(await screen.findByText('合成追加 · ' + t.familyAdd.appendPending)).toBeVisible();
+  fireEvent.click(await screen.findByRole('button', {name: '合成本人'}));
+  expect(await screen.findByText(t.profileSyncRejected)).toBeVisible();
+  expect(screen.queryByText('合成追加 · ' + t.familyAdd.added)).toBeNull();
+  expect(submit).not.toHaveBeenCalled();
+});
 
 it('jumps from the single signup summary to the first missing field without submitting', async () => {
   const {review, submit} = familyFixture();
