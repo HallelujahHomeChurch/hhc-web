@@ -3,7 +3,7 @@
 import {useReleaseHold} from '@/lib/use-release-hold';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Button, Field, type PhoneDraft} from '@hallelujahhomechurch/ui';
-import {BedDouble, IdCard, Lock, Phone, UserRound} from 'lucide-react';
+import {BedDouble, IdCard, Lock, Phone, Plane, PlaneLanding, PlaneTakeoff, UserRound} from 'lucide-react';
 import {MemberMark} from './AnnualVisuals';
 import type {Locale} from '@/i18n/locales';
 import type {GroupLeg} from './overseas';
@@ -286,7 +286,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
                   </Button>
                 )}
                 {page.People.some(p => p.Journey) && (
-                  <Button variant="secondary" isDisabled={busy} onPress={() => setFlights(true)}>
+                  <Button variant="secondary" isDisabled={busy} onPress={() => { tell(''); setFlights(true); }}>
+                    <Plane size={16} aria-hidden="true" />
                     {flightCopy[locale][0]}
                   </Button>
                 )}
@@ -331,6 +332,14 @@ export function OverseasPortal({locale, labels: t}: Props) {
                           <span className="reg-pill reg-pill--muted">
                             {numbers[p.Entry] ? c.group + ' ' + numbers[p.Entry] : c.office}
                           </span>
+                          {p.Journey && (
+                            <span className={'reg-pill ' + (p.Journey.Legs.length ? 'reg-pill--success' : 'reg-pill--muted')}>
+                              <Plane size={13} aria-hidden="true" />
+                              {p.Journey.Legs.length
+                                ? p.Journey.Legs.map((l) => `${l.flight} ${l.date}`).join(' / ')
+                                : flightExtraCopy[locale].unregistered}
+                            </span>
+                          )}
                           {p.Locked && <span className="reg-pill reg-pill--muted">{c.locked}</span>}
                         </div>
                         {p.PassportUntil && p.PassportUntil !== page.PassportUntil && (
@@ -391,57 +400,193 @@ const flightCopy = {
   ko: ['항공권 등록 및 수정','같은 항공편을 이용하는 일행을 최대 50명까지 선택하세요. 등록된 일정은 개별 수정하세요.','가는 편','오는 편','항공편 번호','구간','현지 날짜','출발 시간','출발지 시간대','예약 번호','항공권 번호'],
 };
 
+const flightExtraCopy = {
+  'zh-Hant': {unregistered: '未登記機票', selectUnregistered: '全選未登記', clear: '清除選取', members: '選擇團員', selectedCount: '已選'},
+  'zh-Hans': {unregistered: '未登记机票', selectUnregistered: '全选未登记', clear: '清除选择', members: '选择团员', selectedCount: '已选'},
+  en: {unregistered: 'No flight yet', selectUnregistered: 'Select unregistered', clear: 'Clear', members: 'Select members', selectedCount: 'Selected'},
+  ja: {unregistered: '未登録', selectUnregistered: '未登録を全選択', clear: '選択解除', members: 'メンバーを選択', selectedCount: '選択中'},
+  ko: {unregistered: '항공권 미등록', selectUnregistered: '미등록 전체 선택', clear: '선택 해제', members: '일행 선택', selectedCount: '선택됨'},
+};
+
 function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
   const [title, hint, out, back, ...fields] = flightCopy[locale];
+  const extra = flightExtraCopy[locale];
   const [selected, select] = useState<Person[]>([]);
   const [legs, setLegs] = useState<GroupLeg[]>([]);
   const existing = selected[0]?.Journey;
   const blank = (direction: GroupLeg['direction']): GroupLeg => ({
     direction, flight: '', route: '', date: '', time: '', zone: Intl.DateTimeFormat().resolvedOptions().timeZone
   });
-  return <form className="grid gap-4" onSubmit={e => {
-    e.preventDefault();
-    if (busy || !selected.length || !legs.length) return;
-    save(selected.map(p => ({Entry: p.Entry, Revision: p.Journey!.Revision, Legs: legs, OneWay: legs.length === 1})));
-  }}>
-    <h2 className="text-lg font-bold">{title}</h2>
-    <p>{hint}</p>
-    <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
-      {page.People.map(p => {
-        const trip = p.Journey;
-        if (!trip) return null;
-        const checked = selected.includes(p);
-        return <label key={p.Entry}>
-          <input type="checkbox" checked={checked} disabled={!checked && (selected.length >= 50 ||
-            !!existing?.Legs.length || !!trip.Legs.length && !!selected.length || legs.some(l => l.ticketNumber || l.bookingCode))}
-            onChange={() => {
-              if (!selected.length) setLegs(trip.Legs.length ? trip.Legs : [blank('out'), blank('back')]);
-              select(checked ? selected.filter(x => x !== p) : [...selected, p]);
-              if (checked && selected.length === 1) setLegs([]);
-            }} /> {fullName(p)} {trip.Legs.map(l => `${l.flight} ${l.date}`).join(' / ')}
-        </label>;
-      })}
-    </fieldset>
-    {!!selected.length && <div className="grid gap-4 sm:grid-cols-2">
-      {(['out','back'] as const).map(direction => {
-        const leg = legs.find(l => l.direction === direction);
-        return <fieldset key={direction} disabled={busy} className="grid content-start gap-3">
-          <label><input type="checkbox" checked={!!leg} disabled={!!existing?.OneWay ||
-            !!existing?.Legs.some(l => l.direction === direction) || !!leg && legs.length === 1}
-            onChange={() => setLegs(leg ? legs.filter(l => l !== leg) : [...legs, blank(direction)])} /> {direction === 'out' ? out : back}</label>
-          {leg && (['flight','route','date','time','zone','bookingCode','ticketNumber'] as const).map((key,i) =>
-            i >= 5 && selected.length > 1 ? null : <label key={key} className="grid gap-1">{fields[i]}
-              <input className="rounded border p-2" type={key === 'date' || key === 'time' ? key : 'text'}
-                list={key === 'zone' ? 'flight-zones' : undefined} required={i < 5} maxLength={i < 5 ? 80 : 64}
-                value={leg[key] ?? ''} onChange={e => setLegs(legs.map(l => l === leg ? {...l, [key]: e.target.value} : l))} />
-            </label>)}
-        </fieldset>;
-      })}
-      <datalist id="flight-zones">{Intl.supportedValuesOf('timeZone').map(zone => <option key={zone} value={zone} />)}</datalist>
-    </div>}
-    <Button type="submit" isDisabled={busy || !selected.length}>{t.saveChanges} · {selected.length}</Button>
-    <Button type="button" variant="ghost" isDisabled={busy} onPress={cancel}>{t.cancelEdit}</Button>
-  </form>;
+  const eligiblePeople = page.People.filter((p) => p.Journey);
+  const unregistered = eligiblePeople.filter((p) => !p.Journey?.Legs.length).slice(0, 50);
+  const canBulkSelect = unregistered.length > 0 && !existing?.Legs.length && !legs.some((l) => l.ticketNumber || l.bookingCode);
+  return (
+    <form
+      className="reg-card space-y-5 p-5 sm:p-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (busy || !selected.length || !legs.length) return;
+        save(selected.map((p) => ({Entry: p.Entry, Revision: p.Journey!.Revision, Legs: legs, OneWay: legs.length === 1})));
+      }}
+    >
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-lg font-bold">
+            <Plane size={18} aria-hidden="true" />
+            {title}
+          </h2>
+          <span className="reg-pill reg-pill--muted">
+            {extra.selectedCount} {selected.length} / 50
+          </span>
+        </div>
+        <p className="text-sm text-muted">{hint}</p>
+      </div>
+
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold">{extra.members}</h3>
+          <div className="flex items-center gap-2">
+            {canBulkSelect && selected.length < unregistered.length && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                isDisabled={busy}
+                onPress={() => {
+                  if (!selected.length) setLegs([blank('out'), blank('back')]);
+                  select(unregistered);
+                }}
+              >
+                {extra.selectUnregistered} ({unregistered.length})
+              </Button>
+            )}
+            {selected.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                isDisabled={busy}
+                onPress={() => {
+                  select([]);
+                  setLegs([]);
+                }}
+              >
+                {extra.clear}
+              </Button>
+            )}
+          </div>
+        </div>
+        <fieldset disabled={busy} className="grid gap-2.5 sm:grid-cols-2">
+          {eligiblePeople.map((p) => {
+            const trip = p.Journey!;
+            const checked = selected.includes(p);
+            const isDisabled =
+              !checked &&
+              (selected.length >= 50 ||
+                !!existing?.Legs.length ||
+                (!!trip.Legs.length && !!selected.length) ||
+                legs.some((l) => l.ticketNumber || l.bookingCode));
+            return (
+              <label
+                key={p.Entry}
+                className={
+                  'flex items-center justify-between gap-3 rounded-xl border p-3 text-sm transition ' +
+                  (checked
+                    ? 'border-primary-solid bg-primary-soft/30'
+                    : isDisabled
+                      ? 'cursor-not-allowed border-line bg-paper/50 opacity-55'
+                      : 'cursor-pointer border-line bg-paper hover:border-primary-solid/50')
+                }
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    className="size-4 shrink-0 accent-primary-solid"
+                    checked={checked}
+                    disabled={isDisabled}
+                    onChange={() => {
+                      if (!selected.length) setLegs(trip.Legs.length ? trip.Legs : [blank('out'), blank('back')]);
+                      select(checked ? selected.filter((x) => x !== p) : [...selected, p]);
+                      if (checked && selected.length === 1) setLegs([]);
+                    }}
+                  />
+                  <span className="truncate font-medium">{fullName(p)}</span>
+                </span>
+                <span className={'reg-pill shrink-0 ' + (trip.Legs.length ? 'reg-pill--success' : 'reg-pill--muted')}>
+                  {trip.Legs.length ? trip.Legs.map((l) => `${l.flight} ${l.date}`).join(' / ') : extra.unregistered}
+                </span>
+              </label>
+            );
+          })}
+        </fieldset>
+      </section>
+
+      {!!selected.length && (
+        <div className="grid gap-4">
+          {(['out', 'back'] as const).map((direction) => {
+            const leg = legs.find((l) => l.direction === direction);
+            const Icon = direction === 'out' ? PlaneTakeoff : PlaneLanding;
+            return (
+              <fieldset key={direction} disabled={busy} className="reg-inset space-y-3 rounded-xl p-4">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-base font-semibold">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-primary-solid"
+                    checked={!!leg}
+                    disabled={
+                      !!existing?.OneWay ||
+                      !!existing?.Legs.some((l) => l.direction === direction) ||
+                      (!!leg && legs.length === 1)
+                    }
+                    onChange={() => setLegs(leg ? legs.filter((l) => l !== leg) : [...legs, blank(direction)])}
+                  />
+                  <Icon size={16} aria-hidden="true" />
+                  <span>{direction === 'out' ? out : back}</span>
+                </label>
+                {leg && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {(['flight', 'route', 'date', 'time', 'zone', 'bookingCode', 'ticketNumber'] as const).map(
+                      (key, i) =>
+                        i >= 5 && selected.length > 1 ? null : (
+                          <label key={key} className={'grid gap-1 text-sm ' + (key === 'zone' ? 'sm:col-span-2' : '')}>
+                            <span className="font-medium">{fields[i]}</span>
+                            <input
+                              className="min-h-11 rounded-xl border border-line bg-paper px-3 py-2 text-sm"
+                              type={key === 'date' || key === 'time' ? key : 'text'}
+                              list={key === 'zone' ? 'flight-zones' : undefined}
+                              required={i < 5}
+                              maxLength={i < 5 ? 80 : 64}
+                              value={leg[key] ?? ''}
+                              onChange={(e) =>
+                                setLegs(legs.map((l) => (l === leg ? {...l, [key]: e.target.value} : l)))
+                              }
+                            />
+                          </label>
+                        ),
+                    )}
+                  </div>
+                )}
+              </fieldset>
+            );
+          })}
+          <datalist id="flight-zones">
+            {Intl.supportedValuesOf('timeZone').map((zone) => (
+              <option key={zone} value={zone} />
+            ))}
+          </datalist>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-line pt-4">
+        <Button type="button" variant="ghost" isDisabled={busy} onPress={cancel}>
+          {t.cancelEdit}
+        </Button>
+        <Button type="submit" isDisabled={busy || !selected.length}>
+          {t.saveChanges} · {selected.length}
+        </Button>
+      </div>
+    </form>
+  );
 }
 
 function Rooms({page, locale, labels: t, busy, cancel, save}: FormProps) {
