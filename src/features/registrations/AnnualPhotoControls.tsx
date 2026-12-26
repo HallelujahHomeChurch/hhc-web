@@ -72,9 +72,10 @@ export function PhotoPreview(props: PreviewProps) {
   </>;
 }
 
-export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh,eventVersion,scopeId,pendingPhotoVersion,sourcePhotoVersion,hidden}:{
+export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh,stale,setStale,passportVersion,eventVersion,scopeId,pendingPhotoVersion,sourcePhotoVersion,hidden}:{
   locale:Locale;t:Labels;auth:Auth;eventId:string;entryId:string;subjectId:string;refresh:()=>void;
-  eventVersion?:string;scopeId?:string;pendingPhotoVersion?:string;sourcePhotoVersion?:string;hidden?:boolean;
+  stale:boolean;setStale:(value:boolean)=>void;
+  passportVersion:string;eventVersion?:string;scopeId?:string;pendingPhotoVersion?:string;sourcePhotoVersion?:string;hidden?:boolean;
 }){
   const c=photoCopy[locale];
   const labels=photoOriginCopy[locale];
@@ -110,16 +111,26 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh
     active.current=controller;
     setBusy(true);fail(false);
     try{
-      const result=await annualRequest({action:'annual_photo_supplement',eventId,entryId,subjectId,operationId:operation.current,
+      const result=await annualRequest({action:'annual_photo_supplement',eventId,entryId,subjectId,passportVersion,operationId:operation.current,
         ...(scopeId ? {scopeId,eventVersion} : {}),
         ...(reuse==='pending'?{pendingPhotoVersion}:reuse==='source'?{sourcePhotoVersion}:{imageBase64:image}),
         dataUseConsent:true,samePassport:true},auth,controller.signal) as {attachmentVersion?:string};
       if(!validId(result.attachmentVersion))throw Error();
       if(!controller.signal.aborted){close();refresh()}
-    }catch{if(!controller.signal.aborted)fail(true)}
+    }catch(error){
+      if(controller.signal.aborted)return;
+      if(error && typeof error==='object' && 'status' in error && error.status===412){
+        close();
+        setStale(true);
+        refresh();
+      }else fail(true);
+    }
     finally{if(active.current===controller){active.current=undefined;setBusy(false)}}
   }
-  if(!open)return masked ? null : <Button variant="secondary" className="min-h-11" onPress={()=>show(true)}>{c[1]}</Button>;
+  if(!open)return masked ? null : <>
+    {stale && <p role="alert">{t.party.reconnect}</p>}
+    <Button variant="secondary" className="min-h-11" onPress={()=>{setStale(false);show(true)}}>{c[1]}</Button>
+  </>;
   return <div hidden={masked} className="reg-inset grid min-w-0 basis-full gap-3 p-3">
     <PassportScan key={scanKey} locale={locale} eventPhoto photoOnly hidden={masked} disabled={busy}
       photoActions={!locked && image ? <PhotoPreview locale={locale} imageBase64={image} origin="local" /> : undefined}

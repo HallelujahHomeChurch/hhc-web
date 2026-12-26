@@ -328,14 +328,17 @@ export function ParticipantCard({
   }, [eventOnly, person.eventPassportUnverified, eventProvided, eventEditable, eventClosed, subjectId, person.passportUntil, onTicket]);
   const photoPreview = !masked && active && !peer && !delegated && person.kind==='self' && validId(person.photoVersion) &&
     <PhotoPreview key={person.photoVersion} locale={locale} auth={auth} version={person.photoVersion} request={{action:'annual_photo_preview',subjectId,eventId,entryId,version:person.photoVersion}}/>;
+  const [stalePhoto, setStalePhoto] = useState(false);
   // Keep a returning camera attached only to the same receipt and photo permissions.
-  const photoSupplement = active && person.canSupplementPhoto && !eventClosed &&
+  const photoSupplement = active && person.canSupplementPhoto && validId(person.supplementPassportVersion) && !eventClosed &&
     <SupplementPhoto key={[eventId, entryId, subjectId, peer?.scopeId, delegated, agentVersion, revision,
       row.eventVersion, row.receipt?.entryVersion, person.eventPassportVersion, person.photoVersion,
-      person.pendingPhotoVersion, person.sourcePhotoVersion].join('/')}
+      person.supplementPassportVersion, person.pendingPhotoVersion, person.sourcePhotoVersion].join('/')}
       hidden={masked || (compactFamily && !expanded)} locale={locale} t={t} auth={auth}
-      eventId={eventId} entryId={entryId} subjectId={subjectId} refresh={refresh}
-      scopeId={peer?.scopeId} eventVersion={row.eventVersion}
+      eventId={eventId} entryId={entryId} subjectId={subjectId}
+      stale={stalePhoto} setStale={setStalePhoto}
+      refresh={()=>{reloadBasic(false);refresh();}}
+      scopeId={peer?.scopeId} eventVersion={row.eventVersion} passportVersion={person.supplementPassportVersion}
       pendingPhotoVersion={person.pendingPhotoVersion} sourcePhotoVersion={person.sourcePhotoVersion}/>;
   const showPassport = (eventOnly && active && member.ticketChange !== 'pending') ||
     active &&

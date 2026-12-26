@@ -19,7 +19,7 @@ const entryId = crypto.randomUUID();
 const revision = crypto.randomUUID();
 const person = {
   subjectId, kind: 'self', name: 'Sample', passportStatus: 'missing', passportMissing: ['passportPhoto'],
-  canSupplementPhoto: true, sourcePhotoVersion: crypto.randomUUID(), pendingPhotoVersion: crypto.randomUUID(),
+  canSupplementPhoto: true, supplementPassportVersion: crypto.randomUUID(), sourcePhotoVersion: crypto.randomUUID(), pendingPhotoVersion: crypto.randomUUID(),
 };
 const props = {
   auth: {getAccessToken: vi.fn(), refreshAfterUnauthorized: vi.fn()},
@@ -85,7 +85,7 @@ it('keeps the camera input during revalidation and sends a photo once after cons
   expect(save()).toBeDisabled();
   const writes = vi.mocked(annualRequest).mock.calls.filter(([q]) => q.action === 'annual_photo_supplement');
   expect(writes).toHaveLength(1);
-  expect(writes[0][0]).toMatchObject({imageBase64: '_9j_2Q', subjectId, entryId, samePassport: true, dataUseConsent: true});
+  expect(writes[0][0]).toMatchObject({passportVersion: person.supplementPassportVersion, imageBase64: '_9j_2Q', subjectId, entryId, samePassport: true, dataUseConsent: true});
   expect(scanPassport).not.toHaveBeenCalled();
   await act(async () => pending.resolve({attachmentVersion: crypto.randomUUID()}));
   expect(props.refresh).toHaveBeenCalledTimes(1);
@@ -174,8 +174,8 @@ it.each([
   fireEvent.click(consent());
   vi.mocked(annualRequest).mockResolvedValueOnce({attachmentVersion: crypto.randomUUID()});
   await userEvent.click(save());
-  const request = vi.mocked(annualRequest).mock.calls.at(-1)![0];
-  expect(request).toMatchObject({action: 'annual_photo_supplement', [key]: person[key]});
+  const request = vi.mocked(annualRequest).mock.calls.find(([q]) => q.action === 'annual_photo_supplement')![0];
+  expect(request).toMatchObject({action: 'annual_photo_supplement', passportVersion: person.supplementPassportVersion, [key]: person[key]});
   expect(request).not.toHaveProperty(other);
   expect(request).not.toHaveProperty('imageBase64');
   await userEvent.click(screen.getByRole('button', {name: 'Add photo'}));
@@ -204,7 +204,57 @@ it('discards a deferred camera result if the ticket revision changes during reva
   expect(preparePassportPhoto).not.toHaveBeenCalled();
 });
 
-it.each(['sourcePhotoVersion', 'pendingPhotoVersion'])('drops prior consent and selections on %s change', async key => {
+it('requires a fresh choice after a stale passport response and never retries the old image', async () => {
+  await open();
+  upload();
+  await screen.findByText('Photo selected');
+  fireEvent.click(consent());
+  const next = crypto.randomUUID();
+  vi.mocked(annualRequest).mockRejectedValueOnce({status: 412})
+    .mockResolvedValueOnce({subjectId})
+    .mockResolvedValueOnce({people: [{...person, supplementPassportVersion: next}]});
+  await userEvent.click(save());
+  expect(await screen.findByRole('alert')).toHaveTextContent(labels.party.reconnect);
+  expect(screen.queryByText('Photo selected')).toBeNull();
+  expect(props.refresh).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('button', {name:labels.saveChanges})).toBeNull();
+  await userEvent.click(screen.getByRole('button', {name:'Add photo'}));
+  expect(consent()).not.toBeChecked();
+  expect(save()).toBeDisabled();
+  upload();
+  await screen.findByText('Photo selected');
+  fireEvent.click(consent());
+  vi.mocked(annualRequest).mockResolvedValueOnce({attachmentVersion: crypto.randomUUID()});
+  await userEvent.click(save());
+  const writes = vi.mocked(annualRequest).mock.calls.filter(([q]) => q.action === 'annual_photo_supplement');
+  expect(writes.map(([q]) => q.passportVersion)).toEqual([person.supplementPassportVersion, next]);
+  expect(writes[1][0].operationId).not.toBe(writes[0][0].operationId);
+});
+
+it('closes a stale photo form when household access is revoked during revalidation', async () => {
+  const scopeId = crypto.randomUUID();
+  const people = vi.fn().mockResolvedValueOnce([{...person, sourcePhotoVersion:undefined, pendingPhotoVersion:undefined}])
+    .mockRejectedValueOnce({status:403});
+  const peer = {scopeId, people, read:vi.fn(), change:vi.fn(), update:vi.fn(), passport:vi.fn()};
+  render(<AnnualPeople {...props} peer={peer} resume={0} />);
+  await userEvent.click(await screen.findByRole('button', {name:'Add photo'}));
+  upload();
+  await screen.findByText('Photo selected');
+  fireEvent.click(consent());
+  vi.mocked(annualRequest).mockRejectedValueOnce({status:412});
+  await userEvent.click(save());
+  expect(await screen.findByRole('alert')).toHaveTextContent(labels.failed);
+  expect(people).toHaveBeenCalledTimes(2);
+  expect(annualRequest).toHaveBeenCalledOnce();
+  expect(vi.mocked(annualRequest).mock.calls[0][0]).toMatchObject({
+    action:'annual_photo_supplement', scopeId, eventVersion:props.row.eventVersion,
+    entryId, subjectId, passportVersion:person.supplementPassportVersion,
+  });
+  expect(screen.queryByRole('button', {name:'Add photo'})).toBeNull();
+  expect(screen.queryByLabelText('Choose passport photo')).toBeNull();
+});
+
+it.each(['supplementPassportVersion', 'sourcePhotoVersion', 'pendingPhotoVersion'])('drops prior consent and selections on %s change', async key => {
   const {rerender} = await open();
   upload();
   await screen.findByText('Photo selected');

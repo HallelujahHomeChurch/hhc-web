@@ -348,3 +348,16 @@ it('keeps emergency contact corrections inside the encrypted annual request', as
   await expect(call(body)).resolves.toEqual({saved: true});
   expect(JSON.stringify(requests)).not.toMatch(/Synthetic|886900000000/);
 });
+
+it('sends the confirmed passport version in the protected photo request and surfaces stale writes', async () => {
+  const passportVersion = crypto.randomUUID();
+  const {requests, call} = setup('', undefined, body => {
+    expect(body.passportVersion).toBe(passportVersion);
+    return {status: 412, payload: {}};
+  });
+  const photo = {action: 'annual_photo_supplement', dataUseConsent: true, samePassport: true, imageBase64: '_9j_2Q'};
+  await expect(call(photo)).rejects.toMatchObject({status: 0});
+  expect(requests).toHaveLength(0);
+  await expect(call({...photo, passportVersion})).rejects.toMatchObject({status: 412});
+  expect(requests.at(-1)?.path).toBe(url + '/passport-photo');
+});
