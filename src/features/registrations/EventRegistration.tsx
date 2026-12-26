@@ -25,7 +25,7 @@ import {mayAppend,useHousehold} from './household';
 import {AnnualDates} from './AnnualDates';
 import {eventDates} from './deadlineDate';
 import {AnnualSkyline} from './AnnualVisuals';
-import {ArrowLeft, CalendarDays, ChevronDown, MapPin} from 'lucide-react';
+import {ArrowLeft, BedDouble, CalendarDays, ChevronDown, ClipboardList, MapPin, Users} from 'lucide-react';
 import {createRoomNavigation, RoomNavigation} from './PersonalRoom';
 import type {
   createRegistrationWindowsClient,
@@ -223,9 +223,26 @@ export function EventRegistration({
   const [roomNavigation] = useState(createRoomNavigation);
   const sharing=family.retained?.items.some(i=>i.state==='active');
   const annualLayout = family.enabled && !fromInvitation;
+  const [panel,selectPanel]=useState<'mine'|'stay'|'manage'>('mine');
+  const tabs=[
+    {id:'mine',label:t.mine,icon:ClipboardList},
+    {id:'stay',label:t.party.stay,icon:BedDouble},
+    {id:'manage',label:t.co.manage,icon:Users},
+  ] as const;
+  function navigate(id:typeof panel){
+    selectPanel(id);
+    if(id==='stay'&&!saved)document.querySelector<HTMLButtonElement>('[data-annual-primary]')?.click();
+    requestAnimationFrame(()=>{
+      const target=document.getElementById(id==='stay'&&!saved?'annual-signup-stay':'annual-'+id);
+      target?.focus({preventScroll:true});
+      target?.scrollIntoView?.({block:'start'});
+    });
+  }
   const manageLayout = annualLayout && !!saved && !append && !added && !!participants?.length;
   const loadingPeople = manageLayout && (!currentPeople || currentPeople.status === 'loading');
-  const invites = (!append || !mayAppend(family.data)) && <FamilyInvites busy={busy} family={family} labels={t} locale={locale}/>;
+  const invites = family.enabled && (!append || !mayAppend(family.data)) && <div tabIndex={-1} id="annual-manage" className="scroll-mt-24">
+    <FamilyInvites busy={busy} family={family} labels={t} locale={locale}/>
+  </div>;
   const intakeClosed=useStayDeadline(row.closesAt);
   const hasAppendPending=participants?.some(p=>p.state==='append_pending');
   const appendBlocked=stayPending?t.familyAdd.stayPending:hasAppendPending?t.familyAdd.appendPending:
@@ -258,7 +275,17 @@ export function EventRegistration({
         <ArrowLeft size={18} aria-hidden="true" />
         {append ? t.party.back + ' · ' + t.manage : backLabel}
       </button>
-      <header className={annualLayout ? 'reg-card text-sm sm:text-base' : compact ? 'text-sm sm:text-base' : 'space-y-1.5 text-sm sm:space-y-3 sm:text-base'}>
+      {annualLayout&&!append&&!added&&<nav aria-label={row.title} className="grid grid-cols-3 border-b border-line sm:flex sm:justify-center sm:gap-4">
+        {tabs.map(({id,label,icon:Icon})=><button type="button" key={id} aria-current={panel===id?'location':undefined}
+          disabled={busy||(id==='stay'&&(saved?!usesStay:!row.stayEnabled||!!row.stayLocked))}
+          onClick={()=>navigate(id)}
+          className={'inline-flex min-h-12 min-w-0 items-center justify-center gap-1 border-b-2 py-2 text-sm font-semibold disabled:opacity-50 sm:gap-2 sm:px-4 sm:text-base '+(panel===id?'border-primary text-primary':'border-transparent text-muted hover:text-primary')}>
+          <Icon size={17} className="shrink-0" aria-hidden="true"/>{label}
+          {id==='manage'&&family.data?.items.some(i=>i.state==='pending'||i.state==='review'||i.state==='ready')&&
+            <span aria-label={t.actionNeeded} className="size-2 shrink-0 rounded-full bg-primary-solid"/>}
+        </button>)}
+      </nav>}
+      <header id="annual-mine" tabIndex={-1} className={annualLayout ? 'reg-card text-sm sm:text-base' : compact ? 'text-sm sm:text-base' : 'space-y-1.5 text-sm sm:space-y-3 sm:text-base'}>
         <div className={annualLayout ? 'relative overflow-hidden' : 'contents'}>
           {annualLayout && <AnnualSkyline />}
           <div className={annualLayout ? 'relative z-[1] space-y-2 p-4 sm:min-h-32 sm:p-6 sm:pe-[38%] lg:min-h-36 lg:pe-[41%]' : 'contents'}>
@@ -415,6 +442,18 @@ export function EventRegistration({
           <div className={'min-w-0 space-y-4 empty:hidden ' + (manageLayout ? 'lg:sticky lg:top-24' : '')}>
           <div hidden={!fromInvitation && !!participants?.length && !bySubject} className="min-w-0 space-y-4 empty:hidden">
           {usesStay && (!fromInvitation || bySubject) && (
+            <div id="annual-stay" tabIndex={-1} className="scroll-mt-24 space-y-3">
+              {manageLayout&&activeParticipants.some(p=>p.stay)&&<section className="reg-card space-y-2 p-4 sm:p-5">
+                <h2 className="flex items-center gap-2 font-bold"><BedDouble size={18} aria-hidden="true"/>{t.party.stay}</h2>
+                {activeParticipants.map(p=>p.stay&&<button type="button" key={p.subjectId} className="flex min-h-11 w-full flex-wrap items-center justify-between gap-2 text-start text-sm"
+                  onClick={()=>roomNavigation.show({entryId:saved.entryId,subjectId:p.subjectId,name:bySubject?.get(p.subjectId)??''})}>
+                  <span className="font-semibold">{bySubject?.get(p.subjectId)} · {p.position}</span>
+                  <span>{t.party[p.stay.choice]} →</span>
+                  {p.pendingStay&&<span className="reg-pill reg-pill--warning">{t.party.stayPending} · {t.party[p.pendingStay.choice]}</span>}
+                </button>)}
+                {stayStatus?.pending&&<p className="reg-callout reg-callout--warning">{t.party.stayPending} · {t.party[stayStatus.pending.choice]}</p>}
+                <p className="text-xs text-muted">{t.room.preference}</p>
+              </section>}
               <StayRecord locale={locale}
                 sharedPeople={Object.values(sharedRooms).flatMap(r=>family.data && family.data===r.generation?r.people:[])}
                 people={activeParticipants.map(p=>({...p,name:bySubject?.get(p.subjectId)??''}))} integrated={activeParticipants.some(p=>p.position===1 && !!p.stay)}
@@ -432,6 +471,7 @@ export function EventRegistration({
                 api={api}
                 labels={t}
               />
+            </div>
             )}
           {fromInvitation && (
             <Button variant="outline" onPress={openRegistration}>{t.openReceipt}</Button>
@@ -477,7 +517,7 @@ export function EventRegistration({
               />
             ))}
           </div>
-          {manageLayout && <div hidden={loadingPeople} className="space-y-4 empty:hidden">{invites}</div>}
+          {manageLayout && invites}
           {manageLayout && <AnnualDates row={row} labels={t} locale={locale} panel loading={loadingPeople} />}
           </div>
           {!fromInvitation && saved.mode === 'live' &&
@@ -555,6 +595,8 @@ export function EventRegistration({
           done={(value, subjectId, syncStatus) => {
             if (syncStatus) setSyncReceipt({entryId: value.entryId, status: syncStatus});
             setReceipt(value);
+            selectPanel('mine');
+            family.refresh();
             setAdded(subjectId);
             setLastAdded(subjectId);
             setAppend(false);

@@ -38,6 +38,7 @@ export type AnnualPeopleProps = {
   refresh: () => void;
   masked?: boolean;
   peer?:import('./peer').Peer;
+  originalApplicant?:string;
   peerOrder?:import('./peer').SharedOrder;
   reportCancel?:import('./household').FamilyAccess['report'];
   delegated?: boolean;
@@ -120,7 +121,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     if (pendingContacts.has(p.subjectId)) actions.push({target: 'emergency', label: t.party.fill + ' · ' + t.emergency.title, until: props.row.endsAt});
     if (canConfirm(p)) actions.push({target: 'contact', label: t.party.pendingContact});
     const state = person.passportStatus ?? ticketStates[p.subjectId];
-    if ((person.passportStatus || ((officeBooking(p) || person.passportMode === 'event') && p.ticketChange !== 'pending')) && (state === 'missing' || state === 'overdue' || state === 'returned')) {
+    if ((!peer || p.joint) && (person.passportStatus || ((officeBooking(p) || person.passportMode === 'event') && p.ticketChange !== 'pending')) && (state === 'missing' || state === 'overdue' || state === 'returned')) {
       actions.push({target: 'ticket', label: state === 'returned' ? t.party.returned : t.passportTitle + ' · ' + t.party.missingDocument,
         until: person.passportUntil ?? ticketEnds[p.subjectId] ?? props.row.basicUntil});
     }
@@ -152,7 +153,10 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     async function load() {
       const subjectId = peer ? undefined : await self(auth, signal);
       async function read(subjects: string[]) {
-        if(peer)return peer.people(subjects,signal);
+        if(peer){
+          if(!peerOrder)throw Error();
+          return peer.people(peerOrder.participants.filter(p=>subjects.includes(p.subjectId)),signal);
+        }
         const {people} = (await annualRequest(
           {action: 'annual_people', subjectId, eventId, entryId, subjects, ...(namesOnly && {namesOnly: true})},
           auth,
@@ -236,7 +240,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         </button>
       </p>
     );
-  const heading = props.delegated ? t.party.delegatedRecords : peer ? t.co.peer : t.party.members;
+  const heading = props.delegated ? t.party.delegatedRecords : peer ? members.some(p=>p.joint)?t.co.joint:t.co.general : t.party.members;
   const placeholder = hideCards && (
     <div className="space-y-3">
       <span role="status" aria-label={heading} className="sr-only">{t.loading}</span>
@@ -354,6 +358,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
               member.stay?.choice,
             ].join('/')}
             {...props}
+            originalApplicant={peer&&member.joint?people.find(p=>p.kind==='self')?.name:undefined}
             masked={hideCards}
             nextTask={props.compactFamily ? pendingTasks.find(task => task.subject === member.subjectId)?.label : undefined}
             registerTask={(handler) => tasksByPerson.register(member.subjectId, handler)}

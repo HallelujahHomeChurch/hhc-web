@@ -361,7 +361,7 @@ function Ticket({
       const query = {action: 'annual_ticket_status', subjectId, eventId, entryId};
       if (personId && subjectId !== personId) throw Error();
       if(peer&&(!peerTicket||!dependent))throw Error();
-      const fresh=peer&&attempt>0?(await peer.people([subjectId],signal))[0].peerTicket:peerTicket;
+      const fresh=peer&&attempt>0?(await peer.people([{subjectId,joint:true}],signal))[0].peerTicket:peerTicket;
       if(peer&&!fresh)throw Error();
       const info = peer ? {...fresh!,participant:peerName} : (await annualRequest(query, auth, signal)) as Status;
       if (

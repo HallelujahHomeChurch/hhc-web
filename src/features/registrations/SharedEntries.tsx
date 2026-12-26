@@ -30,7 +30,7 @@ function SharedEntry({scopeId,entryId,row,auth,family,reportRooms,labels:t,...pr
       peopleRead.scope!==nameScope(entryId,order.participants,props.resume))return;
     const people=order.participants.flatMap(p=>{
       const name=peopleRead.bySubject.get(p.subjectId);
-      return p.state==='active' && name ? [{name,stay:p.stay,entryId,subjectId:p.subjectId,position:p.position}] : [];
+      return p.joint && p.state==='active' && name ? [{name,stay:p.stay,entryId,subjectId:p.subjectId,position:p.position}] : [];
     });
     reportRooms(old=>({...old,[entryId]:{generation,people}}));
     return ()=>reportRooms(old=>{

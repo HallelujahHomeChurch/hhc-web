@@ -24,15 +24,26 @@ export function peerClient(auth:Auth,event:AnnualScope,scopeId:string,entryId:st
     if(typeof view.stayPending!=='boolean'||!Array.isArray(participants)||!participants.length||participants.length>100||
       new Set(participants.map(p=>p.subjectId)).size!==participants.length||
       participants.some(p=>!validId(p.subjectId)||!validId(p.revision)||p.agentVersion))throw Error();
+    // A whole-order response from an older server is not an authorization.
+    if(participants.filter(p=>p.position===1).length!==1||participants.some(p=>
+      p.position===1?p.joint||!('kind' in p)||p.kind!=='self':p.joint!==true||!p.position||p.position<2))throw Error();
     return view;
   }
-  async function person(subjectId:string,signal:AbortSignal){
+  type Subject=Pick<Person,'subjectId'|'joint'|'returned'|'awaitingPassport'>;
+  async function person(member:Subject,signal:AbortSignal):Promise<Snapshot>{
+    const {subjectId}=member;
     const {person,ticket}=await request<{person:Snapshot;ticket?:Status}>('person',{subjectId},signal);
     if(person.subjectId!==subjectId||!person.name?.trim()||person.canSave||
       (ticket&&(ticket.entryId!==entryId||ticket.travelVersion||ticket.canConfirmPassport||ticket.agentVersion||'passport' in ticket)))throw Error();
+    if(!member.joint){
+      if(person.kind!=='self'||ticket)throw Error();
+      return {subjectId,name:person.name,kind:'self',passportStatus:person.passportStatus??
+        (member.awaitingPassport||member.returned?'missing':undefined)};
+    }
+    if(person.kind!=='child'&&person.kind!=='elder')throw Error();
     return {...person,peerTicket:ticket};
   }
-  async function people(subjects:string[],signal:AbortSignal){
+  async function people(subjects:Subject[],signal:AbortSignal){
     const rows:Snapshot[]=[];
     for(let i=0;i<subjects.length;i+=2){
       rows.push(...await Promise.all(subjects.slice(i,i+2).map(id=>person(id,signal))));
