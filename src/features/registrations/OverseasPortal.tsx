@@ -2,7 +2,7 @@
 
 import {useReleaseHold} from '@/lib/use-release-hold';
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {Button, Field, type PhoneDraft} from '@hallelujahhomechurch/ui';
+import {Button, Field, SearchInput, type PhoneDraft} from '@hallelujahhomechurch/ui';
 import {BedDouble, IdCard, Lock, Phone, Plane, PlaneLanding, PlaneTakeoff, UserRound} from 'lucide-react';
 import {MemberMark} from './AnnualVisuals';
 import type {Locale} from '@/i18n/locales';
@@ -310,7 +310,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
               {page.People.length > 0 && (
                 <div className="reg-inset flex flex-wrap items-end gap-4 p-3.5">
                   <div className="min-w-[12rem] flex-1">
-                    <Field label={c.search} value={search} onChange={query} autoComplete="off" />
+                    <SearchInput label={c.search} clearLabel={c.clearSearch} value={search} onChange={query} />
                   </div>
                   <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-line bg-paper px-3.5 text-sm font-semibold">
                     <input type="checkbox" className="size-4 accent-primary-solid" checked={missing} onChange={(e) => filter(e.target.checked)} />
