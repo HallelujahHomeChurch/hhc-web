@@ -328,7 +328,7 @@ export function ParticipantCard({
   }, [eventOnly, person.eventPassportUnverified, eventProvided, eventEditable, eventClosed, subjectId, person.passportUntil, onTicket]);
   const photoPreview = !masked && active && !peer && !delegated && person.kind==='self' && validId(person.photoVersion) &&
     <PhotoPreview key={person.photoVersion} locale={locale} auth={auth} version={person.photoVersion} request={{action:'annual_photo_preview',subjectId,eventId,entryId,version:person.photoVersion}}/>;
-  const [stalePhoto, setStalePhoto] = useState(false);
+  const [stalePhoto, setStalePhoto] = useState<'focus' | 'notice'>();
   // Keep a returning camera attached only to the same receipt and photo permissions.
   const photoSupplement = active && person.canSupplementPhoto && validId(person.supplementPassportVersion) && !eventClosed &&
     <SupplementPhoto key={[eventId, entryId, subjectId, peer?.scopeId, delegated, agentVersion, revision,

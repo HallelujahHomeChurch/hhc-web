@@ -153,6 +153,23 @@ it('allows manual input after OCR failure but rejects an invalid photo', async (
   expect(props.onPhoto).toHaveBeenLastCalledWith(undefined);
 });
 
+it.each(['partial', 'manual'])('clears %s guidance when deferring, without discarding the photo', async mode => {
+  if (mode === 'manual') vi.mocked(scanPassport).mockRejectedValueOnce(new Error());
+  else vi.mocked(scanPassport).mockResolvedValueOnce({number:sample.number, expiry:sample.expiry});
+  const guidance = /Only the passport number|Enter the details manually/;
+  const {rerender} = render(<PassportScan {...props} eventPhoto />);
+  choose();
+  await screen.findByText(guidance);
+  rerender(<PassportScan {...props} eventPhoto photoOnly />);
+  expect(screen.queryByText(guidance)).toBeNull();
+  rerender(<PassportScan {...props} eventPhoto />);
+  expect(screen.queryByText(guidance)).toBeNull();
+  expect(props.onPhoto).toHaveBeenCalledTimes(1);
+  expect(scanPassport).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', {name:'Remove photo'}));
+  expect(props.onPhoto).toHaveBeenLastCalledWith(undefined);
+});
+
 it('keeps the previous photo if the applicant declines replacement', async () => {
   render(<PassportScan {...props} />);
   choose();

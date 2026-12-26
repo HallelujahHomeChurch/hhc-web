@@ -5078,6 +5078,6 @@ it('updates only the obsolete annual ticket guidance in event details', async ()
   fireEvent.click(await screen.findByText('報名'));
   fireEvent.click(await screen.findByText('活動詳情'));
   expect(screen.queryByText(legacy)).toBeNull();
-  expect(screen.getByText(/可先報名、購票.*基本資料期限.*海外及特殊狀況.*護照補件期限/)).toBeVisible();
+  expect(screen.getByText(/可先報名、購票.*護照資料可後補.*照片必填.*報名時提供.*基本資料期限.*海外及特殊狀況.*護照補件期限/)).toBeVisible();
   expect(screen.getByText(custom)).toBeVisible();
 });

@@ -286,8 +286,16 @@ it('keeps an identical manual number after deferring and returning to the docume
   await editWithPhoto(false);
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   try {
+    confirm.mockReturnValueOnce(false);
     fireEvent.click(screen.getByLabelText('稍後補件'));
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/保留照片.*送出.*移除/));
+    expect(screen.getByLabelText('護照號碼')).toHaveValue('TEST1');
+    expect(screen.getByText(/僅辨識出護照號碼/)).toBeVisible();
+    fireEvent.click(screen.getByLabelText('稍後補件'));
+    expect(screen.queryByText(/僅辨識出護照號碼/)).toBeNull();
+    expect(screen.getByRole('button', {name:'預覽剛選的照片'})).toBeEnabled();
     fireEvent.click(screen.getByLabelText('填寫'));
+    expect(screen.queryByText(/僅辨識出護照號碼/)).toBeNull();
     const number = screen.getByLabelText('護照號碼');
     fireEvent.change(number, {target:{value:'TEST1'}});
     fireEvent.click(screen.getByRole('button', {name:'移除照片'}));

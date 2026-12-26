@@ -62,7 +62,10 @@ export function PassportScan(props: Props) {
   const [choose, hint, working, ready, manual, invalid, remove] = copy[props.locale];
   const member = props.memberUpload;
   const memberCopy = memberPhotoCopy[props.locale];
-  const [status, setStatus] = useState<'idle' | 'busy' | 'ready' | 'partial' | 'manual' | 'invalid' | 'retained' | 'unchanged'>('idle');
+  const [status, setStatus] = useState<'idle' | 'busy' | 'ready' | 'selected' | 'partial' | 'manual' | 'invalid' | 'retained' | 'unchanged'>('idle');
+  if (props.photoOnly && (status === 'manual' || status === 'partial' || status === 'ready')) {
+    setStatus('selected');
+  }
   const compact = !!member?.selected || status === 'busy';
   const [proposal, propose] = useState<{before: Passport; changes: Passport}>();
   const t = props.labels;
@@ -211,7 +214,7 @@ export function PassportScan(props: Props) {
         keepScannedName(fields, latest.current.replaceable);
         latest.current.onPhoto(base64url.encode(bytes), result ? fields : undefined);
         attached.current = fields;
-        setStatus(result || latest.current.photoOnly ? outcome : 'manual');
+        setStatus(latest.current.photoOnly ? 'selected' : result ? outcome : 'manual');
       } finally {
         bytes.fill(0);
       }
@@ -236,11 +239,12 @@ export function PassportScan(props: Props) {
   }, [props.hidden]);
 
   const removable = member ? !!member.selected || status === 'busy'
-    : status === 'busy' || (!props.local && ['ready', 'partial', 'manual', 'retained'].includes(status));
+    : status === 'busy' || (!props.local && ['ready', 'selected', 'partial', 'manual', 'retained'].includes(status));
   const message = {
     idle: '',
     busy: props.photoOnly ? memberCopy.preparing : working,
-    ready: member ? props.photoOnly ? '' : memberCopy.check : props.photoOnly ? photoCopy[props.locale][8] : props.local?.checkScan ?? ready,
+    selected: member ? '' : photoCopy[props.locale][8],
+    ready: member ? memberCopy.check : props.local?.checkScan ?? ready,
     unchanged: t?.scanUnchanged ?? props.local?.failedScan,
     partial: partialCopy[props.locale],
     manual: member ? memberCopy.manual : props.local?.failedScan ?? manual,

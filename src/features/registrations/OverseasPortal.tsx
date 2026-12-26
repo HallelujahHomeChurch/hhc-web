@@ -15,7 +15,7 @@ import {useStayDeadline} from './stayDeadline';
 import {SectionDeadline} from './SectionDeadline';
 import {PassportScan} from './PassportScan';
 import {PhotoPreview} from './AnnualPhotoControls';
-import {photoCopy} from './annualPhotoCopy';
+import {memberPhotoCopy, photoCopy} from './annualPhotoCopy';
 import {passportReasons} from './passportIssues';
 import {PassportFields, type Labels} from './PassportFields';
 import {NameFields} from './NameFields';
@@ -906,7 +906,8 @@ function Editor({
         title:t.passportTitle,disabled:busy || picking || scanning,value:provide?'fill':'later',
         items:[{id:'fill',label:t.fillPassport},{id:'later',label:t.deferPassport}],
         change:id=>{
-          if(id==='later' && Object.keys(doc).length && !window.confirm(t.discardPassport))return;
+          const warning = image ? memberPhotoCopy[locale].deferWithPhoto : memberPhotoCopy[locale].discard;
+          if (id === 'later' && Object.keys(doc).length && !window.confirm(warning)) return;
           toggle(id==='fill');
           passport({});
         },

@@ -218,6 +218,7 @@ it('requires a fresh choice after a stale passport response and never retries th
   expect(screen.queryByText('Photo selected')).toBeNull();
   expect(props.refresh).toHaveBeenCalledOnce();
   expect(screen.queryByRole('button', {name:labels.saveChanges})).toBeNull();
+  await waitFor(() => expect(screen.getByRole('button', {name:'Add photo'})).toHaveFocus());
   await userEvent.click(screen.getByRole('button', {name:'Add photo'}));
   expect(consent()).not.toBeChecked();
   expect(save()).toBeDisabled();

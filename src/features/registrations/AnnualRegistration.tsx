@@ -1174,8 +1174,9 @@ export function AnnualRegistration({
                             update({ticket:next,passport:undefined});
                           }
                           else {
-                            if ((p.passport || (!eventPhotos && index===0 && photo)) &&
-                              !window.confirm(eventPhotos ? photoLabels.discard : t.discardPassport)) return;
+                            const warning = !eventPhotos ? t.discardPassport :
+                              image ? photoLabels.deferWithPhoto : photoLabels.discard;
+                            if ((p.passport || (!eventPhotos && index===0 && photo)) && !window.confirm(warning)) return;
                             if (index === 0) {
                               if (eventPhotos) recognized.current = {};
                               else clearPhoto();

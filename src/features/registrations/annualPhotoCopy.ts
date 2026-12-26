@@ -44,6 +44,7 @@ export const memberPhotoCopy = {
     preparing: '正在處理照片…', check: '請核對帶入的護照資料。', manual: '未能辨識，請手動填寫。',
     preview: '預覽', previewToUse: '預覽會員照片', use: '確認沿用',
     defer: '稍後補填', discard: '要清除尚未送出的護照文字資料嗎？',
+    deferWithPhoto: '只清除護照文字，保留照片隨報名送出。可另行移除照片。確定繼續？',
     deferredSource: '稍後補填護照文字時，請另選照片。',
   },
   'zh-Hans': {
@@ -53,6 +54,7 @@ export const memberPhotoCopy = {
     preparing: '正在处理照片…', check: '请核对自动填入的护照资料。', manual: '未能识别，请手动填写。',
     preview: '预览', previewToUse: '预览并沿用会员照片', use: '确认沿用',
     defer: '稍后补填护照文字', discard: '要清除尚未提交的护照文字资料吗？',
+    deferWithPhoto: '只清除护照文字，保留照片随报名提交。可另行移除照片。确定继续？',
     deferredSource: '稍后补填护照文字时，请另选照片。',
   },
   en: {
@@ -62,6 +64,7 @@ export const memberPhotoCopy = {
     preparing: 'Preparing photo…', check: 'Check the passport details filled in for you.', manual: 'Could not read the details. Enter them manually.',
     preview: 'Preview', previewToUse: 'Preview and use member photo', use: 'Confirm and use photo',
     defer: 'Enter passport details later', discard: 'Discard the unsent passport details?',
+    deferWithPhoto: 'Clear the passport details and keep the photo for submission? You can remove the photo separately.',
     deferredSource: 'Choose a photo if you are entering passport details later.',
   },
   ja: {
@@ -71,6 +74,7 @@ export const memberPhotoCopy = {
     preparing: '写真を処理中…', check: '読み取ったパスポート情報を確認してください。', manual: '読み取れませんでした。手入力してください。',
     preview: 'プレビュー', previewToUse: '会員情報の写真を確認して使用', use: '確認して使用',
     defer: 'パスポート情報を後で入力', discard: '未送信のパスポート情報を破棄しますか？',
+    deferWithPhoto: '入力したパスポート情報だけを消去しますか？写真は申込時に送信されます。写真は別途削除できます。',
     deferredSource: 'パスポート情報を後で入力する場合は、写真を選んでください。',
   },
   ko: {
@@ -80,6 +84,7 @@ export const memberPhotoCopy = {
     preparing: '사진 처리 중…', check: '자동 입력된 여권 정보를 확인하세요.', manual: '정보를 인식하지 못했습니다. 직접 입력하세요.',
     preview: '미리 보기', previewToUse: '회원 사진 미리 보고 사용', use: '확인 후 사용',
     defer: '여권 정보 나중에 입력', discard: '아직 제출하지 않은 여권 정보를 지울까요?',
+    deferWithPhoto: '입력한 여권 정보만 지울까요? 사진은 신청할 때 함께 제출됩니다. 사진은 따로 삭제할 수 있습니다.',
     deferredSource: '여권 정보를 나중에 입력할 경우 사진을 선택해 주세요.',
   },
 } satisfies Record<Locale, Record<string, string>>;

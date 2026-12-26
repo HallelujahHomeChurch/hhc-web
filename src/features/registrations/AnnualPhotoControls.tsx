@@ -74,7 +74,7 @@ export function PhotoPreview(props: PreviewProps) {
 
 export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh,stale,setStale,passportVersion,eventVersion,scopeId,pendingPhotoVersion,sourcePhotoVersion,hidden}:{
   locale:Locale;t:Labels;auth:Auth;eventId:string;entryId:string;subjectId:string;refresh:()=>void;
-  stale:boolean;setStale:(value:boolean)=>void;
+  stale?:'focus'|'notice';setStale:(value?:'focus'|'notice')=>void;
   passportVersion:string;eventVersion?:string;scopeId?:string;pendingPhotoVersion?:string;sourcePhotoVersion?:string;hidden?:boolean;
 }){
   const c=photoCopy[locale];
@@ -121,7 +121,7 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh
       if(controller.signal.aborted)return;
       if(error && typeof error==='object' && 'status' in error && error.status===412){
         close();
-        setStale(true);
+        setStale('focus');
         refresh();
       }else fail(true);
     }
@@ -129,7 +129,9 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh
   }
   if(!open)return masked ? null : <>
     {stale && <p role="alert">{t.party.reconnect}</p>}
-    <Button variant="secondary" className="min-h-11" onPress={()=>{setStale(false);show(true)}}>{c[1]}</Button>
+    <Button variant="secondary" className="min-h-11 scroll-mt-28" autoFocus={stale==='focus'}
+      onFocus={()=>{if(stale==='focus')setStale('notice')}}
+      onPress={()=>{setStale();show(true)}}>{c[1]}</Button>
   </>;
   return <div hidden={masked} className="reg-inset grid min-w-0 basis-full gap-3 p-3">
     <PassportScan key={scanKey} locale={locale} eventPhoto photoOnly hidden={masked} disabled={busy}
