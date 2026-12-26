@@ -64,6 +64,9 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   const invitationGuard = useRef<InvitationGuard>(null);
   const [resume, setResume] = useState(0);
   const hiddenSince = useRef(0);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const detail = useRef<HTMLDivElement>(null);
+  const lastInput = useRef<HTMLElement | null>(null);
   const [pageResume, setPageResume] = useState(0);
   const backgrounded = useRef(false);
   const [selected, select] = useState<string>();
@@ -164,17 +167,28 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
       setAvailability(state);
     };
     const hide = () => {
+      if (signal.aborted) return;
+      const field = document.activeElement;
+      lastInput.current = field instanceof HTMLElement && detail.current?.contains(field) &&
+        field.matches('input:not([type=file]),textarea,select') ? field : null;
+      if (detail.current) detail.current.style.minHeight = detail.current.offsetHeight + 'px';
       controller.abort();
       window.clearTimeout(timer);
       backgrounded.current = true;
       suspend('checking');
     };
+    // A single return can dispatch visibilitychange and pageshow in either order.
+    let resumed = false;
     const visibility = () => {
-      if (document.hidden) hide();
-      else {
-        if (hiddenSince.current && Date.now() - hiddenSince.current >= 300000) setEvents(undefined);
-        refresh();
-      }
+      if (document.hidden) return hide();
+      if (!signal.aborted || resumed) return;
+      resumed = true;
+      if (hiddenSince.current && Date.now() - hiddenSince.current >= 300000) setEvents(undefined);
+      refresh();
+    };
+    const show = () => {
+      if (backgrounded.current) visibility();
+      else if (!document.hidden && !detail.current) refresh();
     };
     async function load(): Promise<Event[]> {
       if (member) {
@@ -196,8 +210,8 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
         }));
     }
     const reconcile = startRead();
-    if (!document.hidden)
-      load()
+    if (document.hidden) hide();
+    else load()
         .then((rows) => {
           if (signal.aborted) return;
           if (hiddenSince.current) {
@@ -228,19 +242,22 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
         });
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('pagehide', hide);
-    window.addEventListener('pageshow', refresh);
+    window.addEventListener('pageshow', show);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('pagehide', hide);
-      window.removeEventListener('pageshow', refresh);
+      window.removeEventListener('pageshow', show);
     };
   }, [api, member, revision, t.heading, startRead]);
   const rows = Array.isArray(events)
     ? events.filter((e) => !mine || e.member?.receipt || e.member?.delegations?.length)
     : [];
   const windows = mine && Array.isArray(events) ? events.flatMap(({member}) => member ? [member] : []) : [];
+  const historyKey = JSON.stringify(windows.map((w) => [w.eventId, w.eventVersion, w.phase, w.receipt?.entryVersion]));
+  const [historyPosition, setHistory] = useState<{key: string; page: number}>();
+  const setHistoryPage = useCallback((page: number) => setHistory({key: historyKey, page}), [historyKey]);
   const active = selected && rows.find((e) => e.member?.eventId === selected)?.member;
   const showDetail = active && (active.receipt || active.delegations?.length || canApply(active));
   useEffect(() => {
@@ -250,10 +267,41 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
     (trigger ?? listHeading.current)?.focus();
     origin.current = undefined;
   }, [masked, showDetail]);
+  useEffect(() => {
+    const container = detail.current;
+    if (availability === 'failed') {
+      if (container) container.style.minHeight = '';
+      if (!document.hidden) retryButton.current?.focus();
+    }
+    if (!container) { lastInput.current = null; return; }
+    if (masked) return;
+    const input = lastInput.current;
+    lastInput.current = null;
+    if (!input) { container.style.minHeight = ''; return; }
+    // A second grant check can still be masking the form or the selected participant.
+    function release() {
+      if (container) container.style.minHeight = '';
+      observer.disconnect();
+      window.clearTimeout(timeout);
+    }
+    function restore() {
+      if (!input || !container?.contains(input) || document.hidden ||
+          (document.activeElement !== document.body && document.activeElement !== input)) return release();
+      if (input.closest('[hidden],[inert]') || input.matches(':disabled')) return;
+      input.focus({preventScroll: true});
+      release();
+    }
+    const observer = new MutationObserver(restore);
+    const timeout = window.setTimeout(release, 5000);
+    observer.observe(container, {subtree:true, attributeFilter:['hidden','inert','disabled'], childList:true});
+    restore();
+    return () => { observer.disconnect(); window.clearTimeout(timeout); };
+  }, [availability, masked, active, resume]);
   const recovery = availability === 'failed' ? (
     <p role="alert" className="shell py-6">
       {[...checks.values()].some(c => c.phase === 'checking' || c.phase === 'unknown') ? t.checkRecords : t.failed}{' '}
       <button
+        ref={retryButton}
         className="min-h-11 font-semibold underline"
         onClick={() => {
           setAvailability('checking');
@@ -275,6 +323,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   if (active && owner && api && showDetail) {
     return (
       <RegistrationMasked value={masked}>
+        <div ref={detail}>
         {recovery}
         {feedback}
         <div hidden={masked} inert={masked} onSubmitCapture={masked ? (e) => {
@@ -299,6 +348,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
             }}
           />
           </CancellationContext>
+        </div>
         </div>
       </RegistrationMasked>
     );
@@ -447,7 +497,9 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
       {mine && member && Array.isArray(events) && (
         <RegistrationHistory
           locale={locale}
-          key={JSON.stringify(windows.map((w) => [w.eventId, w.eventVersion, w.phase, w.receipt?.entryVersion]))}
+          key={historyKey}
+          page={historyPosition?.key === historyKey ? historyPosition.page : 1}
+          setPage={setHistoryPage}
           windows={windows}
           loading={t.loading}
           empty={rows.length || hasNotices ? undefined : t.noReceipts}

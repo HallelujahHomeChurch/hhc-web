@@ -264,6 +264,15 @@ it('lets readers update with unresolved originals retained instead of requiring 
  mocks.prepare.mockResolvedValue({value,state:cloud,queue:[{mutation,sent:false,sourceQuote:'Old original'}],mutations:[],recovery:[{mutationId:'retained',reason:'removed_anchor'}],previousRevision:1});
  render(<RecoveryHarness {...props}/>);fireEvent.click(screen.getByRole('button',{name:props.messages.reviewSync}));
  expect(await screen.findByText('Old original')).toBeVisible();
+ const filter = screen.getByRole('searchbox', {name: props.messages.search});
+ const option = screen.getAllByRole('checkbox', {checked: false})[0];
+ const label = option.closest('label')!.textContent!;
+ fireEvent.click(option);
+ fireEvent.change(filter, {target: {value: 'no matching anchor'}});
+ expect(screen.queryByLabelText(label)).toBeNull();
+ fireEvent.click(screen.getByRole('button', {name: props.messages.clearSearch}));
+ expect(filter).toHaveFocus();
+ expect(screen.getByLabelText(label)).toBeChecked();
  fireEvent.click(await screen.findByRole('button',{name:props.messages.updateRetainContext}));
  await waitFor(()=>expect(mocks.finish).toHaveBeenCalledWith(api,props.selector,expect.anything(),1,expect.any(AbortSignal),undefined,undefined,true));
  expect(props.onUpdated).toHaveBeenCalled();expect(mocks.choose).not.toHaveBeenCalled();

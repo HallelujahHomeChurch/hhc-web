@@ -655,6 +655,14 @@ applicant through `useCurrentProfile`. Profile updates carry mobile, gender and
 birth date only. Corrections limited to contact details use `contactOnly`.
 Passport names and the member's profile name remain separate.
 
+The shared passport scanner reads the normalized photo on the device using
+same-origin assets at `/assets/passport-ocr-7-2.0.6`. A partial read may
+suggest a number and expiry only. Keep manual edits when replacing a photo,
+discard suggestions tied to the old photo and review spelling against the
+printed page. Consent to reuse an existing photo applies to its reviewed
+version only. The picker and preview come from `@hallelujahhomechurch/ui/passport`.
+The registration flow owns upload and authorization.
+
 Read older encrypted drafts only after the usual owner, scope and version checks.
 Keep draft saves and restore in the background: restore only before the user
 starts filling, and for an existing receipt only inside the matching editor.
@@ -744,12 +752,11 @@ their own registration requests the document with viewPassport over the
 existing encrypted channel. Require matching event, entry, subject, revision
 and status. Keep household and directory reads status-only. Never substitute
 a profile document or an empty edit form after an unsuccessful read.
-Authorized basic details can render while passport status is loading. An
-expanded self card may prefetch the eligible registration's passport text (not
-its photo) in the foreground. Only explicit reveal renders the text, reusing
-any pending read. Closing the view, collapsing the card, switching accounts or
-leaving the foreground clears it. A refreshed status does not inherit permission
-to display the previous response.
+Authorized basic details can render while passport status is loading. The
+active self detail view loads and shows the authorized registration's passport
+text automatically. Previewing its photo remains a separate action. Closing
+the view, returning to summary, switching accounts or leaving the foreground
+clears the document. Recheck the scope and fetch fresh fields on return.
 
 Household signup keeps each participant's input mounted while only the
 selected person is visible. The original applicant owns the shared lodging

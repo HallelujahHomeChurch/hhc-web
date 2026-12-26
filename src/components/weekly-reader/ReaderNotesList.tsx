@@ -1,6 +1,6 @@
 import {type ComponentProps, type CSSProperties} from 'react';
-import {Tabs} from '@hallelujahhomechurch/ui';
-import {Download, Search, X} from 'lucide-react';
+import {SearchInput, Tabs} from '@hallelujahhomechurch/ui';
+import {Download} from 'lucide-react';
 import {ReaderIconButton} from './ReaderIconButton';
 import {BookmarksPanel} from './BookmarksPanel';
 import {NotesPanel} from './NotesPanel';
@@ -28,11 +28,10 @@ export function ReaderNotesList({view, onViewChange, messages: m, filter, onClea
   const setHighlightQuery = (highlightQuery: string) => onViewChange({...view, highlightQuery});
   const query = normalized(noteQuery.trim());
   const visible = notes.notes.filter(note => !note.deleted && (!filter || filter.includes(note.id)) && (!query || normalized(`${note.text}\n${note.quote}`).includes(query)));
-  const find = (label: string, value: string, update: (value: string) => void) => <div className="reader-private-search">
-    <Search size={18} aria-hidden="true"/>
-    <input type="search" aria-label={label} placeholder={label} maxLength={256} value={value} onChange={event => update(event.target.value)}/>
-    {value ? <ReaderIconButton variant="ghost" aria-label={m.clearSearch} onPress={() => update('')} icon={<X size={18} aria-hidden="true"/>}/> : null}
-  </div>;
+  const find = (label: string, value: string, update: (value: string) => void) => (
+    <SearchInput className="reader-private-search" hideLabel label={label} placeholder={label}
+      clearLabel={m.clearSearch} maxLength={256} value={value} onChange={update}/>
+  );
   return <div className="reader-notes-browser" style={{'--reader-tab-count': bookmarks ? 3 : 2} as CSSProperties}><Tabs label={m.noteCategories} selectedKey={tab} onSelectionChange={key => {if (key !== 'notes') onClearFilter(); onViewChange({...view, tab: key});}} items={[
     {id: 'notes', label: m.notesTab, content: <>
       {find(m.searchNotes, noteQuery, setNoteQuery)}

@@ -98,6 +98,14 @@ it('preserves the notes category and search when the sheet becomes a side panel'
   act(() => resize(1300));
   expect(await screen.findByRole('tab', {name: props.messages.highlightsTab})).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByRole('searchbox', {name: props.messages.searchHighlights})).toHaveValue('Remember my search');
+  fireEvent.click(screen.getByRole('tab', {name: props.messages.notesTab}));
+  const notes = screen.getByRole('searchbox', {name: props.messages.searchNotes});
+  fireEvent.change(notes, {target: {value: 'Notes filter'}});
+  fireEvent.click(screen.getByRole('button', {name: props.messages.clearSearch}));
+  expect(notes).toHaveFocus();
+  expect(notes).toHaveValue('');
+  fireEvent.click(screen.getByRole('tab', {name: props.messages.highlightsTab}));
+  expect(screen.getByRole('searchbox', {name: props.messages.searchHighlights})).toHaveValue('Remember my search');
 });
 it('keeps bookmark navigation available while a highlight synchronizes', async () => {
   const cloud = {...(await state.privateState()).state, bookmarks: [{id: 'jump', name: 'Read here', sentenceId: 's1', offset: 0, pageId: 'p1', documentRevision: 1, version: 1, deleted: false, reanchorRequired: false, createdAt: '', updatedAt: ''}]};

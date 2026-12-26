@@ -5,10 +5,10 @@ import userEvent from '@testing-library/user-event';
 import {beforeEach, expect, it, vi} from 'vitest';
 import {getMessages} from '@/i18n/messages';
 import {PassportScan} from './PassportScan';
-import {preparePassportPhoto} from './ocr/prepare-passport-photo';
+import {preparePassportPhoto} from '@hallelujahhomechurch/passport-scanner';
 import {scanPassport} from './ocr/passport-scan';
 
-vi.mock('./ocr/prepare-passport-photo', () => ({preparePassportPhoto: vi.fn()}));
+vi.mock('@hallelujahhomechurch/passport-scanner', () => ({preparePassportPhoto: vi.fn()}));
 vi.mock('./ocr/passport-scan', () => ({scanPassport: vi.fn()}));
 const sample = {
   family: 'SAMPLE',
@@ -58,7 +58,7 @@ it('returns base64url JPEG and six fields, clears only on replacement/removal, a
     ],
   ]);
   choose();
-  expect(props.onPhoto).toHaveBeenNthCalledWith(2, undefined);
+  await waitFor(() => expect(props.onPhoto).toHaveBeenNthCalledWith(2, undefined));
   await screen.findByText(/Check your passport/);
   fireEvent.click(screen.getByRole('button', {name: 'Remove photo'}));
   expect(props.onPhoto).toHaveBeenNthCalledWith(4, undefined);
@@ -148,7 +148,26 @@ it('allows manual input after OCR failure but rejects an invalid photo', async (
   vi.mocked(preparePassportPhoto).mockRejectedValue(new Error());
   choose();
   await screen.findByText(/Choose a JPG/);
-  expect(props.onPhoto.mock.calls).toEqual([['_9j_2Q', undefined], [undefined]]);
+  expect(props.onPhoto.mock.calls).toEqual([['_9j_2Q', undefined]]);
+  await userEvent.click(screen.getByRole('button', {name: 'Remove photo'}));
+  expect(props.onPhoto).toHaveBeenLastCalledWith(undefined);
+});
+
+it.each(['partial', 'manual'])('clears %s guidance when deferring, without discarding the photo', async mode => {
+  if (mode === 'manual') vi.mocked(scanPassport).mockRejectedValueOnce(new Error());
+  else vi.mocked(scanPassport).mockResolvedValueOnce({number:sample.number, expiry:sample.expiry});
+  const guidance = /Only the passport number|Enter the details manually/;
+  const {rerender} = render(<PassportScan {...props} eventPhoto />);
+  choose();
+  await screen.findByText(guidance);
+  rerender(<PassportScan {...props} eventPhoto photoOnly />);
+  expect(screen.queryByText(guidance)).toBeNull();
+  rerender(<PassportScan {...props} eventPhoto />);
+  expect(screen.queryByText(guidance)).toBeNull();
+  expect(props.onPhoto).toHaveBeenCalledTimes(1);
+  expect(scanPassport).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', {name:'Remove photo'}));
+  expect(props.onPhoto).toHaveBeenLastCalledWith(undefined);
 });
 
 it('keeps the previous photo if the applicant declines replacement', async () => {
@@ -289,14 +308,14 @@ it.each(['success', 'invalid', 'unreadable'])(
     else vi.mocked(scanPassport).mockResolvedValueOnce({...sample, number:'TEST2', given:'NEXT', family:'NEXTFAMILY'});
     choose();
     await screen.findByText(result === 'invalid' ? /Choose a JPG/ : result === 'unreadable' ? /Enter the details manually/ : /Check your passport/);
-    expect(screen.getByLabelText('Number')).toHaveValue(result === 'success' ? 'TEST2' : 'SAVED1');
+    expect(screen.getByLabelText('Number')).toHaveValue(result === 'success' ? 'TEST2' : result === 'invalid' ? 'TEST1' : 'SAVED1');
     expect(screen.getByLabelText('Given name')).toHaveValue('EDITED');
     if (result === 'success') {
       expect(props.onPhoto).toHaveBeenLastCalledWith('_9j_2Q', {
         passportNumber:'TEST2', passportExpiry:'2033-03-04',
         nationality:'TW', issuingCountry:'US',
       });
-    } else if (result === 'invalid') expect(props.onPhoto).toHaveBeenLastCalledWith(undefined, undefined);
+    } else if (result === 'invalid') expect(props.onPhoto).toHaveBeenCalledTimes(1);
     else expect(props.onPhoto).toHaveBeenLastCalledWith('_9j_2Q', undefined);
   },
 );
@@ -314,7 +333,7 @@ it('offers verified document details without treating an unreadable name as a bl
   vi.mocked(scanPassport).mockResolvedValueOnce({number:sample.number,expiry:sample.expiry});
   render(<PassportScan {...props} />);
   choose();
-  await screen.findByText(/Check your passport/);
+  await screen.findByText(/Only the passport number and expiry/);
   expect(props.onPhoto).toHaveBeenCalledWith('_9j_2Q', {passportNumber:sample.number,passportExpiry:sample.expiry});
 });
 
@@ -350,4 +369,70 @@ it('preserves a saved printed name when the MRZ normalizes punctuation on initia
   const fields = props.onPhoto.mock.calls[0][1];
   expect(fields).toHaveProperty('passportNumber', sample.number);
   for (const key of ['passportFamilyName','passportGivenName']) expect(fields).not.toHaveProperty(key);
+});
+
+it('removes suggestions from the old attachment and keeps manual edits on replacement', async () => {
+  function Guest() {
+    const [doc, setDoc] = useState<Passport>({});
+    return <>
+      <PassportScan {...props} value={doc} onRemoveFields={setDoc}
+        onPhoto={(_, fields) => { if (fields) setDoc(current => ({...current, ...fields})); }} />
+      <input aria-label="Number" value={doc.passportNumber ?? ''} readOnly />
+      <input aria-label="Expiry" value={doc.passportExpiry ?? ''} onChange={e=>setDoc({...doc, passportExpiry:e.target.value})} />
+      <input aria-label="Family" value={doc.passportFamilyName ?? ''} readOnly />
+    </>;
+  }
+  render(<Guest/>);
+  choose();
+  await screen.findByDisplayValue('TEST1');
+  fireEvent.change(screen.getByLabelText('Expiry'), {target:{value:'2038-10-01'}});
+  vi.mocked(scanPassport).mockResolvedValueOnce({...sample, family:'OTHER', number:'TEST2'});
+  choose();
+  await screen.findByDisplayValue('TEST2');
+  expect(screen.getByLabelText('Family')).toHaveValue('OTHER');
+  expect(screen.getByLabelText('Expiry')).toHaveValue('2038-10-01');
+  vi.mocked(scanPassport).mockResolvedValueOnce(undefined);
+  choose();
+  await screen.findByText(/Enter the details manually/);
+  expect(screen.getByLabelText('Number')).toHaveValue('');
+  expect(screen.getByLabelText('Family')).toHaveValue('');
+  expect(screen.getByLabelText('Expiry')).toHaveValue('2038-10-01');
+});
+
+it('retains deliberately cleared original fields before selecting a new attachment', async () => {
+  render(<PassportScan {...props} value={{...saved, passportNumber:''}} replaceable={saved}/>);
+  choose();
+  await screen.findByText(/Check your passport/);
+  expect(props.onPhoto.mock.calls[0][1]).not.toHaveProperty('passportNumber');
+});
+
+it('shows preparation, not recognition, and withholds the local preview during replacement', async () => {
+  const pending = Promise.withResolvers<File>();
+  vi.mocked(preparePassportPhoto).mockReturnValueOnce(pending.promise);
+  render(<PassportScan {...props} eventPhoto photoOnly photoActions={<button>View selection</button>} />);
+  choose();
+  expect(screen.getByText('Preparing photo…')).toBeVisible();
+  expect(screen.queryByText('View selection')).toBeNull();
+  pending.resolve(file);
+  await screen.findByText('Photo selected');
+  expect(screen.getByText('View selection')).toBeVisible();
+  expect(scanPassport).not.toHaveBeenCalled();
+});
+
+it.each(['reading', 'review'])('retires a local %s after rejecting a multi-file replacement', async phase => {
+  const labels = getMessages('en').registrations;
+  const onFields = vi.fn();
+  const reading = Promise.withResolvers<typeof sample>();
+  if (phase === 'reading') vi.mocked(scanPassport).mockReturnValueOnce(reading.promise);
+  render(<PassportScan locale="en" labels={labels} local={labels.party} value={saved} replaceable={saved}
+    onBusy={props.onBusy} onPicking={props.onPicking} onFields={onFields} />);
+  choose();
+  await waitFor(() => expect(scanPassport).toHaveBeenCalledOnce());
+  if (phase === 'review') await screen.findByText(labels.applyScan);
+  fireEvent.drop(screen.getByTestId('file-upload-dropzone'), {dataTransfer: {files: [file, file]}});
+  reading.resolve(sample);
+  await waitFor(() => expect(props.onBusy).toHaveBeenLastCalledWith(false));
+  expect(screen.getByRole('alert')).toHaveTextContent('Choose one photo per person.');
+  expect(screen.queryByText(labels.applyScan)).toBeNull();
+  expect(onFields).not.toHaveBeenCalled();
 });

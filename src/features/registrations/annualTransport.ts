@@ -206,6 +206,7 @@ export async function annualRequest(
     if (body.action === 'general_review' && body.mode !== 'live') throw new AnnualTransportError();
     const stage = body.action === 'annual_photo_stage';
     const supplement = body.action === 'annual_photo_supplement';
+    if (supplement && !validId(body.passportVersion)) throw new AnnualTransportError();
     const preview = body.action === 'annual_photo_preview' || body.action === 'annual_photo_source_preview' || body.action==='annual_photo_supplement_source_preview';
     const photo = body.action === 'annual_authorize_photo' || stage || preview || supplement;
     if (((photo && !preview) || body.action === 'annual_authorize' || body.action === 'general_review') && body.dataUseConsent !== true)

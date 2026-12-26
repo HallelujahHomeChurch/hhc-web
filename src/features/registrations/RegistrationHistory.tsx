@@ -41,16 +41,17 @@ function problem(error: unknown, writing: boolean): Problem {
 type Props = {
   locale: Locale;
   windows: RegistrationWindowMember[];
+  page: number;
+  setPage: (page: number) => void;
   loading: string;
   empty?: string;
   refresh: () => void;
 };
 
-export default function RegistrationHistory({locale, windows, loading, empty, refresh}: Props) {
+export default function RegistrationHistory({locale, windows, page, setPage, loading, empty, refresh}: Props) {
   const auth = useAccountAuthorization();
   const operationsApi = useMemo(() => memberClient(auth), [auth]);
   const t = registrationMessages[locale];
-  const [page, setPage] = useState(1);
   const [data, setData] = useState<MyRegistrationPage>();
   const [asOf, setAsOf] = useState(0);
   useEffect(() => {
@@ -243,7 +244,7 @@ export default function RegistrationHistory({locale, windows, loading, empty, re
         }
       }
     },
-    [clear, operationsApi, page, refresh],
+    [clear, operationsApi, page, refresh, setPage],
   );
 
   useEffect(() => {
@@ -254,12 +255,10 @@ export default function RegistrationHistory({locale, windows, loading, empty, re
     reload();
     window.addEventListener('pagehide', clear);
     window.addEventListener('pageshow', reload);
-    window.addEventListener('focus', reload);
     document.addEventListener('visibilitychange', visibility);
     return () => {
       window.removeEventListener('pagehide', clear);
       window.removeEventListener('pageshow', reload);
-      window.removeEventListener('focus', reload);
       document.removeEventListener('visibilitychange', visibility);
       clear();
     };

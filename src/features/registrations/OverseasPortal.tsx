@@ -2,7 +2,7 @@
 
 import {useReleaseHold} from '@/lib/use-release-hold';
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {Button, Field, type PhoneDraft} from '@hallelujahhomechurch/ui';
+import {Button, Field, SearchInput, type PhoneDraft} from '@hallelujahhomechurch/ui';
 import {BedDouble, IdCard, Lock, Phone, Plane, PlaneLanding, PlaneTakeoff, UserRound} from 'lucide-react';
 import {MemberMark} from './AnnualVisuals';
 import type {Locale} from '@/i18n/locales';
@@ -14,7 +14,8 @@ import {RegistrationPhone} from './RegistrationPhone';
 import {useStayDeadline} from './stayDeadline';
 import {SectionDeadline} from './SectionDeadline';
 import {PassportScan} from './PassportScan';
-import {photoCopy} from './annualPhotoCopy';
+import {PhotoPreview} from './AnnualPhotoControls';
+import {memberPhotoCopy, photoCopy} from './annualPhotoCopy';
 import {passportReasons} from './passportIssues';
 import {PassportFields, type Labels} from './PassportFields';
 import {NameFields} from './NameFields';
@@ -309,7 +310,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
               {page.People.length > 0 && (
                 <div className="reg-inset flex flex-wrap items-end gap-4 p-3.5">
                   <div className="min-w-[12rem] flex-1">
-                    <Field label={c.search} value={search} onChange={query} autoComplete="off" />
+                    <SearchInput label={c.search} clearLabel={c.clearSearch} value={search} onChange={query} />
                   </div>
                   <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-line bg-paper px-3.5 text-sm font-semibold">
                     <input type="checkbox" className="size-4 accent-primary-solid" checked={missing} onChange={(e) => filter(e.target.checked)} />
@@ -902,10 +903,11 @@ function Editor({
       {staleActivity && <p role="alert">{t.annualDates.survey} · {t.closed}</p>}
       {expiredEdit && <p role="alert">{t.passportClosed}</p>}
       {!p && canEditPassport && <Choices question={{
-        title:t.passportTitle,disabled:busy,value:provide?'fill':'later',
+        title:t.passportTitle,disabled:busy || picking || scanning,value:provide?'fill':'later',
         items:[{id:'fill',label:t.fillPassport},{id:'later',label:t.deferPassport}],
         change:id=>{
-          if(id==='later' && Object.keys(doc).length && !window.confirm(t.discardPassport))return;
+          const warning = image ? memberPhotoCopy[locale].deferWithPhoto : memberPhotoCopy[locale].discard;
+          if (id === 'later' && Object.keys(doc).length && !window.confirm(warning)) return;
           toggle(id==='fill');
           passport({});
         },
@@ -914,10 +916,11 @@ function Editor({
         <label>
           <input
             type="checkbox"
-            disabled={busy}
+            disabled={busy || picking || scanning}
             checked={provide}
             onChange={(e) => {
               toggle(e.target.checked);
+              photo(undefined);
               passport({});
             }}
           />{' '}
@@ -928,7 +931,11 @@ function Editor({
       {page.PhotoEnabled && (!p || provide) && (
         <div>
           {imageRequired && !image && <p role="status">{photoCopy[locale][3]}</p>}
-          <PassportScan locale={locale} eventPhoto value={doc} onSelected={() => !busy}
+          <PassportScan locale={locale} eventPhoto photoOnly={!provide} value={doc}
+            photoActions={image && !busy && !picking && !expiredEdit ?
+              <PhotoPreview locale={locale} imageBase64={image} origin="local" /> : undefined}
+            disabled={busy || expiredEdit} onSelected={() => !busy && !expiredEdit}
+            onRemoveFields={provide ? passport : undefined}
             onPicking={pick} onBusy={scan} onPhoto={(data, recognized) => {
               photo(data);
               if (provide && recognized) passport(current => ({...current, ...recognized}));
