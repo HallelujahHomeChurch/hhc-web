@@ -3,7 +3,7 @@ import {RegistrationPhone} from './RegistrationPhone';
 import {RegistrationDate, RegistrationGender} from './RegistrationControls';
 import {accountSiteUrlForBrowser} from '@/lib/account-origin';
 import {Input} from '@hallelujahhomechurch/ui';
-import {profileFields, type Editable} from './annual';
+import {profileFields, validMobile, type Editable} from './annual';
 import type {Labels} from './PassportFields';
 import {validRegistrationName} from './registrationName';
 
@@ -17,7 +17,7 @@ export function asProfile(fields: Editable): Editable {
 }
 export const changed = (source: Editable, edited: Editable) =>
   profileFields.some(key => edited[key] !== source[key]);
-export const validMobile = (mobile: string) => /^\+[1-9]\d{1,14}$/.test(mobile);
+export {validMobile};
 export function firstApplicantIssue(profile: Editable, t: Labels, original?: string) {
   if (!validRegistrationName(profile.registrationName, original)) return t.profileFields.name;
   if (!validMobile(profile.mobile)) return t.profileFields.phone;
