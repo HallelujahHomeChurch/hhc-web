@@ -231,14 +231,15 @@ export async function annualRequest(
     const target = photo ? path + '/passport-photo' : path;
     const token = await authorization.getAccessToken();
     if (!token) throw new AnnualTransportError(401);
-    const csrf = await csrfFor(token, signal);
     signal.throwIfAborted();
     const init = {...sameOrigin, signal};
     const bearer = {Authorization: 'Bearer ' + token};
-    const {key, keyId, check, subject, sessionId, issuedAt, expiresAt, clockOffset} = await bootstrap({
-      ...init,
-      headers: bearer,
-    });
+    // Both GETs are independent. Each encrypted POST still needs its own fresh binding.
+    const [csrf, {key, keyId, check, subject, sessionId, issuedAt, expiresAt, clockOffset}] = await Promise.all([
+      csrfFor(token, signal),
+      bootstrap({...init, headers: bearer}),
+    ]);
+    signal.throwIfAborted();
     const guard = authorization.registration;
     if (guard) {
       const scope = subject + '/' + sessionId;

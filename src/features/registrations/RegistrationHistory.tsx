@@ -248,18 +248,22 @@ export default function RegistrationHistory({locale, windows, page, setPage, loa
   );
 
   useEffect(() => {
-    const reload = () => {
-      if (!document.hidden) void request();
+    let suspended = true;
+    const hide = () => { suspended = true; clear(); };
+    const resume = () => {
+      if (document.hidden) return hide();
+      if (!suspended) return;
+      suspended = false;
+      void request();
     };
-    const visibility = () => (document.hidden ? clear() : reload());
-    reload();
-    window.addEventListener('pagehide', clear);
-    window.addEventListener('pageshow', reload);
-    document.addEventListener('visibilitychange', visibility);
+    resume();
+    window.addEventListener('pagehide', hide);
+    window.addEventListener('pageshow', resume);
+    document.addEventListener('visibilitychange', resume);
     return () => {
-      window.removeEventListener('pagehide', clear);
-      window.removeEventListener('pageshow', reload);
-      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pagehide', hide);
+      window.removeEventListener('pageshow', resume);
+      document.removeEventListener('visibilitychange', resume);
       clear();
     };
   }, [clear, request]);

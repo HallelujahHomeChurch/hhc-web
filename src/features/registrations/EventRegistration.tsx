@@ -1,3 +1,4 @@
+import {RegistrationMasked} from './RegistrationControls';
 import {FamilyProgress, FamilyReports, useFamilyReports} from './FamilyProgress';
 import {SharedEntries,type SharedRooms} from './SharedEntries';
 import {CancellationContext, noActivePeople, unresolved} from './cancellation';
@@ -65,6 +66,7 @@ export function EventRegistration({
   records,
   refresh,
 }: Props) {
+  const masked = useContext(RegistrationMasked);
   const editor = useEditScope();
   const session = useAccountAuthorization();
   const title = useRef<HTMLHeadingElement>(null);
@@ -297,6 +299,7 @@ export function EventRegistration({
         <div className={annualLayout ? 'relative overflow-hidden' : 'contents'}>
           {annualLayout && <AnnualSkyline />}
           <div className={annualLayout ? 'relative z-[1] space-y-2 p-4 sm:min-h-32 sm:p-6 sm:pe-[38%] lg:min-h-36 lg:pe-[41%]' : 'contents'}>
+            {masked ? <p role="presentation">{t.loading}</p> : <>
             <h1 ref={title} tabIndex={-1} className={'text-2xl font-bold text-ink focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:text-3xl ' + (annualLayout ? 'lg:text-4xl' : '')}>{row.title}</h1>
             {eventFacts}
             <div className={'flex flex-wrap items-center gap-2.5 pt-1 text-sm empty:hidden ' + (annualLayout ? 'pe-[28%] sm:pe-0' : '')}>
@@ -329,14 +332,15 @@ export function EventRegistration({
                 </button>
               )}
             </div>
+            </>}
           </div>
         </div>
-        {!manageLayout && row.basicUntil && row.activityUntil && datesOpen && (
+        {!masked && !manageLayout && row.basicUntil && row.activityUntil && datesOpen && (
           <div className={annualLayout ? 'border-t border-line bg-[var(--reg-surface-inset)] px-4 py-3.5 text-sm sm:px-6' : 'reg-inset mt-2 p-4 text-sm'}>
             <AnnualDates row={row} labels={t} locale={locale} bodyOnly />
           </div>
         )}
-        {notes.length > 0 && detailsOpen && (
+        {!masked && notes.length > 0 && detailsOpen && (
           <div className={annualLayout ? 'space-y-1.5 border-t border-line bg-[var(--reg-surface-inset)] px-4 py-3.5 text-sm leading-relaxed sm:px-6' : 'reg-inset mt-2 space-y-1.5 p-4 text-sm leading-relaxed'}>
             {notes.map((b, i) => (
               <p key={i} className="whitespace-pre-wrap text-ink">
@@ -346,6 +350,8 @@ export function EventRegistration({
           </div>
         )}
       </header>
+      {/* Only the static navigation and artwork may remain visible before the fresh window check. */}
+      <div hidden={masked} className="space-y-3 sm:space-y-5">
       {saved&&!append&&!added&&<FamilyProgress family={family} entry={saved.entryId} reports={reports} labels={t} busy={busy}/>}
       {!manageLayout && invites}
       {saved && !append && (
@@ -633,6 +639,7 @@ export function EventRegistration({
       ) : row.delegations?.length ? null : (
         <p role="status">{t.failed}</p>
       )}
+      </div>
       </div>
     </main>
     </FamilyReports>
