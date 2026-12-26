@@ -52,6 +52,14 @@ it.each([false,true])('only sends the displayed spouse offer with explicit conse
   if(joint)expect(invite).toMatchObject({joint:true,confirmationId:'offer'});
   else expect(invite).not.toHaveProperty('joint');
 });
+it('pins a joint upgrade to the original group',async()=>{
+  const {calls}=setup([{...item,state:'active',joint:false,linkId,canJoint:true}]);
+  fireEvent.click(await screen.findByText(c.upgrade));
+  const dialog=within(screen.getByRole('dialog'));
+  fireEvent.click(dialog.getByRole('checkbox'));
+  await act(async()=>{fireEvent.click(dialog.getByText(c.sendJoint));});
+  expect(calls.find(q=>q.task==='invite')).toMatchObject({scopeId:item.scopeId,joint:true,confirmationId:'offer'});
+});
 it.each([false,true])('requires a separate decision for the displayed scope (%s)',async joint=>{
   const {calls}=setup();
   fireEvent.click(await screen.findByText(c.respond));

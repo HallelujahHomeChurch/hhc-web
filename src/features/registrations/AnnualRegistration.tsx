@@ -118,6 +118,10 @@ export function AnnualRegistration({
     ? {...p, ticket:'manual' as const, passport:{}} : p);
   // Never persist consent in a restored draft or transfer it to a different guest.
   const [jointChoice, setJointChoice] = useState('');
+  const [reviewedGuests, setReviewedGuests] = useState('');
+  const guestKey = party.length > 1 ? JSON.stringify([eventId,eventVersion,append,
+    party.slice(1).map(p => [p.profile.subjectId,guestName(p),p.guest?.birthDate])]) : '';
+  const guestsReviewed = !!guestKey && reviewedGuests === guestKey;
   const addedGuest = append && party.length === 2 ? party[1] : undefined;
   const eligible = addedGuest && (addedGuest.profile.kind === 'elder' ||
     (addedGuest.profile.kind === 'child' && !adult(addedGuest.guest?.birthDate)));
@@ -577,7 +581,7 @@ export function AnnualRegistration({
       for(const p of party.slice(1)){
         if(!p.guest?.birthDate||adult(p.guest.birthDate)||!guestName(p))continue;
         const key=p.guest.birthDate+'/'+guestName(p).normalize('NFKC').toLowerCase().replace(/\s/g,'');
-        if(names.has(key)){setNotice(t.co.verifyGuest);return;}
+        if(!guestsReviewed&&names.has(key)){setReviewedGuests(guestKey);setNotice(t.co.verifyGuest);return;}
         names.add(key);
       }
       const operationId = crypto.randomUUID();
@@ -723,7 +727,7 @@ export function AnnualRegistration({
         {
           submission,
           dataUseConsent,
-          participants,
+          participants: guestsReviewed ? participants.map((p,i) => i===0 ? {...p,guestsReviewed:true} : p) : participants,
           ...(syncTravel ? {photoVersion: sync?.photoVersion ?? null} : {}),
           ...(!eventPhotos && photo && syncTravel
             ? {action: 'annual_authorize_photo', imageBase64: photo}
@@ -747,6 +751,7 @@ export function AnnualRegistration({
         );
       })) as {operationId: string; expiresAt: number};
       if(result&&'checkGuests' in result&&result.checkGuests===true){
+        setReviewedGuests(guestKey);
         setNotice((saved?t.profileSaved+' ':'')+t.co.verifyGuest);
         return;
       }

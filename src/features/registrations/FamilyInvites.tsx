@@ -11,7 +11,7 @@ const relationships=['spouse','father','mother','son','daughter','olderBrother',
 const control='min-h-11 w-full min-w-0 rounded-xl border border-line bg-paper px-3 text-ink';
 const link='min-h-11 text-start font-semibold text-primary';
 type Props={family:FamilyAccess;labels:Labels};
-type Candidate={name:string;token?:string;linkId?:string;upgrade?:boolean};
+type Candidate={name:string;token?:string;linkId?:string;upgrade?:string};
 
 function Scope({labels:t,dependents,checked,change,receiving,upgrade,group}:{
   labels:Labels;dependents?:FamilyLink['dependents'];checked:boolean;change:(value:boolean)=>void;
@@ -64,13 +64,13 @@ function InviteForm({family,labels:t,candidate,onDone,back,closed}:Props&{candid
         {relationships.map((value,i)=><option key={value} value={value}>{c.relationship.split(/[,、]/)[i]}</option>)}
       </select>
     </label>}
-    <Scope labels={t} upgrade={upgrade} dependents={eligible?linked.dependents??[]:undefined}
+    <Scope labels={t} upgrade={!!upgrade} dependents={eligible?linked.dependents??[]:undefined}
       checked={joint} change={value=>approve(value?linked?.confirmationId:undefined)}/>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <button type="button" className={link} onClick={back}>← {t.party.back}</button>
       <SubmitChoice disabled={!!blocked||!relationship||!!upgrade&&!joint} label={joint?c.sendJoint:c.send} run={async()=>{
         if(true===await family.act('invite',{operationId,relationship,consent:true,
-          ...(joint&&{joint:true,confirmationId:approved}),...(linkId?{linkId}:{token})}))onDone();
+          ...(upgrade&&{scopeId:upgrade}),...(joint&&{joint:true,confirmationId:approved}),...(linkId?{linkId}:{token})}))onDone();
       }}/>
     </div>
   </fieldset>;
@@ -138,7 +138,7 @@ export function AddFamily({family,labels:t,blocked,children,disabled,closed}:Pro
         className="min-w-0 space-y-4 wrap-anywhere">
         {family.issue&&<p role="alert" className="reg-callout reg-callout--danger">{family.unknown?t.unknownSections:c[family.issue]}{' '}
           <button type="button" className={link} onClick={()=>{family.ack();family.refresh();}}>{t.retry}</button></p>}
-        {unsupported&&<p role="alert" className="reg-callout reg-callout--warning">{c.incomplete}</p>}
+        {!children&&unsupported&&<p role="alert" className="reg-callout reg-callout--warning">{c.incomplete}</p>}
         {candidate&&(!candidate.linkId||data?.linked.some(l=>l.linkId===candidate.linkId))?<InviteForm family={family} labels={t} candidate={candidate} closed={stop}
           onDone={close} back={()=>choose(undefined)}/>:<>
           {!children&&<section className="reg-inset space-y-2.5 p-3.5" aria-label={a.member}>
@@ -152,7 +152,7 @@ export function AddFamily({family,labels:t,blocked,children,disabled,closed}:Pro
                 if(active&&!active.canJoint)return null;
                 return <FamilyChoice key={linkId}
                 name={names[i]} detail={a.linked+sameNameSuffix(names,i)} action={active?c.upgrade:a.invite}
-                choose={()=>choose({name:names[i]+sameNameSuffix(names,i),linkId,upgrade:!!active})}/>;})}
+                choose={()=>choose({name:names[i]+sameNameSuffix(names,i),linkId,upgrade:active?.scopeId})}/>;})}
               <Search family={family} labels={t} choose={choose}/>
             </>}
           </section>}
@@ -184,7 +184,8 @@ function Reply({family,labels:t,item,close}:Props&{item:FamilyInvite;close:()=>v
         <button type="button" className="reg-btn-outline" onClick={close}>{c.later}</button>
         <SubmitChoice disabled={!confirmationId||!!upgrade&&!!offer&&!joint||family.pending}
           label={task==='resume'?c.resume:task==='approve'?c.approve:joint?c.acceptJoint:c.accept} run={async()=>{
-            await family.act(task,{scopeId,confirmationId,consent:true,...(joint&&{joint:true})});
+            await family.act(task,{scopeId,confirmationId,consent:true,
+              ...(task==='resume'&&family.possibleMatch===scopeId&&{guestsReviewed:true}),...(joint&&{joint:true})});
             close();
           }}/>
       </div>
@@ -201,7 +202,8 @@ export function FamilyInvites({family,labels:t,locale,busy}:Props&{locale:Locale
   const items=data?.items.filter(i=>!past.includes(i.state))??[];
   const history=data?.items.filter(i=>past.includes(i.state)&&i.state!=='superseded')??[];
   const reply=view&&items.find(i=>i.scopeId===view.scopeId&&i.confirmationId===view.confirmationId&&i.state===view.state);
-  const linked=upgrade&&items.some(i=>i.state==='active'&&i.canJoint&&i.linkId===upgrade)&&data?.linked.find(l=>l.linkId===upgrade&&l.canJoint);
+  const group=upgrade&&items.find(i=>i.state==='active'&&i.canJoint&&i.scopeId===upgrade);
+  const linked=group&&data?.linked.find(l=>l.linkId===group.linkId&&l.canJoint);
   if(!family.enabled)return null;
   const display=(item:FamilyInvite)=>{
     const {scopeId,state,direction}=item;
@@ -231,7 +233,7 @@ export function FamilyInvites({family,labels:t,locale,busy}:Props&{locale:Locale
         {!current&&!past.includes(state)&&(direction==='sent'?
           action(c.withdraw+' · '+name,()=>{if(window.confirm(c.withdraw+' · '+name))void act('withdraw',{scopeId});},'outline'):
           action(c.decline,()=>void act('decline',{scopeId}),'outline'))}
-        {state==='active'&&item.canJoint&&item.linkId&&action(c.upgrade,()=>choose(item.linkId))}
+        {state==='active'&&item.canJoint&&item.linkId&&action(c.upgrade,()=>choose(item.scopeId))}
         {current&&action(c.stop,()=>{if(window.confirm(name+' · '+c.stopConfirm))void act('stop',{scopeId});},'danger')}
       </div>
     </li>;
@@ -251,7 +253,7 @@ export function FamilyInvites({family,labels:t,locale,busy}:Props&{locale:Locale
     {!masked&&reply&&data?.registered&&data.supported&&<Reply key={reply.confirmationId} family={family} labels={t} item={reply} close={()=>show(undefined)}/>}
     {!masked&&linked&&<Dialog isOpen title={c.upgrade} closeLabel={t.cancelSection} onOpenChange={value=>{if(!value&&!family.pending)choose(undefined);}}>
       <div data-sentry-block data-sentry-mask>
-        <InviteForm family={family} labels={t} candidate={{name:linked.displayName||t.party.familyMember,linkId:linked.linkId,upgrade:true}}
+        <InviteForm family={family} labels={t} candidate={{name:linked.displayName||t.party.familyMember,linkId:linked.linkId,upgrade}}
           closed={!data?.open} back={()=>choose(undefined)} onDone={()=>choose(undefined)}/>
       </div>
     </Dialog>}
