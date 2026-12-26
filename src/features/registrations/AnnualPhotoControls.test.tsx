@@ -4,6 +4,7 @@ import {beforeEach, expect, it, vi} from 'vitest';
 import {preparePassportPhoto} from '@hallelujahhomechurch/passport-scanner';
 import {getMessages} from '@/i18n/messages';
 import {AnnualPeople, type AnnualPeopleProps} from './AnnualPeople';
+import {PhotoPreview} from './AnnualPhotoControls';
 import {annualRequest} from './annualTransport';
 import {scanPassport} from './ocr/passport-scan';
 
@@ -18,7 +19,7 @@ const entryId = crypto.randomUUID();
 const revision = crypto.randomUUID();
 const person = {
   subjectId, kind: 'self', name: 'Sample', passportStatus: 'missing', passportMissing: ['passportPhoto'],
-  canSupplementPhoto: true, sourcePhotoVersion: crypto.randomUUID(),
+  canSupplementPhoto: true, sourcePhotoVersion: crypto.randomUUID(), pendingPhotoVersion: crypto.randomUUID(),
 };
 const props = {
   auth: {getAccessToken: vi.fn(), refreshAfterUnauthorized: vi.fn()},
@@ -88,7 +89,7 @@ it('requires fresh consent for a retained photo and drops a stale preview during
   const preview = Promise.withResolvers<{version: string; imageBase64: string}>();
   vi.mocked(annualRequest).mockReturnValueOnce(preview.promise);
   const input = choose();
-  await userEvent.click(screen.getByRole('button', {name: 'Preview passport photo'}));
+  await userEvent.click(screen.getByRole('button', {name: 'Preview member passport photo'}));
   const signal = vi.mocked(annualRequest).mock.calls.at(-1)![2];
   const replacement = Promise.withResolvers<File>();
   vi.mocked(preparePassportPhoto).mockReturnValueOnce(replacement.promise);
@@ -105,20 +106,63 @@ it('requires fresh consent for a retained photo and drops a stale preview during
   expect(save()).toBeEnabled();
 });
 
-it('sends only the previewed source version when it replaces a selected file', async () => {
+it('closes a local preview after 60 seconds', () => {
+  vi.useFakeTimers();
+  try {
+    render(<PhotoPreview locale="en" origin="local" imageBase64="_9j_2Q" />);
+    fireEvent.click(screen.getByRole('button', {name: 'Preview selected photo'}));
+    act(() => {vi.advanceTimersByTime(59999);});
+    expect(screen.getByRole('img')).toBeVisible();
+    act(() => {vi.advanceTimersByTime(1);});
+    expect(screen.queryByRole('dialog')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('previews the selected file locally and discards the dialog on masking', async () => {
+  const {rerender} = await open();
+  upload();
+  const button = await screen.findByRole('button', {name: 'Preview selected photo'});
+  const count = vi.mocked(annualRequest).mock.calls.length;
+  await userEvent.click(button);
+  const photo = await screen.findByRole('img', {name: 'Preview selected photo'});
+  expect(photo).toHaveAttribute('src', 'data:image/jpeg;base64,/9j/2Q');
+  expect(annualRequest).toHaveBeenCalledTimes(count);
+  rerender(<AnnualPeople {...props} masked resume={0} />);
+  expect(photo).not.toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it.each([
+  ['sourcePhotoVersion', 'pendingPhotoVersion', 'annual_photo_supplement_source_preview',
+    'Preview member passport photo', 'Use member passport photo'],
+  ['pendingPhotoVersion', 'sourcePhotoVersion', 'annual_photo_preview',
+    'Preview photo uploaded for this registration', 'Use this registration photo'],
+] as const)('sends only the previewed %s when it replaces a file', async (key, other, action, title, confirm) => {
   await open();
   upload();
   await screen.findByText('Photo selected');
-  vi.mocked(annualRequest).mockResolvedValueOnce({version: person.sourcePhotoVersion, imageBase64: '_9j_2Q'});
-  await userEvent.click(screen.getByRole('button', {name: 'Preview passport photo'}));
-  fireEvent.load(await screen.findByRole('img', {name: 'Preview passport photo'}));
-  await userEvent.click(await screen.findByRole('button', {name: /Use uploaded photo/}));
+  vi.mocked(annualRequest).mockResolvedValueOnce({version: person[key], imageBase64: '_9j_2Q'});
+  const button = screen.getByRole('button', {name: title});
+  expect(button).toHaveTextContent(title);
+  button.focus();
+  await userEvent.keyboard('{Enter}');
+  expect(vi.mocked(annualRequest).mock.calls.at(-1)![0]).toMatchObject({action, version: person[key]});
+  expect(await screen.findByRole('dialog', {name: title})).toBeVisible();
+  expect(screen.queryByRole('button', {name: confirm})).toBeNull();
+  fireEvent.load(await screen.findByRole('img', {name: title}));
+  (await screen.findByRole('button', {name: confirm})).focus();
+  await userEvent.keyboard('{Enter}');
   expect(screen.queryByText('Photo selected')).toBeNull();
+  expect(screen.getByText(key === 'sourcePhotoVersion' ? 'Member passport photo selected' : 'Registration photo selected')).toBeVisible();
+  expect(screen.queryByRole('button', {name: 'Preview selected photo'})).toBeNull();
   expect(consent()).toBeChecked();
   vi.mocked(annualRequest).mockResolvedValueOnce({attachmentVersion: crypto.randomUUID()});
   await userEvent.click(save());
   const request = vi.mocked(annualRequest).mock.calls.at(-1)![0];
-  expect(request).toMatchObject({action: 'annual_photo_supplement', sourcePhotoVersion: person.sourcePhotoVersion});
+  expect(request).toMatchObject({action: 'annual_photo_supplement', [key]: person[key]});
+  expect(request).not.toHaveProperty(other);
   expect(request).not.toHaveProperty('imageBase64');
   await userEvent.click(screen.getByRole('button', {name: 'Add photo'}));
   expect(consent()).not.toBeChecked();

@@ -14,6 +14,7 @@ import {RegistrationPhone} from './RegistrationPhone';
 import {useStayDeadline} from './stayDeadline';
 import {SectionDeadline} from './SectionDeadline';
 import {PassportScan} from './PassportScan';
+import {PhotoPreview} from './AnnualPhotoControls';
 import {photoCopy} from './annualPhotoCopy';
 import {passportReasons} from './passportIssues';
 import {PassportFields, type Labels} from './PassportFields';
@@ -785,6 +786,8 @@ function Editor({
         <div>
           {imageRequired && !image && <p role="status">{photoCopy[locale][3]}</p>}
           <PassportScan locale={locale} eventPhoto photoOnly={!provide} value={doc}
+            photoActions={image && !busy && !picking && !expiredEdit ?
+              <PhotoPreview locale={locale} imageBase64={image} origin="local" /> : undefined}
             disabled={busy || expiredEdit} onSelected={() => !busy && !expiredEdit}
             onRemoveFields={provide ? passport : undefined}
             onPicking={pick} onBusy={scan} onPhoto={(data, recognized) => {

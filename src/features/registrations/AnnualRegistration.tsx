@@ -1200,7 +1200,7 @@ export function AnnualRegistration({
                           removeMemberPhoto: () => setSourcePhoto(undefined),
                           actions: !rechecking && (
                             image ? <PhotoPreview locale={locale} imageBase64={image} textButton /> :
-                              memberPhotoVersion ? <PhotoPreview key={memberPhotoVersion} locale={locale} auth={auth}
+                              memberPhotoVersion ? <PhotoPreview key={memberPhotoVersion} locale={locale} auth={auth} autoFocus={sourceSelected}
                                 version={memberPhotoVersion} request={{
                                   action:'annual_photo_source_preview',subjectId:p.profile.subjectId,eventId,eventVersion,programRevision,surfaceRevision,
                                   version:memberPhotoVersion,travelVersion:p.profile.travelVersion,fields:[],

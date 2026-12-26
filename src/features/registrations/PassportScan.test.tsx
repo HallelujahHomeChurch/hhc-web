@@ -388,3 +388,34 @@ it('retains deliberately cleared original fields before selecting a new attachme
   await screen.findByText(/Check your passport/);
   expect(props.onPhoto.mock.calls[0][1]).not.toHaveProperty('passportNumber');
 });
+
+it('shows preparation, not recognition, and withholds the local preview during replacement', async () => {
+  const pending = Promise.withResolvers<File>();
+  vi.mocked(preparePassportPhoto).mockReturnValueOnce(pending.promise);
+  render(<PassportScan {...props} eventPhoto photoOnly photoActions={<button>View selection</button>} />);
+  choose();
+  expect(screen.getByText('Preparing photo…')).toBeVisible();
+  expect(screen.queryByText('View selection')).toBeNull();
+  pending.resolve(file);
+  await screen.findByText('Photo selected');
+  expect(screen.getByText('View selection')).toBeVisible();
+  expect(scanPassport).not.toHaveBeenCalled();
+});
+
+it.each(['reading', 'review'])('retires a local %s after rejecting a multi-file replacement', async phase => {
+  const labels = getMessages('en').registrations;
+  const onFields = vi.fn();
+  const reading = Promise.withResolvers<typeof sample>();
+  if (phase === 'reading') vi.mocked(scanPassport).mockReturnValueOnce(reading.promise);
+  render(<PassportScan locale="en" labels={labels} local={labels.party} value={saved} replaceable={saved}
+    onBusy={props.onBusy} onPicking={props.onPicking} onFields={onFields} />);
+  choose();
+  await waitFor(() => expect(scanPassport).toHaveBeenCalledOnce());
+  if (phase === 'review') await screen.findByText(labels.applyScan);
+  fireEvent.drop(screen.getByTestId('file-upload-dropzone'), {dataTransfer: {files: [file, file]}});
+  reading.resolve(sample);
+  await waitFor(() => expect(props.onBusy).toHaveBeenLastCalledWith(false));
+  expect(screen.getByRole('alert')).toHaveTextContent('Choose one photo per person.');
+  expect(screen.queryByText(labels.applyScan)).toBeNull();
+  expect(onFields).not.toHaveBeenCalled();
+});

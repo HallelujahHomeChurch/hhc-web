@@ -9,17 +9,21 @@ import {PassportScan} from './PassportScan';
 import {RegistrationMasked} from './RegistrationControls';
 import type {Labels} from './PassportFields';
 
-import {memberPhotoCopy, photoCopy} from './annualPhotoCopy';
+import {memberPhotoCopy, photoCopy, photoOriginCopy} from './annualPhotoCopy';
 
-type PreviewProps = {locale: Locale; textButton?: boolean; onUsePhoto?: () => void} & (
-  {imageBase64: string; auth?: never; request?: never; version?: never} |
-  {imageBase64?: never; auth: Auth; request: Record<string, unknown>; version: string}
+type PreviewProps = {locale: Locale; autoFocus?: boolean; textButton?: boolean; onUsePhoto?: () => void} & (
+  {imageBase64: string; auth?: never; request?: never; version?: never; origin?: 'local'} |
+  {imageBase64?: never; auth: Auth; request: Record<string, unknown>; version: string; origin?: 'pending' | 'source'}
 );
 
 export function PhotoPreview(props: PreviewProps) {
-  const {locale, version, onUsePhoto, textButton} = props;
+  const {locale, version, onUsePhoto, origin} = props;
   const c=photoCopy[locale];
   const member = memberPhotoCopy[locale];
+  const labels = photoOriginCopy[locale];
+  const title = origin ? labels[origin] : c[0];
+  const confirm = origin === 'pending' ? labels.usePending : origin === 'source' ? labels.useSource : member.use;
+  const button = origin ? title : props.textButton ? onUsePhoto ? member.previewToUse : member.preview : undefined;
   const [image,setImage]=useState<string>();
   const [failed,fail]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -51,17 +55,19 @@ export function PhotoPreview(props: PreviewProps) {
     finally{if(controller.current===active){controller.current=undefined;setBusy(false)}}
   }
   return <>
-    <Button variant="ghost" aria-label={textButton ? undefined : c[0]} className="min-h-11 min-w-11 rounded-full"
-      isDisabled={busy} onPress={()=>void preview()}>
-      {textButton ? onUsePhoto ? member.previewToUse : member.preview : <ImageIcon size={20} aria-hidden="true"/>}
+    <Button type="button" variant={origin ? 'secondary' : 'ghost'} aria-label={button ? undefined : title}
+      className="min-h-11 min-w-11 max-w-full whitespace-normal"
+      autoFocus={props.autoFocus} isDisabled={busy} onPress={()=>void preview()}>
+      {(!button || origin) && <ImageIcon size={18} aria-hidden="true"/>}
+      {button}
     </Button>
     {(busy || failed || image) && <PassportPhotoPreview
-      source={image} locale={locale} title={c[0]} closeLabel={c[7]}
-      pending={busy ? c[0]+'…' : undefined} error={failed ? c[6] : undefined}
+      source={image} locale={locale} title={title} closeLabel={c[7]}
+      pending={busy ? title+'…' : undefined} error={failed ? c[6] : undefined}
       onClose={close} onError={()=>fail(true)}
       actions={onUsePhoto && <>
-        {textButton && <p>{c[5]}</p>}
-        <Button type="button" onPress={()=>{onUsePhoto();close()}}>{textButton ? member.use : c[4] + ' · ' + c[5]}</Button>
+        <p>{c[5]}</p>
+        <Button type="button" className="whitespace-normal" onPress={()=>{onUsePhoto();close()}}>{confirm}</Button>
       </>}
     />}
   </>;
@@ -114,19 +120,27 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh
     finally{if(active.current===controller){active.current=undefined;setBusy(false)}}
   }
   if(!open)return masked ? null : <Button variant="ghost" onPress={()=>show(true)}>{c[1]}</Button>;
-  return <div hidden={masked} className="grid gap-2" onDropCapture={event => {
-    // The picker rejects multiple files before invoking onSelected.
-    if (!locked && event.dataTransfer.files.length > 1) agree(false);
-  }}>
+  return <div hidden={masked} className="grid gap-2">
     <PassportScan key={scanKey} locale={locale} eventPhoto photoOnly hidden={masked} disabled={busy}
+      photoActions={!locked && image ? <PhotoPreview locale={locale} imageBase64={image} origin="local" /> : undefined}
       onPicking={pick} onBusy={setBusy} onSelected={()=>{
         if (masked || active.current) return false;
         // A rejected replacement keeps the prior image, but not its confirmation.
         agree(false);
         return true;
       }} onPhoto={value=>choose(value)}/>
-    {!locked && validId(pendingPhotoVersion) && <div className="flex items-center gap-2"><PhotoPreview locale={locale} auth={auth} version={pendingPhotoVersion} request={{action:'annual_photo_preview',eventId,entryId,subjectId,version:pendingPhotoVersion}} onUsePhoto={()=>choose(undefined,'pending')}/>{reuse==='pending'?c[9]:c[4]}</div>}
-    {!locked && validId(sourcePhotoVersion) && <div className="flex items-center gap-2"><PhotoPreview locale={locale} auth={auth} version={sourcePhotoVersion} request={{action:'annual_photo_supplement_source_preview',eventId,entryId,subjectId,version:sourcePhotoVersion}} onUsePhoto={()=>choose(undefined,'source')}/>{reuse==='source'?c[9]:c[4]}</div>}
+    {!locked && validId(pendingPhotoVersion) && <div className="flex flex-wrap items-center gap-2">
+      <PhotoPreview locale={locale} auth={auth} origin="pending" version={pendingPhotoVersion}
+        request={{action:'annual_photo_preview',eventId,entryId,subjectId,version:pendingPhotoVersion}}
+        onUsePhoto={()=>choose(undefined,'pending')}/>
+      {reuse==='pending' && <span role="status">{c[9]}</span>}
+    </div>}
+    {!locked && validId(sourcePhotoVersion) && <div className="flex flex-wrap items-center gap-2">
+      <PhotoPreview locale={locale} auth={auth} origin="source" version={sourcePhotoVersion}
+        request={{action:'annual_photo_supplement_source_preview',eventId,entryId,subjectId,version:sourcePhotoVersion}}
+        onUsePhoto={()=>choose(undefined,'source')}/>
+      {reuse==='source' && <span role="status">{c[4]}</span>}
+    </div>}
     <label className="flex min-h-11 items-center gap-2"><Checkbox disabled={locked} checked={consent} onChange={e=>agree(e.target.checked)}/>{c[5]}</label>
     {failed && <p role="alert">{t.party.reconnect} · {t.checkWithOffice}</p>}
     <div className="flex gap-2"><Button isDisabled={!canSave} onPress={()=>void save()}>{t.saveChanges}</Button>

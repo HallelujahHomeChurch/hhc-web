@@ -19,6 +19,7 @@ type Props = {
   disabled?: boolean;
   eventPhoto?: boolean;
   photoOnly?: boolean;
+  photoActions?: ReactNode;
   memberUpload?: {
     required: boolean;
     disabled: boolean;
@@ -113,11 +114,18 @@ export function PassportScan(props: Props) {
     current.onPhoto(undefined);
   }
 
-  function clear() {
+  function cancelReading() {
     propose(undefined);
+    deferredPhoto.current = undefined;
     active.current?.controller.abort();
     active.current = undefined;
-    detach();
+    latest.current.onBusy(false);
+  }
+
+  function rejectReplacement() {
+    if (!props.local && !props.onSelected()) return;
+    cancelReading();
+    setStatus(attached.current ? 'retained' : 'idle');
   }
 
   function receive(file: File) {
@@ -231,7 +239,7 @@ export function PassportScan(props: Props) {
     : status === 'busy' || (!props.local && ['ready', 'partial', 'manual', 'retained'].includes(status));
   const message = {
     idle: '',
-    busy: member && props.photoOnly ? memberCopy.preparing : working,
+    busy: props.photoOnly ? memberCopy.preparing : working,
     ready: member ? props.photoOnly ? '' : memberCopy.check : props.photoOnly ? photoCopy[props.locale][8] : props.local?.checkScan ?? ready,
     unchanged: t?.scanUnchanged ?? props.local?.failedScan,
     partial: partialCopy[props.locale],
@@ -246,11 +254,12 @@ export function PassportScan(props: Props) {
         label={member ? memberCopy.title + (member.required ? ' · ' + memberCopy.required : '') : choose}
         description={member ? compact ? undefined : memberCopy.format
           : props.local && props.replaceable && t ? t.scanLocalHint : props.local?.localScan ?? (props.eventPhoto ? photoCopy[props.locale][2] : hint)}
-        labels={{add: member ? memberCopy.choose : choose, replace: memberCopy.replace,
+        labels={{add: member ? memberCopy.choose : props.photoActions ? memberCopy.replace : choose, replace: memberCopy.replace,
           drop: memberCopy.drop, tooManyFiles: memberCopy.one, remove}}
         compact={!member || compact}
         selected={member?.selected === 'member' ? memberCopy.reused : member?.selected ? memberCopy.selected : undefined}
-        actions={member?.actions}
+        actions={!props.hidden && status !== 'busy' ? member?.actions ?? props.photoActions : undefined}
+        onRejected={rejectReplacement}
         isDisabled={props.disabled || member?.disabled}
         onFile={receive}
         onPicking={props.onPicking}
@@ -258,9 +267,9 @@ export function PassportScan(props: Props) {
         status={message}
         error={status === 'retained' ? retainedCopy[props.locale] : status === 'invalid' ? invalid : undefined}
         onRemove={removable ? () => {
-          clear();
+          cancelReading();
+          detach();
           if (member?.selected === 'member') member.removeMemberPhoto();
-          props.onBusy(false);
           setStatus('idle');
         } : undefined}
       />

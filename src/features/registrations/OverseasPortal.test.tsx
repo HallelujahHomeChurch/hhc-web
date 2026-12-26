@@ -263,6 +263,17 @@ async function editWithPhoto(existing: boolean) {
   await screen.findByDisplayValue('TEST1');
 }
 
+it('previews only the selected local attachment without requesting the stored passport', async () => {
+  await editWithPhoto(true);
+  const name = '預覽剛選的照片';
+  fireEvent.click(screen.getByRole('button', {name}));
+  expect(await screen.findByRole('img', {name})).toHaveAttribute('src', 'data:image/jpeg;base64,/9j/2Q');
+  expect(overseasRequest).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', {name:'關閉'}));
+  fireEvent.click(screen.getByRole('button', {name:'移除照片'}));
+  expect(screen.queryByRole('button', {name})).toBeNull();
+});
+
 it('discards the attachment when an existing participant cancels the passport update', async () => {
   await editWithPhoto(true);
   const checkbox = screen.getByLabelText('填寫或更新護照');
