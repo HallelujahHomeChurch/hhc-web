@@ -23,3 +23,11 @@ export const retainedCopy = {
   ja: '以前の写真を保持しました。16 MB 以下の JPG または PNG を選択してください。',
   ko: '이전 사진을 유지했습니다. 16 MB 이하의 JPG 또는 PNG를 선택하세요.',
 } satisfies Record<ProductLocale, string>;
+
+export const lightingCopy = {
+  'zh-Hant': {glare: '可能有反光，可換角度重拍或手動填寫。', shadow: '可能有陰影，可移到亮處重拍或手動填寫。'},
+  'zh-Hans': {glare: '可能有反光，可换角度重拍或手动填写。', shadow: '可能有阴影，可移到亮处重拍或手动填写。'},
+  en: {glare: 'Possible glare. Try another angle or enter details manually.', shadow: 'Possible shadow. Try even lighting or enter details manually.'},
+  ja: {glare: '反射の可能性があります。角度を変えて撮り直すか、手入力してください。', shadow: '影の可能性があります。明るい場所で撮り直すか、手入力してください。'},
+  ko: {glare: '빛이 반사된 것 같아요. 각도를 바꿔 다시 찍거나 직접 입력하세요.', shadow: '그림자가 진 것 같아요. 밝은 곳에서 다시 찍거나 직접 입력하세요.'},
+};
