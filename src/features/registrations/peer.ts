@@ -37,8 +37,10 @@ export function peerClient(auth:Auth,event:AnnualScope,scopeId:string,entryId:st
       (ticket&&(ticket.entryId!==entryId||ticket.travelVersion||ticket.canConfirmPassport||ticket.agentVersion||'passport' in ticket)))throw Error();
     if(!member.joint){
       if(person.kind!=='self'||ticket)throw Error();
-      return {subjectId,name:person.name,kind:'self',passportStatus:person.passportStatus??
-        (member.awaitingPassport||member.returned?'missing':undefined)};
+      const status=person.passportStatus;
+      if(status!==undefined&&!['missing','overdue','provided','unverified'].includes(status))throw Error();
+      return {subjectId,name:person.name,kind:'self',passportStatus:
+        member.awaitingPassport||member.returned?'missing':status};
     }
     if(person.kind!=='child'&&person.kind!=='elder')throw Error();
     return {...person,peerTicket:ticket};

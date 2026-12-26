@@ -133,6 +133,10 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     });
   }).sort((a, b) => a.at - b.at);
   const waiting = new Set(pendingTasks.map(task => task.subject)).size;
+  // General co-managers can follow up, but only the applicant can submit.
+  const ownerFollowUp = peer && people?.find(person =>
+    (person.passportStatus === 'missing' || person.passportStatus === 'overdue') &&
+    members.some(p => p.subjectId === person.subjectId && p.state === 'active' && !p.joint));
   const firstTask = pendingTasks[0];
   const nextAt = firstTask?.at;
   function deadline(at: number, label: string = t.deadline) {
@@ -197,7 +201,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const loading = masked || members.some((p) => ticketStates[p.subjectId] === 'loading');
   useReportCounts(entryId, !loading && !failed && !props.delegated && !namesOnly, {
     total: members.filter(p => p.state !== 'canceled' && p.state !== 'rejected').length,
-    waiting, nextAt, nextLabel,
+    waiting, nextAt, nextLabel, ownerFollowUp: !!ownerFollowUp,
     uncertain: members.some(p => (p.contactPending && !canConfirm(p)) || ticketStates[p.subjectId] === 'failed' || !people?.some(person => person.subjectId === p.subjectId && person.passportStatus !== 'unverified')),
   });
   // Only the people/authorization check blocks the cards. Ticket status and
@@ -307,6 +311,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
           <span>{t.originalEntry}</span> · {people.find((p) => p.subjectId === savedPerson)?.name}
         </p>
       )}
+      {ownerFollowUp && <p className="reg-callout reg-callout--info">{ownerFollowUp.name} · {t.co.ownerFollowUp}</p>}
       {waiting > 0 && (
         <details className="group/tasks reg-card border-primary/30" open={!props.compactFamily || (!peer && waiting <= 3) || undefined}>
         <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-2 bg-primary-soft px-4 py-3 font-semibold text-primary">
