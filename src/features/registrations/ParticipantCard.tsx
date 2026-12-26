@@ -1,6 +1,6 @@
-import {BedDouble, CalendarDays, ChevronDown, IdCard, Phone, Plane, UserRound} from 'lucide-react';
+import {BedDouble, CalendarDays, ChevronDown, Phone, Plane, UserRound} from 'lucide-react';
 import {MemberMark} from './AnnualVisuals';
-import {passportReasons} from './passportIssues';
+import {onlyPassportPhotoMissing, passportReasons} from './passportIssues';
 import {RoomCode,RoomNavigation,type RoomInfo} from './PersonalRoom';
 import {SectionDeadline} from './SectionDeadline';
 import {familyIssue} from './household';
@@ -20,11 +20,11 @@ import {CancellationDialog, dangerButton} from './CancellationDialog';
 import {savedType, guestLabel} from './GuestPolicy';
 import {useEditor, EditScope} from './RegistrationField';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
-import {complete, passportWire, isPassportDraft, readPassport, receiptLabel, self, validId} from './annual';
+import {complete, passportWire, isPassportDraft, receiptLabel, self, validId} from './annual';
 import {StayFields, useStaySelection, sameStay, familyNotice} from './Stay';
 import {annualRequest} from './annualTransport';
 import {PhotoPreview, SupplementPhoto} from './AnnualPhotoControls';
-import {PassportFields, PassportFollowUp, PassportValues, type TicketSave, type Labels} from './PassportFields';
+import {PassportFields, PassportFollowUp, PassportHeading, type TicketSave, type Labels} from './PassportFields';
 import {
   saveParticipant,
   currentFlight,
@@ -316,8 +316,13 @@ export function ParticipantCard({
   const eventProvided = !!person.eventPassportVersion || !!person.eventPassportProvided;
   const passportLabel = person.passportStatus === 'provided' ? t.passportProvided :
     person.passportStatus === 'unverified' ? t.passportUnavailable :
-    person.passportStatus === 'missing' || person.passportStatus === 'overdue' ? t.passportPending : undefined;
-  const passportIssues = !masked && passportReasons(t,person.passportMissing).map(reason=><p className="text-sm" key={reason}>{reason}</p>);
+    person.passportStatus === 'overdue' ? t.passportOverdue :
+    person.passportStatus === 'missing' ? eventClosed ? t.passportOverdue :
+      onlyPassportPhotoMissing(person.passportMissing) ? t.passportPhotoPending : t.passportPending
+      : undefined;
+  const passportIssues = !masked && passportLabel !== t.passportPhotoPending
+    ? passportReasons(t, person.passportMissing).map(reason => <p className="text-sm" key={reason}>{reason}</p>)
+    : [];
   useEffect(() => {
     if (eventOnly) onTicket(subjectId, person.eventPassportUnverified ? 'failed' : eventProvided ? 'ready' : eventClosed ? 'closed' : eventEditable ? 'missing' : 'failed', person.passportUntil);
   }, [eventOnly, person.eventPassportUnverified, eventProvided, eventEditable, eventClosed, subjectId, person.passportUntil, onTicket]);
@@ -1009,35 +1014,30 @@ export function ParticipantCard({
             eventOnly ? (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <h4 className="inline-flex items-center gap-2.5 text-base font-bold sm:text-lg">
-                      <span className="reg-sec-icon"><IdCard size={16} aria-hidden="true" /></span>
-                      <span>{t.passportTitle}</span>
-                    </h4>
+                  <PassportHeading labels={t} status={passportLabel ?? (person.eventPassportUnverified ? t.passportUnavailable : eventProvided ? t.passportProvided :
+                    eventClosed ? t.passportOverdue : eventEditable ? t.passportPending : member.contactPending ? t.party.pendingContact : t.eventPassportLocked)} />
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     {photoPreview}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {photoSupplement}
                     {passportEdit ? (
                       <strong className="reg-pill reg-pill--primary">{t.editingCard}</strong>
                     ) : eventEditable && (
                       <button
                         type="button"
                         data-section-action
-                        className="reg-btn-outline min-h-9 min-w-12 text-xs sm:text-sm"
+                        className="reg-btn-outline min-h-11 min-w-12 text-sm"
+                        aria-label={[eventProvided ? t.passportChange : t.passportSupplement, person.name, t.passportTitle].join(' · ')}
                         onClick={() => open('passport')}
                       >
-                        {eventProvided ? t.passportChange : t.passportSupplement} · {t.passportTitle}
+                        {eventProvided ? t.passportChange : t.passportSupplement}
                       </button>
                     )}
+                    {photoSupplement}
                   </div>
                 </div>
-                <p className="font-semibold">{passportLabel ?? (person.eventPassportUnverified ? t.passportUnavailable : eventProvided ? t.passportProvided :
-                  eventClosed ? t.passportOverdue : eventEditable ? t.passportPending : member.contactPending ? t.party.pendingContact : t.eventPassportLocked)}</p>
                 {passportIssues}
-                <SectionDeadline until={person.passportUntil} locale={locale} labels={t} closedLabel={t.passportClosed} />
-                {!passportEdit && !masked && !peer && !delegated && person.kind==='self' && !person.eventPassportUnverified &&
-                  <PassportValues labels={t} locale={locale} value={readPassport(person.eventPassportFields)}/>}
+                {(eventEditable || photoSupplement || eventClosed) && <SectionDeadline until={person.passportUntil}
+                  locale={locale} labels={t} closedLabel={t.passportClosed}
+                  label={!eventProvided || passportLabel === t.passportPhotoPending ? t.due : undefined} />}
                 {eventEditable && passportEdit && (
                   <>
                     <PassportFields locale={locale} labels={t} disabled={busy}
@@ -1047,10 +1047,17 @@ export function ParticipantCard({
                   </>
                 )}
               </div>
-            ) : !showPassport && passportLabel ? <>{passportLabel}{passportIssues}{photoPreview}{photoSupplement}</> : <PassportFollowUp
+            ) : !showPassport ? <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <PassportHeading labels={t} status={passportLabel} />
+                {photoPreview}
+                {photoSupplement}
+              </div>
+              {passportIssues}
+            </> : <PassportFollowUp
               passportLabel={passportLabel}
               photoPreview={photoPreview}
-              photoSupplement={photoSupplement || (passportIssues && passportIssues.length) ? <>{passportIssues}{photoSupplement}</> : undefined}
+              photoSupplement={photoSupplement || passportIssues.length ? <>{passportIssues}{photoSupplement}</> : undefined}
               card={{
                 editing: passportEdit,
                 open: () => open('passport'),

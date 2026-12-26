@@ -22,8 +22,7 @@ export function PhotoPreview(props: PreviewProps) {
   const member = memberPhotoCopy[locale];
   const labels = photoOriginCopy[locale];
   const title = origin ? labels[origin] : c[0];
-  const confirm = origin === 'pending' ? labels.usePending : origin === 'source' ? labels.useSource : member.use;
-  const button = origin ? title : props.textButton ? onUsePhoto ? member.previewToUse : member.preview : undefined;
+  const button = props.textButton && onUsePhoto ? member.previewToUse : member.preview;
   const [image,setImage]=useState<string>();
   const [failed,fail]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -55,10 +54,10 @@ export function PhotoPreview(props: PreviewProps) {
     finally{if(controller.current===active){controller.current=undefined;setBusy(false)}}
   }
   return <>
-    <Button type="button" variant={origin ? 'secondary' : 'ghost'} aria-label={button ? undefined : title}
+    <Button type="button" variant={origin ? 'secondary' : 'ghost'} aria-label={props.textButton ? undefined : title}
       className="min-h-11 min-w-11 max-w-full whitespace-normal"
       autoFocus={props.autoFocus} isDisabled={busy} onPress={()=>void preview()}>
-      {(!button || origin) && <ImageIcon size={18} aria-hidden="true"/>}
+      {!props.textButton && <ImageIcon size={18} aria-hidden="true"/>}
       {button}
     </Button>
     {(busy || failed || image) && <PassportPhotoPreview
@@ -66,8 +65,8 @@ export function PhotoPreview(props: PreviewProps) {
       pending={busy ? title+'…' : undefined} error={failed ? c[6] : undefined}
       onClose={close} onError={()=>fail(true)}
       actions={onUsePhoto && <>
-        <p>{c[5]}</p>
-        <Button type="button" className="whitespace-normal" onPress={()=>{onUsePhoto();close()}}>{confirm}</Button>
+        {!origin && <p>{c[5]}</p>}
+        <Button type="button" className="whitespace-normal" onPress={()=>{onUsePhoto();close()}}>{origin ? labels.use : member.use}</Button>
       </>}
     />}
   </>;
@@ -78,6 +77,7 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh
   eventVersion?:string;scopeId?:string;pendingPhotoVersion?:string;sourcePhotoVersion?:string;hidden?:boolean;
 }){
   const c=photoCopy[locale];
+  const labels=photoOriginCopy[locale];
   const masked = useContext(RegistrationMasked) || !!hidden;
   const [open,show]=useState(false);
   const [image,select]=useState<string>();
@@ -95,7 +95,7 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh
   function choose(value?: string, stored?: 'pending' | 'source') {
     select(value);
     setReuse(stored);
-    agree(!!stored);
+    agree(false);
     fail(false);
     operation.current=crypto.randomUUID();
     if (stored) resetScan(key => key + 1);
@@ -119,8 +119,8 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh
     }catch{if(!controller.signal.aborted)fail(true)}
     finally{if(active.current===controller){active.current=undefined;setBusy(false)}}
   }
-  if(!open)return masked ? null : <Button variant="ghost" onPress={()=>show(true)}>{c[1]}</Button>;
-  return <div hidden={masked} className="grid gap-2">
+  if(!open)return masked ? null : <Button variant="secondary" className="min-h-11" onPress={()=>show(true)}>{c[1]}</Button>;
+  return <div hidden={masked} className="reg-inset grid min-w-0 basis-full gap-3 p-3">
     <PassportScan key={scanKey} locale={locale} eventPhoto photoOnly hidden={masked} disabled={busy}
       photoActions={!locked && image ? <PhotoPreview locale={locale} imageBase64={image} origin="local" /> : undefined}
       onPicking={pick} onBusy={setBusy} onSelected={()=>{
@@ -129,21 +129,25 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh
         agree(false);
         return true;
       }} onPhoto={value=>choose(value)}/>
-    {!locked && validId(pendingPhotoVersion) && <div className="flex flex-wrap items-center gap-2">
+    {!locked && validId(pendingPhotoVersion) && <div className="flex flex-wrap items-center justify-between gap-2">
+      <span className="font-semibold">{labels.pendingLabel}</span>
       <PhotoPreview locale={locale} auth={auth} origin="pending" version={pendingPhotoVersion}
         request={{action:'annual_photo_preview',eventId,entryId,subjectId,version:pendingPhotoVersion}}
-        onUsePhoto={()=>choose(undefined,'pending')}/>
-      {reuse==='pending' && <span role="status">{c[9]}</span>}
+        onUsePhoto={reuse==='pending' ? undefined : ()=>choose(undefined,'pending')}/>
+      {reuse==='pending' && <span className="reg-pill reg-pill--primary" role="status">{c[9]}</span>}
     </div>}
-    {!locked && validId(sourcePhotoVersion) && <div className="flex flex-wrap items-center gap-2">
+    {!locked && validId(sourcePhotoVersion) && <div className="flex flex-wrap items-center justify-between gap-2">
+      <span className="font-semibold">{labels.sourceLabel}</span>
       <PhotoPreview locale={locale} auth={auth} origin="source" version={sourcePhotoVersion}
         request={{action:'annual_photo_supplement_source_preview',eventId,entryId,subjectId,version:sourcePhotoVersion}}
-        onUsePhoto={()=>choose(undefined,'source')}/>
-      {reuse==='source' && <span role="status">{c[4]}</span>}
+        onUsePhoto={reuse==='source' ? undefined : ()=>choose(undefined,'source')}/>
+      {reuse==='source' && <span className="reg-pill reg-pill--primary" role="status">{c[4]}</span>}
     </div>}
-    <label className="flex min-h-11 items-center gap-2"><Checkbox disabled={locked} checked={consent} onChange={e=>agree(e.target.checked)}/>{c[5]}</label>
+    <label className="flex min-h-11 items-center gap-2"><Checkbox disabled={locked || !(image || reuse)} checked={consent} onChange={e=>agree(e.target.checked)}/>{c[5]}</label>
     {failed && <p role="alert">{t.party.reconnect} · {t.checkWithOffice}</p>}
-    <div className="flex gap-2"><Button isDisabled={!canSave} onPress={()=>void save()}>{t.saveChanges}</Button>
-      <Button variant="ghost" isDisabled={locked} onPress={close}>{t.cancelEdit}</Button></div>
+    <div className="flex flex-wrap justify-end gap-2">
+      <Button variant="ghost" isDisabled={locked} onPress={close}>{t.cancelEdit}</Button>
+      <Button isDisabled={!canSave} onPress={()=>void save()}>{t.saveChanges}</Button>
+    </div>
   </div>;
 }

@@ -1,5 +1,9 @@
 import type {Labels} from './PassportFields';
 
+export function onlyPassportPhotoMissing(missing?: string[]) {
+  return missing?.length === 1 && missing[0] === 'passportPhoto';
+}
+
 export function passportReasons(t: Labels, missing?: string[]) {
   const reasons: Record<string,string> = {
     passportName: `${t.passportFamilyName} / ${t.passportGivenName}`, passportNumber:t.passportNumber,

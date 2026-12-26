@@ -406,6 +406,43 @@ it('cancels stale reads when moving to another registration', async () => {
   expect(document.body).not.toHaveTextContent(passport.passportNumber);
 });
 
+it('never opens an empty editor when a direct receipt edit cannot read the current passport', async () => {
+  const card = {editing:true, open:vi.fn(), draft:{}, change:vi.fn(), saveRef:null, busy:false, onBusy:vi.fn()};
+  request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(status)
+    .mockResolvedValueOnce({...documentView, revision:crypto.randomUUID()});
+  const {rerender} = render(<PassportFollowUp {...props} card={card} />);
+  await screen.findByText(labels.passportUnavailable);
+  expect(screen.queryByLabelText(labels.passportNumber)).toBeNull();
+  expect(document.body).not.toHaveTextContent(passport.passportNumber);
+  fireEvent.click(screen.getByRole('button', {name:labels.retry}));
+  expect(await screen.findByLabelText(labels.passportNumber)).toHaveValue(passport.passportNumber);
+  rerender(<PassportFollowUp {...props} card={{...card,editing:false}} />);
+  expect(screen.queryByLabelText(labels.passportNumber)).toBeNull();
+  expect(document.body).not.toHaveTextContent(passport.passportNumber);
+  expect(documentReads()).toHaveLength(2);
+});
+
+it('keeps locked cards status-only until reveal and drops details on conceal or collapse', async () => {
+  const card = {editing:false, open:vi.fn(), draft:{}, change:vi.fn(), saveRef:null, busy:false, onBusy:vi.fn()};
+  const panel = <PassportFollowUp {...props} card={card} readOnly />;
+  const {rerender} = render(panel);
+  await screen.findByText(labels.passportProvided);
+  expect(documentReads()).toHaveLength(0);
+  expect(screen.getByText(labels.passportLocked)).toBeVisible();
+  expect(screen.queryByText(/可修改至/)).toBeNull();
+  expect(screen.queryByRole('button', {name:/更改/})).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: labels.viewPassportDetails}));
+  await screen.findByText(passport.passportNumber);
+  fireEvent.click(screen.getByRole('button', {name: labels.hidePassportDetails}));
+  expect(document.body).not.toHaveTextContent(passport.passportNumber);
+  fireEvent.click(screen.getByRole('button', {name: labels.viewPassportDetails}));
+  await screen.findByText(passport.passportNumber);
+  rerender(<PassportFollowUp {...props} card={card} readOnly summary />);
+  rerender(panel);
+  expect(document.body).not.toHaveTextContent(passport.passportNumber);
+  expect(documentReads()).toHaveLength(2);
+});
+
 it('joins the same slow prefetch, cancels a pending reveal on conceal and reloads only on demand', async () => {
   const slow = Promise.withResolvers<unknown>();
   request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(status).mockImplementationOnce(() => slow.promise);

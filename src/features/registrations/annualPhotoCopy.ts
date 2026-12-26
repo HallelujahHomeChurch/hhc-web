@@ -3,28 +3,28 @@ import type {Locale} from '@/i18n/locales';
 export const photoOriginCopy = {
   'zh-Hant': {
     local: '預覽剛選的照片',
-    pending: '預覽本次報名已上傳的照片', usePending: '確認沿用本次報名照片',
-    source: '預覽會員護照照片', useSource: '確認沿用會員護照照片',
+    pending: '預覽本次報名已上傳的照片', pendingLabel: '本次報名',
+    source: '預覽會員護照照片', sourceLabel: '會員中心', use: '使用這張',
   },
   'zh-Hans': {
     local: '预览刚选的照片',
-    pending: '预览本次报名已上传的照片', usePending: '确认沿用本次报名照片',
-    source: '预览会员护照照片', useSource: '确认沿用会员护照照片',
+    pending: '预览本次报名已上传的照片', pendingLabel: '本次报名',
+    source: '预览会员护照照片', sourceLabel: '会员中心', use: '使用这张',
   },
   en: {
     local: 'Preview selected photo',
-    pending: 'Preview photo uploaded for this registration', usePending: 'Use this registration photo',
-    source: 'Preview member passport photo', useSource: 'Use member passport photo',
+    pending: 'Preview photo uploaded for this registration', pendingLabel: 'This registration',
+    source: 'Preview member passport photo', sourceLabel: 'Member profile', use: 'Use this photo',
   },
   ja: {
     local: '選択した写真を確認',
-    pending: '今回の申込でアップロードした写真を確認', usePending: '今回の申込の写真を使用',
-    source: '会員情報のパスポート写真を確認', useSource: '会員情報のパスポート写真を使用',
+    pending: '今回の申込でアップロードした写真を確認', pendingLabel: '今回の申込',
+    source: '会員情報のパスポート写真を確認', sourceLabel: '会員情報', use: 'この写真を使う',
   },
   ko: {
     local: '선택한 사진 미리 보기',
-    pending: '이번 신청에 업로드한 사진 미리 보기', usePending: '이번 신청 사진 사용',
-    source: '회원 정보의 여권 사진 미리 보기', useSource: '회원 정보의 여권 사진 사용',
+    pending: '이번 신청에 업로드한 사진 미리 보기', pendingLabel: '이번 신청',
+    source: '회원 정보의 여권 사진 미리 보기', sourceLabel: '회원 정보', use: '이 사진 사용',
   },
 } satisfies Record<Locale, Record<string, string>>;
 
@@ -38,11 +38,11 @@ export const photoCopy = {
 
 export const memberPhotoCopy = {
   'zh-Hant': {
-    title: '護照照片', required: '必填', choose: '選擇照片', replace: '更換照片', drop: '或將照片拖到這裡',
-    format: 'JPEG 或 PNG，最多 16 MiB，自動轉正與壓縮。', one: '每位報名人只能選一張照片。',
+    title: '護照照片', required: '必填', choose: '選照片', replace: '換照', drop: '或將照片拖到這裡',
+    format: 'JPG、PNG · 16 MiB 以內', one: '每位報名人只能選一張照片。',
     selected: '已選照片，送出時附上。', reused: '已選用會員照片，送出時附上。',
     preparing: '正在處理照片…', check: '請核對帶入的護照資料。', manual: '未能辨識，請手動填寫。',
-    preview: '預覽', previewToUse: '預覽並沿用會員照片', use: '確認沿用',
+    preview: '預覽', previewToUse: '預覽會員照片', use: '確認沿用',
     defer: '稍後補填', discard: '要清除尚未送出的護照文字資料嗎？',
     deferredSource: '稍後補填護照文字時，請另選照片。',
   },

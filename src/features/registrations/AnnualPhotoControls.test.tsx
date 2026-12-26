@@ -52,6 +52,17 @@ async function open() {
   return view;
 }
 
+it('routes a missing photo to the photo action without showing empty passport fields', async () => {
+  render(<AnnualPeople {...props} resume={0} />);
+  expect(await screen.findByText(labels.passportPhotoPending)).toBeVisible();
+  expect(screen.getByRole('button', {name:'Add photo'})).toBeEnabled();
+  expect(screen.getByRole('button', {name:'Sample · '+labels.passportPhotoPending})).toBeVisible();
+  expect(screen.queryByText(labels.passportPhotoRequired)).toBeNull();
+  expect(screen.queryByText(labels.passportNumber)).toBeNull();
+  expect(screen.queryByRole('button', {name:labels.viewPassportDetails})).toBeNull();
+  expect(vi.mocked(annualRequest).mock.calls.some(([q])=>q.viewPassport || q.includePassport)).toBe(false);
+});
+
 it('keeps the camera input during revalidation and sends a photo once after consent, without OCR', async () => {
   const {rerender} = await open();
   const input = choose();
@@ -136,16 +147,17 @@ it('previews the selected file locally and discards the dialog on masking', asyn
 
 it.each([
   ['sourcePhotoVersion', 'pendingPhotoVersion', 'annual_photo_supplement_source_preview',
-    'Preview member passport photo', 'Use member passport photo'],
+    'Preview member passport photo', 'Use this photo'],
   ['pendingPhotoVersion', 'sourcePhotoVersion', 'annual_photo_preview',
-    'Preview photo uploaded for this registration', 'Use this registration photo'],
+    'Preview photo uploaded for this registration', 'Use this photo'],
 ] as const)('sends only the previewed %s when it replaces a file', async (key, other, action, title, confirm) => {
   await open();
   upload();
   await screen.findByText('Photo selected');
   vi.mocked(annualRequest).mockResolvedValueOnce({version: person[key], imageBase64: '_9j_2Q'});
   const button = screen.getByRole('button', {name: title});
-  expect(button).toHaveTextContent(title);
+  expect(button).toHaveTextContent('Preview');
+  expect(button.parentElement).toHaveTextContent(key === 'sourcePhotoVersion' ? 'Member profile' : 'This registration');
   button.focus();
   await userEvent.keyboard('{Enter}');
   expect(vi.mocked(annualRequest).mock.calls.at(-1)![0]).toMatchObject({action, version: person[key]});
@@ -157,7 +169,9 @@ it.each([
   expect(screen.queryByText('Photo selected')).toBeNull();
   expect(screen.getByText(key === 'sourcePhotoVersion' ? 'Member passport photo selected' : 'Registration photo selected')).toBeVisible();
   expect(screen.queryByRole('button', {name: 'Preview selected photo'})).toBeNull();
-  expect(consent()).toBeChecked();
+  expect(consent()).not.toBeChecked();
+  expect(save()).toBeDisabled();
+  fireEvent.click(consent());
   vi.mocked(annualRequest).mockResolvedValueOnce({attachmentVersion: crypto.randomUUID()});
   await userEvent.click(save());
   const request = vi.mocked(annualRequest).mock.calls.at(-1)![0];

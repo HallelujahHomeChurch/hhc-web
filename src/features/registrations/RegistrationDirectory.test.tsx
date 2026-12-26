@@ -448,7 +448,7 @@ it('confirms member photo reuse and keeps a new required photo when deferring or
   expect(confirm).toBeDisabled();
   fireEvent.click(screen.getByRole('button', {name: /請先填寫.*護照照片/}));
   expect(scan).toHaveFocus();
-  fireEvent.click(screen.getByRole('button', {name: '預覽並沿用會員照片'}));
+  fireEvent.click(screen.getByRole('button', {name: '預覽會員照片'}));
   expect(confirm).toBeDisabled();
   const image = await screen.findByRole('img', {name: '預覽護照照片'});
   expect(screen.queryByRole('button', {name: '確認沿用'})).toBeNull();
@@ -1408,8 +1408,10 @@ it('switches an open receipt to a same-tab invitation only after releasing an ed
   };
   const {unmount} = render(directory());
   fireEvent.click(await screen.findByText('管理'));
-  await screen.findByText(examplePassport.passportNumber);
-  fireEvent.click(screen.getByRole('button', {name: '更改 · 測試 · 護照'}));
+  const edit = await screen.findByRole('button', {name: '更改 · 測試 · 護照'});
+  expect(calls.mock.calls.some(([q]) => q.viewPassport)).toBe(false);
+  fireEvent.click(edit);
+  await screen.findByDisplayValue(examplePassport.passportNumber);
   fireEvent.change(screen.getByLabelText('護照號碼'), {target: {value: 'DRAFT'}});
   const discard = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
   try {
@@ -1433,6 +1435,7 @@ it('switches an open receipt to a same-tab invitation only after releasing an ed
     expect(screen.queryByText(examplePassport.passportNumber)).toBeNull();
     expect(calls.mock.calls.filter(([q]) => q.viewPassport)).toHaveLength(1);
     fireEvent.click(screen.getByText('查看完整報名資料'));
+    fireEvent.click(await screen.findByRole('button', {name: '查看資料'}));
     expect(await screen.findByText(examplePassport.passportNumber)).toBeVisible();
     expect(location.hash).toBe(prefix);
     expect(calls.mock.calls.filter(([q]) => q.viewPassport)).toHaveLength(2);
@@ -2785,7 +2788,9 @@ it('loads three passport statuses once and routes both deadlines to the right pe
   expect(screen.getByLabelText('護照號碼')).toHaveValue('');
   fireEvent.click(screen.getByRole('button', {name: '取消'}));
   await waitFor(()=>expect(screen.getByRole('button',{name:'補件 · 合成2 · 護照'})).toHaveFocus());
-  expect(reads.mock.calls.filter(([q]) => q.viewPassport)).toHaveLength(1);
+  expect(reads.mock.calls.filter(([q]) => q.viewPassport)).toHaveLength(0);
+  expect(screen.queryByText(examplePassport.passportNumber)).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: '查看資料'}));
   expect(await screen.findByText(examplePassport.passportNumber)).toBeVisible();
   const queries=reads.mock.calls.map(([q])=>q).filter(q=>q.action==='annual_ticket_status');
   expect(queries).toHaveLength(4);
@@ -3262,7 +3267,7 @@ it.each(['approved', 'pending', 'otherEntry'])(
   },
 );
 
-it.each(['review', 'ready'])('opens the %s self passport directly and saves the changed revision once', async initialState => {
+it.each(['review', 'ready'])('reveals the %s self passport on demand and saves the changed revision once', async initialState => {
   const entryId = crypto.randomUUID(),
     participants = [
       {subjectId: id, revision: crypto.randomUUID(), state: 'active', position: 1, firstTime: false},
@@ -3308,6 +3313,11 @@ it.each(['review', 'ready'])('opens the %s self passport directly and saves the 
   });
   render(directory());
   fireEvent.click(await screen.findByText('管理'));
+  const reveal = await screen.findByRole('button', {name: '查看資料'});
+  expect(reveal).toHaveAttribute('aria-expanded', 'false');
+  expect(calls.mock.calls.filter(([q]) => q.viewPassport)).toHaveLength(0);
+  fireEvent.click(reveal);
+  expect(reveal).toHaveAttribute('aria-expanded', 'true');
   await waitFor(() => expect(calls.mock.calls.filter(([q]) => q.viewPassport)).toHaveLength(1));
   expect(screen.queryByText(examplePassport.passportNumber)).toBeNull();
   expect(within(screen.getByRole('region', {name: '小文 · 護照'})).getByText(getMessages('zh-Hant').registrations.passportDetailsLoading)).toBeVisible();
@@ -3321,8 +3331,10 @@ it.each(['review', 'ready'])('opens the %s self passport directly and saves the 
   expect(screen.getAllByText('中華民國')).toHaveLength(2);
   expect(calls.mock.calls.filter(([b]) => b.viewPassport)).toHaveLength(1);
   expect(calls.mock.calls.some(([b]) => b.includePassport)).toBe(false);
-  expect(screen.queryByRole('button', {name: /查看護照明細|收合護照明細/})).toBeNull();
+  expect(screen.getByRole('button', {name: '收合資料'})).toBe(reveal);
   fireEvent.click(edit);
+  expect(screen.queryByRole('button', {name: /查看資料|收合資料/})).toBeNull();
+  expect(calls.mock.calls.filter(([q]) => q.viewPassport)).toHaveLength(1);
   const save = screen.getByRole('button', {name: '儲存'});
   expect(save).toBeDisabled();
   expect(screen.queryByText('核對')).toBeNull();
@@ -4927,6 +4939,9 @@ it.each([false, true])('saves a non-booking passport after the basic deadline on
   });
   render(directory());
   fireEvent.click(await screen.findByText('管理'));
+  const region = within(await screen.findByRole('region', {name: '合成會員 · 護照'}));
+  expect(region.queryByRole('definition')).toBeNull();
+  expect(region.queryByRole('button', {name: '查看資料'})).toBeNull();
   fireEvent.click(await screen.findByRole('button',{name:'合成會員 · 護照 · 待補填'}));
   expect(screen.getByText(/此操作不會委託訂票/)).toBeVisible();
   fireEvent.change(screen.getByLabelText('護照號碼'),{target:{value:'SYNTH'}});
