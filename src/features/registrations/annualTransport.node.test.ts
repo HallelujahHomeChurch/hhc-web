@@ -103,7 +103,9 @@ describe('annual www transport', () => {
     const first = new AbortController();
     const pending = annualRequest({action}, auth, first.signal);
     const other = call();
-    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    await vi.waitFor(() => expect(requests.map(r => r.path)).toEqual([
+      '/api/account/v1/csrf-token', url + '/transport-key', url + '/transport-key',
+    ]));
     first.abort();
     await expect(pending).rejects.toBe(first.signal.reason);
     expect(requests[0].init.signal?.aborted).toBe(false);
@@ -118,7 +120,7 @@ describe('annual www transport', () => {
     const {auth, call, requests} = setup('', gate);
     const first = new AbortController();
     const pending = annualRequest({action}, auth, first.signal);
-    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
     first.abort();
     await expect(pending).rejects.toBe(first.signal.reason);
     expect(requests[0].init.signal?.aborted).toBe(true);
@@ -137,9 +139,10 @@ describe('annual www transport', () => {
   it('clears shared failures without automatically retrying', async () => {
     const {call, requests} = setup('csrf');
     expect((await Promise.allSettled([call(), call()])).map(r => r.status)).toEqual(['rejected', 'rejected']);
-    expect(requests).toHaveLength(1);
+    expect(requests.filter(r => r.path.endsWith('/csrf-token'))).toHaveLength(1);
     await expect(call()).rejects.toThrow();
-    expect(requests).toHaveLength(2);
+    expect(requests.filter(r => r.path.endsWith('/csrf-token'))).toHaveLength(2);
+    expect(requests.every(r => r.init.method === 'GET')).toBe(true);
   });
 
   it('requires explicit consent for the scoped general profile check', async () => {
