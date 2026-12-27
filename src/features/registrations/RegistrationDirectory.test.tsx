@@ -1887,7 +1887,8 @@ it('allows the family organizer to revise existing selections without excluding 
   fireEvent.click(screen.getByLabelText(peerB.name));
   fireEvent.click(screen.getByLabelText(peerA.name));
   fireEvent.click(screen.getByText('送出申請'));
-  await waitFor(() => expect(screen.getByText('已更新原報名')).toBeVisible());
+  await waitFor(() => expect(screen.getByText('申請已送出')).toBeVisible());
+  expect(screen.queryByText('已更新原報名')).toBeNull();
   expect(stay).toHaveBeenLastCalledWith(
     {
       eventId: event.eventId,
@@ -3050,6 +3051,63 @@ it.each([true, false])('rechecks annual consent (%s) before registering an adult
     expect(JSON.stringify(op.mock.calls[0][0])).not.toMatch(/proxyConfirmed|配偶甲|1988-05-01/);
   }
 },60000);
+
+it.each(['identity', 'write', 'reload'])('keeps a slow correction safe during %s', async (phase) => {
+  participantFixture(['active']);
+  const t = getMessages('zh-Hant').registrations;
+  const pending = Promise.withResolvers<void>();
+  const basic = {registrationName:'合成會員', mobile:'+886912345678', gender:'male', birthDate:'1990-01-01', needs:''};
+  let saving = false;
+  let writes = 0;
+  let blocked: AbortSignal | undefined;
+  vi.mocked(annualRequest).mockImplementation(async (body, _auth, signal) => {
+    if (body.action === 'annual_basic_update') writes++;
+    const step = body.action === 'annual_self' ? 'identity' : body.action === 'annual_people' ? 'reload' : 'write';
+    if (saving && step === phase && !blocked) {
+      blocked = signal;
+      await pending.promise;
+    }
+    if (body.action === 'annual_self') return {subjectId:id};
+    if (body.action === 'annual_basic_update') {
+      basic.mobile = '+886923456789';
+      return {saved:true};
+    }
+    if (body.action !== 'annual_people') throw Error();
+    return {people:[{subjectId:id, kind:'self', name:basic.registrationName, basic:{...basic}, basicVersion:crypto.randomUUID(), basicUntil:'2099-01-01T00:00:00Z'}]};
+  });
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByRole('button', {name:'修改 · 合成會員 · 基本資料'}));
+  fireEvent.change(screen.getByLabelText('手機'), {target:{value:'0923456789'}});
+  const save = screen.getByRole('button', {name:'儲存'});
+  saving = true;
+  vi.useFakeTimers({toFake:['setTimeout', 'clearTimeout']});
+  try {
+    await act(async () => { fireEvent.click(save); fireEvent.click(save); });
+    if (phase !== 'reload') expect(screen.getByRole('button', {name:t.savingChanges})).toBeDisabled();
+    act(() => vi.advanceTimersByTime(5000));
+    expect(screen.getByText(phase === 'reload' ? t.savedRefreshing : t.saveWaiting)).toBeVisible();
+    act(() => vi.advanceTimersByTime(25000));
+    expect(blocked?.aborted).toBe(true);
+    await act(async () => pending.resolve());
+    expect(writes).toBe(phase === 'identity' ? 0 : 1);
+    if (phase === 'reload') {
+      const alert = screen.getByText(t.basicSavedReload);
+      await act(async () => { fireEvent.click(within(alert).getByText(t.retry)); });
+      expect(screen.getByText('+886923456789')).toBeVisible();
+      expect(screen.getByText(t.originalEntry)).toBeVisible();
+      fireEvent.click(screen.getByRole('button', {name:'修改 · 合成會員 · 基本資料'}));
+      expect(screen.queryByText(t.originalEntry)).toBeNull();
+      expect(writes).toBe(1);
+    } else {
+      expect(screen.getByLabelText('手機')).toHaveValue('0923456789');
+      expect(screen.getByText(phase === 'identity' ? t.saveNotSent : t.saveUnconfirmed)).toBeVisible();
+      if (phase === 'write') expect(save).toBeDisabled();
+      else expect(save).toBeEnabled();
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 it('keeps failed corrections local and saves only the selected registration with its version', async () => {
   const {participants,entryId}=participantFixture(['active']);
@@ -4703,7 +4761,7 @@ it('unlocks an unchanged peer draft only after an explicit fresh check and never
   fireEvent.click(screen.getByLabelText('教會協助'));
   fireEvent.click(screen.getByLabelText(/我同意委託辦公室/));
   fireEvent.click(screen.getByText('送出申請'));
-  const error=await screen.findByText(getMessages('zh-Hant').registrations.partialSave);
+  const error=await screen.findByText(getMessages('zh-Hant').registrations.saveUnconfirmed);
   expect(screen.getByText('送出申請')).toBeDisabled();
   fireEvent.click(within(error.closest('[role=alert]') as HTMLElement).getByText(getMessages('zh-Hant').registrations.retry));
   await waitFor(()=>expect(screen.getByText('送出申請')).toBeEnabled());

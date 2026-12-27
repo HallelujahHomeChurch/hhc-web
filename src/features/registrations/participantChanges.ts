@@ -227,7 +227,7 @@ export async function saveParticipant({
   if (ticket) {
     requireActive();
     report?.('ticket', false);
-    if (!(await ticket.submit())) throw Error();
+    if (!(await ticket.submit(signal))) throw Error();
     report?.('ticket', true);
   }
   let rev = revision;

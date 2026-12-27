@@ -5,7 +5,7 @@ import {useReportCounts} from './FamilyProgress';
 import {RegistrationMasked} from './RegistrationControls';
 import {EmergencyBatch} from './EmergencyBatch';
 import {Button} from '@hallelujahhomechurch/ui';
-import {useContext, useEffect, useId, useState, useCallback, useLayoutEffect, useRef} from 'react';
+import {useContext, useEffect, useEffectEvent, useId, useState, useCallback, useLayoutEffect, useRef} from 'react';
 import {guestPolicy, possibleGuests} from './GuestPolicy';
 import {EditScope} from './RegistrationField';
 import type {
@@ -153,6 +153,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const savedNotice = useRef<HTMLParagraphElement>(null);
   const announceUpdate = useRef(false);
   const [attempt, retry] = useState(0);
+  const isReloading = useEffectEvent(() => reloading);
   const namesOnly = props.invitationOnly;
   useEffect(() => {
     if(peer&&props.masked)return;
@@ -193,13 +194,18 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         setPeople(people.map(eventSnapshot));
       }
     }
-    load().catch(() => {
-      if (!signal.aborted) {
-        setPeople(undefined);
-        setFailedScope(permissions);
-      }
-    });
-    return () => controller.abort();
+    function fail() {
+      if (signal.aborted) return;
+      controller.abort();
+      setPeople(undefined);
+      setFailedScope(permissions);
+    }
+    const deadline = isReloading() ? window.setTimeout(fail, 30_000) : undefined;
+    load().catch(fail).finally(() => window.clearTimeout(deadline));
+    return () => {
+      window.clearTimeout(deadline);
+      controller.abort();
+    };
   }, [auth, peer, peerOrder, props.masked, keys, activeKeys, eventId, entryId, attempt, props.namesAttempt, resume, permissions, namesOnly]);
   const masked = props.masked || checkedOrder!==peerOrder || reloading || !people || lastScope !== permissions;
   const loading = masked || members.some((p) => ticketStates[p.subjectId] === 'loading');
@@ -233,10 +239,12 @@ export function AnnualPeople(props: AnnualPeopleProps) {
           },
     );
   }, [onPeople, people, permissions, masked, failed]);
+  const refreshingSave = reloading && savedPerson;
+  const request = savedSection === 'flight' || savedSection === 'stay';
   if (failed)
     return (
       <p role="alert">
-        {t.failed}{' '}
+        {!refreshingSave ? t.failed : request ? t.requestSubmitted + ' · ' + t.failed : t.basicSavedReload}{' '}
         <button
           className="underline min-h-11"
           onClick={() => {
@@ -251,7 +259,11 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const heading = props.delegated ? t.party.delegatedRecords : peer ? members.some(p=>p.joint)?t.co.joint:t.co.general : t.party.members;
   const placeholder = hideCards && (
     <div className="space-y-3">
-      <span role="status" aria-label={heading} className="sr-only">{t.loading}</span>
+      {refreshingSave ? (
+        <p role="status" className="rounded-xl bg-primary-soft px-4 py-3 font-semibold text-primary">
+          {request ? t.requestSubmitted : t.savedRefreshing}
+        </p>
+      ) : <span role="status" aria-label={heading} className="sr-only">{t.loading}</span>}
       {members.map((member, index) => (
         <div
           key={member.subjectId}
@@ -309,10 +321,10 @@ export function AnnualPeople(props: AnnualPeopleProps) {
               if(!result.saved)throw Error();
               report(participantId,true);
             }
-          }} refresh={()=>{setReloading(true);retry(n=>n+1);}}/>}
+          }} refresh={()=>{showSaved(undefined);setReloading(true);retry(n=>n+1);}}/>}
       {savedPerson && (
         <p ref={savedNotice} tabIndex={-1} role="status" className="scroll-mt-28 rounded-xl bg-primary-soft px-4 py-3 font-bold text-primary">
-          <span>{t.originalEntry}</span> · {people.find((p) => p.subjectId === savedPerson)?.name}
+          <span>{request ? t.requestSubmitted : t.originalEntry}</span> · {people.find((p) => p.subjectId === savedPerson)?.name}
         </p>
       )}
       {ownerFollowUp && <p className="reg-callout reg-callout--info">{ownerFollowUp.name} · {t.co.ownerFollowUp}</p>}
@@ -371,6 +383,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
             masked={hideCards}
             nextTask={props.compactFamily ? pendingTasks.find(task => task.subject === member.subjectId)?.label : undefined}
             registerTask={(handler) => tasksByPerson.register(member.subjectId, handler)}
+            onEdit={() => showSaved(undefined)}
             restore={savedPerson === member.subjectId ? savedSection : undefined}
             reloadBasic={(saved, section) => {
               setSavedSection(section);
