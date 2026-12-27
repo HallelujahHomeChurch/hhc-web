@@ -1,6 +1,6 @@
 import type {Locale} from '@/i18n/locales';
 import {GuestMembershipHint} from './GuestMembershipHint';
-import {awaitingChoice,adult,category,guestLabel,guestPolicy,selectType,type GuestType} from './GuestPolicy';
+import {awaitingChoice,invalidGuestAge,category,guestLabel,guestPolicy,selectType,type GuestType} from './GuestPolicy';
 import {Checkbox, Input} from '@hallelujahhomechurch/ui';
 import {useContext} from 'react';
 import {Choices, RegistrationDate, RegistrationGender, RegistrationMasked} from './RegistrationControls';
@@ -38,6 +38,7 @@ export function GuestFields({
   const masked = useContext(RegistrationMasked);
   const selected = types.find(t=>t.typeId===category(p));
   const missing = p.profile.missingFields;
+  const ageError = invalidGuestAge(p, selected?.rule);
   const set = (field: string, value: string) => change({guest: {...p.guest, [field]: value}});
   return (
     <div className="grid min-w-0 grid-cols-2 items-start gap-3 sm:gap-4">
@@ -60,7 +61,8 @@ export function GuestFields({
       {(p.local || missing?.includes('birthday')) && (
         <div className="col-span-full min-w-0 sm:col-span-1">
           <RegistrationDate labels={t} label={t.profileFields.birthday} value={p.guest?.birthDate}
-            disabled={disabled} onChange={(date) => set('birthDate', date)} />
+            invalid={!p.guest?.birthDate || ageError} disabled={disabled} onChange={(date) => set('birthDate', date)} />
+          {ageError && <p role="alert">{t.party.adultOnly}</p>}
         </div>
       )}
       {(p.local || missing?.includes('gender')) && (
@@ -104,7 +106,6 @@ export function GuestFields({
         </>
       )}
       {p.profile.kind === 'eventGuest' && <>
-        {selected?.rule==='adultOnly' && p.guest?.birthDate && !adult(p.guest.birthDate) && <p className="col-span-full" role="alert">{t.party.adultOnly}</p>}
         <label className="col-span-full flex min-h-11 items-center gap-2 text-ink">
           <Checkbox required checked={!!p.proxyConfirmed} onChange={e=>change({proxyConfirmed:e.target.checked})}/>
           {p.typeId==='spouse' ? t.party.spouseConsent : t.party.proxyConsent}

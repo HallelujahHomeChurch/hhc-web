@@ -110,7 +110,12 @@ export function PassportScan(props: Props) {
   function detach() {
     const current = latest.current;
     const previous = attached.current;
-    if (!previous || current.local) return;
+    if (current.local) return;
+    // After a retry the form still owns the file, but this scanner has remounted.
+    if (!previous) {
+      if (current.memberUpload?.selected === 'file') current.onPhoto(undefined);
+      return;
+    }
     attached.current = undefined;
     if (current.onRemoveFields) {
       const remaining = {...current.value};
