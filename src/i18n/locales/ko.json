@@ -268,6 +268,7 @@
     "profileSyncPending": "회원 정보 업데이트를 확인 중입니다.",
     "profileSyncRejected": "신청이 완료되었습니다. 회원 정보는 아직 업데이트되지 않았습니다.",
     "profileSaved": "회원 정보가 저장되었습니다. 신청은 미완료입니다.",
+    "checkGuest": "가족이 추가되지 않았습니다. 가족 정보를 확인한 후 다시 시도해 주세요.",
     "checkProfile": "신청 전 회원 정보를 확인하세요.",
     "savedOnly": "이 행사에서만 사용",
     "savedSync": "회원 정보에 저장",

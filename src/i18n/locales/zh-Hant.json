@@ -268,6 +268,7 @@
     "profileSyncPending": "會員資料同步狀態待確認。",
     "profileSyncRejected": "報名成功，會員資料尚未更新。",
     "profileSaved": "會員資料已更新，報名尚未完成。",
+    "checkGuest": "尚未新增家人。請核對家人資料後再試一次。",
     "checkProfile": "請檢查會員資料，尚未送出報名。",
     "savedOnly": "僅用於本場",
     "savedSync": "同步至會員資料",
