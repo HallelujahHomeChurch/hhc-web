@@ -440,8 +440,10 @@ export function matchesAnnualSubmission(
       p.appendOperationId === submitted.operationId && (p.state === 'active' || p.state === 'append_pending'));
 }
 
-export function annualLeaseMayBeLive(expiresAt: string) {
-  return Date.now() <= (Number(expiresAt) + 30) * 1000;
+// Include the server's 30-second safety margin and the last accepted millisecond.
+export function annualRetryAt(expiresAt: number) {
+  const retry = new Date((expiresAt + 30) * 1000 + 1);
+  return Number.isFinite(retry.getTime()) ? retry.toISOString() : undefined;
 }
 
 export function approval({profile, ticket, independent, passport, guest, needs, proxyConfirmed, emergencyContact, registrationName}: Person) {

@@ -38,7 +38,7 @@ import {
   currentWindow,
   allocateGuests,
   checkAnnualAuthorization,
-  annualLeaseMayBeLive,
+  annualRetryAt,
   matchesAnnualSubmission,
   guestReady,
   approval,
@@ -216,9 +216,12 @@ export function AnnualRegistration({
   const [editProfile,showProfile] = useState(false);
   const [fields, setFields] = useState<Editable>();
   const [error, setError] = useState<
-    'groupChanged' | 'profile' | 'submit' | 'submitConflict' | 'checkParty' | 'staleProfile' | 'profileSaved' | 'noUpdate' | 'checkProfile'
+    'groupChanged' | 'profile' | 'submit' | 'checkParty' | 'staleProfile' | 'profileSaved' | 'noUpdate' | 'checkProfile'
   >();
   const [notice, setNotice] = useState('');
+  const [retryAt, setRetryAt] = useState<string>();
+  const waitOver = useStayDeadline(retryAt);
+  const waiting = !!retryAt && !waitOver;
   const [photoProgress, setPhotoProgress] = useState<{current: number; total: number}>();
   const [slowSubmit, setSlowSubmit] = useState(false);
   const edits = fields && asProfile(fields);
@@ -532,7 +535,7 @@ export function AnnualRegistration({
     setFields(asInput(directory.editable));
   }
   const ready = (!family.enabled||(append?mayAppend(family.data)&&family.data?.supported:(!family.data?.registered)))&&!family.pending&&(!intakeClosed || row.mode!=='live') &&
-    !familyRetry && dataUseConsent &&
+    !waiting && !familyRetry && dataUseConsent &&
     !picking &&
     !scanning &&
     guestScans.length === 0 &&
@@ -565,6 +568,8 @@ export function AnnualRegistration({
     signal.addEventListener('abort', () => window.clearTimeout(slow), {once: true});
     let added: string | undefined;
     let sending = false;
+    let staging: number | undefined;
+    let authorizedUntil: number | undefined;
     let writing = false;
     let saved = false;
     let authorizedTravel = false;
@@ -576,8 +581,8 @@ export function AnnualRegistration({
         if (!validId(operationId) || !Number.isFinite(Number(lease))) {
           forgetSubmission();
         } else {
-          const {rows} = await api.query({}, signal);
-          const record = rows.find(r => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion);
+          const lookup = await api.query({}, signal).catch(() => undefined);
+          const record = lookup?.rows.find(r => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion);
           const subjectId = party[0].profile.subjectId;
           signal.throwIfAborted();
           if (record?.receipt) {
@@ -595,8 +600,14 @@ export function AnnualRegistration({
             return;
           }
           // A stale tab cannot use an earlier lease to submit a new operation.
-          if (!record || annualLeaseMayBeLive(lease)) {
+          if (!record) {
             setError('submit');
+            return;
+          }
+          const retry = annualRetryAt(Number(lease));
+          if (!retry) { setError('submit'); return; }
+          if (Date.now() < Date.parse(retry)) {
+            setRetryAt(retry);
             return;
           }
           forgetSubmission();
@@ -740,6 +751,7 @@ export function AnnualRegistration({
           const imageBase64 = selectedPhoto(index);
           const source = index===0 && reusablePhoto ? sourcePhoto : undefined;
           const p = people[index];
+          staging = index;
           const attachment = await annualRequest({
             action: 'annual_photo_stage', submission, kind: p.profile.kind, subjectId: p.profile.subjectId,
             ...(source ? {sourcePhotoVersion:source} : {imageBase64}), dataUseConsent,
@@ -748,6 +760,7 @@ export function AnnualRegistration({
           }, auth, signal) as {attachmentVersion?: string};
           if (!validId(attachment.attachmentVersion)) throw Error();
           attachments.set(index, attachment.attachmentVersion!);
+          staging = undefined;
         }
         if (stagedIndices.length > 1) setPhotoProgress(undefined);
       }
@@ -816,6 +829,7 @@ export function AnnualRegistration({
       signal.throwIfAborted();
       submitted = {operationId, subjectId: people[0].profile.subjectId};
       if (confirmedContact) sessionStorage.setItem(pendingKey, operationId + '/' + result.expiresAt);
+      if (confirmedContact) authorizedUntil = result.expiresAt;
       sending = true;
       const receipt = await api.submit(request, signal);
       if (receipt.mode !== submission.mode || !receipt.entryId || (append && receipt.entryId !== append))
@@ -828,12 +842,17 @@ export function AnnualRegistration({
     } catch (cause) {
       if (signal.aborted) return;
       const failure = cause as {status?: number; code?: string; saved?: boolean};
+      if (staging !== undefined && !saved) {
+        setNotice(nameOf(party[staging], staging) + ' · ' + t.photoStageFailed);
+        focusPerson(staging);
+        return;
+      }
       if (!sending && !saved && !authorizedTravel && !failure?.saved &&
           (failure?.status === 400 || (append && failure?.status === 422))) {
         setNotice(append ? t.checkGuest : t.checkProfile);
         return;
       }
-      if (photo && (sending || authorizedTravel || saved || failure?.saved)) {
+      if (photo && !eventPhotos && (sending || authorizedTravel || saved || failure?.saved)) {
         clearPhoto();
         setParty((current) =>
           current.map((person, i) => (i === 0 ? {...person, ticket: 'manual', passport: undefined} : person)),
@@ -848,7 +867,10 @@ export function AnnualRegistration({
           if (signal.aborted) return;
           if (!append && !found && failure?.status === 409 && failure.code === 'registration_conflict' &&
               rows.some(r => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion && !r.receipt)) {
-            setError('submitConflict');
+            if (authorizedUntil) setRetryAt(annualRetryAt(authorizedUntil));
+            setNotice(t.submitConflict);
+            consent(false);
+            if (showStay) await familyUI.changedBeforeSubmit(signal);
             return;
           }
           if (found?.receipt) {
@@ -897,7 +919,7 @@ export function AnnualRegistration({
   }
   if(family.enabled&&!append&&family.data?.registered)return <p role="alert" className="reg-callout reg-callout--info">{t.co.registered} <button className={link} onClick={records}>{t.mine}</button></p>;
   if (!valid) return <p role="alert" className="reg-callout reg-callout--danger">{t.failed}</p>;
-  if (error === 'submit' || error === 'submitConflict' || error === 'checkParty')
+  if (error === 'submit' || error === 'checkParty')
     return (
       <div role="alert" className="reg-callout reg-callout--warning">
         {error === 'submit' ? t.checkRecords : t[error]}{' '}
@@ -1530,6 +1552,12 @@ export function AnnualRegistration({
         </div>
       )}
       {notice && <p role="alert" className="reg-callout reg-callout--danger">{notice}</p>}
+      {waiting && retryAt && (
+        <p role="status" className="reg-callout reg-callout--info">
+          {t.retrySubmission.replace('{time}', new Date(retryAt).toLocaleTimeString(locale))}{' '}
+          <button type="button" className={link} onClick={records}>{t.mine}</button>
+        </p>
+      )}
       {missingPerson < 0 && (familyUI.loading ? <p role="status">{t.loading}</p> : stayPrompt)}
       {missingPerson >= 0 && (
         <button className="reg-callout reg-callout--warning flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 text-start font-semibold text-ink hover:opacity-90" type="button" onClick={() => focusPerson(missingPerson)}>

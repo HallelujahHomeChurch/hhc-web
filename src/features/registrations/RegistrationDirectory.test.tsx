@@ -5394,6 +5394,61 @@ it('refreshes the directory and history once even when pageshow arrives after bo
   } finally { hidden.mockRestore(); }
 });
 
+it('shows the retry time for a rejected authorized signup and retains the chosen photo until a safe retry', async () => {
+  sessionStorage.clear();
+  const {submit} = start();
+  submit.mockRejectedValueOnce({status:409,code:'registration_conflict'});
+  const request = vi.mocked(annualRequest);
+  const fallback = request.getMockImplementation()!;
+  request.mockImplementation(async (body, auth, signal) => {
+    if (body.action === 'annual_review') return {...source,confirmedContactEnabled:true,eventPhotoEnabled:true,eventPhotoRequired:true};
+    if (body.action === 'annual_photo_stage') return {attachmentVersion:crypto.randomUUID()};
+    return fallback(body, auth, signal);
+  });
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByLabelText('是'));
+  fireEvent.click(screen.getByLabelText('稍後補填'));
+  fireEvent.click(screen.getByText('photo without OCR'));
+  acknowledge();
+  const button = screen.getByText('確認報名').closest('button')!;
+  fireEvent.click(button);
+  expect(await screen.findByText(/為避免重複報名/)).toBeVisible();
+  fireEvent.click(screen.getByRole('checkbox',{name:/我已閱讀並同意/}));
+  expect(button).toBeDisabled();
+  expect(submit).toHaveBeenCalledOnce();
+  const now = vi.spyOn(Date,'now').mockReturnValue(Date.now()+181000);
+  try {
+    fireEvent(document,new Event('visibilitychange'));
+    await waitFor(()=>expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(()=>expect(submit).toHaveBeenCalledTimes(2));
+    expect(request.mock.calls.filter(([q])=>q.action==='annual_photo_stage')).toHaveLength(2);
+  } finally { now.mockRestore(); sessionStorage.clear(); }
+});
+
+it('reports the affected person on a photo staging failure and allows deferring without the failed upload', async () => {
+  const {submit} = start();
+  const request = vi.mocked(annualRequest);
+  const fallback = request.getMockImplementation()!;
+  request.mockImplementation(async (body, auth, signal) => {
+    if (body.action === 'annual_review') return {...source,eventPhotoEnabled:true,eventPhotoRequired:true};
+    if (body.action === 'annual_photo_stage') throw {status:400};
+    return fallback(body, auth, signal);
+  });
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByLabelText('是'));
+  fireEvent.click(screen.getByLabelText('稍後補填'));
+  fireEvent.click(screen.getByText('photo without OCR'));
+  acknowledge();
+  fireEvent.click(screen.getByText('確認報名'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/測試會員.*護照照片上傳失敗/);
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('remove'));
+  fireEvent.click(screen.getByText('確認報名'));
+  await waitFor(()=>expect(submit).toHaveBeenCalledOnce());
+  expect(request.mock.calls.filter(([q])=>q.action==='annual_photo_stage')).toHaveLength(1);
+});
+
 it('rechecks inherited accommodation before staging photos, preserving the form until consent is renewed', async () => {
   sessionStorage.clear();
   const stay = vi.fn().mockResolvedValueOnce(familyData)
