@@ -375,7 +375,7 @@
     "stayChanged": "Room arrangements changed. Review them before submitting again.",
     "submitConflict": "No registration was found. Check your details and room arrangements.",
     "retrySubmission": "Check My registrations first to avoid duplicates. If there is no record, retry after {time}.",
-    "photoStageFailed": "Passport photo upload failed. Try again or add it later.",
+    "photoStageFailed": "Passport photo upload failed. Try again. If allowed, choose to submit later and remove the photo before sending.",
     "checkRecords": "We could not confirm the result. Check My registrations before trying again.",
     "noReceipts": "No registrations yet.",
     "heading": "Events",

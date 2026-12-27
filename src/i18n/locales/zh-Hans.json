@@ -375,7 +375,7 @@
     "stayChanged": "同住安排已变更，请重新确认后再提交。",
     "submitConflict": "未查到本次报名，请重新核对资料与同住安排。",
     "retrySubmission": "为避免重复报名，请先查看我的报名。如果仍无记录，可于 {time} 后再提交。",
-    "photoStageFailed": "护照照片上传失败，请重试或选择稍后补交。",
+    "photoStageFailed": "护照照片上传失败，请重试。若可后补，请选择后补并移除照片再提交。",
     "checkRecords": "暂时无法确认结果，请先查看我的报名，避免重复提交。",
     "noReceipts": "目前没有报名记录。",
     "heading": "活动报名",
