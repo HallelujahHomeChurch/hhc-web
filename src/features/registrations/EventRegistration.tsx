@@ -245,6 +245,28 @@ export function EventRegistration({
       target?.scrollIntoView?.({block:'start'});
     });
   }
+  useEffect(() => {
+    if (!annualLayout || append || added || typeof IntersectionObserver === 'undefined') return;
+    const targets: [typeof panel, HTMLElement | null][] = [
+      ['mine', document.getElementById('annual-mine')],
+      ['stay', document.getElementById(saved ? 'annual-stay' : 'annual-signup-stay')],
+      ['manage', document.getElementById('annual-manage')],
+    ];
+    const elements = targets.filter((entry): entry is [typeof panel, HTMLElement] => !!entry[1]);
+    if (!elements.length) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+        const found = visible && elements.find(([, el]) => el === visible.target);
+        if (found) selectPanel(found[0]);
+      },
+      {rootMargin: '-15% 0px -60% 0px', threshold: 0.05},
+    );
+    for (const [, el] of elements) observer.observe(el);
+    return () => observer.disconnect();
+  }, [annualLayout, append, added, saved, usesStay]);
   const manageLayout = annualLayout && !!saved && !append && !added && !!participants?.length;
   const loadingPeople = manageLayout && (!currentPeople || currentPeople.status === 'loading');
   const invites = family.enabled && (!append || !mayAppend(family.data)) && <div tabIndex={-1} id="annual-manage" className="scroll-mt-24">
@@ -275,7 +297,7 @@ export function EventRegistration({
     <StayInvitationDraft value={fromInvitation || !saved ? invitation : undefined}>
     <FamilyReports value={report}>
     <main data-registration-page data-registration-management={saved || row.delegations?.length ? true : undefined} data-sentry-block data-sentry-mask
-      className={'shell space-y-3 py-3 sm:space-y-5 sm:py-7 [overflow-wrap:anywhere] ' + (annualLayout ? 'max-w-5xl' : 'max-w-3xl')}>
+      className={'shell space-y-3 py-3 sm:space-y-5 sm:py-7 [overflow-wrap:anywhere] ' + (annualLayout && !append ? 'max-w-5xl' : 'max-w-3xl')}>
       <button
         className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary"
         aria-label={append ? undefined : t.party.back + ' · ' + (fromMine ? t.mine : t.list)}
@@ -285,7 +307,7 @@ export function EventRegistration({
         <ArrowLeft size={18} aria-hidden="true" />
         {append ? t.party.back + ' · ' + t.manage : backLabel}
       </button>
-      {annualLayout&&!append&&!added&&<nav aria-label={row.title} className="grid grid-cols-3 border-b border-line sm:flex sm:justify-center sm:gap-4">
+      {annualLayout&&!append&&!added&&<nav aria-label={row.title} className="grid grid-cols-3 border-b border-line sm:flex sm:justify-center sm:gap-4 lg:hidden">
         {tabs.map(({id,label,icon:Icon})=><button type="button" key={id} aria-current={panel===id?'location':undefined}
           disabled={busy||(id==='stay'&&(saved?!usesStay:!row.stayEnabled||!!row.stayLocked))}
           onClick={()=>navigate(id)}

@@ -216,7 +216,7 @@ export function AnnualRegistration({
   const [editProfile,showProfile] = useState(false);
   const [fields, setFields] = useState<Editable>();
   const [error, setError] = useState<
-    'groupChanged' | 'profile' | 'submit' | 'checkParty' | 'staleProfile' | 'profileSaved' | 'noUpdate' | 'checkProfile'
+    'groupChanged' | 'profile' | 'submit' | 'submitConflict' | 'checkParty' | 'staleProfile' | 'profileSaved' | 'noUpdate' | 'checkProfile'
   >();
   const [notice, setNotice] = useState('');
   const [photoProgress, setPhotoProgress] = useState<{current: number; total: number}>();
@@ -624,6 +624,12 @@ export function AnnualRegistration({
         if(!guestsReviewed&&names.has(key)){setReviewedGuests(guestKey);setNotice(t.co.verifyGuest);return;}
         names.add(key);
       }
+      if (showStay && confirmedContact && await familyUI.changedBeforeSubmit(signal)) {
+        consent(false);
+        setNotice(t.stayChanged);
+        activate(0, () => jumpTo(stayRef.current));
+        return;
+      }
       const operationId = crypto.randomUUID();
       let people = party;
       let allocationRow: RegistrationWindowMember = row;
@@ -821,7 +827,7 @@ export function AnnualRegistration({
       }
     } catch (cause) {
       if (signal.aborted) return;
-      const failure = cause as {status?: number; saved?: boolean};
+      const failure = cause as {status?: number; code?: string; saved?: boolean};
       if (!sending && !saved && !authorizedTravel && !failure?.saved &&
           (failure?.status === 400 || (append && failure?.status === 422))) {
         setNotice(append ? t.checkGuest : t.checkProfile);
@@ -840,6 +846,11 @@ export function AnnualRegistration({
             (r) => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion && r.receipt?.mode === 'live',
           );
           if (signal.aborted) return;
+          if (!append && !found && failure?.status === 409 && failure.code === 'registration_conflict' &&
+              rows.some(r => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion && !r.receipt)) {
+            setError('submitConflict');
+            return;
+          }
           if (found?.receipt) {
             if (!submitted || !matchesAnnualSubmission(found, submitted, append, added)) {
               setError('checkParty');
@@ -886,10 +897,10 @@ export function AnnualRegistration({
   }
   if(family.enabled&&!append&&family.data?.registered)return <p role="alert" className="reg-callout reg-callout--info">{t.co.registered} <button className={link} onClick={records}>{t.mine}</button></p>;
   if (!valid) return <p role="alert" className="reg-callout reg-callout--danger">{t.failed}</p>;
-  if (error === 'submit' || error === 'checkParty')
+  if (error === 'submit' || error === 'submitConflict' || error === 'checkParty')
     return (
       <div role="alert" className="reg-callout reg-callout--warning">
-        {error === 'checkParty' ? t.checkParty : t.checkRecords}{' '}
+        {error === 'submit' ? t.checkRecords : t[error]}{' '}
         <button className={link} onClick={records}>
           {t.mine}
         </button>
@@ -974,7 +985,10 @@ export function AnnualRegistration({
       className={'min-w-0 wrap-anywhere [&_input]:scroll-mt-24 [&_textarea]:scroll-mt-24 ' + (family.enabled && !append ? 'grid items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:gap-7' : 'space-y-5')}
       onPointerDownCapture={beginFilling}
       onClickCapture={beginFilling}
-      onChangeCapture={beginFilling}
+      onChangeCapture={() => {
+        beginFilling();
+        if (recovery.restored) recovery.dismissRestored();
+      }}
       onKeyDownCapture={event => {if(event.key!=='Tab')beginFilling();}}
       onInvalidCapture={event => {
         const input = event.target as HTMLElement;
@@ -1127,6 +1141,8 @@ export function AnnualRegistration({
                   ) : index === 0 && fields && (
                     <ApplicantFields
                       signupDeadline={basicDeadline}
+                      onCollapse={family.enabled && editProfile && !applicantIssue && !dirty && !nameEdited ? () => showProfile(false) : undefined}
+                      collapseLabel={t.collapse}
                       disabled={busy}
                       labels={t}
                       verifiedEmail={verifiedEmail}
@@ -1497,7 +1513,17 @@ export function AnnualRegistration({
               aria-describedby="annual-data-use"
               onChange={(e) => consent(e.target.checked)}
             />
-            {t.party.dataConfirm}
+            {(() => {
+              const match = t.party.dataConfirm.match(/^(.*?)([（(][^）)]+[）)])$/);
+              return match ? (
+                <span>
+                  {match[1]}
+                  <span className="whitespace-nowrap">{match[2]}</span>
+                </span>
+              ) : (
+                t.party.dataConfirm
+              );
+            })()}
           </label>
         </div>
       )}

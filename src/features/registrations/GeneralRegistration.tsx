@@ -1,5 +1,6 @@
 import {Loader2} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
+import {accountSiteUrlForBrowser} from '@/lib/account-origin';
 import {useReleaseHold} from '@/lib/use-release-hold';
 import {useBeforeUnload} from './useBeforeUnload';
 import type {
@@ -81,6 +82,7 @@ export function GeneralRegistration({row, api, auth, locale, labels: t, busy, se
   const [answers, setAnswers] = useState<Answers>({});
   const [consent, agree] = useState(false);
   const [notice, tell] = useState('');
+  const [missingProfile, setMissingProfile] = useState(false);
   const [uncertain, markUncertain] = useState(false);
   useReleaseHold(busy || uncertain || consent || Object.keys(answers).length > 0);
   useBeforeUnload(!busy && !uncertain && (consent || Object.keys(answers).length > 0));
@@ -114,6 +116,7 @@ export function GeneralRegistration({row, api, auth, locale, labels: t, busy, se
     request.current = controller;
     setBusy(true);
     tell('');
+    setMissingProfile(false);
     let writing = false;
     try {
       let deadline = Math.min(Date.parse(application.visibleUntil), Date.parse(application.endsAt));
@@ -133,7 +136,10 @@ export function GeneralRegistration({row, api, auth, locale, labels: t, busy, se
         q.Kind === 'member' && q.Required && profileField(q.Field) && !grant.available.includes(q.Field)
           ? [label(q.Field)] : [],
       );
-      if (missing.length) return tell(t.profileFields.fill + ' · ' + missing.join('、'));
+      if (missing.length) {
+        setMissingProfile(true);
+        return tell(t.profileFields.fill + ' · ' + missing.join('、'));
+      }
       const common: RegistrationWindowSubmission['application']['common'] = [];
       const individual: typeof common = [];
       for (const q of visible) {
@@ -176,7 +182,7 @@ export function GeneralRegistration({row, api, auth, locale, labels: t, busy, se
 
   return (
     <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <fieldset disabled={busy} className="grid min-w-0 gap-4 rounded-2xl border border-line bg-paper p-4">
+      <fieldset disabled={busy} className="reg-card grid min-w-0 gap-4 p-4 sm:p-6">
         <GuestQuestions application={choices} answers={answers} onChange={setAnswers}
           labels={{required, select: t.chooseGender, number: ''}} />
         <p id="general-usage" className="text-sm leading-relaxed text-muted">
@@ -186,10 +192,34 @@ export function GeneralRegistration({row, api, auth, locale, labels: t, busy, se
           <input type="checkbox" name="dataUseConsent" required checked={consent}
             className="size-5 shrink-0 accent-primary-solid" aria-describedby="general-usage"
             onChange={(e) => agree(e.target.checked)} />
-          {t.party.dataConfirm}
+          {(() => {
+            const match = t.party.dataConfirm.match(/^(.*?)([（(][^）)]+[）)])$/);
+            return match ? (
+              <span>
+                {match[1]}
+                <span className="whitespace-nowrap">{match[2]}</span>
+              </span>
+            ) : (
+              t.party.dataConfirm
+            );
+          })()}
         </label>
       </fieldset>
-      {notice && <p role="alert" className="reg-callout reg-callout--danger">{notice}</p>}
+      {notice && (
+        <p role="alert" className="reg-callout reg-callout--danger flex flex-wrap items-center justify-between gap-2">
+          <span>{notice}</span>
+          {missingProfile && (
+            <a
+              href={accountSiteUrlForBrowser() + '/profile'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-primary underline"
+            >
+              {t.profileFields.fill} →
+            </a>
+          )}
+        </p>
+      )}
       {!ready && !busy && (
         <button type="button" className="min-h-11 text-start font-semibold text-primary underline underline-offset-4"
           onClick={(e) => {

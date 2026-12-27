@@ -99,7 +99,6 @@ export function ParticipantCard({
 }) {
   const {eventId} = row;
   const {subjectId, state, revision, agentVersion} = member;
-  const [selected, setSelected] = useState(false);
   const [saved, setSaved] = useState(false);
   const [checkFamily, setCheckFamily] = useState(false);
   const [error, setError] = useState(false);
@@ -848,12 +847,10 @@ export function ParticipantCard({
     ['flight', t.party.flight, flightChanged],
     ['stay', t.party.stay, stayChanged],
   ];
-  const formSection = section === 'basic' || section === 'passport' || section === 'emergency';
   const saving = section === 'flight' || stayEdit ? t.submittingRequest : t.savingChanges;
   const unconfirmed = submittedSections.length === 1 && progress[submittedSections[0][0]] === false;
   const controls = editing && (
-    <div className={formSection ? 'space-y-2 pt-1' :
-      'sticky bottom-[var(--site-bottom-inset,0px)] z-10 space-y-2 border-t border-line bg-paper py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]'}>
+    <div className="space-y-2.5 pt-2">
       <p role="status" aria-atomic="true" className={busy && slowSave ? 'reg-callout reg-callout--info flex items-center gap-2 font-semibold text-ink' : 'sr-only'}>
         {busy && slowSave && <Loader2 size={15} aria-hidden="true" className="shrink-0 animate-spin motion-reduce:animate-none text-primary" />}
         {busy && (slowSave ? t.saveWaiting : saving)}
@@ -898,7 +895,7 @@ export function ParticipantCard({
           )}
         </div>
       )}
-      <div className={'border-t border-line pt-3 ' + (formSection ? 'grid grid-cols-2 gap-3 sm:ms-auto sm:max-w-64' : 'grid grid-cols-2 gap-3')}>
+      <div className="grid grid-cols-2 gap-3 border-t border-line pt-3 sm:ms-auto sm:max-w-64">
         <Button
           variant="outline"
           isDisabled={busy || scanBusy || !!reconciling}
@@ -1465,31 +1462,31 @@ export function ParticipantCard({
           !peer && person.canSave &&
           !delegated &&
           (checkFamily ? (
-            <p role="alert">{t.familyAdd.checkFamily}</p>
+            <p role="alert" className="reg-callout reg-callout--warning">{t.familyAdd.checkFamily}</p>
           ) : saved ? (
-            <p>{t.party.saved}</p>
+            <p role="status" className="reg-pill reg-pill--success w-fit">
+              <Check size={13} aria-hidden="true" />
+              <span>{t.party.saved}</span>
+            </p>
           ) : (
-            <>
-              <label className="flex min-h-11 items-center gap-2">
-                <Checkbox checked={selected} onChange={(e) => setSelected(e.target.checked)} />
-                {t.party.save}
-              </label>
-              {selected && (
-                <p>
-                  {t.party.pendingSave}{' '}
-                  <button type="button" className={button + ' inline-flex items-center gap-1.5'} onClick={() => void run('save')}>
-                    {busy && runningAction === 'save' ? (
-                      <>
-                        <Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
-                        {t.savingChanges}
-                      </>
-                    ) : (
-                      t.party.submitSave
-                    )}
-                  </button>
-                </p>
-              )}
-            </>
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={busy}
+                className="reg-btn-soft min-h-10 text-sm"
+                onClick={() => void run('save')}
+              >
+                {busy && runningAction === 'save' ? (
+                  <>
+                    <Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                    {t.savingChanges}
+                  </>
+                ) : (
+                  t.party.save
+                )}
+              </button>
+              <span className="text-xs text-muted">{t.party.pendingSave}</span>
+            </div>
           ))}
       </div>
       <div hidden={general || !expanded || editing}>

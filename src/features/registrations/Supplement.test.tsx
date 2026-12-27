@@ -89,7 +89,11 @@ it.each([true, false])('only reuses a local draft with the exact same people and
   fireEvent.click(await screen.findByText('填寫 · 活動補充資料'));
   fireEvent.click(screen.getByLabelText('需要'));
   fireEvent.click(screen.getByText('送出補充資料'));
-  fireEvent.click(await screen.findByText(t.retry));
-  fireEvent.click(await screen.findByText('填寫 · 活動補充資料'));
+  const check = await screen.findByText(t.retry);
+  expect(screen.getByLabelText('需要')).toBeChecked();
+  expect(screen.getByText('送出補充資料')).toBeDisabled();
+  fireEvent.click(check);
+  if (!same) fireEvent.click(await screen.findByRole('button', {name:'填寫 · 活動補充資料', expanded:false}));
+  await screen.findByText(/送出後無法修改/);
   expect((screen.getByLabelText('需要') as HTMLInputElement).checked).toBe(same);
 });

@@ -90,7 +90,7 @@ export function LegacyBasic({locale, auth, eventId, entryId, labels: t}: Props) 
     }
   }
   return (
-    <section data-participant-form className="space-y-3">
+    <section data-participant-form className={current ? 'reg-card space-y-3 p-4 sm:p-5' : 'space-y-3'}>
       {notice && (
         <p role="status" className="reg-pill reg-pill--success w-fit">
           <Check size={13} aria-hidden="true" />
@@ -115,7 +115,8 @@ export function LegacyBasic({locale, auth, eventId, entryId, labels: t}: Props) 
             <Button variant="outline" isDisabled={busy} onPress={() => void request(false)}>{t.retry}</Button>
           )}
           {editing && (
-            <div className="flex flex-wrap gap-3">
+            <div className="grid grid-cols-2 gap-3 border-t border-line pt-3 sm:ms-auto sm:max-w-64">
+              <Button variant="outline" isDisabled={busy} onPress={editor.back}>{t.cancelEdit}</Button>
               <Button isDisabled={!allowed || !correction || busy} onPress={() => void request(true)}>
                 {busy ? (
                   <>
@@ -126,7 +127,6 @@ export function LegacyBasic({locale, auth, eventId, entryId, labels: t}: Props) 
                   t.saveChanges
                 )}
               </Button>
-              <Button variant="outline" isDisabled={busy} onPress={editor.back}>{t.cancelEdit}</Button>
             </div>
           )}
         </>

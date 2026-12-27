@@ -26,6 +26,8 @@ export function firstApplicantIssue(profile: Editable, t: Labels, original?: str
 }
 type Props = {
   signupDeadline?: React.ReactNode;
+  onCollapse?: () => void;
+  collapseLabel?: string;
   originalGender?: string;
   originalName?: string;
   identityLocked?: boolean;
@@ -38,6 +40,8 @@ type Props = {
 };
 export function ApplicantFields({
   signupDeadline,
+  onCollapse,
+  collapseLabel,
   originalGender,
   originalName,
   identityLocked,
@@ -52,7 +56,21 @@ export function ApplicantFields({
   return (
     <fieldset className="grid min-w-0 grid-cols-2 items-start gap-3 sm:gap-4">
       <legend className={eventOnly ? 'sr-only' : 'pb-3 text-lg font-bold'}>{eventOnly ? t.basicTitle : t.applicant}</legend>
-      {signupDeadline && <div className="col-span-full">{signupDeadline}</div>}
+      {(signupDeadline || onCollapse) && (
+        <div className="col-span-full flex flex-wrap items-center justify-between gap-2">
+          {signupDeadline ?? <span />}
+          {onCollapse && (
+            <button
+              type="button"
+              disabled={disabled}
+              className="reg-btn-outline min-h-9 text-xs"
+              onClick={onCollapse}
+            >
+              {collapseLabel ?? t.cancelSection}
+            </button>
+          )}
+        </div>
+      )}
       <NameFields labels={t} original={originalName} value={value.registrationName} disabled={disabled || identityLocked}
         change={registrationName => change({...value, registrationName})} />
       <div className="col-span-full min-w-0 sm:col-span-1">

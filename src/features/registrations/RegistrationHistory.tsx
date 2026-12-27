@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Button, Card} from '@hallelujahhomechurch/ui';
+import {Loader2} from 'lucide-react';
 import {QRCodeSVG} from 'qrcode.react';
 import type {RegistrationWindowMember} from '@hallelujahhomechurch/operations-client';
 import type {Locale} from '@/i18n/locales';
@@ -283,9 +284,9 @@ export default function RegistrationHistory({locale, windows, page, setPage, loa
   return (
     <section className="space-y-4" data-sentry-block data-sentry-mask>
       <h2 className="text-xl font-bold">{t.title}</h2>
-      {error && <p role="alert">{error === 'invitation' ? c.invalid : t[error]}</p>}
+      {error && <p role="alert" className="reg-callout reg-callout--danger">{error === 'invitation' ? c.invalid : t[error]}</p>}
       {!data && !error && <p role="status">{loading}</p>}
-      {pageable && !ordinary?.length && <p role="status">{t.emptyPage}</p>}
+      {pageable && !ordinary?.length && <p role="status" className="reg-callout reg-callout--info">{t.emptyPage}</p>}
       {ordinary?.map((entry) => {
         const current = windows.find((w) => w.eventId === entry.eventId);
         const scheduled = windowKind(entry) === 'general' || !!current;
@@ -307,22 +308,36 @@ export default function RegistrationHistory({locale, windows, page, setPage, loa
         return (
           <Card
             key={entry.entryId}
-            className="min-w-0 rounded-2xl border border-line bg-paper p-4 [overflow-wrap:anywhere]"
+            className="reg-card min-w-0 p-4 sm:p-5 [overflow-wrap:anywhere]"
           >
             <Card.Header>
-              <Card.Title>{current?.title ?? t.event + ' · ' + eventCode}</Card.Title>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Card.Title>{current?.title ?? t.event + ' · ' + eventCode}</Card.Title>
+                <p
+                  role="status"
+                  className={
+                    'reg-pill ' +
+                    (entry.state === 'confirmed'
+                      ? 'reg-pill--success'
+                      : entry.state === 'cancel_pending'
+                        ? 'reg-pill--warning'
+                        : 'reg-pill--primary')
+                  }
+                >
+                  {t[entry.state]}
+                </p>
+              </div>
             </Card.Header>
             <Card.Content className="grid gap-3">
-              <p>
+              <p className="reg-code-badge w-fit">
                 {t.entry} · {entryCode}
               </p>
-              <p>
+              <p className="text-sm text-muted">
                 {t.ends} ·{' '}
                 <time dateTime={entry.endsAt}>
                   {new Date(entry.endsAt).toLocaleString(locale, {dateStyle: 'medium', timeStyle: 'short'})}
                 </time>
               </p>
-              <p role="status">{t[entry.state]}</p>
               {labels &&
                 entry.state !== 'pending' &&
                 Array.isArray(entry.groups) &&
@@ -339,11 +354,11 @@ export default function RegistrationHistory({locale, windows, page, setPage, loa
                   );
                 })}
               {!labels ? (
-                <p role="alert">{t.noLabels}</p>
+                <p role="alert" className="reg-callout reg-callout--danger">{t.noLabels}</p>
               ) : confirm === entry ? (
                 <div className="grid gap-3">
-                  <div role="alert">
-                    <p>{t.confirm}</p>
+                  <div role="alert" className="reg-callout reg-callout--warning space-y-1">
+                    <p className="font-semibold">{t.confirm}</p>
                     <p>
                       {t.event} · {eventCode}
                     </p>
@@ -353,18 +368,21 @@ export default function RegistrationHistory({locale, windows, page, setPage, loa
                     <p>
                       {t.participants} · {labels.length}
                     </p>
-                    <ul>
+                    <ul className="list-disc ps-5">
                       {labels.map((label) => (
                         <li key={label}>{label}</li>
                       ))}
                     </ul>
                   </div>
-                  <Button isDisabled={busy} onPress={() => setConfirm(undefined)} variant="secondary">
-                    {t.back}
-                  </Button>
-                  <Button isDisabled={busy} onPress={() => void request({entry, cancel: true})}>
-                    {t.send}
-                  </Button>
+                  <div className="grid grid-cols-2 gap-3 border-t border-line pt-3 sm:ms-auto sm:max-w-64">
+                    <Button isDisabled={busy} onPress={() => setConfirm(undefined)} variant="outline">
+                      {t.back}
+                    </Button>
+                    <Button variant="danger" isDisabled={busy} onPress={() => void request({entry, cancel: true})}>
+                      {busy ? <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : null}
+                      {t.send}
+                    </Button>
+                  </div>
                 </div>
               ) : (
                 <div className="flex flex-wrap gap-3">

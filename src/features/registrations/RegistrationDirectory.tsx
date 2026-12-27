@@ -106,11 +106,13 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   const [mine, setMine] = useState(false);
   const [fromMine, setFromMine] = useState(false);
   const origin = useRef<string | undefined>(undefined);
+  const detailEntry = useRef<string | undefined>(undefined);
   const listScroll = useRef(0);
   const listHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const sync = () => {
       const hash = window.location.hash;
+      if (hash !== detailEntry.current) detailEntry.current = undefined;
       const eventId = member && hash.startsWith('#event-') ? hash.slice(7).split('/')[0] : undefined;
       const editor = invitationGuard.current;
       // A same-tab invitation can change only the fragment. Reinitialize the
@@ -372,7 +374,13 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
             labels={t}
             api={actions!}
             refresh={refreshDirectory}
-            back={() => choose(fromMine)}
+            back={() => {
+              // Only pop an entry opened from this mounted list. A shared link can have an external referrer.
+              if (detailEntry.current && location.hash === detailEntry.current) {
+                detailEntry.current = undefined;
+                window.history.back();
+              } else choose(fromMine);
+            }}
             fromMine={fromMine}
             records={() => {
               choose(true);
@@ -512,7 +520,8 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
                         origin.current = row.eventId;
                         listScroll.current = window.scrollY;
                         setFromMine(mine);
-                        window.location.hash = 'event-' + row.eventId;
+                        detailEntry.current = '#event-' + row.eventId;
+                        window.location.hash = detailEntry.current;
                         select(row.eventId);
                       }}
                     >
