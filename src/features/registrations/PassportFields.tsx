@@ -27,7 +27,7 @@ export type Labels = ReturnType<typeof getMessages>['registrations'];
 export function PassportFields({
   locale,
   labels: t,
-
+  minimumExpiry,
   optional = false,
   disabled,
   value,
@@ -35,6 +35,7 @@ export function PassportFields({
 }: {
   locale: Locale;
   labels: Labels;
+  minimumExpiry?: string;
   optional?: boolean;
   disabled?: boolean;
   value: Passport;
@@ -84,6 +85,11 @@ export function PassportFields({
         disabled={disabled}
         onChange={(passportExpiry) => change({...value, passportExpiry})}
       />
+      {!masked && value.passportExpiry && (!minimumExpiry || value.passportExpiry < minimumExpiry) && (
+        <p role="status" className={'col-span-full text-sm ' + (minimumExpiry ? 'reg-callout reg-callout--warning' : 'text-muted')}>
+          {t.passportValidity}{minimumExpiry && ' · ' + minimumExpiry}
+        </p>
+      )}
       {!masked &&
         <div className="col-span-full grid min-w-0 gap-3 min-[390px]:grid-cols-2 sm:gap-4">
           {(['nationality', 'issuingCountry'] as const).map((key) => (
@@ -257,6 +263,7 @@ type Props = {
   onVersion?: (version: string | undefined) => void;
   personId?: string;
   onTicket?: (subjectId: string, state: string, until?: string) => void;
+  minimumExpiry?: string;
   passportLabel?: string;
   eventId: string;
   entryId: string;
@@ -272,6 +279,7 @@ export function PassportFollowUp(props: Props) {
 }
 
 function Ticket({
+  minimumExpiry,
   passportLabel,
   card,
   photoPreview,photoSupplement,statusFeedback,
@@ -720,7 +728,7 @@ function Ticket({
               {!card.draft.useSaved && (
                 <>
                   {canChange && !hidden && (
-                    <PassportFields
+                    <PassportFields minimumExpiry={minimumExpiry}
                       disabled={card.busy || busy || stale}
                       locale={locale}
                       labels={t}
@@ -788,7 +796,7 @@ function Ticket({
               onFields={(fields) => changeDocument({...(manual ?? passport), ...fields})}
             />
             {canChange && !hidden && (
-              <PassportFields
+              <PassportFields minimumExpiry={minimumExpiry}
                 disabled={busy}
                 locale={locale}
                 labels={t}

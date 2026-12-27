@@ -24,7 +24,7 @@ import {AddFamily,FamilyInvites} from './FamilyInvites';
 import {AppendChoices,type AppendChoice} from './FamilyChoices';
 import {mayAppend,useHousehold} from './household';
 import {AnnualDates} from './AnnualDates';
-import {eventDates} from './deadlineDate';
+import {minimumPassportExpiry, eventDates} from './deadlineDate';
 import {AnnualSkyline} from './AnnualVisuals';
 import {ArrowLeft, BedDouble, CalendarDays, Check, ChevronDown, ClipboardList, MapPin, Users} from 'lucide-react';
 import {createRoomNavigation, RoomNavigation} from './PersonalRoom';
@@ -531,7 +531,7 @@ export function EventRegistration({
               <LegacyBasic locale={locale} key={saved.entryId} auth={auth} eventId={row.eventId} entryId={saved.entryId} labels={t}/>
           )}
           {!fromInvitation && saved.mode === 'live' && !participants?.length && row.ticketFollowUp && (
-            <PassportFollowUp
+            <PassportFollowUp minimumExpiry={minimumPassportExpiry(row)}
               locale={locale}
               resume={resume}
               eventId={row.eventId}
@@ -544,7 +544,7 @@ export function EventRegistration({
           {!fromInvitation && saved.mode === 'live' &&
             !participants?.length &&
             row.dependentTicketSubjects?.map((id) => (
-              <PassportFollowUp
+              <PassportFollowUp minimumExpiry={minimumPassportExpiry(row)}
                 locale={locale}
                 key={id}
                 resume={resume}

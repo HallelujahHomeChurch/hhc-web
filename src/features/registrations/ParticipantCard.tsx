@@ -1,3 +1,4 @@
+import {minimumPassportExpiry} from './deadlineDate';
 import {BedDouble, CalendarDays, Check, ChevronDown, Loader2, Phone, Plane, UserRound} from 'lucide-react';
 import {MemberMark} from './AnnualVisuals';
 import {onlyPassportPhotoMissing, passportReasons} from './passportIssues';
@@ -1270,7 +1271,7 @@ export function ParticipantCard({
                   label={!eventProvided || passportLabel === t.passportPhotoPending ? t.due : undefined} />}
                 {eventEditable && passportEdit && (
                   <>
-                    <PassportFields locale={locale} labels={t} disabled={busy}
+                    <PassportFields minimumExpiry={minimumPassportExpiry(row)} locale={locale} labels={t} disabled={busy}
                       value={draft?.ticket.passport ?? {}}
                       change={(passport) => patch({ticket: {passport}})} />
                     <p className="text-sm text-muted">{t.eventPassportConsent}</p>
@@ -1284,7 +1285,7 @@ export function ParticipantCard({
                 {photoSupplement}
               </div>
               {passportIssues}
-            </> : <PassportFollowUp
+            </> : <PassportFollowUp minimumExpiry={minimumPassportExpiry(row)}
               passportLabel={passportLabel}
               statusFeedback={sectionBadge('passport')}
               photoPreview={photoPreview}

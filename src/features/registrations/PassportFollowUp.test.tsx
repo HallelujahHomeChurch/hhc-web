@@ -2,6 +2,7 @@ import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {beforeEach, expect, it, vi} from 'vitest';
 import {getMessages} from '@/i18n/messages';
 import {annualRequest} from './annualTransport';
+import {minimumPassportExpiry} from './deadlineDate';
 import {RegistrationMasked} from './RegistrationControls';
 import {PassportFields, PassportFollowUp} from './PassportFields';
 
@@ -469,4 +470,18 @@ it.each(['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'] as const)('labels both passport
   expect(screen.getByLabelText(t.passportFamilyName)).toBeVisible();
   expect(screen.getByLabelText(t.passportGivenName)).toBeVisible();
   expect(screen.queryByRole('checkbox', {name: t.passportBlankConfirm.replace('{field}', t.passportFamilyName)})).toBeNull();
+});
+
+
+it('warns for short validity using the event date in Taipei, without preventing a later supplement', () => {
+  const minimumExpiry = minimumPassportExpiry({startsAt: '2027-08-30T16:00:00Z'});
+  expect(minimumExpiry).toBe('2028-02-29');
+  expect(minimumPassportExpiry({startsAt: '2027-04-02T16:00:00Z'})).toBe('2027-10-03');
+  expect(minimumPassportExpiry({})).toBeUndefined();
+  const form = (expiry: string) => <PassportFields locale="zh-Hant" labels={labels} change={vi.fn()}
+    minimumExpiry={minimumExpiry} value={{...passport, passportExpiry:expiry}} />;
+  const {rerender} = render(form('2028-02-28'));
+  expect(screen.getByText(/護照效期須至少.*2028-02-29/)).toBeVisible();
+  rerender(form('2028-02-29'));
+  expect(screen.queryByText(/護照效期須至少/)).toBeNull();
 });

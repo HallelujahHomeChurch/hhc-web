@@ -20,7 +20,7 @@ import {passportReasons} from './passportIssues';
 import {PassportFields, type Labels} from './PassportFields';
 import {NameFields} from './NameFields';
 import {validRegistrationName} from './registrationName';
-import {complete, passportWire, type Passport} from './annual';
+import {complete, passportWire, validBirthday, type Passport} from './annual';
 import {overseasCopy} from './overseasCopy';
 import {fullName, minor, roomNumbers, partition, type Page, type Person} from './overseas';
 import {useBeforeUnload} from './useBeforeUnload';
@@ -768,7 +768,7 @@ function Editor({
     !staleBasic && !staleActivity && !expiredEdit &&
     (!same || distinct === same.Entry) &&
     validRegistrationName(b.registrationName, p?.Basic.registrationName) &&
-    b.birthDate &&
+    validBirthday(b.birthDate) &&
     b.mobile &&
     b.gender &&
     first &&
@@ -818,9 +818,11 @@ function Editor({
           labels={t}
           label={t.profileFields.birthday}
           value={b.birthDate}
+          invalid={!validBirthday(b.birthDate)}
           disabled={locked}
           onChange={(birthDate) => update({...b, birthDate})}
         />
+        {b.birthDate && !validBirthday(b.birthDate) && <p role="alert">{t.invalidBirthday}</p>}
         <label className="text-sm font-semibold text-muted">
           {t.profileFields.gender}
           <select

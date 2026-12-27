@@ -1,3 +1,4 @@
+import {minimumPassportExpiry} from './deadlineDate';
 import {useReleaseHold} from '@/lib/use-release-hold';
 import {useProtectedDraft} from './ProtectedDraft';
 import {useBeforeUnload} from './useBeforeUnload';
@@ -1398,7 +1399,7 @@ export function AnnualRegistration({
                           {t.amendPassport}
                         </button>
                       </>
-                    ) : <PassportFields
+                    ) : <PassportFields minimumExpiry={minimumPassportExpiry(row)}
                       disabled={busy}
                       locale={locale}
                       labels={t}
