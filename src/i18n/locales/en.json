@@ -268,6 +268,7 @@
     "profileSyncPending": "Your profile update is pending confirmation.",
     "profileSyncRejected": "Registration succeeded. Your profile has yet to be updated.",
     "profileSaved": "Profile updated. Registration is incomplete.",
+    "checkGuest": "Family member was not added. Check their details and try again.",
     "checkProfile": "Check your profile. Registration was not submitted.",
     "savedOnly": "This event only",
     "savedSync": "Save to profile",

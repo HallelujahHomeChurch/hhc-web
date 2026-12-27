@@ -39,6 +39,7 @@ vi.mock('./PassportScan', () => ({
         >
           scan
         </button>
+        <button type="button" onClick={() => onSelected() && onPhoto('SyntheticImage')}>photo without OCR</button>
         <button type="button" onClick={() => onPhoto()}>
           remove
         </button>
@@ -4179,6 +4180,54 @@ async function openFamilyPanel(){
   fireEvent.click(add);
   return within(await screen.findByRole('dialog'));
 }
+
+it.each(['child', 'elder'])('keeps the manual append for %s after a rejected review', async kind => {
+  const {lookup, review, submit, subjectId} = addFamilyFixture('empty');
+  const fallback = lookup.getMockImplementation()!;
+  const attachmentVersion = crypto.randomUUID();
+  lookup.mockImplementation(async (body, auth, signal) => {
+    if (body.action === 'annual_guests') return {subjects: [review.mock.calls.length ? subjectId : crypto.randomUUID()]};
+    if (body.action === 'annual_photo_stage') return {attachmentVersion};
+    if (body.action === 'annual_review') return {expiresAt: newExpiry(), guestEnabled: true, dependents: [], values: {},
+      editable: {mobile: '', gender: '', birthDate: '', email: source.editable.email}, missingFields: ['name', 'phone', 'gender', 'birthday'],
+      confirmedContactEnabled: true, eventPhotoEnabled: true, eventPhotoRequired: true};
+    return fallback(body, auth, signal);
+  });
+  review.mockRejectedValueOnce({status: 422, code: 'required_answer'});
+  const panel = await openFamilyPanel();
+  fireEvent.click(await panel.findByText('＋ 手動新增'));
+  await screen.findByLabelText('姓名');
+  if (kind === 'elder') fireEvent.click(screen.getByLabelText('長輩'));
+  fireEvent.change(screen.getByLabelText('姓名'), {target: {value: '合成家人'}});
+  await enterDate('生日', kind === 'child' ? '2020-01-01' : '1950-01-01');
+  fireEvent.click(screen.getByLabelText('男'));
+  fireEvent.click(screen.getByLabelText('否'));
+  fireEvent.click(screen.getByText('photo without OCR'));
+  for (const [label, value] of Object.entries({[surname]: 'DEMO', [givenNames]: 'TEST', 護照號碼: 'TEST12345'}))
+    fireEvent.change(screen.getByLabelText(label), {target: {value}});
+  await enterDate('護照效期', '2033-09-22');
+  await chooseCountry('國籍', 'Japan', '日本');
+  await chooseCountry('核發國', '美國', '美國');
+  acknowledge();
+  const add = screen.getByRole('button', {name: '新增家人'});
+  expect(add).toBeEnabled();
+  fireEvent.click(add);
+  await waitFor(() => expect(review).toHaveBeenCalledOnce());
+  expect(await screen.findByText('尚未新增家人。請核對家人資料後再試一次。')).toBeVisible();
+  await waitFor(() => expect(add).toBeEnabled());
+  expect(lookup.mock.calls.some(([q]) => ['annual_photo_stage', 'annual_authorize'].includes(String(q.action)))).toBe(false);
+  expect(screen.getByLabelText('護照號碼')).toHaveValue('TEST12345');
+  fireEvent.click(add);
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  const staged = lookup.mock.calls.filter(([q]) => q.action === 'annual_photo_stage');
+  expect(staged).toHaveLength(1);
+  expect(staged[0][0]).toMatchObject({kind, imageBase64: 'SyntheticImage', subjectId: review.mock.calls[1][0].subjects[1]});
+  expect(lookup.mock.calls.find(([q]) => q.action === 'annual_authorize')![0].participants).toMatchObject([
+    {useCurrentProfile: true}, {kind, registrationName: '合成家人', attachmentVersion, passport: {passportNumber: 'TEST12345'}},
+  ]);
+  fireEvent.click(await screen.findByRole('button', {name: '查看成員卡'}));
+  expect(document.activeElement?.id).toContain(subjectId);
+}, 10_000);
 
 it('previews an attached passport photo from the existing registration card', async () => {
   const {lookup, submit} = addFamilyFixture();
