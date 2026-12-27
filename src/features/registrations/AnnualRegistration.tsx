@@ -19,7 +19,7 @@ import {PassportScan} from './PassportScan';
 import {PhotoPreview} from './AnnualPhotoControls';
 import {memberPhotoCopy, photoCopy} from './annualPhotoCopy';
 import {ArrowRight, CalendarDays, ChevronDown, Loader2} from 'lucide-react';
-import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
+import {deadlinePassed, stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {eventPassportDeadline} from './AnnualDates';
 import {SectionDeadline} from './SectionDeadline';
 import {NeedsField, participantCardClass, ParticipantForm} from './ParticipantForm';
@@ -652,7 +652,7 @@ export function AnnualRegistration({
           }
           const retry = annualRetryAt(Number(lease));
           if (!retry) { setError('submit'); return; }
-          if (Date.now() < Date.parse(retry)) {
+          if (!deadlinePassed(Date.parse(retry))) {
             setRetryAt(retry);
             return;
           }
