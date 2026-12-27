@@ -208,7 +208,7 @@ function PassportValues({value, labels: t, locale}: {value: Passport; labels: La
 
 export type TicketDraft = {passport?: Passport; useSaved?: boolean; version?: string};
 export type TicketSave = {
-  submit: () => Promise<boolean | undefined>;
+  submit: (signal: AbortSignal) => Promise<boolean | undefined>;
   ready: boolean;
 };
 type Props = {
@@ -435,9 +435,9 @@ function Ticket({
       !stale &&
       !hidden &&
        (correction ? complete(correction) : !!card?.draft.useSaved && !!current.travelVersion),
-    submit: () => save(correction),
+    submit: (signal) => save(correction, signal),
   }));
-  async function save(manualValue = manual) {
+  async function save(manualValue = manual, parent?: AbortSignal) {
     const manual = manualValue;
     if (
       document.hidden ||
@@ -460,6 +460,15 @@ function Ticket({
     // A confirmed blank name field still requires office review.
     const confirmManual = canConfirmPassport && completeSplitPassport(manual);
     const controller = new AbortController();
+    parent?.throwIfAborted();
+    function cancel() {
+      controller.abort();
+      if (pending.current === controller) {
+        pending.current = null;
+        setBusy(false);
+      }
+    }
+    parent?.addEventListener('abort', cancel, {once: true});
     pending.current = controller;
     setBusy(true);
     try {
@@ -512,6 +521,7 @@ function Ticket({
         retry((n) => n + 1);
       }
     } finally {
+      parent?.removeEventListener('abort', cancel);
       if (pending.current === controller) pending.current = null;
       if (!controller.signal.aborted) setBusy(false);
     }

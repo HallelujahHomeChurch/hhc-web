@@ -74,6 +74,7 @@ export function ParticipantCard({
   registerTask,
   nextTask,
   restore,
+  onEdit,
   onTicket,
   onActivity,
 }: AnnualPeopleProps & {
@@ -81,6 +82,7 @@ export function ParticipantCard({
   registerTask: (open: (task: Task) => void) => () => void;
   nextTask?: string;
   restore?: ReceiptSection;
+  onEdit: () => void;
   childNames: string[];
   person: Snapshot;
   member: Person;
@@ -110,6 +112,7 @@ export function ParticipantCard({
   const [submittedSections, setSubmittedSections] = useState<[SaveSection, string, boolean][]>([]);
   const [saveIssue,setSaveIssue]=useState<ReturnType<typeof familyIssue>>();
   const [saveError, setSaveError] = useState('');
+  const [slowSave, setSlowSave] = useState(false);
   const editing = !!draft;
   const [confirmation, setConfirm] = useState<{action: PersonAction; version: string}>();
 
@@ -497,6 +500,7 @@ export function ParticipantCard({
     if (busy || scanBusy || pending.current) return;
     if (section === key) return focusSection(key, true);
     if (stale || saveError === t.partialSave || !editor.start()) return;
+    onEdit();
     expand(true);
     focusSection(key, true);
     reset();
@@ -608,10 +612,27 @@ export function ParticipantCard({
     pending.current = controller;
     setBusy(true);
     setSaveError('');
+    setSaveIssue(undefined);
+    let writeStarted = false;
+    const slow = window.setTimeout(() => setSlowSave(true), 5000);
+    const deadline = window.setTimeout(() => {
+      // A lost response does not tell us whether the server committed the change.
+      controller.abort();
+      pending.current = null;
+      setSlowSave(false);
+      setBusy(false);
+      setSaveError(writeStarted ? t.partialSave : t.saveNotSent);
+    }, 30_000);
+    function clearTimers() {
+      window.clearTimeout(slow);
+      window.clearTimeout(deadline);
+    }
+    signal.addEventListener('abort', clearTimers, {once: true});
 
     try {
       const result = await saveParticipant({
         report: (section, saved) => {
+          writeStarted = true;
           if (!signal.aborted) setProgress((last) => ({...last, [section]: saved}));
         },
         member,
@@ -649,8 +670,14 @@ export function ParticipantCard({
         if(issue==='access'||issue==='late') refresh();
       }
     } finally {
-      pending.current = null;
-      if (!signal.aborted) setBusy(false);
+      clearTimers();
+      if (pending.current === controller) {
+        pending.current = null;
+        if (!signal.aborted) {
+          setSlowSave(false);
+          setBusy(false);
+        }
+      }
     }
   }
   const changedSections: [SaveSection, string, boolean][] = [
@@ -662,12 +689,18 @@ export function ParticipantCard({
     ['stay', t.party.stay, stayChanged],
   ];
   const formSection = section === 'basic' || section === 'passport' || section === 'emergency';
+  const saving = section === 'flight' || stayEdit ? t.submittingRequest : t.savingChanges;
+  const unconfirmed = submittedSections.length === 1 && progress[submittedSections[0][0]] === false;
   const controls = editing && (
     <div className={formSection ? 'space-y-2 pt-1' :
       'sticky bottom-[var(--site-bottom-inset,0px)] z-10 space-y-2 border-t border-line bg-paper py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]'}>
+      <p role="status" aria-atomic="true" className={busy && slowSave ? 'text-sm font-semibold text-ink' : 'sr-only'}>
+        {busy && (slowSave ? t.saveWaiting : saving)}
+      </p>
       {(stale || saveError) && (
         <div role="alert">
-          <span>{stale ? t.party.reconnect : saveError}</span>
+          <span>{stale ? t.party.reconnect : saveError === t.partialSave && unconfirmed
+            ? t.saveUnconfirmed : saveError}</span>
           {saveError===t.partialSave&&saveIssue&&saveIssue!=='unavailable'&&<p>{t.co[saveIssue]}</p>}
           {saveError === t.partialSave && (
             <ul className="max-h-[22dvh] overflow-auto py-1 text-sm">
@@ -719,7 +752,7 @@ export function ParticipantCard({
         </Button>
         <Button isDisabled={busy || invalid} onPress={() => void save()}>
           {busy
-            ? t.loading
+            ? saving
             : section === 'flight' || stayEdit
               ? t.sendRequest
               : t.emergency.save}
