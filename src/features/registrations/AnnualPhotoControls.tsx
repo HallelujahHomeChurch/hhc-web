@@ -1,5 +1,5 @@
 import {useContext, useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {Image as ImageIcon} from 'lucide-react';
+import {Image as ImageIcon, Loader2} from 'lucide-react';
 import {Button, Checkbox} from '@hallelujahhomechurch/ui';
 import {PassportPhotoPreview} from '@hallelujahhomechurch/ui/passport';
 import type {Locale} from '@/i18n/locales';
@@ -72,9 +72,9 @@ export function PhotoPreview(props: PreviewProps) {
   </>;
 }
 
-export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh,stale,setStale,passportVersion,eventVersion,scopeId,pendingPhotoVersion,sourcePhotoVersion,hidden}:{
-  locale:Locale;t:Labels;auth:Auth;eventId:string;entryId:string;subjectId:string;refresh:()=>void;
-  stale?:'focus'|'notice';setStale:(value?:'focus'|'notice')=>void;
+export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh,reloading,stale,setStale,passportVersion,eventVersion,scopeId,pendingPhotoVersion,sourcePhotoVersion,hidden}:{
+  locale:Locale;t:Labels;auth:Auth;eventId:string;entryId:string;subjectId:string;refresh:(saved?:boolean)=>void;
+  reloading?:boolean;stale?:'focus'|'notice';setStale:(value?:'focus'|'notice')=>void;
   passportVersion:string;eventVersion?:string;scopeId?:string;pendingPhotoVersion?:string;sourcePhotoVersion?:string;hidden?:boolean;
 }){
   const c=photoCopy[locale];
@@ -86,13 +86,22 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh
   const [scanKey,resetScan]=useState(0);
   const [consent,agree]=useState(false);
   const [busy,setBusy]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const [slowSave,setSlowSave]=useState(false);
   const [picking,pick]=useState(false);
   const [failed,fail]=useState(false);
   const operation=useRef(crypto.randomUUID());
   const active=useRef<AbortController | undefined>(undefined);
-  const locked = masked || busy || picking;
+  const addWrap=useRef<HTMLSpanElement>(null);
+  const locked = masked || busy || saving || picking;
   const canSave = !locked && consent && !!(image || reuse);
   useLayoutEffect(()=>()=>active.current?.abort(),[]);
+  useEffect(()=>{
+    if(!open && !masked && !reloading && stale==='focus'){
+      const id = requestAnimationFrame(() => addWrap.current?.querySelector('button')?.focus());
+      return () => cancelAnimationFrame(id);
+    }
+  },[open,masked,reloading,stale]);
   function choose(value?: string, stored?: 'pending' | 'source') {
     select(value);
     setReuse(stored);
@@ -109,32 +118,39 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh
     if(!canSave || document.hidden || active.current)return;
     const controller=new AbortController();
     active.current=controller;
-    setBusy(true);fail(false);
+    setSaving(true);fail(false);
+    const slow = window.setTimeout(() => setSlowSave(true), 5000);
+    controller.signal.addEventListener('abort', () => window.clearTimeout(slow), {once: true});
     try{
       const result=await annualRequest({action:'annual_photo_supplement',eventId,entryId,subjectId,passportVersion,operationId:operation.current,
         ...(scopeId ? {scopeId,eventVersion} : {}),
         ...(reuse==='pending'?{pendingPhotoVersion}:reuse==='source'?{sourcePhotoVersion}:{imageBase64:image}),
         dataUseConsent:true,samePassport:true},auth,controller.signal) as {attachmentVersion?:string};
       if(!validId(result.attachmentVersion))throw Error();
-      if(!controller.signal.aborted){close();refresh()}
+      if(!controller.signal.aborted){close();refresh(true)}
     }catch(error){
       if(controller.signal.aborted)return;
       if(error && typeof error==='object' && 'status' in error && error.status===412){
         close();
         setStale('focus');
-        refresh();
+        refresh(false);
       }else fail(true);
     }
-    finally{if(active.current===controller){active.current=undefined;setBusy(false)}}
+    finally{
+      window.clearTimeout(slow);
+      if(active.current===controller){active.current=undefined;setSlowSave(false);setSaving(false)}
+    }
   }
   if(!open)return masked ? null : <>
-    {stale && <p role="alert">{t.party.reconnect}</p>}
-    <Button variant="secondary" className="min-h-11 scroll-mt-28" autoFocus={stale==='focus'}
-      onFocus={()=>{if(stale==='focus')setStale('notice')}}
-      onPress={()=>{setStale();show(true)}}>{c[1]}</Button>
+    {stale && <p role="alert" className="reg-callout reg-callout--warning">{t.party.reconnect}</p>}
+    <span ref={addWrap} className="contents">
+      <Button variant="secondary" className="min-h-11 scroll-mt-28" autoFocus={!reloading && stale==='focus'}
+        onFocus={()=>{if(stale==='focus')setStale('notice')}}
+        onPress={()=>{setStale();show(true)}}>{c[1]}</Button>
+    </span>
   </>;
   return <div hidden={masked} className="reg-inset grid min-w-0 basis-full gap-3 p-3">
-    <PassportScan key={scanKey} locale={locale} eventPhoto photoOnly hidden={masked} disabled={busy}
+    <PassportScan key={scanKey} locale={locale} eventPhoto photoOnly hidden={masked} disabled={busy || saving}
       photoActions={!locked && image ? <PhotoPreview locale={locale} imageBase64={image} origin="local" /> : undefined}
       onPicking={pick} onBusy={setBusy} onSelected={()=>{
         if (masked || active.current) return false;
@@ -157,10 +173,23 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh
       {reuse==='source' && <span className="reg-pill reg-pill--primary" role="status">{c[4]}</span>}
     </div>}
     <label className="flex min-h-11 items-center gap-2"><Checkbox disabled={locked || !(image || reuse)} checked={consent} onChange={e=>agree(e.target.checked)}/>{c[5]}</label>
-    {failed && <p role="alert">{t.party.reconnect} · {t.checkWithOffice}</p>}
+    {saving && slowSave && (
+      <p role="status" className="reg-callout reg-callout--info flex items-center gap-2 font-semibold text-ink">
+        <Loader2 size={15} aria-hidden="true" className="shrink-0 animate-spin motion-reduce:animate-none text-primary" />
+        {t.saveWaiting}
+      </p>
+    )}
+    {failed && <p role="alert" className="reg-callout reg-callout--danger">{t.party.reconnect} · {t.checkWithOffice}</p>}
     <div className="flex flex-wrap justify-end gap-2">
       <Button variant="ghost" isDisabled={locked} onPress={close}>{t.cancelEdit}</Button>
-      <Button isDisabled={!canSave} onPress={()=>void save()}>{t.saveChanges}</Button>
+      <Button isDisabled={!canSave} onPress={()=>void save()}>
+        {saving ? (
+          <>
+            <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+            {t.savingChanges}
+          </>
+        ) : t.saveChanges}
+      </Button>
     </div>
   </div>;
 }

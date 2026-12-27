@@ -150,7 +150,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const [savedPerson, showSaved] = useState<string>();
   const [tasksByPerson] = useState(createTaskRegistry);
   const [savedSection, setSavedSection] = useState<ReceiptSection>();
-  const savedNotice = useRef<HTMLParagraphElement>(null);
+  const [reloadCount, setReloadCount] = useState(0);
   const announceUpdate = useRef(false);
   const [attempt, retry] = useState(0);
   const isReloading = useEffectEvent(() => reloading);
@@ -188,6 +188,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       });
       if (!signal.aborted) {
         setReloading(false);
+        setReloadCount((n) => n + 1);
         setLastScope(permissions);
         setFailedScope(undefined);
         checked(peerOrder);
@@ -197,7 +198,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     function fail() {
       if (signal.aborted) return;
       controller.abort();
-      setPeople(undefined);
+      if (!isReloading()) setPeople(undefined);
       setFailedScope(permissions);
     }
     const deadline = isReloading() ? window.setTimeout(fail, 30_000) : undefined;
@@ -207,30 +208,31 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       controller.abort();
     };
   }, [auth, peer, peerOrder, props.masked, keys, activeKeys, eventId, entryId, attempt, props.namesAttempt, resume, permissions, namesOnly]);
-  const masked = props.masked || checkedOrder!==peerOrder || reloading || !people || lastScope !== permissions;
+  const scopeMasked = failed || props.masked || checkedOrder!==peerOrder || !people || lastScope !== permissions;
+  const masked = scopeMasked || reloading;
   const loading = masked || members.some((p) => ticketStates[p.subjectId] === 'loading');
   useReportCounts(entryId, !loading && !failed && !props.delegated && !namesOnly, {
     total: members.filter(p => p.state !== 'canceled' && p.state !== 'rejected').length,
     waiting, nextAt, nextLabel, ownerFollowUp: !!ownerFollowUp,
     uncertain: members.some(p => (p.contactPending && !canConfirm(p)) || ticketStates[p.subjectId] === 'failed' || !people?.some(person => person.subjectId === p.subjectId && person.passportStatus !== 'unverified')),
   });
-  // Only the people/authorization check blocks the cards. Ticket status and
-  // document reads belong to the passport section, including for solo entries.
-  const hideCards = masked;
+  // Only the people/authorization check blocks the cards. Post-save reloads keep
+  // the verified cards mounted in place instead of flashing skeleton blocks.
+  const hideCards = scopeMasked;
   useLayoutEffect(() => {
-    if (hideCards || !savedPerson || !announceUpdate.current || !savedNotice.current || document.hidden) return;
+    if (hideCards || reloading || !savedPerson || !announceUpdate.current || document.hidden) return;
     announceUpdate.current = false;
     const focused=document.activeElement;
     if(focused&&focused!==document.body&&!document.getElementById('person-'+entryId+'-'+savedPerson)?.contains(focused))return;
     const area = document.getElementById('person-' + entryId + '-' + savedPerson)
       ?.querySelector<HTMLElement>(`[data-section="${savedSection}"]`);
-    const target = area ?? savedNotice.current;
-    target.focus({preventScroll: true});
-    target.scrollIntoView?.({block: 'start'});
-  }, [hideCards, savedPerson, savedSection, entryId]);
+    if (!area) return;
+    area.focus({preventScroll: true});
+    area.scrollIntoView?.({block: 'nearest'});
+  }, [hideCards, reloading, savedPerson, savedSection, entryId]);
   useLayoutEffect(() => {
     onPeople?.(
-      failed || masked
+      failed || scopeMasked
         ? {scope: permissions, status: failed ? 'failed' : 'loading'}
         : {
             scope: permissions,
@@ -238,15 +240,14 @@ export function AnnualPeople(props: AnnualPeopleProps) {
             bySubject: new Map(people.map((p) => [p.subjectId, p.name])),
           },
     );
-  }, [onPeople, people, permissions, masked, failed]);
+  }, [onPeople, people, permissions, scopeMasked, failed]);
   const refreshingSave = reloading && savedPerson;
   const request = savedSection === 'flight' || savedSection === 'stay';
-  if (failed)
-    return (
-      <p role="alert">
+  const failure = failed ? (
+      <p role="alert" className="reg-callout reg-callout--warning">
         {!refreshingSave ? t.failed : request ? t.requestSubmitted + ' · ' + t.failed : t.basicSavedReload}{' '}
         <button
-          className="underline min-h-11"
+          className="min-h-11 font-semibold text-primary underline"
           onClick={() => {
             setFailedScope(undefined);
             retry((n) => n + 1);
@@ -255,9 +256,9 @@ export function AnnualPeople(props: AnnualPeopleProps) {
           {t.retry}
         </button>
       </p>
-    );
+    ) : null;
   const heading = props.delegated ? t.party.delegatedRecords : peer ? members.some(p=>p.joint)?t.co.joint:t.co.general : t.party.members;
-  const placeholder = hideCards && (
+  const placeholder = failure ?? (hideCards && (
     <div className="space-y-3">
       {refreshingSave ? (
         <p role="status" className="rounded-xl bg-primary-soft px-4 py-3 font-semibold text-primary">
@@ -279,12 +280,17 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         </div>
       ))}
     </div>
-  );
+  ));
   if (!people) return placeholder;
   if (props.invitationOnly) return placeholder;
   const source=people.find(p=>p.kind==='self')?.emergencyContact;
   const cards = (
-    <div className={props.compactFamily?"space-y-2":"space-y-3"} hidden={hideCards}>
+    <div
+      className={(props.compactFamily ? 'space-y-2' : 'space-y-3') + (reloading && !hideCards ? ' opacity-85 transition-opacity' : '')}
+      hidden={hideCards}
+      inert={reloading && !hideCards ? true : undefined}
+      aria-busy={reloading || undefined}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 aria-live="polite" className={props.row.annualHousehold && !props.compactFamily && !props.delegated && !peer && members.length === 1 ? 'sr-only' : 'font-bold text-lg'}>
           {heading} ·{' '}
@@ -322,11 +328,6 @@ export function AnnualPeople(props: AnnualPeopleProps) {
               report(participantId,true);
             }
           }} refresh={()=>{showSaved(undefined);setReloading(true);retry(n=>n+1);}}/>}
-      {savedPerson && (
-        <p ref={savedNotice} tabIndex={-1} role="status" className="scroll-mt-28 rounded-xl bg-primary-soft px-4 py-3 font-bold text-primary">
-          <span>{request ? t.requestSubmitted : t.originalEntry}</span> · {people.find((p) => p.subjectId === savedPerson)?.name}
-        </p>
-      )}
       {ownerFollowUp && <p className="reg-callout reg-callout--info">{ownerFollowUp.name} · {t.co.ownerFollowUp}</p>}
       {waiting > 0 && (
         <details className="group/tasks reg-card border-primary/30" open={!props.compactFamily || (!peer && waiting <= 3) || undefined}>
@@ -383,8 +384,17 @@ export function AnnualPeople(props: AnnualPeopleProps) {
             masked={hideCards}
             nextTask={props.compactFamily ? pendingTasks.find(task => task.subject === member.subjectId)?.label : undefined}
             registerTask={(handler) => tasksByPerson.register(member.subjectId, handler)}
-            onEdit={() => showSaved(undefined)}
+            onEdit={() => {
+              showSaved(undefined);
+            }}
             restore={savedPerson === member.subjectId ? savedSection : undefined}
+            savedFeedback={savedPerson === member.subjectId ? {section: savedSection, reloading, request} : undefined}
+            reloadCount={reloadCount}
+            reloading={reloading}
+            markSaved={(section) => {
+              setSavedSection(section);
+              showSaved(member.subjectId);
+            }}
             reloadBasic={(saved, section) => {
               setSavedSection(section);
               setReloading(true);
@@ -411,7 +421,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   return (
     <>
       {placeholder}
-      {peer?<RegistrationMasked value={!!masked}>{cards}</RegistrationMasked>:cards}
+      {peer?<RegistrationMasked value={!!scopeMasked}>{cards}</RegistrationMasked>:cards}
     </>
   );
 }

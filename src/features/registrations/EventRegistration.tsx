@@ -26,7 +26,7 @@ import {mayAppend,useHousehold} from './household';
 import {AnnualDates} from './AnnualDates';
 import {eventDates} from './deadlineDate';
 import {AnnualSkyline} from './AnnualVisuals';
-import {ArrowLeft, BedDouble, CalendarDays, ChevronDown, ClipboardList, MapPin, Users} from 'lucide-react';
+import {ArrowLeft, BedDouble, CalendarDays, Check, ChevronDown, ClipboardList, MapPin, Users} from 'lucide-react';
 import {createRoomNavigation, RoomNavigation} from './PersonalRoom';
 import type {
   createRegistrationWindowsClient,
@@ -359,8 +359,11 @@ export function EventRegistration({
           <div role="status" className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className={'reg-pill ' + (saved.state === 'confirmed' && !noActivePeople(row) ? 'reg-pill--success' : saved.state === 'canceled' || noActivePeople(row) ? 'reg-pill--muted' : 'reg-pill--primary')}>
+                {receipt?.entryId === saved.entryId && saved.state !== 'canceled' && !noActivePeople(row) && (
+                  <Check size={13} aria-hidden="true" />
+                )}
                 {saved.state === 'pending' ? <><span>{t.registered}</span> · {t.pending}</> :
-                  noActivePeople(row) ? t.noActivePeople : t[receiptLabel(row, saved.state)]}
+                  noActivePeople(row) ? <span>{t.noActivePeople}</span> : <span>{t[receiptLabel(row, saved.state)]}</span>}
               </h2>
               <p className="reg-code-badge">{t.number} · {saved.entryId.slice(0, 8).toUpperCase()}</p>
             </div>

@@ -1,3 +1,4 @@
+import {Check, Loader2} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 import {useReleaseHold} from '@/lib/use-release-hold';
 import type {Locale} from '@/i18n/locales';
@@ -79,9 +80,14 @@ function Details({eventId, entryId, request, locale, labels: t, name}: Props & {
   }, [attempt, eventId, entryId, request]);
 
   if (state === 'none') return null;
-  if (state === 'submitted') return <p role="status">{title} · {done}</p>;
-  if (typeof state === 'string') return <p role="alert">{title} · {state === 'unknown' ? unknown : t.failed}
-    <button type="button" className="min-h-11 px-3 underline" onClick={() => {update('none'); retry(n => n + 1);}}>{t.retry}</button>
+  if (state === 'submitted') return (
+    <p role="status" className="reg-pill reg-pill--success w-fit">
+      <Check size={13} aria-hidden="true" />
+      <span>{title} · {done}</span>
+    </p>
+  );
+  if (typeof state === 'string') return <p role="alert" className="reg-callout reg-callout--warning">{title} · {state === 'unknown' ? unknown : t.failed}
+    <button type="button" className="min-h-11 px-3 font-semibold text-primary underline" onClick={() => {update('none'); retry(n => n + 1);}}>{t.retry}</button>
   </p>;
   const heading = <button type="button" aria-expanded={open} disabled={busy} className="min-h-11 font-semibold text-primary underline"
     ref={trigger} onClick={() => {if (open) back(); else if (start()) show(true);}}>{edit} · {title}</button>;
@@ -135,8 +141,15 @@ function Details({eventId, entryId, request, locale, labels: t, name}: Props & {
     <p>{hint}</p>
     <div className="flex flex-wrap gap-3">
       <button type="button" className="min-h-11 px-3 underline" disabled={busy} onClick={() => back()}>{t.party.back}</button>
-      <button type="submit" className="min-h-11 rounded-full bg-primary-solid px-4 text-primary-foreground" disabled={busy}>
-        {busy ? t.registrationSending : send}
+      <button type="submit" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary-solid px-4 font-semibold text-primary-foreground disabled:opacity-50" disabled={busy}>
+        {busy ? (
+          <>
+            <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+            {t.registrationSending}
+          </>
+        ) : (
+          send
+        )}
       </button>
     </div>
   </form></>;

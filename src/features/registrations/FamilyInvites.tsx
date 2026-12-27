@@ -1,4 +1,5 @@
 import {Button,Checkbox,Dialog} from '@hallelujahhomechurch/ui';
+import {Loader2} from 'lucide-react';
 import {useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {RegistrationMasked} from './RegistrationControls';
 import {FamilyChoice,sameNameSuffix} from './FamilyChoices';
@@ -43,10 +44,12 @@ function Scope({labels:t,dependents,checked,change,receiving,upgrade,group,selec
 }
 
 // The pointer event that opened a dialog must never also submit it.
-function SubmitChoice({disabled,run,label}:{disabled:boolean;run:()=>void;label:string}){
+function SubmitChoice({disabled,busy,busyLabel,run,label}:{disabled:boolean;busy?:boolean;busyLabel?:string;run:()=>void;label:string}){
   const [opened]=useState(()=>performance.now());
-  return <button type="button" disabled={disabled} className="min-h-11 rounded-xl bg-primary-solid px-4 py-2 font-semibold text-primary-foreground disabled:opacity-50"
-    onClick={event=>{if(!event.detail||(event.detail===1&&performance.now()-opened>=400))run();}}>{label}</button>;
+  return <button type="button" disabled={disabled} className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-primary-solid px-4 py-2 font-semibold text-primary-foreground disabled:opacity-50"
+    onClick={event=>{if(!event.detail||(event.detail===1&&performance.now()-opened>=400))run();}}>
+    {busy ? <><Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />{busyLabel ?? label}</> : label}
+  </button>;
 }
 
 function InviteForm({family,labels:t,candidate,onDone,back,closed}:Props&{candidate:Candidate;onDone:()=>void;back:()=>void;closed:boolean}){
@@ -80,7 +83,7 @@ function InviteForm({family,labels:t,candidate,onDone,back,closed}:Props&{candid
       }}:undefined}/>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <button type="button" className={link} onClick={back}>← {t.party.back}</button>
-      <SubmitChoice disabled={!!blocked||!relationship||needsSelection||!!upgrade&&!joint} label={joint?c.sendJoint:c.send} run={async()=>{
+      <SubmitChoice disabled={!!blocked||!relationship||needsSelection||!!upgrade&&!joint} busy={family.pending} busyLabel={t.submittingRequest} label={joint?c.sendJoint:c.send} run={async()=>{
         if(true===await family.act('invite',{operationId,relationship,consent:true,
           ...(upgrade&&{scopeId:upgrade}),...(joint&&{joint:true,confirmationId:approved.confirmationId,jointIndices:approved.indices}),...(linkId?{linkId}:{token})}))onDone();
       }}/>
@@ -114,7 +117,9 @@ function Search({family,labels:t,choose}:Props&{choose:(candidate:Candidate)=>vo
           onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();void search();}}}
           onChange={e=>{pending.current?.abort();pending.current=null;change(e.target.value);setMatches(undefined);setStatus(undefined);}}/>
       </label>
-      <Button variant="outline" isDisabled={query.trim().length<2||status==='loading'} onPress={()=>void search()}>{status==='loading'?t.loading:t.co.lookup}</Button>
+      <Button variant="outline" isDisabled={query.trim().length<2||status==='loading'} onPress={()=>void search()}>
+        {status==='loading'?<><Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none"/>{t.loading}</>:t.co.lookup}
+      </Button>
     </div>
     {status==='error'&&<p role="alert" className="reg-callout reg-callout--danger">{t.failed}</p>}
     {matches?.length===0&&<p role="status" className="text-sm text-muted">{t.co.noMatches}</p>}
@@ -194,7 +199,7 @@ function Reply({family,labels:t,item,close}:Props&{item:FamilyInvite;close:()=>v
       {item.joint&&!offer&&<p>{c.joint} · {item.dependents?.map(d=>d.name).join(' · ')}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <button type="button" className="reg-btn-outline" onClick={close}>{c.later}</button>
-        <SubmitChoice disabled={!confirmationId||!!upgrade&&!!offer&&!joint||family.pending}
+        <SubmitChoice disabled={!confirmationId||!!upgrade&&!!offer&&!joint||family.pending} busy={family.pending} busyLabel={t.submittingRequest}
           label={task==='resume'?c.resume:task==='approve'?c.approve:joint?c.acceptJoint:c.accept} run={async()=>{
             await family.act(task,{scopeId,confirmationId,consent:true,
               ...(task==='resume'&&family.possibleMatch===scopeId&&{guestsReviewed:true}),...(joint&&{joint:true})});

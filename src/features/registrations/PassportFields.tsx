@@ -1,5 +1,5 @@
 import {SectionDeadline} from './SectionDeadline';
-import {IdCard} from 'lucide-react';
+import {Check, IdCard, Loader2} from 'lucide-react';
 import {formatDeadlineDate} from './deadlineDate';
 import {RegistrationField, useEditor} from './RegistrationField';
 import {Checkbox, Field, passportCountryName} from '@hallelujahhomechurch/ui';
@@ -167,7 +167,17 @@ function useDocumentView(status: CurrentStatus | undefined, eventId: string, aut
   return status && view?.status === status ? view : undefined;
 }
 
-export function PassportHeading({labels: t, status, locked}: {labels: Labels; status?: string; locked?: boolean}) {
+export function PassportHeading({
+  labels: t,
+  status,
+  locked,
+  feedback,
+}: {
+  labels: Labels;
+  status?: string;
+  locked?: boolean;
+  feedback?: ReactNode;
+}) {
   const tone = status === t.passportProvided ? 'reg-pill--success'
     : status === t.passportOverdue ? 'reg-pill--danger'
     : status === t.passportPending || status === t.passportPhotoPending || status === t.party.returned ? 'reg-pill--warning' : undefined;
@@ -179,6 +189,7 @@ export function PassportHeading({labels: t, status, locked}: {labels: Labels; st
       </h4>
       {status && <span role="status" className={tone ? 'reg-pill ' + tone : 'text-sm'}>{status}</span>}
       {locked && <span className="reg-pill reg-pill--muted">{t.passportLocked}</span>}
+      {feedback}
     </div>
   );
 }
@@ -211,9 +222,17 @@ export type TicketSave = {
   submit: (signal: AbortSignal) => Promise<boolean | undefined>;
   ready: boolean;
 };
+export type TicketViewSnapshot = {
+  recheck: number;
+  ready: boolean;
+  version?: string;
+  state?: Status['state'];
+  passport?: Passport;
+};
 type Props = {
   photoPreview?:ReactNode;
   photoSupplement?:ReactNode;
+  statusFeedback?:ReactNode;
   card?: {
     editing: boolean;
     open: () => void;
@@ -222,6 +241,8 @@ type Props = {
     saveRef: Ref<TicketSave>;
     busy: boolean;
     onBusy: (busy: boolean) => void;
+    recheck?: number;
+    onTicketView?: (snapshot: TicketViewSnapshot) => void;
   };
 
   locale: Locale;
@@ -253,7 +274,7 @@ export function PassportFollowUp(props: Props) {
 function Ticket({
   passportLabel,
   card,
-  photoPreview,photoSupplement,
+  photoPreview,photoSupplement,statusFeedback,
   locale,
   resume = 0,
   onTicket,
@@ -283,6 +304,10 @@ function Ticket({
   const [scanning, setScanning] = useState(false);
   const [manual, setManual] = useState<Passport>();
   const [rechecked, showRechecked] = useState(false);
+  const [standaloneRetryError, setStandaloneRetryError] = useState(false);
+  const awaitingStandaloneCheck = useRef(false);
+  const cardRecheck = card?.recheck ?? 0;
+  const [checkedRecheck, setCheckedRecheck] = useState(cardRecheck);
   const [expired, setExpired] = useState(false);
   useEffect(() => {
     if (!current?.until) return;
@@ -319,6 +344,7 @@ function Ticket({
     !!manual && Object.values(manual).some(Boolean),
   );
   const cardBusy = card?.onBusy;
+  const hasCard = !!card;
   useLayoutEffect(() => {
     cardBusy?.(picking || scanning);
     return () => cardBusy?.(false);
@@ -353,8 +379,12 @@ function Ticket({
       setEditing(false);
       setFilling(false);
       showRechecked(true);
+      setStandaloneRetryError(false);
       setUpdated(false);
+    } else if (awaitingStandaloneCheck.current) {
+      setStandaloneRetryError(true);
     }
+    awaitingStandaloneCheck.current = false;
     setBusy(false);
     setFailed(false);
     setExpired(!!info.until && !(Date.parse(info.until) > Date.now()));
@@ -362,6 +392,7 @@ function Ticket({
     setRetryDocument(undefined);
     setCurrent(next);
     setVerified({auth, scopeVersion});
+    setCheckedRecheck(cardRecheck);
     resumed(resume);
   });
   useEffect(() => {
@@ -391,12 +422,16 @@ function Ticket({
     }
     load().catch(() => {
       if (!signal.aborted) {
+        awaitingStandaloneCheck.current = false;
         setBusy(false);
         setFailed(true);
         setRetryDocument(undefined);
-        setManual(undefined);
-        setEditing(false);
-        setFilling(false);
+        if (!hasCard) {
+          setManual(undefined);
+          setEditing(false);
+          setFilling(false);
+        }
+        setCheckedRecheck(cardRecheck);
         setCurrent(undefined);
       }
     });
@@ -407,7 +442,7 @@ function Ticket({
         pending.current = null;
       }
     };
-  }, [peer, peerTicket, peerName, dependent, eventId, entryId, auth, attempt, resume, rebook, masked, personId, scopeVersion]);
+  }, [peer, peerTicket, peerName, dependent, eventId, entryId, auth, attempt, cardRecheck, hasCard, resume, rebook, masked, personId, scopeVersion]);
   useEffect(()=>()=>{pending.current?.abort();pending.current=null;},[peer]);
   const hidden = masked || !visible || !scopeReady || resume !== lastResume;
   const existing = !dependent && !peer && (current?.state === 'ready' || current?.state === 'review');
@@ -422,6 +457,13 @@ function Ticket({
     onVersion?.(editableVersion);
     return () => onVersion?.(undefined);
   }, [onVersion, editableVersion]);
+  const onTicketView = card?.onTicketView;
+  const viewSettled = !canView || !!view;
+  useLayoutEffect(() => {
+    if (!onTicketView) return;
+    const ready = !hidden && checkedRecheck === cardRecheck && (failed || (!!current && viewSettled));
+    onTicketView({recheck: cardRecheck, ready, version, state: current?.state, passport});
+  }, [onTicketView, hidden, checkedRecheck, cardRecheck, failed, current, viewSettled, version, passport]);
   const stale = !!card?.draft.version && card.draft.version !== version;
   const correction = card?.draft.passport;
   useImperativeHandle(card?.saveRef, () => ({
@@ -471,6 +513,7 @@ function Ticket({
     parent?.addEventListener('abort', cancel, {once: true});
     pending.current = controller;
     setBusy(true);
+    setStandaloneRetryError(false);
     try {
       if(peer&&(!manual||!dependent||travelVersion))throw Error();
       const result = peer ? await peer.passport(subjectId,{revision,returnId:current.returnId,passport:passportWire(manual)},controller.signal) : (await annualRequest(
@@ -509,15 +552,13 @@ function Ticket({
         setFilling(false);
         setUpdated(true);
         showRechecked(false);
+        setStandaloneRetryError(false);
         return true;
       }
     } catch {
       if (!controller.signal.aborted) {
-        setCurrent(undefined);
-        setManual(undefined);
-        setEditing(false);
-        setFilling(false);
-        showRechecked(true);
+        if (card) return false;
+        awaitingStandaloneCheck.current = true;
         retry((n) => n + 1);
       }
     } finally {
@@ -526,8 +567,8 @@ function Ticket({
       if (!controller.signal.aborted) setBusy(false);
     }
   }
-  const isolatedPhoto = (photoPreview || photoSupplement) && <div className="flex flex-wrap items-center justify-between gap-2">
-    <PassportHeading labels={t} />
+  const isolatedPhoto = (photoPreview || photoSupplement || statusFeedback) && <div className="flex flex-wrap items-center justify-between gap-2">
+    <PassportHeading labels={t} feedback={statusFeedback} />
     {photoPreview}
     {photoSupplement}
   </div>;
@@ -563,15 +604,17 @@ function Ticket({
     if (!editor.start() || show) return;
     setUpdated(false);
     showRechecked(false);
+    setStandaloneRetryError(false);
     if (missing) setFilling(true);
     else setEditing(true);
   }
-  if (summary && !missing && !show && !updated && !rechecked && !photoPreview && !photoSupplement) return null;
+  if (summary && !missing && !show && !updated && !rechecked && !photoPreview && !photoSupplement && !statusFeedback) return null;
   const statusLabel = passportLabel ?? (missing
     ? expired ? t.passportOverdue : returned ? t.party.returned : t.passportPending
     : t.passportProvided);
   function changeDocument(next: Passport) {
     if (hidden || !canChange || stale || expired || busy || card?.busy) return;
+    setStandaloneRetryError(false);
     const changed = !samePassport(next, passport);
     if (card) card.change(changed ? {version, passport: next} : {});
     else setManual(changed ? next : undefined);
@@ -587,11 +630,17 @@ function Ticket({
       }
     >
       {!onTicket && current.participant && <h3 className="font-semibold">{current.participant}</h3>}
-      {rechecked && <p role="alert">{t.party.reconnect}</p>}
-      {updated && !card && <p role="status">{t.originalEntry}</p>}
+      {rechecked && !card && <p role="alert" className="reg-callout reg-callout--warning">{t.party.reconnect}</p>}
+      {standaloneRetryError && !card && <p role="alert" className="reg-callout reg-callout--warning">{t.saveNotSent}</p>}
+      {updated && !card && (
+        <p role="status" className="reg-pill reg-pill--success w-fit">
+          <Check size={13} aria-hidden="true" />
+          {t.originalEntry}
+        </p>
+      )}
       {card && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <PassportHeading labels={t} status={statusLabel} locked={readOnly} />
+          <PassportHeading labels={t} status={statusLabel} locked={readOnly} feedback={!card.editing ? statusFeedback : undefined} />
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {photoPreview}
             {card.editing && <strong className="reg-pill reg-pill--primary">{t.editingCard}</strong>}
@@ -652,7 +701,6 @@ function Ticket({
       {dependent && !missing && !summary && <p className="text-sm text-muted">{t.familyPassportPrivate}</p>}
       {card?.editing && !expired && (
         <div className="space-y-3">
-          {stale && <p role="alert">{t.party.reconnect}</p>}
           {canChange && !stale && (
             <strong className="sr-only">
               {subject} · {missing ? (returned ? t.party.returned : t.updatePassport) : t.amendPassport}
@@ -752,11 +800,20 @@ function Ticket({
             {manual && !complete(manual) && <p role="alert">{t.party.incomplete.split(/[。.!]/)[0]}</p>}
             {manual && <p className="w-full">{t.passportSaveHint}</p>}
             <button
-              className="min-h-12 rounded-full bg-primary-solid px-4 text-primary-foreground disabled:opacity-50"
-              disabled={!canChange || picking || scanning || (manual ? !complete(manual) : !missing || !current.travelVersion)}
+              className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-full bg-primary-solid px-4 font-semibold text-primary-foreground disabled:opacity-50"
+              disabled={busy || !canChange || picking || scanning || (manual ? !complete(manual) : !missing || !current.travelVersion)}
             >
-              {name && !onTicket && name + ' · '}
-              {manual || !missing || !current.travelVersion ? t.emergency.save : t.usePassport + ' · ' + t.assisted}
+              {busy ? (
+                <>
+                  <Loader2 size={16} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                  {t.savingChanges}
+                </>
+              ) : (
+                <>
+                  {name && !onTicket && name + ' · '}
+                  {manual || !missing || !current.travelVersion ? t.emergency.save : t.usePassport + ' · ' + t.assisted}
+                </>
+              )}
             </button>
           </fieldset>
         </form>

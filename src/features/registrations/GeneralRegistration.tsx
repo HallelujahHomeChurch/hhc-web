@@ -1,3 +1,4 @@
+import {Loader2} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 import {useReleaseHold} from '@/lib/use-release-hold';
 import type {
@@ -91,9 +92,9 @@ export function GeneralRegistration({row, api, auth, locale, labels: t, busy, se
   const current = schedule(row);
   if (!current) return <p role="alert">{t.failed}</p>;
   if (uncertain) return (
-    <div role="alert">
+    <div role="alert" className="reg-callout reg-callout--warning">
       {t.checkRecords}{' '}
-      <button type="button" className="min-h-11 font-semibold underline" onClick={records}>{t.mine}</button>
+      <button type="button" className="min-h-11 font-semibold text-primary underline" onClick={records}>{t.mine}</button>
     </div>
   );
   const {application, choices, mode, requested} = current;
@@ -186,7 +187,7 @@ export function GeneralRegistration({row, api, auth, locale, labels: t, busy, se
           {t.party.dataConfirm}
         </label>
       </fieldset>
-      {notice && <p role="alert">{notice}</p>}
+      {notice && <p role="alert" className="reg-callout reg-callout--danger">{notice}</p>}
       {!ready && !busy && (
         <button type="button" className="min-h-11 text-start font-semibold text-primary underline underline-offset-4"
           onClick={(e) => {
@@ -201,8 +202,15 @@ export function GeneralRegistration({row, api, auth, locale, labels: t, busy, se
         </button>
       )}
       <button type="submit" disabled={busy || !ready}
-        className="min-h-12 w-full rounded-full bg-primary-solid px-5 font-semibold text-primary-foreground disabled:opacity-50">
-        {busy ? t.registrationSending : t.confirmRegistration}
+        className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-primary-solid px-5 font-semibold text-primary-foreground disabled:opacity-50">
+        {busy ? (
+          <>
+            <Loader2 size={16} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+            {t.registrationSending}
+          </>
+        ) : (
+          t.confirmRegistration
+        )}
       </button>
     </form>
   );

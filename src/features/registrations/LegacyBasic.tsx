@@ -2,6 +2,7 @@ import type {Locale} from '@/i18n/locales';
 import {SectionDeadline} from './SectionDeadline';
 import {useEffect, useRef, useState} from 'react';
 import {Button} from '@hallelujahhomechurch/ui';
+import {Check, Loader2} from 'lucide-react';
 import {BasicDetails} from './BasicDetails';
 import {basicChange, basicIssue, originalFields} from './basicChange';
 import {useEditor} from './RegistrationField';
@@ -90,8 +91,13 @@ export function LegacyBasic({locale, auth, eventId, entryId, labels: t}: Props) 
   }
   return (
     <section data-participant-form className="space-y-3">
-      {notice && <p role="status">{notice}</p>}
-      {issue && <p role="alert">{issue}</p>}
+      {notice && (
+        <p role="status" className="reg-pill reg-pill--success w-fit">
+          <Check size={13} aria-hidden="true" />
+          <span>{notice}</span>
+        </p>
+      )}
+      {issue && <p role="alert" className="reg-callout reg-callout--danger">{issue}</p>}
       {!current ? (
         <Button variant="outline" isDisabled={busy} onPress={() => void request(false)}>
           {busy ? t.loading : issue ? t.retry + ' · ' + t.basicTitle : t.editBasic}
@@ -110,7 +116,16 @@ export function LegacyBasic({locale, auth, eventId, entryId, labels: t}: Props) 
           )}
           {editing && (
             <div className="flex flex-wrap gap-3">
-              <Button isDisabled={!allowed || !correction || busy} onPress={() => void request(true)}>{t.saveChanges}</Button>
+              <Button isDisabled={!allowed || !correction || busy} onPress={() => void request(true)}>
+                {busy ? (
+                  <>
+                    <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                    {t.savingChanges}
+                  </>
+                ) : (
+                  t.saveChanges
+                )}
+              </Button>
               <Button variant="outline" isDisabled={busy} onPress={editor.back}>{t.cancelEdit}</Button>
             </div>
           )}

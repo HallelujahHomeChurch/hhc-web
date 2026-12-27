@@ -16,7 +16,7 @@ import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from 
 import {PassportScan} from './PassportScan';
 import {PhotoPreview} from './AnnualPhotoControls';
 import {memberPhotoCopy} from './annualPhotoCopy';
-import {ArrowRight, CalendarDays, ChevronDown} from 'lucide-react';
+import {ArrowRight, CalendarDays, ChevronDown, Loader2} from 'lucide-react';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {eventPassportDeadline} from './AnnualDates';
 import {SectionDeadline} from './SectionDeadline';
@@ -218,6 +218,8 @@ export function AnnualRegistration({
     'groupChanged' | 'profile' | 'submit' | 'checkParty' | 'staleProfile' | 'profileSaved' | 'noUpdate' | 'checkProfile'
   >();
   const [notice, setNotice] = useState('');
+  const [photoProgress, setPhotoProgress] = useState<{current: number; total: number}>();
+  const [slowSubmit, setSlowSubmit] = useState(false);
   const edits = fields && asProfile(fields);
   const dirty = !append && !!(directory && edits && changed(directory.editable, edits));
   const nameEdited = !append && !!directory && edits?.registrationName !== directory.editable.registrationName;
@@ -529,6 +531,9 @@ export function AnnualRegistration({
     const pendingKey = ['annual-submission', eventId, eventVersion, party[0]?.profile.subjectId].join('/');
     const forgetSubmission = () => sessionStorage.removeItem(pendingKey);
     setBusy(true);
+    setPhotoProgress(undefined);
+    const slow = window.setTimeout(() => setSlowSubmit(true), 5000);
+    signal.addEventListener('abort', () => window.clearTimeout(slow), {once: true});
     let added: string | undefined;
     let sending = false;
     let writing = false;
@@ -686,10 +691,19 @@ export function AnnualRegistration({
       }
       const attachments = new Map<number, string>();
       if (eventPhotos) {
+        const stagedIndices: number[] = [];
         for (let index = append ? 1 : 0; index < people.length; index++) {
           const imageBase64 = selectedPhoto(index);
+          const source = index === 0 && reusablePhoto ? sourcePhoto : undefined;
+          if (imageBase64 || source) stagedIndices.push(index);
+        }
+        for (let step = 0; step < stagedIndices.length; step++) {
+          const index = stagedIndices[step];
+          if (stagedIndices.length > 1) {
+            setPhotoProgress({current: step + 1, total: stagedIndices.length});
+          }
+          const imageBase64 = selectedPhoto(index);
           const source = index===0 && reusablePhoto ? sourcePhoto : undefined;
-          if (!imageBase64 && !source) continue;
           const p = people[index];
           const attachment = await annualRequest({
             action: 'annual_photo_stage', submission, kind: p.profile.kind, subjectId: p.profile.subjectId,
@@ -700,6 +714,7 @@ export function AnnualRegistration({
           if (!validId(attachment.attachmentVersion)) throw Error();
           attachments.set(index, attachment.attachmentVersion!);
         }
+        if (stagedIndices.length > 1) setPhotoProgress(undefined);
       }
       const participants = people.map((p, index) =>
         append && index === 0
@@ -831,15 +846,20 @@ export function AnnualRegistration({
 
       setError(writing ? 'noUpdate' : 'checkProfile');
     } finally {
+      window.clearTimeout(slow);
       pending.current = null;
-      if (!signal.aborted) setBusy(false);
+      if (!signal.aborted) {
+        setPhotoProgress(undefined);
+        setSlowSubmit(false);
+        setBusy(false);
+      }
     }
   }
-  if(family.enabled&&!append&&family.data?.registered)return <p role="alert">{t.co.registered} <button className={link} onClick={records}>{t.mine}</button></p>;
-  if (!valid) return <p role="alert">{t.failed}</p>;
+  if(family.enabled&&!append&&family.data?.registered)return <p role="alert" className="reg-callout reg-callout--info">{t.co.registered} <button className={link} onClick={records}>{t.mine}</button></p>;
+  if (!valid) return <p role="alert" className="reg-callout reg-callout--danger">{t.failed}</p>;
   if (error === 'submit' || error === 'checkParty')
     return (
-      <div role="alert">
+      <div role="alert" className="reg-callout reg-callout--warning">
         {error === 'checkParty' ? t.checkParty : t.checkRecords}{' '}
         <button className={link} onClick={records}>
           {t.mine}
@@ -1430,19 +1450,32 @@ export function AnnualRegistration({
           <ArrowRight size={16} aria-hidden="true" className="shrink-0 text-primary" />
         </button>
       )}
+      {busy && slowSubmit && (
+        <p role="status" className="reg-callout reg-callout--info flex items-center gap-2 font-semibold text-ink">
+          <Loader2 size={15} aria-hidden="true" className="shrink-0 animate-spin motion-reduce:animate-none text-primary" />
+          {t.saveWaiting}
+        </p>
+      )}
       {(!append || party.length > 1) && (
         <Button
           type="submit"
           isDisabled={busy || !ready}
           className="min-h-12 w-full rounded-full bg-primary-solid px-5 font-semibold text-primary-foreground disabled:opacity-50"
         >
-          {busy
-            ? t.registrationSending
-            : append
-              ? t.party.append
-              : dirty || syncTravel
-                ? t.syncAndRegister
-                : t.confirmRegistration}
+          {busy ? (
+            <>
+              <Loader2 size={16} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+              {photoProgress
+                ? `${t.registrationSending.replace(/[.…]+$/, '')} (${photoProgress.current}/${photoProgress.total})…`
+                : t.registrationSending}
+            </>
+          ) : append ? (
+            t.party.append
+          ) : dirty || syncTravel ? (
+            t.syncAndRegister
+          ) : (
+            t.confirmRegistration
+          )}
         </Button>
       )}
       </div>

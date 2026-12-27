@@ -1,4 +1,4 @@
-import {BedDouble} from 'lucide-react';
+import {BedDouble, Loader2} from 'lucide-react';
 import {RoomGroups,type RoomInfo,type RoomPerson} from './PersonalRoom';
 import type {Person} from './participantChanges';
 import type {Locale} from '@/i18n/locales';
@@ -215,7 +215,7 @@ export function StayFields({
       {!familyUI?.locked && !familyUI?.loading && !familyUI?.unavailable && signupDeadline}
       {familyUI?.loading && <p role="status">{labels.loading}</p>}
       {familyUI?.unavailable && (
-        <p role="alert">
+        <p role="alert" className="reg-callout reg-callout--warning">
           {t.familyUnavailable}{' '}
           <button type="button" className={action} onClick={familyUI.retry}>
             {labels.retry}
@@ -283,14 +283,21 @@ export function StayFields({
                 </label>
                 <button
                   type="button"
-                  className={action}
+                  className={action + ' inline-flex items-center gap-1.5'}
                   disabled={familyUI?.loading || familyUI?.unavailable || loading || !!value.checked || !value.code}
                   onClick={() => void join()}
                 >
-                  {t.join}
+                  {loading ? (
+                    <>
+                      <Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                      {labels.loading}
+                    </>
+                  ) : (
+                    t.join
+                  )}
                 </button>
               </div>
-              {error && <p role="alert">{t.invalid}</p>}
+              {error && <p role="alert" className="reg-callout reg-callout--danger">{t.invalid}</p>}
               {preview && value.checked ? (
                 <p role="status">{groupSummary(t, preview.people)} · {personal || confirmed ? t.requestHint : t.joinHint}</p>
               ) : <p className="text-sm text-muted">{t.joinFirst}</p>}
@@ -369,6 +376,7 @@ export function StayRecord({
   );
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<'invite' | 'revoke' | 'change'>();
   const request = useRef<AbortController | null>(null);
   const reading = useRef<AbortController | null>(null);
   const [attempt, retry] = useState(0);
@@ -418,6 +426,7 @@ export function StayRecord({
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
+    setBusyAction(action);
     setStatus('');
     try {
       if(picking && action==='change'){
@@ -455,7 +464,10 @@ export function StayRecord({
       }
     } finally {
       request.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) {
+        setBusy(false);
+        setBusyAction(undefined);
+      }
     }
   }
   function back() {
@@ -579,11 +591,18 @@ export function StayRecord({
                 </button>
                 <button
                   type="button"
-                  className={action}
+                  className={action + ' inline-flex items-center gap-1.5'}
                   disabled={unchanged || needsSelection || needsCode}
                   onClick={() => void submit('change')}
                 >
-                  {t.requestStay}
+                  {busy && busyAction === 'change' ? (
+                    <>
+                      <Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                      {labels.submittingRequest}
+                    </>
+                  ) : (
+                    t.requestStay
+                  )}
                 </button>
               </div>
             </>
@@ -597,6 +616,7 @@ export function StayRecord({
                   eventId={eventId}
                   current={current}
                   labels={labels}
+                  busyAction={busy ? busyAction : undefined}
                   submit={personalPending ? undefined : submit}
                 />
               )}
@@ -620,7 +640,7 @@ export function StayRecord({
         </>
       )}
       {status && (
-        <p role="status">
+        <p role="status" className={status === labels.failed ? 'reg-callout reg-callout--danger' : 'reg-callout reg-callout--primary font-semibold'}>
           {status}{' '}
           {!current && (
             <button

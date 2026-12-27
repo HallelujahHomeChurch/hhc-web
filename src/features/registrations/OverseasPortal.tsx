@@ -3,7 +3,7 @@
 import {useReleaseHold} from '@/lib/use-release-hold';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Button, Field, SearchInput, type PhoneDraft} from '@hallelujahhomechurch/ui';
-import {BedDouble, IdCard, Lock, Phone, Plane, PlaneLanding, PlaneTakeoff, UserRound} from 'lucide-react';
+import {BedDouble, IdCard, Loader2, Lock, Phone, Plane, PlaneLanding, PlaneTakeoff, UserRound} from 'lucide-react';
 import {MemberMark} from './AnnualVisuals';
 import type {Locale} from '@/i18n/locales';
 import type {GroupLeg} from './overseas';
@@ -56,6 +56,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const [rooms, setRooms] = useState(false);
   const [flights, setFlights] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<string>();
+  const [savingAgain, setSavingAgain] = useState(false);
   useReleaseHold(busy || edit != null || rooms || flights);
   const [search, query] = useState('');
   const [missing, filter] = useState(false);
@@ -77,6 +79,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
     active.current?.abort();
     active.current = null;
     setBusy(false);
+    setBusyAction(undefined);
+    setSavingAgain(false);
     setPage(undefined);
     dismiss();
     tell('');
@@ -108,6 +112,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
     const request = new AbortController();
     active.current = request;
     setBusy(true);
+    setBusyAction(Action);
+    setSavingAgain(again);
     tell('');
     const Group = location.hash.slice(1);
     const call = <T,>(action: string, data?: object) =>
@@ -177,6 +183,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
       if (active.current === request) {
         active.current = null;
         setBusy(false);
+        setBusyAction(undefined);
+        setSavingAgain(false);
       }
     }
   }
@@ -226,7 +234,14 @@ export function OverseasPortal({locale, labels: t}: Props) {
             />
           </label>
           <Button type="submit" isDisabled={busy}>
-            {c.login}
+            {busy && busyAction === 'login' ? (
+              <>
+                <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                {t.submittingRequest}
+              </>
+            ) : (
+              c.login
+            )}
           </Button>
         </form>
       ) : (
@@ -268,7 +283,14 @@ export function OverseasPortal({locale, labels: t}: Props) {
           </header>
           {refreshOnly && (
             <Button isDisabled={busy} onPress={() => void run('list')}>
-              {c.refresh}
+              {busy && busyAction === 'list' ? (
+                <>
+                  <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                  {t.loading}
+                </>
+              ) : (
+                c.refresh
+              )}
             </Button>
           )}
           {idle && !refreshOnly && (
@@ -304,7 +326,14 @@ export function OverseasPortal({locale, labels: t}: Props) {
                   </Button>
                 )}
                 <Button variant="ghost" isDisabled={busy} onPress={() => void run('list')}>
-                  {c.refresh}
+                  {busy && busyAction === 'list' ? (
+                    <>
+                      <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                      {t.loading}
+                    </>
+                  ) : (
+                    c.refresh
+                  )}
                 </Button>
               </div>
               {page.People.length > 0 && (
@@ -376,6 +405,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
               locale={locale}
               labels={t}
               busy={busy}
+              savingAgain={savingAgain}
               cancel={dismiss}
               key={page.Revision}
               save={(data, again, image) => void run(edit ? 'edit' : 'add', data, again, image)}
@@ -582,7 +612,14 @@ function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
           {t.cancelEdit}
         </Button>
         <Button type="submit" isDisabled={busy || !selected.length}>
-          {t.saveChanges} · {selected.length}
+          {busy ? (
+            <>
+              <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+              {t.savingChanges}
+            </>
+          ) : (
+            `${t.saveChanges} · ${selected.length}`
+          )}
         </Button>
       </div>
     </form>
@@ -657,7 +694,14 @@ function Rooms({page, locale, labels: t, busy, cancel, save}: FormProps) {
         {c.preview} · {c.hint}
       </label>
       <Button isDisabled={busy || !confirmed} onPress={() => save(groups)}>
-        {t.saveChanges}
+        {busy ? (
+          <>
+            <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+            {t.savingChanges}
+          </>
+        ) : (
+          t.saveChanges
+        )}
       </Button>
       <Button variant="ghost" isDisabled={busy} onPress={cancel}>
         {t.cancelEdit}
@@ -671,9 +715,10 @@ function Editor({
   locale,
   labels: t,
   busy,
+  savingAgain = false,
   cancel,
   save,
-}: FormProps & {person: Person | null}) {
+}: FormProps & {person: Person | null; savingAgain?: boolean}) {
   const c = overseasCopy(locale);
   const [b, update] = useState(
     p?.Basic ?? {registrationName: '', gender: '', mobile: '', birthDate: '', needs: ''},
@@ -965,11 +1010,25 @@ function Editor({
         <div className="flex flex-wrap gap-2">
           {!p && (
             <Button variant="outline" isDisabled={busy || !valid} onPress={() => submit(true)}>
-              {c.again}
+              {busy && savingAgain ? (
+                <>
+                  <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                  {t.savingChanges}
+                </>
+              ) : (
+                c.again
+              )}
             </Button>
           )}
           <Button isDisabled={busy || !valid} onPress={() => submit(false)}>
-            {t.saveChanges}
+            {busy && !savingAgain ? (
+              <>
+                <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                {t.savingChanges}
+              </>
+            ) : (
+              t.saveChanges
+            )}
           </Button>
         </div>
       </div>
