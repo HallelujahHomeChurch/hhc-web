@@ -287,24 +287,26 @@ it('discards the attachment when an existing participant cancels the passport up
   expect(screen.getByText('請提供護照照片')).toBeVisible();
 });
 
-it('keeps an identical manual number after deferring and returning to the document', async () => {
+it('confirms deferring the whole document and restores the required photo check on return', async () => {
   await editWithPhoto(false);
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   try {
     confirm.mockReturnValueOnce(false);
     fireEvent.click(screen.getByLabelText('稍後補件'));
-    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/保留照片.*送出.*移除/));
+    expect(confirm).toHaveBeenCalledWith(getMessages('zh-Hant').registrations.discardPassport);
     expect(screen.getByLabelText('護照號碼')).toHaveValue('TEST1');
     expect(screen.getByText(/僅辨識出護照號碼/)).toBeVisible();
     fireEvent.click(screen.getByLabelText('稍後補件'));
     expect(screen.queryByText(/僅辨識出護照號碼/)).toBeNull();
-    expect(screen.getByRole('button', {name:'預覽剛選的照片'})).toBeEnabled();
+    expect(screen.queryByRole('button', {name:'預覽剛選的照片'})).toBeNull();
+    expect(screen.queryByLabelText('選擇護照照片')).toBeNull();
     fireEvent.click(screen.getByLabelText('填寫'));
     expect(screen.queryByText(/僅辨識出護照號碼/)).toBeNull();
-    const number = screen.getByLabelText('護照號碼');
-    fireEvent.change(number, {target:{value:'TEST1'}});
-    fireEvent.click(screen.getByRole('button', {name:'移除照片'}));
-    expect(number).toHaveValue('TEST1');
+    expect(screen.getByLabelText('護照號碼')).toHaveValue('');
+    expect(screen.getByText('請提供護照照片')).toBeVisible();
+    fireEvent.click(screen.getByLabelText('稍後補件'));
+    expect(screen.queryByText('請提供護照照片')).toBeNull();
+    expect(screen.getByText('護照資料與照片都可以後補。')).toBeVisible();
   } finally {
     confirm.mockRestore();
   }

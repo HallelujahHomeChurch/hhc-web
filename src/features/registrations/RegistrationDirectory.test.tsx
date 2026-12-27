@@ -426,6 +426,84 @@ function start(travelVersion?: string, stay?: ReturnType<typeof vi.fn>, opensAt 
   return {review, submit};
 }
 
+it.each(['代訂', overseasLabel, specialLabel])('defers both passport and photo for %s without staging a blank attachment', async flightLabel => {
+  const {submit} = start();
+  const request = vi.mocked(annualRequest);
+  const fallback = request.getMockImplementation()!;
+  request.mockImplementation((body, auth, signal) => body.action === 'annual_review'
+    ? Promise.resolve({...source, eventPhotoEnabled:true, eventPhotoRequired:true})
+    : fallback(body, auth, signal));
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByLabelText('是'));
+  if (flightLabel !== '代訂') fireEvent.click(screen.getByLabelText(flightLabel));
+  fireEvent.click(screen.getByLabelText('稍後補填'));
+  acknowledge();
+  const send = screen.getByRole('button', {name:'確認報名'});
+  expect(send).toBeEnabled();
+  expect(screen.getByText('護照資料與照片都可以後補。')).toBeVisible();
+  fireEvent.click(send);
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  expect(request.mock.calls.some(([b]) => b.action === 'annual_photo_stage')).toBe(false);
+  const [person] = request.mock.calls.find(([b]) => b.action === 'annual_authorize')![0].participants as Record<string,unknown>[];
+  expect(person.choice).toBe(flightLabel === '代訂' ? 'pending' : 'independent');
+  for (const key of ['attachmentVersion','passport','travelVersion']) expect(person).not.toHaveProperty(key);
+});
+
+it('allows a parent to attach only their own photo while the child defers both items', async () => {
+  const {submit} = start();
+  const request = vi.mocked(annualRequest);
+  const fallback = request.getMockImplementation()!;
+  const attachmentVersion = crypto.randomUUID();
+  request.mockImplementation(async (body, auth, signal) => {
+    if (body.action === 'annual_review') return {...source, guestEnabled:true,eventPhotoEnabled:true,eventPhotoRequired:true};
+    if (body.action === 'annual_guests') return {subjects:[crypto.randomUUID()]};
+    if (body.action === 'annual_photo_stage') return {attachmentVersion};
+    return fallback(body, auth, signal);
+  });
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByLabelText('是'));
+  fireEvent.click(screen.getByRole('button',{name:/新增家屬/}));
+  fireEvent.change(screen.getAllByLabelText('姓名').at(-1)!,{target:{value:'合成孩子'}});
+  await enterDate('生日','2020-01-01',1);
+  fireEvent.click(screen.getAllByLabelText('男').at(-1)!);
+  fireEvent.click(screen.getAllByLabelText('是').at(-1)!);
+  screen.getAllByLabelText('稍後補填').forEach(x=>fireEvent.click(x));
+  fireEvent.click(screen.getAllByText('photo without OCR')[0]);
+  acknowledge();
+  fireEvent.click(screen.getByRole('button',{name:'確認報名'}));
+  await waitFor(()=>expect(submit).toHaveBeenCalledOnce());
+  expect(request.mock.calls.filter(([q])=>q.action==='annual_photo_stage')).toHaveLength(1);
+  const people = request.mock.calls.find(([q])=>q.action==='annual_authorize')![0].participants as Record<string,unknown>[];
+  expect(people).toMatchObject([{kind:'self',attachmentVersion},{kind:'child',choice:'pending'}]);
+  expect(people[1]).not.toHaveProperty('attachmentVersion');
+},15000);
+
+it.each(['child','elder'])('appends a %s without a passport or photo before the deadline', async kind => {
+  const {lookup, submit, subjectId} = addFamilyFixture('empty');
+  const fallback = lookup.getMockImplementation()!;
+  lookup.mockImplementation(async (body, auth, signal) => {
+    if (body.action === 'annual_guests') return {subjects:[subjectId]};
+    if (body.action === 'annual_review') return {...source, guestEnabled:true, dependents:[], eventPhotoEnabled:true, eventPhotoRequired:true};
+    return fallback(body, auth, signal);
+  });
+  const panel = await openFamilyPanel();
+  fireEvent.click(await panel.findByText('＋ 手動新增'));
+  await screen.findByLabelText('姓名');
+  if (kind === 'elder') fireEvent.click(screen.getByLabelText('長輩'));
+  fireEvent.change(screen.getByLabelText('姓名'), {target: {value:'合成家人'}});
+  await enterDate('生日',kind === 'child' ? '2020-01-01' : '1950-01-01');
+  fireEvent.click(screen.getByLabelText('男'));
+  fireEvent.click(screen.getByLabelText('否'));
+  fireEvent.click(screen.getByLabelText('稍後補填'));
+  acknowledge();
+  fireEvent.click(screen.getByRole('button',{name:'新增家人'}));
+  await waitFor(()=>expect(submit).toHaveBeenCalledOnce());
+  expect(lookup.mock.calls.some(([q])=>q.action==='annual_photo_stage')).toBe(false);
+  expect(lookup.mock.calls.find(([q])=>q.action==='annual_authorize')![0].participants).toMatchObject([
+    {useCurrentProfile:true},{kind,choice:'pending'},
+  ]);
+});
+
 it('confirms member photo reuse and keeps a new required photo when deferring or resuming passport text', async () => {
   const travelVersion = crypto.randomUUID();
   const photoVersion = crypto.randomUUID();
@@ -459,8 +537,8 @@ it('confirms member photo reuse and keeps a new required photo when deferring or
   expect(confirm).toBeEnabled();
   fireEvent.click(screen.getByRole('radio', {name: '稍後補填'}));
   expect(screen.queryByLabelText('護照號碼')).toBeNull();
-  expect(screen.getByText('稍後補填護照文字時，請另選照片。')).toBeVisible();
-  expect(confirm).toBeDisabled();
+  expect(screen.getByText('護照資料與照片都可以後補。')).toBeVisible();
+  expect(confirm).toBeEnabled();
   fireEvent.click(screen.getByRole('button', {name: 'scan'}));
   expect(confirm).toBeEnabled();
   fireEvent.click(screen.getByRole('radio', {name: '填寫'}));
@@ -5293,7 +5371,7 @@ it('updates only the obsolete annual ticket guidance in event details', async ()
   fireEvent.click(await screen.findByText('報名'));
   fireEvent.click(await screen.findByText('活動詳情'));
   expect(screen.queryByText(legacy)).toBeNull();
-  expect(screen.getByText(/可先報名、購票.*護照資料可後補.*照片必填.*報名時提供.*基本資料期限.*海外及特殊狀況.*護照補件期限/)).toBeVisible();
+  expect(screen.getByText(/可先報名.*護照資料與照片都可以後補.*基本資料期限.*海外及特殊狀況.*護照補件期限/)).toBeVisible();
   expect(screen.getByText(custom)).toBeVisible();
 });
 

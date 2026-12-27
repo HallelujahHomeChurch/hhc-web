@@ -740,7 +740,7 @@ function Editor({
   const [image, photo] = useState<string>();
   const [picking, pick] = useState(false);
   const [scanning, scan] = useState(false);
-  const imageRequired = page.PhotoRequired && (!p || provide && p.PhotoProvided);
+  const imageRequired = page.PhotoRequired && provide;
   const [consent, agree] = useState(false);
   const operation = useRef<{key: string; id: string} | null>(null);
   const basicClosed = useStayDeadline(page.BasicUntil);
@@ -802,7 +802,7 @@ function Editor({
     };
     const key = JSON.stringify({data, image});
     if (operation.current?.key !== key) operation.current = {key, id: crypto.randomUUID()};
-    save({...data, Operation: operation.current.id}, again, !p || provide ? image : undefined);
+    save({...data, Operation: operation.current.id}, again, provide ? image : undefined);
   }
   return (
     <section className={card}>
@@ -953,8 +953,8 @@ function Editor({
         title:t.passportTitle,disabled:busy || picking || scanning,value:provide?'fill':'later',
         items:[{id:'fill',label:t.fillPassport},{id:'later',label:t.deferPassport}],
         change:id=>{
-          const warning = image ? memberPhotoCopy[locale].deferWithPhoto : memberPhotoCopy[locale].discard;
-          if (id === 'later' && Object.keys(doc).length && !window.confirm(warning)) return;
+          if (id === 'later' && (image || Object.keys(doc).length) && !window.confirm(t.discardPassport)) return;
+          photo(undefined);
           toggle(id==='fill');
           passport({});
         },
@@ -975,17 +975,19 @@ function Editor({
         </label>
       )}
       {provide && <PassportFields labels={t} locale={locale} value={doc} change={passport} disabled={busy || expiredEdit} />}
-      {page.PhotoEnabled && (!p || provide) && (
+      {!provide && !p && page.PhotoRequired && !image && <p role="status">{memberPhotoCopy[locale].deferred}</p>}
+      {imageRequired && !page.PhotoEnabled && <p role="alert">{!p && canEditPassport ? t.photoUnavailable : t.profileFailed}</p>}
+      {page.PhotoEnabled && provide && (
         <div>
           {imageRequired && !image && <p role="status">{photoCopy[locale][3]}</p>}
-          <PassportScan locale={locale} eventPhoto photoOnly={!provide} value={doc}
+          <PassportScan locale={locale} eventPhoto value={doc}
             photoActions={image && !busy && !picking && !expiredEdit ?
               <PhotoPreview locale={locale} subjectLabel={b.registrationName.trim() || (p ? fullName(p) : undefined)} imageBase64={image} origin="local" /> : undefined}
             disabled={busy || expiredEdit} onSelected={() => !busy && !expiredEdit}
-            onRemoveFields={provide ? passport : undefined}
+            onRemoveFields={passport}
             onPicking={pick} onBusy={scan} onPhoto={(data, recognized) => {
               photo(data);
-              if (provide && recognized) passport(current => ({...current, ...recognized}));
+              if (recognized) passport(current => ({...current, ...recognized}));
             }} />
         </div>
       )}

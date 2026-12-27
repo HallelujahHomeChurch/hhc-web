@@ -45,7 +45,7 @@ export const memberPhotoCopy = {
     preview: '預覽', previewToUse: '預覽會員照片', use: '確認沿用',
     defer: '稍後補填', discard: '要清除尚未送出的護照文字資料嗎？',
     deferWithPhoto: '只清除護照文字，保留照片隨報名送出。可另行移除照片。確定繼續？',
-    deferredSource: '稍後補填護照文字時，請另選照片。',
+    deferred: '護照資料與照片都可以後補。',
   },
   'zh-Hans': {
     title: '护照照片', required: '必填', choose: '选择照片', replace: '更换照片', drop: '或将照片拖到这里',
@@ -53,9 +53,9 @@ export const memberPhotoCopy = {
     selected: '已选照片，提交时附上。', reused: '已选用会员照片，提交时附上。',
     preparing: '正在处理照片…', check: '请核对自动填入的护照资料。', manual: '未能识别，请手动填写。',
     preview: '预览', previewToUse: '预览并沿用会员照片', use: '确认沿用',
-    defer: '稍后补填护照文字', discard: '要清除尚未提交的护照文字资料吗？',
+    defer: '稍后补交', discard: '要清除尚未提交的护照文字资料吗？',
     deferWithPhoto: '只清除护照文字，保留照片随报名提交。可另行移除照片。确定继续？',
-    deferredSource: '稍后补填护照文字时，请另选照片。',
+    deferred: '护照信息和照片都可以稍后补交。',
   },
   en: {
     title: 'Passport photo', required: 'Required', choose: 'Choose photo', replace: 'Replace photo', drop: 'or drop a photo here',
@@ -65,7 +65,7 @@ export const memberPhotoCopy = {
     preview: 'Preview', previewToUse: 'Preview and use member photo', use: 'Confirm and use photo',
     defer: 'Enter passport details later', discard: 'Discard the unsent passport details?',
     deferWithPhoto: 'Clear the passport details and keep the photo for submission? You can remove the photo separately.',
-    deferredSource: 'Choose a photo if you are entering passport details later.',
+    deferred: 'You can add both passport details and the photo later.',
   },
   ja: {
     title: 'パスポート写真', required: '必須', choose: '写真を選ぶ', replace: '写真を変更', drop: 'または写真をここにドラッグ',
@@ -75,7 +75,7 @@ export const memberPhotoCopy = {
     preview: 'プレビュー', previewToUse: '会員情報の写真を確認して使用', use: '確認して使用',
     defer: 'パスポート情報を後で入力', discard: '未送信のパスポート情報を破棄しますか？',
     deferWithPhoto: '入力したパスポート情報だけを消去しますか？写真は申込時に送信されます。写真は別途削除できます。',
-    deferredSource: 'パスポート情報を後で入力する場合は、写真を選んでください。',
+    deferred: 'パスポート情報と写真はどちらも後で提出できます。',
   },
   ko: {
     title: '여권 사진', required: '필수', choose: '사진 선택', replace: '사진 교체', drop: '또는 사진을 여기로 끌어오세요',
@@ -85,7 +85,7 @@ export const memberPhotoCopy = {
     preview: '미리 보기', previewToUse: '회원 사진 미리 보고 사용', use: '확인 후 사용',
     defer: '여권 정보 나중에 입력', discard: '아직 제출하지 않은 여권 정보를 지울까요?',
     deferWithPhoto: '입력한 여권 정보만 지울까요? 사진은 신청할 때 함께 제출됩니다. 사진은 따로 삭제할 수 있습니다.',
-    deferredSource: '여권 정보를 나중에 입력할 경우 사진을 선택해 주세요.',
+    deferred: '여권 정보와 사진 모두 나중에 제출할 수 있습니다.',
   },
 } satisfies Record<Locale, Record<string, string>>;
 

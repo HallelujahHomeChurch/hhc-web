@@ -234,7 +234,7 @@ export function AnnualRegistration({
     setGuestScanKeys(current=>({...current,[subject]:(current[subject]??0)+1}));
   }
   const eventPhotos = !!directory?.eventPhotoEnabled;
-  const photoRequired = !!directory?.eventPhotoRequired;
+  const photoRequired = (p: Person) => !!directory?.eventPhotoRequired && p.ticket !== 'pending';
   const selectedPhoto = (index: number) => index === 0 ? photo : guestPhotos[party[index]?.profile.subjectId];
   const [picking, onPicking] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -411,7 +411,7 @@ export function AnnualRegistration({
       invalidGuestAge(p, ruleFor(p)))) return t.applicant;
     if (p.ticket === 'unselected') return travel?.Label ?? t.party.flight;
     if (!emergencyValue(p.emergencyContact)) return t.emergency.title;
-    if (photoRequired && !(eventPhotos && (selectedPhoto(index) || (index === 0 && reusablePhoto))))
+    if (photoRequired(p) && !(eventPhotos && (selectedPhoto(index) || (index === 0 && reusablePhoto))))
       return photoLabels.title;
     if (incompletePassport(p)) return t.passportTitle;
     if (!p.firstTime) return initial?.Label || t.party.first;
@@ -1267,6 +1267,10 @@ export function AnnualRegistration({
                           }
                         },
                       }}/>}
+                    {p.ticket === 'pending' && !image && directory.eventPhotoRequired && (
+                      <p role="status" className="text-sm text-muted">{photoLabels.deferred}</p>
+                    )}
+                    {photoRequired(p) && !eventPhotos && <p role="alert">{cutoffPassed(p) ? t.profileFailed : t.photoUnavailable}</p>}
                     {eventPhotos && (
                       <PassportScan
                         key={index === 0 ? scanKey : p.profile.subjectId+":"+String(guestScanKeys[p.profile.subjectId]??0)}
@@ -1277,22 +1281,20 @@ export function AnnualRegistration({
                         value={documentFields}
                         replaceable={original}
                         memberUpload={{
-                          required: photoRequired,
+                          required: photoRequired(p),
                           disabled: busy,
                           selected: image ? 'file' : sourceSelected ? 'member' : undefined,
                           removeMemberPhoto: () => setSourcePhoto(undefined),
                           actions: !hideForm && (
                             image ? <PhotoPreview locale={locale} subjectLabel={party.length > 1 ? `${index + 1} · ${nameOf(p, index)}` : undefined} imageBase64={image} textButton /> :
-                              memberPhotoVersion ? <PhotoPreview key={memberPhotoVersion} locale={locale} subjectLabel={party.length > 1 ? `${index + 1} · ${nameOf(p, index)}` : undefined} auth={auth} autoFocus={sourceSelected}
+                              memberPhotoVersion && <PhotoPreview key={memberPhotoVersion} locale={locale} subjectLabel={party.length > 1 ? `${index + 1} · ${nameOf(p, index)}` : undefined} auth={auth} autoFocus={sourceSelected}
                                 version={memberPhotoVersion} request={{
                                   action:'annual_photo_source_preview',subjectId:p.profile.subjectId,eventId,eventVersion,programRevision,surfaceRevision,
                                   version:memberPhotoVersion,travelVersion:p.profile.travelVersion,fields:[],
                                 }} textButton onUsePhoto={sourceSelected ? undefined : () => {
                                   clearPhoto();
                                   setSourcePhoto(memberPhotoVersion);
-                                }} /> :
-                                index === 0 && p.ticket === 'pending' && sourcePhoto &&
-                                <p role="status" className="text-sm text-muted">{photoLabels.deferredSource}</p>
+                                }} />
                           ),
                         }}
                         onSelected={() => !busy}
