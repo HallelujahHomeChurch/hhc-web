@@ -1,6 +1,6 @@
-import {expect,it} from 'vitest';
+import {expect,it,vi} from 'vitest';
 import {approval,guestReady} from './annual';
-import {guestPolicy,possibleGuests,selectType} from './GuestPolicy';
+import {guestPolicy,invalidGuestAge,possibleGuests,selectType} from './GuestPolicy';
 import {newGuest} from './GuestFields';
 const revision=crypto.randomUUID(),typeId=crypto.randomUUID();
 const adult={typeId, labels:{'zh-Hant':'家人'}, rule:'adultOnly' as const, maxPerEntry:1, enabled:true,sortOrder:1,remindMembership:true};
@@ -31,4 +31,19 @@ it('uses a refreshed revision only for an equivalent, available selection', asyn
   expect(canRefresh([adult],[],[guest],[])).toBe(false);
   expect(canRefresh([adult],[{...t,rule:'ageBased'}],[guest],[])).toBe(false);
   expect(canRefresh([adult],[t],[guest],[{guestType:t,state:'active'}])).toBe(false);
+});
+
+it('checks an entered elder birthday at midnight in Taipei without requiring a saved birthday again', () => {
+  const clock = vi.spyOn(Date, 'now');
+  try {
+    const elder = newGuest([guestPolicy({}).types[1]]);
+    const entered = {...elder, guest: {birthDate: '2008-12-27'}};
+    clock.mockReturnValue(Date.parse('2026-12-26T15:59:59Z'));
+    expect(invalidGuestAge(entered)).toBe(true);
+    expect(invalidGuestAge({...elder, local: false})).toBe(false);
+    clock.mockReturnValue(Date.parse('2026-12-26T16:00:00Z'));
+    expect(invalidGuestAge(entered)).toBe(false);
+  } finally {
+    clock.mockRestore();
+  }
 });
