@@ -621,6 +621,7 @@ export function EventRegistration({
         </section>
       ) : canApply(row) && row.form?.ID === annualForm ? (
         <AnnualRegistration
+          refresh={refresh}
           family={family} appendMode={appendMode} appendStay={append?stayStatus:undefined}
           returnToEntry={()=>setAppend(false)}
           key={row.mode + (append ? saved?.entryId : '')}

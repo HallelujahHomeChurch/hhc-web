@@ -283,6 +283,8 @@
     "groupChanged": "Your group changed. Check the list again.",
     "confirmPassportHint": "Submitting your registration confirms these passport details for the office to use for booking.",
     "confirmTravel": "Submitting confirms the passport spelling and expiry.",
+    "invalidBirthday": "Enter a birth date of today or earlier.",
+    "invalidGuestEmail": "Check your family member’s email address.",
     "missingEmail": "Verify your email first",
     "noUpdate": "Profile update unconfirmed. Check again.",
     "onePerson": "One participant",

@@ -283,6 +283,8 @@
     "groupChanged": "同行者が変更されました。再確認してください。",
     "confirmPassportHint": "申込みを送信すると、このパスポート情報を事務局の航空券手配用に確定します。",
     "confirmTravel": "送信すると旅券の英字氏名と有効期限を確認したことになります。",
+    "invalidBirthday": "生年月日は今日以前の日付を入力してください。",
+    "invalidGuestEmail": "ご家族のメールアドレスの形式をご確認ください。",
     "missingEmail": "先にメールを認証してください",
     "noUpdate": "更新結果を確認できません。再度ご確認ください。",
     "onePerson": "参加者1名",

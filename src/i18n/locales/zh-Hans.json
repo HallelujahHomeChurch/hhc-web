@@ -283,6 +283,8 @@
     "groupChanged": "同行名单有变动，请重新确认。",
     "confirmPassportHint": "提交报名即确认本次护照资料，供办公室办理订票。",
     "confirmTravel": "提交即确认护照英文姓名与有效期",
+    "invalidBirthday": "请填写今天或更早的生日。",
+    "invalidGuestEmail": "请检查家属的电子邮箱格式。",
     "missingEmail": "请先验证电子邮箱",
     "noUpdate": "无法确认会员资料是否已更新，请重新核对。",
     "onePerson": "单一参加者",

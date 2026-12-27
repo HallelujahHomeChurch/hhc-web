@@ -283,6 +283,8 @@
     "groupChanged": "동행자 명단이 변경되었습니다. 다시 확인하세요.",
     "confirmPassportHint": "신청서를 제출하면 사무실의 항공권 예약에 사용할 여권 정보가 확정됩니다.",
     "confirmTravel": "제출 시 여권 영문 이름과 만료일을 확인합니다.",
+    "invalidBirthday": "생년월일은 오늘 또는 그 이전 날짜로 입력해 주세요.",
+    "invalidGuestEmail": "가족의 이메일 주소 형식을 확인해 주세요.",
     "missingEmail": "이메일을 먼저 인증하세요",
     "noUpdate": "회원 정보가 저장되었는지 다시 확인하세요.",
     "onePerson": "참가자 한 명",

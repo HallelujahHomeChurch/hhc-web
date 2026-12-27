@@ -141,3 +141,20 @@ it('preserves an envelope after a transient read failure until new input is ackn
   await act(async()=>page.result.current.discard());
   await waitFor(()=>expect(sessionStorage.length).toBe(0));
 },8000);
+
+it('keeps storage failures local to the draft on save, reconnect and discard', async () => {
+  const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full'); });
+  try {
+    const page = renderHook(useFixture, {initialProps:{field:'current'}});
+    await waitFor(() => expect(blocked).toHaveBeenCalled(), {timeout:4000});
+    expect(commands('draftSave')).toHaveLength(0);
+    const deny = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new DOMException('denied'); });
+    try {
+      fireEvent(window, new Event('online'));
+      act(() => page.result.current.discard());
+      expect(deny).toHaveBeenCalled();
+      expect(restore).not.toHaveBeenCalled();
+    } finally { deny.mockRestore(); }
+    page.unmount();
+  } finally { blocked.mockRestore(); }
+}, 8000);

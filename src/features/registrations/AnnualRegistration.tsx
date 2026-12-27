@@ -41,6 +41,8 @@ import {
   annualRetryAt,
   matchesAnnualSubmission,
   guestReady,
+  validBirthday,
+  validGuestEmail,
   approval,
   complete,
   completeSplitPassport,
@@ -83,9 +85,27 @@ type Props = {
   labels: Labels;
   done: (r: RegistrationWindowReceipt, added?: string, syncStatus?: Snapshot['profileSyncStatus']) => void;
   records: () => void;
+  refresh: () => void;
   busy: boolean;
   setBusy: (v: boolean) => void;
 };
+// Keep only the operation ID and lease if the browser refuses a tab-storage write.
+const unsavedSubmissions = new Map<string, string>();
+function readPendingSubmission(key: string) {
+  const prior = unsavedSubmissions.get(key);
+  if (prior) return prior;
+  try { return sessionStorage.getItem(key); }
+  catch { return undefined; }
+}
+function rememberSubmission(key: string, value: string) {
+  try { sessionStorage.setItem(key, value); }
+  catch { unsavedSubmissions.set(key, value); }
+}
+function forgetPendingSubmission(key: string) {
+  unsavedSubmissions.delete(key);
+  try { sessionStorage.removeItem(key); }
+  catch { /* A stale pointer still requires a matching receipt on re-entry. */ }
+}
 const link = 'min-h-11 text-left font-semibold text-primary underline';
 const pill =
   'flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-line px-3 py-2 text-[0.9375rem] accent-primary-solid has-checked:border-primary has-checked:bg-primary-soft';
@@ -101,6 +121,7 @@ export function AnnualRegistration({
   labels: t,
   done,
   records,
+  refresh,
   busy,
   setBusy,
 }: Props) {
@@ -124,8 +145,12 @@ export function AnnualRegistration({
     party.slice(1).map(p => [p.profile.subjectId,guestName(p),p.guest?.birthDate])]) : '';
   const guestsReviewed = !!guestKey && reviewedGuests === guestKey;
   const addedGuest = append && party.length === 2 ? party[1] : undefined;
-  const eligible = addedGuest && (addedGuest.profile.kind === 'elder' ||
-    (addedGuest.profile.kind === 'child' && !adult(addedGuest.guest?.birthDate)));
+  const birthday = addedGuest?.guest?.birthDate;
+  const kind = addedGuest?.profile.kind;
+  const eligible = addedGuest && (kind === 'elder' || kind === 'child') &&
+    (addedGuest.local || addedGuest.profile.missingFields?.includes('birthday')
+      ? validBirthday(birthday) && adult(birthday) === (kind === 'elder')
+      : addedGuest.profile.jointEligible === true);
   const joint = eligible && family.enabled ? family.data?.items.find(item =>
     item.state === 'active' && item.joint && item.jointName?.trim() && item.jointScopeId && validId(item.jointScopeId)) : undefined;
   const jointKey = joint && addedGuest ? JSON.stringify([eventId,eventVersion,append,joint.scopeId,
@@ -409,9 +434,13 @@ export function AnnualRegistration({
   const missingFields = party.map((p, index) => {
     if (index === 0 && append) return undefined;
     if (index === 0 && applicantIssue) return applicantIssue;
-    if (index > 0 && (awaitingChoice(p, policy.types) || !guestReady(p) ||
-      !optionsFor(index).some(t => t.typeId === category(p)) ||
-      invalidGuestAge(p, ruleFor(p)))) return t.applicant;
+    if (index > 0) {
+      if (awaitingChoice(p, policy.types)) return t.applicant;
+      if (p.guest?.birthDate && !validBirthday(p.guest.birthDate)) return t.profileFields.birthday;
+      if (p.guest?.mobile !== undefined && !validGuestEmail(p.guest.email)) return t.party.contact;
+      if (!guestReady(p) || !optionsFor(index).some(t => t.typeId === category(p)) ||
+          invalidGuestAge(p, ruleFor(p))) return t.applicant;
+    }
     if (p.ticket === 'unselected') return travel?.Label ?? t.party.flight;
     if (!emergencyValue(p.emergencyContact)) return t.emergency.title;
     if (photoRequired(p) && !(eventPhotos && (selectedPhoto(index) || (index === 0 && reusablePhoto))))
@@ -534,7 +563,12 @@ export function AnnualRegistration({
     ]);
     setFields(asInput(directory.editable));
   }
-  const ready = (!family.enabled||(append?mayAppend(family.data)&&family.data?.supported:(!family.data?.registered)))&&!family.pending&&(!intakeClosed || row.mode!=='live') &&
+  const appendIssue = append && family.enabled && (
+    row.participants?.some(p => p.pendingStay) ? t.familyAdd.stayPending :
+    row.participants?.some(p => p.state === 'append_pending') ? t.familyAdd.appendPending :
+    row.participants?.some(p => p.subjectId === addedGuest?.profile.subjectId) ? t.familyAdd.reselect : undefined
+  );
+  const ready = !appendIssue && (!family.enabled||(append?mayAppend(family.data)&&family.data?.supported:(!family.data?.registered)))&&!family.pending&&(!intakeClosed || row.mode!=='live') &&
     !waiting && !familyRetry && dataUseConsent &&
     !picking &&
     !scanning &&
@@ -561,7 +595,7 @@ export function AnnualRegistration({
     const confirmedContact = !append && directory?.confirmedContactEnabled && (eventPhotos || !photo) ? edits : undefined;
     let submitted: {operationId: string; subjectId: string} | undefined;
     const pendingKey = ['annual-submission', eventId, eventVersion, party[0]?.profile.subjectId].join('/');
-    const forgetSubmission = () => sessionStorage.removeItem(pendingKey);
+    const forgetSubmission = () => forgetPendingSubmission(pendingKey);
     setBusy(true);
     setPhotoProgress(undefined);
     const slow = window.setTimeout(() => setSlowSubmit(true), 5000);
@@ -575,7 +609,18 @@ export function AnnualRegistration({
     let authorizedTravel = false;
     setNotice('');
     try {
-      const prior = !append && sessionStorage.getItem(pendingKey);
+      const prior = !append && readPendingSubmission(pendingKey);
+      if (prior === undefined) {
+        // Storage is unreadable. Require a fresh open window without a receipt before writing.
+        const result = await api.query({}, signal).catch(() => undefined);
+        signal.throwIfAborted();
+        const current = result?.rows.find(r => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion);
+        if (!current || current.receipt || !canApply(current) || current.programRevision !== programRevision ||
+            current.surfaceRevision !== surfaceRevision || !('annualConsent' in current) || current.annualConsent !== true) {
+          setError(current?.receipt ? 'checkParty' : 'submit');
+          return;
+        }
+      }
       if (prior) {
         const [operationId, lease] = prior.split('/');
         if (!validId(operationId) || !Number.isFinite(Number(lease))) {
@@ -655,6 +700,11 @@ export function AnnualRegistration({
             latest.stayLocked!==row.stayLocked||!latest.participants?.length||
             latest.participants.some(p=>p.pendingStay||p.state==='append_pending'||p.subjectId===party[1]?.profile.subjectId)))||
           !canRefresh(policy.types,guestPolicy(latest).types,party,latest.participants??[])) {
+          if (append && latest?.receipt?.entryId === append) {
+            consent(false);
+            setJointChoice('');
+            refresh();
+          }
           setNotice(t.groupChanged);
           return;
         }
@@ -828,8 +878,10 @@ export function AnnualRegistration({
       authorizedTravel = syncTravel;
       signal.throwIfAborted();
       submitted = {operationId, subjectId: people[0].profile.subjectId};
-      if (confirmedContact) sessionStorage.setItem(pendingKey, operationId + '/' + result.expiresAt);
-      if (confirmedContact) authorizedUntil = result.expiresAt;
+      if (confirmedContact) {
+        authorizedUntil = result.expiresAt;
+        rememberSubmission(pendingKey, operationId + '/' + authorizedUntil);
+      }
       sending = true;
       const receipt = await api.submit(request, signal);
       if (receipt.mode !== submission.mode || !receipt.entryId || (append && receipt.entryId !== append))
@@ -1551,7 +1603,7 @@ export function AnnualRegistration({
           </label>
         </div>
       )}
-      {notice && <p role="alert" className="reg-callout reg-callout--danger">{notice}</p>}
+      {(appendIssue || notice) && <p role="alert" className="reg-callout reg-callout--danger">{appendIssue || notice}</p>}
       {waiting && retryAt && (
         <p role="status" className="reg-callout reg-callout--info">
           {t.retrySubmission.replace('{time}', new Date(retryAt).toLocaleTimeString(locale))}{' '}

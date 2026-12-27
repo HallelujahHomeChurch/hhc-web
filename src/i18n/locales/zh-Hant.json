@@ -283,6 +283,8 @@
     "groupChanged": "同行名單有變動，請重新確認。",
     "confirmPassportHint": "送出報名即確認本次護照資料，供辦公室辦理訂票。",
     "confirmTravel": "送出即確認護照英文姓名與效期",
+    "invalidBirthday": "請填寫今天或更早的生日。",
+    "invalidGuestEmail": "請檢查家屬的電子信箱格式。",
     "missingEmail": "請先驗證電子信箱",
     "noUpdate": "無法確認會員資料是否已更新，請重新核對。",
     "onePerson": "單一參加者",
