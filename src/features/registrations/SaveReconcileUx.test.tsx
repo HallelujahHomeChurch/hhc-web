@@ -274,10 +274,19 @@ it('renders a single error alert when card-embedded passport save fails and pres
 it('preserves typed manual fields on standalone PassportFollowUp when a transient save fails without a revision change', async () => {
   const status = {entryId, revision, state: 'review', canConfirmPassport: true, until: '2099-01-01'};
   const documentView = {eventId, entryId, subjectId, state: 'review', revision, passport};
+  const nextStatus = Promise.withResolvers<typeof status>();
+  const nextView = Promise.withResolvers<typeof documentView>();
+  let attempted = false;
   request.mockImplementation(async (body) => {
     if (body.action === 'annual_self') return {subjectId};
-    if (body.action === 'annual_ticket_status') return body.viewPassport ? documentView : status;
-    if (body.action === 'annual_ticket_manual') throw new TypeError('temporary failure');
+    if (body.action === 'annual_ticket_status') {
+      if (attempted) return body.viewPassport ? nextView.promise : nextStatus.promise;
+      return body.viewPassport ? documentView : status;
+    }
+    if (body.action === 'annual_ticket_manual') {
+      attempted = true;
+      throw new TypeError('temporary failure');
+    }
     throw Error(`Unexpected action: ${String(body.action)}`);
   });
 
@@ -285,9 +294,19 @@ it('preserves typed manual fields on standalone PassportFollowUp when a transien
   await screen.findByText(passport.passportNumber);
   fireEvent.click(screen.getByText(t.party.edit));
   fireEvent.change(screen.getByLabelText(t.passportNumber), {target: {value: 'KEEPME123'}});
-  fireEvent.click(screen.getByText(t.emergency.save));
+  const save = screen.getByRole('button', {name: t.emergency.save});
+  fireEvent.click(save);
 
+  await waitFor(() => expect(request.mock.calls.filter(([b]) => b.action === 'annual_self')).toHaveLength(2));
+  expect(save).toBeDisabled();
+  await act(async () => nextStatus.resolve(status));
+  expect(await screen.findByText(t.passportDetailsLoading)).toBeVisible();
+  expect(screen.queryByText(t.saveNotSent)).toBeNull();
+  expect(screen.queryByLabelText(t.passportNumber)).toBeNull();
+  await act(async () => nextView.resolve(documentView));
   expect(await screen.findByRole('alert')).toHaveTextContent(t.saveNotSent);
+  expect(screen.getByRole('button', {name: t.emergency.save})).toBeEnabled();
+  expect(request.mock.calls.filter(([b]) => b.action === 'annual_ticket_manual')).toHaveLength(1);
   expect(screen.getByLabelText(t.passportNumber)).toHaveValue('KEEPME123');
 });
 

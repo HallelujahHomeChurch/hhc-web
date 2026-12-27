@@ -491,6 +491,7 @@ function Ticket({
     const manual = manualValue;
     if (
       document.hidden ||
+      busy ||
       hidden ||
       picking ||
       scanning ||
@@ -572,7 +573,7 @@ function Ticket({
     } finally {
       parent?.removeEventListener('abort', cancel);
       if (pending.current === controller) pending.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted && !awaitingStandaloneCheck.current) setBusy(false);
     }
   }
   const isolatedPhoto = (photoPreview || photoSupplement || statusFeedback) && <div className="flex flex-wrap items-center justify-between gap-2">
@@ -639,7 +640,7 @@ function Ticket({
     >
       {!onTicket && current.participant && <h3 className="font-semibold">{current.participant}</h3>}
       {rechecked && !card && <p role="alert" className="reg-callout reg-callout--warning">{t.party.reconnect}</p>}
-      {standaloneRetryError && !card && <p role="alert" className="reg-callout reg-callout--warning">{t.saveNotSent}</p>}
+      {standaloneRetryError && !card && canChange && !expired && <p role="alert" className="reg-callout reg-callout--warning">{t.saveNotSent}</p>}
       {updated && !card && (
         <p role="status" className="reg-pill reg-pill--success w-fit">
           <Check size={13} aria-hidden="true" />
