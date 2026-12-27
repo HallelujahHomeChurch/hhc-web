@@ -66,6 +66,7 @@ export function ParticipantCard({
   peer,peerOrder,reportCancel,compactFamily,originalApplicant,
   delegated,
   stayStatus,
+  stayReceipt,
   household = [],
   members,
   childNames,
@@ -118,6 +119,8 @@ export function ParticipantCard({
     ticketGen: number;
     passportVersion?: string;
     order?: typeof peerOrder;
+    previousMember?: Person;
+    sharedStay: boolean;
     person: Snapshot;
   }>();
   const [committedReconcile, setCommittedReconcile] = useState<{section: ReceiptSection; discard: boolean}>();
@@ -425,15 +428,13 @@ export function ParticipantCard({
   // discard or dropping the recovery envelope before the server state is known.
   function startReconcile() {
     if (busy || scanBusy || pending.current || reconciling || !draft) return;
-    if (stale && saveError !== t.partialSave) {
-      close();
-      reloadBasic(false);
-      refresh();
-      return;
-    }
     const nextTicket = ticketChanged && !eventOnly && !peer ? ticketRecheck + 1 : 0;
     if (nextTicket) setTicketRecheck(nextTicket);
+    const needsMember = !peer && submittedSections.some(([key]) =>
+      key === 'first' || key === 'flight' || key === 'stay');
     setReconciling({
+      previousMember: needsMember ? member : undefined,
+      sharedStay: needsMember && stayEdit && !!shared,
       reloadGen: reloadCount,
       ticketGen: nextTicket,
       passportVersion,
@@ -445,11 +446,11 @@ export function ParticipantCard({
       return;
     }
     reloadBasic(false);
-    if (firstChanged || flightChanged || stayChanged) refresh();
+    if (needsMember) refresh();
   }
 
   const checkOnce = useEffectEvent(() => {
-    if (!document.hidden && navigator.onLine) startReconcile();
+    if (saveError === t.partialSave && !document.hidden && navigator.onLine) startReconcile();
   });
   useEffect(() => {
     if (saveError !== t.partialSave) return;
@@ -463,6 +464,15 @@ export function ParticipantCard({
     };
   }, [saveError, t.partialSave]);
 
+  useEffect(() => {
+    if (!reconciling) return;
+    // A missing read permits another check, never another write.
+    const timer = window.setTimeout(() => setReconciling(undefined), 30_000);
+    return () => window.clearTimeout(timer);
+  }, [reconciling]);
+
+  // Account and Operations resolve independently. Even when versions are unchanged,
+  // a fresh directory response supplies new participant and receipt objects.
   const reconcileArrived =
     !!reconciling &&
     !!draft &&
@@ -471,6 +481,8 @@ export function ParticipantCard({
     (peer
       ? !!peerOrder && peerOrder !== reconciling.order && person !== reconciling.person
       : reloadCount > reconciling.reloadGen &&
+        member !== reconciling.previousMember &&
+        (!reconciling.sharedStay || (!!row.receipt && stayReceipt === row.receipt)) &&
         (reconciling.ticketGen === 0 ||
           (!!ticketView && ticketView.recheck === reconciling.ticketGen && ticketView.ready)));
   if (reconcileArrived && reconciling && draft) {
@@ -515,18 +527,18 @@ export function ParticipantCard({
         );
       }
       if (key === 'stay') {
-        if (!room) return false;
+        if (!draft.room) return false;
         return shared
-          ? stayStatus?.revision !== draft.roomVersion &&
-              (sameStay(room, stayStatus) || stayStatus?.pending?.choice === room.choice)
-          : revision !== draft.revision &&
-              (member.stay?.choice === room.choice || member.pendingStay?.choice === room.choice);
+          ? stayStatus?.revision !== draft.roomVersion && sameStay(draft.room, stayStatus?.pending ?? stayStatus)
+          : revision !== draft.revision && sameStay(draft.room, member.pendingStay ?? member.stay);
       }
       return false;
     };
     setReconciling(undefined);
-    if (reconciling.ticketGen && !ticketView?.version) {
-      // An unreadable ticket is not evidence that the server rejected our change.
+    if ((reconciling.ticketGen && !ticketView?.version) ||
+        (reconciling.previousMember && !validId(revision)) ||
+        (reconciling.sharedStay && !validId(stayStatus?.revision))) {
+      // An unreadable version is not evidence that the server rejected our change.
       setSaveError(t.partialSave);
     } else if (submittedSections.length > 0 && submittedSections.every(([key]) => sectionCommitted(key))) {
       setCommittedReconcile({section: draft.section, discard: dirty});
@@ -765,6 +777,9 @@ export function ParticipantCard({
       setSaveError(t.party.reconnect);
       return;
     }
+    // A pending stay can hide the family picker. Compare the submitted roster,
+    // not the list recomputed from the next response.
+    if (stayChanged && shared) setDraft({...draft, room});
     setSubmittedSections(changedSections.filter(([, , changed]) => changed));
     setProgress({});
     const controller = new AbortController();
@@ -882,7 +897,7 @@ export function ParticipantCard({
               type="button"
               disabled={!!reconciling}
               className={button + ' inline-flex items-center gap-1.5'}
-              onClick={startReconcile}
+              onClick={stale && saveError !== t.partialSave ? editor.back : startReconcile}
             >
               {reconciling ? (
                 <>

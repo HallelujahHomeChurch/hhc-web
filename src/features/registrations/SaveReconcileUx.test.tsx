@@ -7,6 +7,7 @@ import {AnnualPeople, type AnnualPeopleProps} from './AnnualPeople';
 import {CancellationDialog} from './CancellationDialog';
 import {PassportFollowUp} from './PassportFields';
 import {annualRequest} from './annualTransport';
+import {flightOptions} from './participantChanges';
 
 vi.mock('@hallelujahhomechurch/passport-scanner', () => ({preparePassportPhoto: vi.fn()}));
 vi.mock('./ocr/passport-scan', () => ({scanPassport: vi.fn()}));
@@ -365,4 +366,74 @@ it('displays submitting feedback instead of generic event-loading text in Cancel
 
   expect(screen.getByRole('button', {name: t.submittingRequest})).toBeDisabled();
   expect(screen.queryByText(t.loading)).toBeNull();
+});
+
+it.each(['saved', 'unchanged', 'pending flight', 'shared stay', 'failed stay', 'different family stay', 'same family stay'])('waits for the authoritative read before resolving an uncertain write (%s)', async mode => {
+  const shared = mode.endsWith('stay');
+  const family = mode.endsWith('family stay');
+  const flight = mode === 'pending flight';
+  request.mockImplementation(async body => body.action === 'annual_self'
+    ? {subjectId} : {people: [{subjectId, kind: 'self', name: '測試'}]});
+  const change = vi.fn().mockRejectedValue(new TypeError('response lost'));
+  const props: AnnualPeopleProps = {
+    auth, locale: 'zh-Hant', labels: t, entryId, resume: 0,
+    row: {...baseRow(), ticketFollowUp: false, stayEnabled: shared},
+    members: [{subjectId, revision, state: 'active', position: 1, choice: 'independent', firstTime: true,
+      canChangeFlight: flight,
+      ...(shared && {stay: {choice: 'office' as const}})}],
+    api: {
+      person: change,
+      stay: ({stay}: {stay: {action: string}}) => stay.action === 'family'
+        ? Promise.resolve({familyLocked: false, suggestFamily: false, members: family
+          ? [{name: '家人', subjectId: siblingId, available: true, selected: true}] : []}) : change(),
+    } as unknown as AnnualPeopleProps['api'],
+    refresh: vi.fn(),
+    ...(shared && {stayStatus: {choice:'office' as const, revision, people: 1, locked: false}}),
+  };
+  const {rerender} = render(<AnnualPeople {...props}/>);
+  const section = shared ? /測試 · 住宿安排/ : flight ? /測試 · 機票如何安排/ : /測試 · 活動資料/;
+  fireEvent.click(await screen.findByRole('button', {name: section}));
+  fireEvent.click(await screen.findByLabelText(shared ? '與家人同住' : flight ? t.overseas : '否'));
+  const submit = screen.getByRole('button', {name: shared || flight ? t.sendRequest : t.emergency.save});
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+  const alert = await screen.findByRole('alert');
+  fireEvent.click(within(alert).getByRole('button', {name: t.retry}));
+  await waitFor(() => expect(request.mock.calls.filter(([body]) => body.action === 'annual_people')).toHaveLength(2));
+  expect(props.refresh).toHaveBeenCalledTimes(1);
+  expect(submit).toBeDisabled();
+  expect(screen.queryByText(t.saveNotSent)).toBeNull();
+
+  const receipt = {...props.row.receipt!};
+  const fresh = {...props, row: {...props.row, receipt},
+    members: [{...props.members[0],
+      ...(flight && {revision: crypto.randomUUID(), ticketChange: 'pending' as const, pendingFlightOptionId: flightOptions.overseas}),
+      ...(mode === 'saved' && {revision: crypto.randomUUID(), firstTime: false})}]};
+  rerender(<AnnualPeople {...fresh}/>);
+  if (shared) {
+    expect(submit).toBeDisabled();
+    expect(screen.queryByText(t.saveNotSent)).toBeNull();
+    const status = {...props.stayStatus!, ...(family && {
+      revision: crypto.randomUUID(),
+      pending: {choice: 'family' as const, familySubjects: mode === 'same family stay' ? [siblingId] : []},
+    })};
+    rerender(<AnnualPeople {...fresh} stayReceipt={receipt}
+      stayStatus={mode === 'failed stay' ? undefined : status}/>);
+  }
+  if (mode === 'failed stay' || mode === 'different family stay') {
+    expect(screen.getByRole('alert')).toBeVisible();
+    expect(screen.getByRole('button', {name: t.retry})).toBeEnabled();
+    expect(submit).toBeDisabled();
+    expect(screen.queryByText(t.saveNotSent)).toBeNull();
+  } else if (flight || mode === 'same family stay') {
+    expect(screen.getByText(t.requestSubmitted)).toBeVisible();
+    expect(screen.queryByRole('button', {name: t.sendRequest})).toBeNull();
+  } else if (mode === 'saved') {
+    expect(screen.queryByRole('button', {name: t.emergency.save})).toBeNull();
+    expect(screen.getByText(t.originalEntry)).toBeVisible();
+  } else {
+    expect(screen.getByRole('alert')).toHaveTextContent(t.saveNotSent);
+    expect(submit).toBeEnabled();
+  }
+  expect(change).toHaveBeenCalledTimes(1);
 });

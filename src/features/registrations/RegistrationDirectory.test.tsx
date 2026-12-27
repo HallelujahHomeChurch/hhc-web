@@ -3281,6 +3281,20 @@ it('does not rebase a dirty registration draft onto a newer version after refres
   expect(screen.getByText('儲存')).toBeDisabled();
   fireEvent.click(screen.getByText('儲存'));
   expect(vi.mocked(annualRequest).mock.calls.some(([b]) => b.action === 'annual_basic_update')).toBe(false);
+  const discard = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  try {
+    const retry = within(screen.getByRole('alert')).getByRole('button', {name: props.labels.retry});
+    fireEvent.click(retry);
+    expect(discard).toHaveBeenCalledWith(props.labels.party.discard);
+    expect(screen.getByLabelText('手機')).toHaveValue('0923456789');
+    expect(props.refresh).not.toHaveBeenCalled();
+    discard.mockReturnValue(true);
+    fireEvent.click(retry);
+    expect(screen.queryByLabelText('手機')).toBeNull();
+    expect(props.refresh).toHaveBeenCalledOnce();
+  } finally {
+    discard.mockRestore();
+  }
 });
 it('warns the lead about room assignment and sends only the confirmed participant cancellation', async () => {
   const {person, participants} = participantFixture(['active', 'active'], {waiting: true});

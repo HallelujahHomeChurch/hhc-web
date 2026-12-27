@@ -48,6 +48,7 @@ export type AnnualPeopleProps = {
   canCancelAll?: boolean;
   household?: Household;
   stayStatus?: RegistrationStayResult;
+  stayReceipt?: RegistrationWindowMember['receipt'];
   onAppend?: () => void;
   namesAttempt?: number;
   onPeople?: (read: ParticipantRead) => void;
@@ -368,16 +369,14 @@ export function AnnualPeople(props: AnnualPeopleProps) {
           );
         return (
           <ParticipantCard
+            // Keep the editor mounted when a flight or stay request appears on recheck.
             key={[
               member.subjectId,
               member.agentVersion,
               member.returnId,
               member.state,
               member.bookingState,
-              member.ticketChange,
               member.canDelegateFlight,
-              member.pendingStay?.choice,
-              member.stay?.choice,
             ].join('/')}
             {...props}
             originalApplicant={peer&&member.joint?people.find(p=>p.kind==='self')?.name:undefined}

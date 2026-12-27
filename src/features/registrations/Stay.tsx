@@ -676,7 +676,7 @@ export function StayRecord({
   );
 }
 
-export function sameStay(selection: Selection,current?:StayStatus){
+export function sameStay(selection: Selection, current?: Pick<StayStatus, 'choice' | 'familySubjects' | 'groupId'>) {
   return selection.choice === current?.choice &&
     (selection.choice === 'office' ||
       (selection.choice === 'family' &&

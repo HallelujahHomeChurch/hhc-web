@@ -19,7 +19,7 @@ import {annualForm, isAnnualWindow, currentWindow, canApply, receiptLabel, valid
 import {GeneralRegistration} from './GeneralRegistration';
 import {PassportFollowUp} from './PassportFields';
 import {useAccountAuthorization} from '@/components/layout/AccountControl';
-import {useContext, useState, useEffect, useLayoutEffect, useRef, useMemo, useImperativeHandle, type Ref} from 'react';
+import {useCallback, useContext, useState, useEffect, useLayoutEffect, useRef, useMemo, useImperativeHandle, type Ref} from 'react';
 import {AddFamily,FamilyInvites} from './FamilyInvites';
 import {AppendChoices,type AppendChoice} from './FamilyChoices';
 import {mayAppend,useHousehold} from './household';
@@ -142,7 +142,11 @@ export function EventRegistration({
   const scope = saved && nameScope(saved.entryId, participants ?? [], resume);
   const currentPeople = people?.scope === scope ? people : undefined;
   const bySubject = currentPeople?.status === 'ready' ? currentPeople.bySubject : undefined;
-  const [stayStatus, setStayStatus] = useState<RegistrationStayResult>();
+  const [stayRead, setStayRead] = useState<{receipt?: RegistrationWindowReceipt; status?: RegistrationStayResult}>();
+  const stayStatus = stayRead?.status;
+  const setStayStatus = useCallback((status?: RegistrationStayResult) => {
+    setStayRead({receipt: saved, status});
+  }, [saved]);
   const personalPending = participants?.some((p) => p.pendingStay);
   const stayPending = personalPending || !!stayStatus?.pending;
   const usesStay = saved?.mode === 'live' && (saved.state === 'confirmed' || saved.state === 'pending') &&
@@ -451,6 +455,7 @@ export function EventRegistration({
                 members={participants}
                 household={household}
                 stayStatus={stayStatus}
+                stayReceipt={stayRead?.receipt}
                 entryId={saved.entryId}
                 auth={auth}
                 api={api}
