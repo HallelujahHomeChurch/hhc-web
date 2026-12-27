@@ -39,6 +39,7 @@ export type AnnualPeopleProps = {
   refresh: () => void;
   masked?: boolean;
   peer?:import('./peer').Peer;
+  originalApplicant?:string;
   peerOrder?:import('./peer').SharedOrder;
   reportCancel?:import('./household').FamilyAccess['report'];
   delegated?: boolean;
@@ -121,7 +122,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     if (pendingContacts.has(p.subjectId)) actions.push({target: 'emergency', label: t.party.fill + ' · ' + t.emergency.title, until: props.row.endsAt});
     if (canConfirm(p)) actions.push({target: 'contact', label: t.party.pendingContact});
     const state = person.passportStatus ?? ticketStates[p.subjectId];
-    if ((person.passportStatus || ((officeBooking(p) || person.passportMode === 'event') && p.ticketChange !== 'pending')) && (state === 'missing' || state === 'overdue' || state === 'returned')) {
+    if ((!peer || p.joint) && (person.passportStatus || ((officeBooking(p) || person.passportMode === 'event') && p.ticketChange !== 'pending')) && (state === 'missing' || state === 'overdue' || state === 'returned')) {
       const label = state === 'overdue' ? t.passportOverdue : state === 'returned' ? t.party.returned :
         onlyPassportPhotoMissing(person.passportMissing) ? t.passportPhotoPending :
           t.passportTitle + ' · ' + t.party.missingDocument;
@@ -136,6 +137,10 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     });
   }).sort((a, b) => a.at - b.at);
   const waiting = new Set(pendingTasks.map(task => task.subject)).size;
+  // General co-managers can follow up, but only the applicant can submit.
+  const ownerFollowUp = peer && people?.find(person =>
+    (person.passportStatus === 'missing' || person.passportStatus === 'overdue') &&
+    members.some(p => p.subjectId === person.subjectId && p.state === 'active' && !p.joint));
   const firstTask = pendingTasks[0];
   const nextAt = firstTask?.at;
   function deadline(at: number, label: string = t.deadline) {
@@ -156,7 +161,10 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     async function load() {
       const subjectId = peer ? undefined : await self(auth, signal);
       async function read(subjects: string[]) {
-        if(peer)return peer.people(subjects,signal);
+        if(peer){
+          if(!peerOrder)throw Error();
+          return peer.people(peerOrder.participants.filter(p=>subjects.includes(p.subjectId)),signal);
+        }
         const {people} = (await annualRequest(
           {action: 'annual_people', subjectId, eventId, entryId, subjects, ...(namesOnly && {namesOnly: true})},
           auth,
@@ -197,7 +205,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const loading = masked || members.some((p) => ticketStates[p.subjectId] === 'loading');
   useReportCounts(entryId, !loading && !failed && !props.delegated && !namesOnly, {
     total: members.filter(p => p.state !== 'canceled' && p.state !== 'rejected').length,
-    waiting, nextAt, nextLabel,
+    waiting, nextAt, nextLabel, ownerFollowUp: !!ownerFollowUp,
     uncertain: members.some(p => (p.contactPending && !canConfirm(p)) || ticketStates[p.subjectId] === 'failed' || !people?.some(person => person.subjectId === p.subjectId && person.passportStatus !== 'unverified')),
   });
   // Only the people/authorization check blocks the cards. Ticket status and
@@ -240,7 +248,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         </button>
       </p>
     );
-  const heading = props.delegated ? t.party.delegatedRecords : peer ? t.co.peer : t.party.members;
+  const heading = props.delegated ? t.party.delegatedRecords : peer ? members.some(p=>p.joint)?t.co.joint:t.co.general : t.party.members;
   const placeholder = hideCards && (
     <div className="space-y-3">
       <span role="status" aria-label={heading} className="sr-only">{t.loading}</span>
@@ -307,6 +315,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
           <span>{t.originalEntry}</span> · {people.find((p) => p.subjectId === savedPerson)?.name}
         </p>
       )}
+      {ownerFollowUp && <p className="reg-callout reg-callout--info">{ownerFollowUp.name} · {t.co.ownerFollowUp}</p>}
       {waiting > 0 && (
         <details className="group/tasks reg-card border-primary/30" open={!props.compactFamily || (!peer && waiting <= 3) || undefined}>
         <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-2 bg-primary-soft px-4 py-3 font-semibold text-primary">
@@ -358,6 +367,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
               member.stay?.choice,
             ].join('/')}
             {...props}
+            originalApplicant={peer&&member.joint?people.find(p=>p.kind==='self')?.name:undefined}
             masked={hideCards}
             nextTask={props.compactFamily ? pendingTasks.find(task => task.subject === member.subjectId)?.label : undefined}
             registerTask={(handler) => tasksByPerson.register(member.subjectId, handler)}

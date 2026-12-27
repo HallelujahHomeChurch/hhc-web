@@ -56,6 +56,11 @@ export function adult(date?:string) {
   return date<=String(Number(today.slice(0,4))-18)+today.slice(4);
 }
 
+export function invalidGuestAge(p: Person, rule?: GuestType['rule']) {
+  const birth = p.guest?.birthDate;
+  return !!birth && (p.profile.kind === 'elder' || (p.profile.kind === 'eventGuest' && rule === 'adultOnly')) && !adult(birth);
+}
+
 export function awaitingChoice(p:Person,choices:GuestType[]) {
   return p.typeId==='spouse' && !p.proceed && !!choices.find(t=>t.typeId==='spouse')?.remindMembership;
 }

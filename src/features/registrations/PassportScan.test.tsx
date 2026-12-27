@@ -93,6 +93,15 @@ it('keeps the member upload picker through camera cancellation and revalidation'
   expect(scanPassport).not.toHaveBeenCalled();
 });
 
+it('clears a parent-held file after remount without discarding manual passport fields', async () => {
+  const onRemoveFields = vi.fn();
+  render(<PassportScan {...props} eventPhoto value={{passportNumber: 'MANUAL'}} onRemoveFields={onRemoveFields}
+    memberUpload={{required: true, disabled: false, selected: 'file', actions: null, removeMemberPhoto: vi.fn()}} />);
+  await userEvent.click(screen.getByRole('button', {name: 'Remove photo'}));
+  expect(props.onPhoto).toHaveBeenCalledExactlyOnceWith(undefined);
+  expect(onRemoveFields).not.toHaveBeenCalled();
+});
+
 it('retains the selected member registration photo if a replacement is invalid', async () => {
   function Upload() {
     const [selected, setSelected] = useState(false);

@@ -3,16 +3,23 @@ import {annualRequest} from './annualTransport';
 import {validId,type Auth} from './annual';
 import type {AnnualWindow} from './AnnualDates';
 
-export type FamilyInvite={
+type JointScope={
+  canJoint?:boolean; confirmationId?:string;
+  dependents?:{name:string;kind:'child'|'elder'}[];
+};
+export type FamilyInvite=JointScope & {
+  joint?:boolean;upgrade?:boolean;linkId?:string;jointScopeId?:string;jointName?:string;
   scopeId:string; operationId?:string; direction:'received'|'sent'|'review';name:string;
   relationship:string; linkResult:'none'|'pending'|'existing'|'created'|'failed';
   state:'pending'|'review'|'ready'|'active'|'expired'|'withdrawn'|'declined'|'revoked'|'incomplete'|'superseded';
   expiresAt:string;flightOptionId?:string;confirmed:boolean;memberCount?:number;scope?:string[];entries?:string[]
 };
 export type FamilyMatch={token:string;nickname:string;maskedEmail:string;linked?:boolean};
-export type FamilyData={items:FamilyInvite[];linked:{linkId:string;displayName?:string}[];registered:boolean;supported:boolean;open:boolean};
+export type FamilyLink=JointScope & {linkId:string;displayName?:string};
+export type FamilyData={revision?:string;items:FamilyInvite[];linked:FamilyLink[];registered:boolean;supported:boolean;open:boolean};
 export function mayAppend(data?:FamilyData){
-  return !!data?.registered && data.open && !data.items.some(i=>i.state==='incomplete');
+  // Shared access may be unavailable while the original receipt is still valid.
+  return data?.registered===true && data.open===true && data.supported===true;
 }
 export type AnnualScope=Pick<AnnualWindow,'eventId'|'eventVersion'>;
 export function familyRequest<T>(auth:Auth,scope:AnnualScope,task:string,fields:Record<string,unknown>,signal:AbortSignal){
@@ -35,30 +42,77 @@ export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:bo
   const scope=useMemo(()=>({eventId,eventVersion}),[eventId,eventVersion]);
   const [attempt,retry]=useState(0);
   const key=[eventId,eventVersion,row.receipt?.entryId,row.receipt?.entryVersion,resume,attempt,enabled].join('/');
-  const [state,update]=useState<{key:string;data?:FamilyData;issue?:ReturnType<typeof familyIssue>}>();
+  const [state,update]=useState<{key:string;auth:Auth;data?:FamilyData;checking?:boolean;issue?:ReturnType<typeof familyIssue>}>();
   const [decision,report]=useState<{entryId:string;position:number;state:'canceled'|'cancel_pending'|'unknown'}>();
   const [pending,setPending]=useState<string>();
   const [possibleMatch,review]=useState<string>();
   const [issue,mark]=useState<ReturnType<typeof familyIssue>>();
-  const [selected,setSelected]=useState<{key:string;item:FamilyInvite}>();
-  const select=(item?:FamilyInvite)=>setSelected(item&&{key,item});
-  const [uncertain,setUncertain]=useState(false);
   const controller=useRef<AbortController|null>(null);
   const refresh=useCallback(()=>retry(v=>v+1),[]);
   useEffect(()=>{
     if(!enabled)return;
-    const task=new AbortController();
-    const {signal}=task;
-    familyRequest<FamilyData>(auth,scope,'list',{},signal).then(data=>{
-      if(!Array.isArray(data?.items)||!Array.isArray(data.linked)||data.items.some(p=>!validId(p.scopeId)||p.entries?.some(id=>!validId(id))))throw Error();
-      if(!signal.aborted)update({key,data});
-    }).catch(error=>{if(!signal.aborted)update({key,issue:familyIssue(error)});});
-    return ()=>task.abort();
-  },[key,scope,enabled,auth,row]);
-  useEffect(()=>()=>{controller.current?.abort();controller.current=null;},[key]);
-  const data=enabled&&state?.key===key?state.data:undefined;
+    let timer:number|undefined;
+    let request:AbortController|undefined;
+    let previous:FamilyData|undefined;
+    let failures=0;
+    async function poll(){
+      if(document.hidden)return;
+      const next=new AbortController();
+      request=next;
+      const {signal}=next;
+      const deadline=window.setTimeout(()=>next.abort(),12000);
+      try{
+        if(previous?.revision){
+          const {revision}=await familyRequest<{revision:string}>(auth,scope,'progress',{},signal);
+          signal.throwIfAborted();
+          if(!revision||typeof revision!=='string')throw Error();
+          if(revision===previous.revision)return;
+          // Another device may have revoked access. Mask peers during the list read.
+          update({key,auth,data:previous,checking:true});
+        }
+        const data=await familyRequest<FamilyData>(auth,scope,'list',{},signal);
+        signal.throwIfAborted();
+        if(!Array.isArray(data?.items)||!Array.isArray(data.linked)||data.items.some(p=>!validId(p.scopeId)||p.entries?.some(id=>!validId(id))))throw Error();
+        previous=data;
+        failures=0;
+        update({key,auth,data});
+      }catch(error){
+        if(request!==next)return;
+        const reason=familyIssue(error);
+        const recheck=previous?.revision&&(reason==='access'||reason==='late');
+        previous=undefined;
+        failures++;
+        update({key,auth,issue:reason});
+        if(recheck) failures=0;
+      }finally{
+        window.clearTimeout(deadline);
+        if(request===next&&!document.hidden){
+          const watching=previous?.items.some(i=>['pending','review','ready','active','incomplete'].includes(i.state));
+          const delay=!previous&&!failures?0:failures?Math.min(120000,5000*2**Math.min(failures,5)):watching?10000:60000;
+          timer=window.setTimeout(poll,delay);
+        }
+      }
+    }
+    function suspend(){
+      if(!document.hidden)return;
+      window.clearTimeout(timer);
+      request?.abort();
+      request=undefined;
+    }
+    // RegistrationDirectory revalidates the session on foreground and advances resume.
+    document.addEventListener('visibilitychange',suspend);
+    void poll();
+    return ()=>{
+      document.removeEventListener('visibilitychange',suspend);
+      window.clearTimeout(timer);
+      request?.abort();
+      request=undefined;
+    };
+  },[key,scope,enabled,auth]);
+  useEffect(()=>()=>{controller.current?.abort();controller.current=null;},[auth,key]);
+  const data=enabled&&state?.auth===auth&&state.key===key&&!state.checking?state.data:undefined;
   async function act(task:string,fields:Record<string,unknown>){
-    if(controller.current||document.hidden)return false;
+    if(controller.current||document.hidden||!data)return false;
     const request=new AbortController();
     controller.current=request;
     setPending(key);
@@ -79,15 +133,6 @@ export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:bo
     }
     return ok;
   }
-  const chosen=selected?.key===key?data?.items.find(i=>sameInvite(selected.item,i)):undefined;
-  const confirmAgain=!!selected&&!chosen&&!data?.registered;
-
-  return {scope,enabled,auth,data,retained:enabled?state?.data:undefined,decision,report,possibleMatch,refresh,act,chosen,select,issue:issue??(state?.key===key?state.issue:undefined),unknown:issue==='unavailable',ack:()=>mark(undefined),
-    confirmAgain,uncertain,setUncertain,pending:pending===key,failed:enabled&&state?.key===key&&!data};
-}
-
-export function sameInvite(a:FamilyInvite,b:FamilyInvite){
-  return b.direction==='received'&&b.state==='pending'&&a.scopeId===b.scopeId&&
-    a.relationship===b.relationship&&a.linkResult===b.linkResult&&a.expiresAt===b.expiresAt&&
-    a.memberCount===b.memberCount&&a.name===b.name&&a.flightOptionId===b.flightOptionId;
+  return {scope,enabled,auth,data,retained:enabled&&state?.auth===auth?state.data:undefined,decision,report,possibleMatch,refresh,act,issue:issue??(state?.key===key?state.issue:undefined),unknown:issue==='unavailable',ack:()=>mark(undefined),
+    pending:pending===key,failed:enabled&&state?.key===key&&!state.checking&&!data};
 }

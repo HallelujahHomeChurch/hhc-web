@@ -3,7 +3,7 @@ import {RegistrationMasked} from './RegistrationControls';
 import type {Labels} from './PassportFields';
 import type {FamilyAccess} from './household';
 
-type Counts = {nextAt?: number; nextLabel?: string; total: number; waiting: number; uncertain: boolean};
+type Counts = {ownerFollowUp?: boolean; nextAt?: number; nextLabel?: string; total: number; waiting: number; uncertain: boolean};
 type Entries = Record<string, Counts>;
 export const FamilyReports = createContext<Dispatch<SetStateAction<Entries>> | undefined>(undefined);
 export function useFamilyReports() {
@@ -11,17 +11,17 @@ export function useFamilyReports() {
 }
 
 // Keep names, contact details and task handlers inside their original receipt.
-export function useReportCounts(entry: string, ready: boolean, {total, waiting, uncertain,nextAt,nextLabel}: Counts) {
+export function useReportCounts(entry: string, ready: boolean, {total, waiting, uncertain,nextAt,nextLabel,ownerFollowUp}: Counts) {
   const report = useContext(FamilyReports);
   useLayoutEffect(() => {
     if (!report || !ready) return;
-    report(old => ({...old, [entry]: {total, waiting, uncertain,nextAt,nextLabel}}));
+    report(old => ({...old, [entry]: {total, waiting, uncertain,nextAt,nextLabel,ownerFollowUp}}));
     return () => report(old => {
       const next = {...old};
       delete next[entry];
       return next;
     });
-  }, [report, ready, entry, total, waiting, uncertain,nextAt,nextLabel]);
+  }, [report, ready, entry, total, waiting, uncertain,nextAt,nextLabel,ownerFollowUp]);
 }
 
 export function FamilyProgress({family, entry, reports, labels: t, busy}: {
@@ -34,6 +34,7 @@ export function FamilyProgress({family, entry, reports, labels: t, busy}: {
   if (entries.some(id => !reports[id])) return null;
   const total = entries.reduce((sum, id) => sum + reports[id].total, 0);
   const waiting = entries.reduce((sum, id) => sum + reports[id].waiting, 0);
+  const owners = entries.filter(id => reports[id].ownerFollowUp).length;
   const next = entries.filter(id => reports[id].waiting > 0)
     .sort((a,b) => (reports[a].nextAt ?? Infinity) - (reports[b].nextAt ?? Infinity))[0];
   return <section aria-label={t.co.progress} className="reg-callout reg-callout--primary flex flex-wrap items-center justify-between gap-3">
@@ -42,6 +43,7 @@ export function FamilyProgress({family, entry, reports, labels: t, busy}: {
         <h2 className="text-base font-bold">{t.co.progress} · {total} {t.party.count}</h2>
         {waiting > 0 && <span className="reg-pill reg-pill--primary">{waiting} {t.party.count} {t.actionNeeded}</span>}
       </div>
+      {owners > 0 && <p className="text-sm">{owners} {t.party.count} · {t.co.ownerFollowUp}</p>}
       {entries.some(id => reports[id].uncertain) && <p className="text-xs text-muted">{t.taskIssue}</p>}
     </div>
     {next && <button aria-label={t.pendingJump} aria-describedby={'next-' + entry} type="button" disabled={busy}

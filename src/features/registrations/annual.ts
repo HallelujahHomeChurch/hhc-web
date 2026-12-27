@@ -37,6 +37,7 @@ type Scope = Pick<
   RegistrationWindowMember,
   'eventId' | 'eventVersion' | 'programRevision' | 'surfaceRevision'
 >;
+export const validMobile = (mobile: unknown): mobile is string => typeof mobile === 'string' && /^\+[1-9]\d{1,14}$/.test(mobile);
 export const profileFields = ['mobile', 'gender', 'birthDate'] as const;
 type MemberFields = Record<(typeof profileFields)[number], string> & {readonly email: string};
 export type Editable = MemberFields & {registrationName: string; mobileDraft?: PhoneDraft};
@@ -53,11 +54,32 @@ export type Profile = {
 // The transition API omits an empty event name. Never substitute its
 // display name or merge extra member attributes into an editable draft.
 type ReviewProfile = Omit<Profile, 'registrationName'> & {registrationName?: string};
-function reviewProfile({registrationName, subjectId, kind, phone, missingFields, basicVersion,
-  additionalVersion, travelVersion}: ReviewProfile): Profile {
-  if (registrationName === undefined && missingFields?.includes('name')) registrationName = '';
-  if (typeof registrationName !== 'string') throw Error();
-  return {registrationName, subjectId, kind, phone, missingFields, basicVersion, additionalVersion, travelVersion};
+function validVersions(p: ReviewProfile) {
+  const incomplete = !!p.missingFields?.length;
+  // Account serializes a dependent's absent additional section as a nil UUID.
+  const noBirthday = p.kind !== 'self' && p.missingFields?.includes('birthday') &&
+    p.additionalVersion === '00000000-0000-0000-0000-000000000000';
+  return (validId(p.basicVersion) || (incomplete && p.basicVersion == null)) &&
+    (validId(p.additionalVersion) || (incomplete && p.additionalVersion == null) || noBirthday) &&
+    (p.travelVersion === undefined || validId(p.travelVersion));
+}
+
+function reviewDependents(rows: ReviewProfile[] | undefined, selfId: string): Profile[] {
+  if (!Array.isArray(rows) || rows.length > 99) return [];
+  const family: Profile[] = [];
+  for (const [index, row] of rows.entries()) {
+    if (!row || !validId(row.subjectId) || row.subjectId === selfId ||
+        rows.some((other, i) => i !== index && other?.subjectId === row.subjectId) ||
+        (row.kind !== 'child' && row.kind !== 'elder') ||
+        (row.missingFields !== undefined && !Array.isArray(row.missingFields)) ||
+        !validVersions(row)) continue;
+    const {subjectId, kind, missingFields, basicVersion, additionalVersion, travelVersion} = row;
+    const registrationName = row.registrationName ?? '';
+    if (!validRegistrationName(registrationName) &&
+        !(registrationName === '' && missingFields?.includes('name'))) continue;
+    family.push({subjectId, kind, registrationName, missingFields, basicVersion, additionalVersion, travelVersion});
+  }
+  return family;
 }
 
 const passportNameParts = ['passportFamilyName', 'passportGivenName'] as const;
@@ -246,56 +268,48 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal, purp
     dependents?: ReviewProfile[];
   } & Pick<Profile, 'missingFields' | 'basicVersion' | 'additionalVersion' | 'travelVersion'>;
   const {basicVersion, additionalVersion, travelVersion, values, expiresAt, editable, passportSync} = data;
-  const passport = readPassport(data.passport);
-  if (data.passport !== undefined && !passport) throw Error();
-  const applicant = reviewProfile({
+  const syncInvalid = passportSync !== undefined && (
+    !passportSync ||
+    Object.keys(passportSync).some(k => !['version', 'photoVersion', 'photoUpload'].includes(k)) ||
+    (passportSync.photoUpload !== undefined && passportSync.photoUpload !== true) ||
+    (passportSync.photoVersion !== undefined && !validId(passportSync.photoVersion)) ||
+    (passportSync.version !== null && !validId(passportSync.version))
+  );
+  const passport = syncInvalid ? undefined : readPassport(data.passport);
+  const name = data.registrationName ?? '';
+  const applicant: Profile = {
     subjectId,
     kind: 'self',
     missingFields: data.missingFields,
-    registrationName: data.registrationName,
-    phone: values?.phone,
+    registrationName: validRegistrationName(name) ? name : '',
+    phone: validMobile(values?.phone) ? values.phone : undefined,
     basicVersion,
     additionalVersion,
     travelVersion: purpose === 'signup' && !complete(passport) ? undefined : travelVersion,
-  });
-  const family = [applicant, ...(data.dependents ?? []).map(reviewProfile)];
+  };
   if (
-    (passportSync !== undefined &&
-      (!passportSync ||
-        Object.keys(passportSync).some((k) => !['version', 'photoVersion', 'photoUpload'].includes(k)) ||
-        (passportSync.photoUpload !== undefined && passportSync.photoUpload !== true) ||
-        (passportSync.photoVersion !== undefined && !validId(passportSync.photoVersion)) ||
-        (passportSync.version !== null && !validId(passportSync.version)))) ||
     !editable ||
     typeof editable.email !== 'string' ||
-    !profileFields.every((field) => typeof editable[field] === 'string') ||
-    (!applicant.phone && !applicant.missingFields?.length) ||
+    (applicant.missingFields !== undefined && !Array.isArray(applicant.missingFields)) ||
+    !validVersions(applicant) ||
     !Number.isFinite(expiresAt) ||
-    expiresAt * 1000 <= Date.now() ||
-    family.length > 100 ||
-    new Set(family.map((p) => p.subjectId)).size !== family.length ||
-    family.some(
-      (p, i) =>
-        !validId(p.subjectId) ||
-        (!p.missingFields?.length &&
-          (!p.registrationName || !validId(p.basicVersion) || !validId(p.additionalVersion))) ||
-        (p.travelVersion !== undefined && !validId(p.travelVersion)) ||
-        (i > 0 && !['child', 'elder'].includes(p.kind)),
-    )
+    expiresAt * 1000 <= Date.now()
   )
     throw Error();
+  const birth = typeof editable.birthDate === 'string' ? new Date(editable.birthDate) : undefined;
   return {
-    family,
+    family: [applicant, ...reviewDependents(data.dependents, subjectId)],
     expiresAt,
     editable: {
       registrationName: applicant.registrationName,
-      mobile: editable.mobile,
-      gender: editable.gender,
-      birthDate: editable.birthDate,
+      mobile: validMobile(editable.mobile) ? editable.mobile : '',
+      gender: ['male', 'female', 'other', 'prefer_not_to_say'].includes(editable.gender) ? editable.gender : '',
+      birthDate: birth && birth.getTime() <= Date.now() && birth.toISOString().slice(0, 10) === editable.birthDate
+        ? editable.birthDate : '',
       email: editable.email,
     },
     passport,
-    passportSync,
+    passportSync: syncInvalid ? undefined : passportSync,
     familyUnavailable,
     guestEnabled: !familyUnavailable && data.guestEnabled === true,
     needsEnabled: data.needsEnabled === true,
@@ -400,6 +414,30 @@ export function answers(p: Person) {
 export function checkAnnualAuthorization(result:{operationId:string;expiresAt:number},operationId:string) {
   if (result.operationId !== operationId || !Number.isFinite(result.expiresAt) ||
       result.expiresAt * 1000 <= Date.now()) throw Error();
+}
+
+// The published client passes through additive member-query fields. They are
+// issued on the applicant's original order only, never for a shared order.
+export type AnnualOwnerRow = Omit<RegistrationWindowMember, 'participants'> & {
+  annualOperationId?: string;
+  participants?: (NonNullable<RegistrationWindowMember['participants']>[number] & {appendOperationId?: string})[];
+};
+
+export function matchesAnnualSubmission(
+  row: AnnualOwnerRow,
+  submitted: {operationId: string; subjectId: string},
+  append?: string,
+  added?: string,
+) {
+  const {receipt, participants, annualOperationId} = row;
+  if (!currentWindow(row) || receipt?.mode !== 'live' || !validId(receipt.entryId) ||
+      !['pending', 'confirmed'].includes(receipt.state) || !validId(submitted.operationId) ||
+      !validId(annualOperationId) || !participants?.some(p => p.position === 1 &&
+        p.subjectId === submitted.subjectId && p.state === 'active')) return false;
+  if (!append) return annualOperationId === submitted.operationId;
+  return receipt.entryId === append && validId(added) && annualOperationId !== submitted.operationId &&
+    participants.some(p => p.subjectId === added && (p.position ?? 0) > 1 &&
+      p.appendOperationId === submitted.operationId && (p.state === 'active' || p.state === 'append_pending'));
 }
 
 export function annualLeaseMayBeLive(expiresAt: string) {

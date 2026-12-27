@@ -171,7 +171,7 @@ async function bootstrap(init: RequestInit) {
   }
   check();
   const key = await importJWK({kty: 'RSA', e: 'AQAB', n: data.publicJwk.n}, 'RSA-OAEP-256');
-  return {key, keyId, check, subject, sessionId, issuedAt, expiresAt};
+  return {key, keyId, check, subject, sessionId, issuedAt, expiresAt, clockOffset: Math.floor(wall / 1000) - issuedAt};
 }
 
 // Each mounted event uses a fresh authorization wrapper. A second login, even
@@ -235,7 +235,7 @@ export async function annualRequest(
     const init = {...sameOrigin, signal};
     const bearer = {Authorization: 'Bearer ' + token};
     // Both GETs are independent. Each encrypted POST still needs its own fresh binding.
-    const [csrf, {key, keyId, check, subject, sessionId, issuedAt, expiresAt}] = await Promise.all([
+    const [csrf, {key, keyId, check, subject, sessionId, issuedAt, expiresAt, clockOffset}] = await Promise.all([
       csrfFor(token, signal),
       bootstrap({...init, headers: bearer}),
     ]);
@@ -335,7 +335,16 @@ export async function annualRequest(
     }
     check(Number(result.expiresAt));
     if (!response.ok) throw new AnnualTransportError(response.status);
-    return result.payload;
+    // Review and submission use a local deadline, including the pending lease kept in
+    // sessionStorage. Convert only these Unix timestamps, using this exchange's clock.
+    const data = result.payload;
+    if (['annual_review', 'annual_authorize', 'annual_authorize_photo', 'annual_resume'].includes(body.action) &&
+        data && typeof data === 'object' && 'expiresAt' in data) {
+      if (typeof data.expiresAt !== 'number' || !Number.isSafeInteger(data.expiresAt)) throw new AnnualTransportError();
+      check(data.expiresAt);
+      return {...data, expiresAt: data.expiresAt + clockOffset};
+    }
+    return data;
   } catch (error) {
     signal.throwIfAborted();
     throw error instanceof AnnualTransportError ? error : new AnnualTransportError();

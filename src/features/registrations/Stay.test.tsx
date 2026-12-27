@@ -288,13 +288,13 @@ it('opens a scoped stay editor and backs out without changing the booking',async
   expect(stay.mock.calls.every(([q])=>['status','family'].includes(q.stay.action))).toBe(true);
 });
 
-it('binds an invitation preview to the selected adult, never the entire registration or a child', async()=>{
+it.each([false,true])('binds an invitation preview to one eligible adult (sole choice %s)', async sole=>{
   const person=vi.fn().mockResolvedValue({});
-  const stay=vi.fn(async({stay})=>stay.action==='preview'?{groupId,people:1}:current);
+  const stay=vi.fn(async({stay})=>stay.action==='preview'?{groupId,people:1}:sole?{...current,groupId:undefined,code:undefined}:current);
   const api={stay,person} as unknown as ReturnType<typeof createRegistrationWindowsClient>['me'];
   const people=['甲','乙','孩子'].map((name,i)=>({
     name,subjectId:crypto.randomUUID(),position:i+1,revision:crypto.randomUUID(),
-    requiresCare:i===2,stay:{choice:'office',canInvite:i!==2},
+    requiresCare:i===2,stay:{choice:'office',canInvite:i!==2&&(!sole||i===1)},
   })) as unknown as (import('./participantChanges').Person & {name:string})[];
   const {StayInvitationDraft}=await import('./Stay');
   render(<StayInvitationDraft value={newCode}>
@@ -302,18 +302,53 @@ it('binds an invitation preview to the selected adult, never the entire registra
       onStatus={vi.fn()} refresh={vi.fn()} blocked={false}
       receipt={{entryId,entryVersion:crypto.randomUUID(),state:'confirmed',mode:'live',submittedAt:'2026-12-20'}}/>
   </StayInvitationDraft>);
-  const first=await screen.findByRole('radio',{name:/甲.*孩子/});
-  expect(screen.queryByLabelText(labels.party.code)).toBeNull();
-  fireEvent.click(first);
-  click(labels.party.join);
-  await waitFor(()=>expect(action(labels.party.requestStay)).toBeEnabled());
-  fireEvent.click(screen.getByRole('radio',{name:/2 · 乙/}));
+  if(sole){
+    expect(await screen.findByLabelText(labels.party.code)).toHaveValue(newCode);
+    expect(screen.queryByRole('radio',{name:/2 · 乙/})).toBeNull();
+  }else{
+    const first=await screen.findByRole('radio',{name:/甲.*孩子/});
+    expect(screen.queryByLabelText(labels.party.code)).toBeNull();
+    fireEvent.click(first);
+    click(labels.party.join);
+    await waitFor(()=>expect(action(labels.party.requestStay)).toBeEnabled());
+    fireEvent.click(screen.getByRole('radio',{name:/2 · 乙/}));
+  }
   expect(action(labels.party.requestStay)).toBeDisabled();
   click(labels.party.join);
   await waitFor(()=>expect(action(labels.party.requestStay)).toBeEnabled());
+  expect(screen.queryByLabelText(labels.party.office)).toBeNull();
+  expect(screen.queryByLabelText(labels.party.friends)).toBeNull();
+  const confirm=vi.spyOn(window,'confirm').mockReturnValue(true);
+  try{click(labels.party.back);}finally{confirm.mockRestore();}
+  const resume=await screen.findByRole('button',{name:labels.party.edit+' · '+labels.party.stay});
+  expect(screen.queryByText(labels.party.inviteRoommate)).toBeNull();
+  expect(screen.queryByText(labels.party.enterCode)).toBeNull();
+  expect(screen.queryByText(code)).toBeNull();
+  fireEvent.click(resume);
+  expect(screen.getByLabelText(labels.party.code)).toHaveValue(newCode);
+  if(!sole)expect(screen.getByRole('radio',{name:/2 · 乙/})).toBeChecked();
+  expect(action(labels.party.requestStay)).toBeDisabled();
+  click(labels.party.join);
+  await waitFor(()=>expect(action(labels.party.requestStay)).toBeEnabled());
+  expect(person).not.toHaveBeenCalled();
   click(labels.party.requestStay);
   await waitFor(()=>expect(person).toHaveBeenCalledWith({eventId,entryId,person:{
     action:'stay',choice:'friends',subjectId:people[1].subjectId,revision:people[1].revision,code:newCode,
   }},expect.any(AbortSignal)));
   expect(stay.mock.calls.every(([q])=>['status','preview'].includes(q.stay.action))).toBe(true);
+});
+
+it('requires an explicit office fallback after a family suggestion failure',async()=>{
+  const {stay}=setup();
+  await screen.findByText(code);
+  const change=action('更正 · 住宿安排');
+  stay.mockRejectedValueOnce(new Error());
+  fireEvent.click(change);
+  await screen.findByText(labels.party.familyUnavailable);
+  expect(screen.getByLabelText(labels.party.family)).toBeDisabled();
+  const office=screen.getByLabelText(labels.party.office);
+  expect(office).not.toBeChecked();
+  fireEvent.click(office);
+  expect(office).toBeChecked();
+  expect(action('送出住宿申請')).toBeEnabled();
 });

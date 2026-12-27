@@ -1,6 +1,6 @@
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 import {base64url, compactDecrypt, CompactEncrypt, exportJWK, generateKeyPair} from 'jose';
-import {profiles, saveProfile} from './annual';
+import {checkAnnualAuthorization, profiles, saveProfile} from './annual';
 import {annualRequest} from './annualTransport';
 
 const url = '/api/account/v1/registrations/annual';
@@ -19,13 +19,13 @@ beforeAll(async () => {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 type Reply = (payload: Record<string, unknown>) => {status?: number; payload: unknown};
-function setup(scenario = '', waitForCookie?: Promise<void>, reply?: Reply) {
+function setup(scenario = '', waitForCookie?: Promise<void>, reply?: Reply, serverOffset = 600) {
   const controller = new AbortController();
   const auth = {getAccessToken: vi.fn(async (): Promise<string | null> => 'synthetic'), refreshAfterUnauthorized: vi.fn()};
   const messages = new Set<string>();
   const keys = new Set<string>();
   const requests: {path: string; init: RequestInit}[] = [];
-  const now = Math.floor(Date.now() / 1000) + 600;
+  const now = Math.floor(Date.now() / 1000) + serverOffset;
   const server = vi.fn(async (path: string, init: RequestInit) => {
     requests.push({path, init});
     if (path === '/api/account/v1/csrf-token') {
@@ -199,6 +199,51 @@ describe('annual applicant profile', () => {
   const original = {registrationName: 'Sample Person', mobile: '+886900000000',
     gender: 'female', birthDate: '1990-01-01', email: 'synthetic@example.invalid'};
   const changed = {...original, mobile: '+886900000123'};
+  it.each([-840, 600])('uses server time for review and submission (server offset %i)', async offset => {
+    const operationId = crypto.randomUUID();
+    const now = Math.floor(Date.now()/1000) + offset;
+    let expiresAt = now + 100;
+    const {auth, call} = setup('', undefined, body => {
+      if (body.action === 'annual_self') return {payload: {subjectId: subject}};
+      if (body.action === 'annual_review') return {payload: {...original, editable: original,
+        basicVersion: crypto.randomUUID(), additionalVersion: crypto.randomUUID(),
+        values: {phone: original.mobile}, expiresAt}};
+      return {payload: {operationId, expiresAt}};
+    }, offset);
+    expect((await profiles(row, auth, signal)).editable).toEqual(original);
+    const authorize = async (action: string) => {
+      const result = await call({action, dataUseConsent: true, ...(action === 'annual_authorize_photo' && {imageBase64: 'AAAA'})});
+      checkAnnualAuthorization(result as {operationId: string; expiresAt: number}, operationId);
+    };
+    for (const action of ['annual_authorize', 'annual_authorize_photo', 'annual_resume']) {
+      await authorize(action);
+    }
+    expiresAt = now - 1;
+    await expect(profiles(row, auth, signal)).rejects.toThrow();
+    await expect(authorize('annual_resume')).rejects.toThrow();
+  });
+
+  it('keeps only unambiguous usable family profiles and ignores malformed passport prefill', async () => {
+    const child = {kind:'child', subjectId:crypto.randomUUID(), registrationName:'Child',
+      basicVersion:crypto.randomUUID(), additionalVersion:crypto.randomUUID()};
+    const incomplete = {...child, subjectId:crypto.randomUUID(), missingFields:['birthday'],
+      additionalVersion:'00000000-0000-0000-0000-000000000000'};
+    const elder = {...child, kind:'elder', subjectId:crypto.randomUUID(), registrationName:'Elder'};
+    const {auth} = setup('', undefined, body => body.action === 'annual_self' ? {payload:{subjectId:subject}} :
+      {payload:{editable:original, registrationName:original.registrationName, values:{phone:original.mobile},
+        basicVersion:crypto.randomUUID(), additionalVersion:crypto.randomUUID(), travelVersion:crypto.randomUUID(),
+        expiresAt:Math.floor(Date.now()/1000)+100, passport:{}, dependents:[
+          null, {...child,subjectId:subject}, child, {...child,registrationName:'Conflict'}, elder, incomplete,
+          {...child,subjectId:crypto.randomUUID(),additionalVersion:undefined},
+        ]}}, 0);
+    for (const purpose of ['signup','picker'] as const) {
+      const data = await profiles(row,auth,signal,purpose);
+      expect(data.family.map(p=>p.subjectId)).toEqual([subject,elder.subjectId,incomplete.subjectId]);
+      expect(data.passport).toBeUndefined();
+      if (purpose==='signup') expect(data.family[0].travelVersion).toBeUndefined();
+    }
+  });
+
   function fixture(mode = '') {
     let written = false;
     const writes: Record<string, unknown>[] = [];
@@ -217,7 +262,8 @@ describe('annual applicant profile', () => {
       if (written && mode === 'lost') throw Error();
       const {registrationName, ...editable} = written && mode !== 'mismatch' ? changed : original;
       return {payload: {
-        editable: mode === 'missing' ? undefined : mode === 'transition'
+        editable: mode === 'invalidFields' ? {...editable, birthDate:'2026-02-31', mobile:'bad', gender:'unknown'} :
+          mode === 'missing' ? undefined : mode === 'transition'
           ? {...editable, familyName: 'Member', givenName: 'Example'} : editable,
         ...(mode === 'transition' && {dependents: [
           {kind: 'child', subjectId: crypto.randomUUID(), name: 'Display only', missingFields: ['name']},
@@ -227,12 +273,12 @@ describe('annual applicant profile', () => {
         registrationName: mode === 'noNameContract' ? undefined : registrationName,
         values: {name: registrationName, phone: editable.mobile},
         expiresAt: Math.floor(Date.now() / 1000) + 100,
-        basicVersion: written && mode !== 'race' ? next : mode === 'empty' ? undefined : basicVersion,
+        basicVersion: mode === 'invalidVersion' ? 'bad' : written && mode !== 'race' ? next : mode === 'empty' ? undefined : basicVersion,
         additionalVersion: !written && mode === 'empty' ? undefined : additionalVersion,
         missingFields: !written && mode === 'empty' ? ['birthday'] : undefined,
         passportSync: mode === 'photo' ? undefined : {version: mode === 'bad' ? '' : null},
       }};
-    });
+    }, 0);
     return {auth, requests, writes, basicVersion, additionalVersion, next};
   }
   it('writes only editable applicant data once, then reads back the new versions', async () => {
@@ -281,7 +327,20 @@ describe('annual applicant profile', () => {
     await expect(saveProfile(row, initial, original, auth, signal)).resolves.toBe(initial);
     expect(writes).toHaveLength(0);
   });
-  it.each(['missing', 'bad', 'noNameContract'])('rejects a malformed editor response: %s', async mode => {
+  it('leaves an unusable name blank without inferring it from display fields', async () => {
+    const data = await profiles(row, fixture('noNameContract').auth, signal);
+    expect(data.editable).toEqual({...original,registrationName:''});
+  });
+  it('clears unusable editable values but retains the verified email and name', async () => {
+    const data = await profiles(row, fixture('invalidFields').auth, signal);
+    expect(data.editable).toEqual({...original, mobile:'', gender:'', birthDate:''});
+  });
+  it('never offers passport sync with an invalid precondition', async () => {
+    const data = await profiles(row, fixture('bad').auth, signal);
+    expect(data.passportSync).toBeUndefined();
+    expect(data.family[0].travelVersion).toBeUndefined();
+  });
+  it.each(['missing', 'invalidVersion'])('rejects a malformed editor response: %s', async mode => {
     await expect(profiles(row, fixture(mode).auth, signal)).rejects.toThrow();
   });
   it('does not replay or report a conflicting write as saved', async () => {

@@ -62,7 +62,7 @@ export function ParticipantCard({
   refresh,
   person,
   member,
-  peer,peerOrder,reportCancel,compactFamily,
+  peer,peerOrder,reportCancel,compactFamily,originalApplicant,
   delegated,
   stayStatus,
   household = [],
@@ -126,7 +126,7 @@ export function ParticipantCard({
   useEffect(() => () => pending.current?.abort(), []);
   async function run(action: 'save' | 'contact' | PersonAction) {
     if (pending.current || document.hidden) return;
-    if(peer&&(action==='save'||action==='contact'||error))return;
+    if(peer&&(!member.joint||action==='save'||action==='contact'||error))return;
     const finish = !peer && action === 'cancel' ? begin({eventId, entryId, subjectId}) : undefined;
     if (!peer && action === 'cancel' && !finish) return;
     const controller = new AbortController();
@@ -177,14 +177,14 @@ export function ParticipantCard({
       }
       succeeded = true;
       if (!signal.aborted && !finish) refresh();
-    } catch {
+    } catch (error) {
       if (!signal.aborted && !finish) {
         unclear(peerOrder);
         setError(true);
         if(peer&&action==='cancel'){
           reportCancel?.({entryId,position:member.position??members.indexOf(member)+1,state:'unknown'});
-          refresh();
         }
+        if(peer&&(action==='cancel'||['access','late'].includes(familyIssue(error))))refresh();
       }
     } finally {
       finish?.();
@@ -215,14 +215,15 @@ export function ParticipantCard({
   const hasPending = !!pendingStay || (isFirst && members.some((m) => m.pendingStay));
   const confirmed = (delegated ? member.entryState : row.receipt?.state) === 'confirmed';
   const heldRoom = !!peerOrder?.stayPending || !!stayStatus?.pending || members.some(m => m.pendingStay);
-  const canCancel = active && confirmed && !heldRoom && !(peer&&error);
+  const general = !!peer && !member.joint;
+  const canCancel = !general && active && confirmed && !heldRoom && !(peer&&error);
   const version = JSON.stringify([revision, agentVersion, state, confirmed, heldRoom, caregiverBlocked, cancelLabel, person.name]);
   const confirm = confirmation?.version === version ? confirmation.action : undefined;
   const familyLocked = member.familyLocked === true;
   const cutoff = stayDeadlineOf(stayStatus) ?? stayDeadlineOf(member) ?? stayDeadlineOf(row);
   const stayClosed = useStayDeadline(cutoff);
   const canEditStay =
-    !stayClosed &&
+    !general && (!peer || person.kind==='elder') && !stayClosed &&
     active && confirmed && !hasPending && !peerOrder?.stayPending &&
     !!revision &&
     !!row.stayEnabled &&
@@ -263,7 +264,7 @@ export function ParticipantCard({
   const [opened, expand] = useState<boolean>();
   const expanded=opened??(!!restore || (!compactFamily && !delegated && (person.kind === 'self' || members.length === 1)));
   const sharedAllowed = !!(
-    isFirst &&
+    !peer && isFirst &&
     !delegated &&
     active &&
     row.stayEnabled &&
@@ -415,7 +416,7 @@ export function ParticipantCard({
   type SavedEdit={section:ReceiptSection;values:Partial<Omit<Draft,'source'|'delegate'|'revision'|'roomVersion'>>};
   const recovery=useProtectedDraft<SavedEdit>({
     auth,target:{eventId,eventVersion:row.eventVersion,scopeId:peer?.scopeId,entryId,subjectId,kind:'person'},
-    enabled:active&&!delegated&&!agentVersion&&row.annualHousehold===true,
+    enabled:!general&&active&&!delegated&&!agentVersion&&row.annualHousehold===true,
     paused:masked||busy||scanBusy||stale||saveError===t.partialSave,
     restoreWhen:expanded&&!editorTouched&&!dirty&&!confirmation&&
       (section!=='passport'||passportVersion)&&(section!=='stay'||!familyUI.loading)?section:undefined,
@@ -641,7 +642,12 @@ export function ParticipantCard({
         if (firstChanged || flightChanged || stayChanged || ticketChanged) refresh();
       }
     } catch (error) {
-      if (!signal.aborted){setSaveIssue(peer?familyIssue(error):undefined);setSaveError(t.partialSave);}
+      if (!signal.aborted){
+        const issue=peer?familyIssue(error):undefined;
+        setSaveIssue(issue);
+        setSaveError(t.partialSave);
+        if(issue==='access'||issue==='late') refresh();
+      }
     } finally {
       pending.current = null;
       if (!signal.aborted) setBusy(false);
@@ -843,7 +849,9 @@ export function ParticipantCard({
                 <span id={positionId + '-name'} className={'min-w-0 text-base font-bold text-ink sm:text-lg wrap-anywhere' + (expanded ? '' : ' line-clamp-2')}>
                   {person.name}
                 </span>
-                {identity && <span id={positionId + '-role'} className="reg-pill reg-pill--muted">{identity}</span>}
+                {identity && <span id={positionId + '-role'} className="reg-pill reg-pill--muted">{identity}
+                  {originalApplicant && ' · '+t.co.owner+' '+originalApplicant}
+                </span>}
               </span>
               <span id={positionId} className={compactFamily ? 'mt-0.5 block text-xs tabular-nums text-muted' : 'sr-only'}>
                 {position}
@@ -953,7 +961,7 @@ export function ParticipantCard({
               )}
             </>,
           )}
-        flight={expanded &&
+        flight={!general && expanded &&
           area(
             'flight',
             t.party.flight,
@@ -1010,7 +1018,7 @@ export function ParticipantCard({
               </>
             </>,
           )}
-        passport={(showPassport || photoPreview || photoSupplement || passportLabel) && <div hidden={compactFamily && !expanded}>{area(
+        passport={general ? passportLabel&&<p className="text-sm">{passportLabel}</p> : (showPassport || photoPreview || photoSupplement || passportLabel) && <div hidden={compactFamily && !expanded}>{area(
             'passport',
             t.passportTitle,
             undefined,
@@ -1090,7 +1098,7 @@ export function ParticipantCard({
               labels={t}
             />,
           )}</div>}
-        stay={expanded &&
+        stay={!general && expanded &&
           member.stay &&
           area(
             'stay',
@@ -1199,7 +1207,7 @@ export function ParticipantCard({
             </section>,
           )}
       />
-      {!expanded && pendingStay && (
+      {!general && !expanded && pendingStay && (
         <p role="status">
           {t.party.stayPending} · {t.party[pendingStay.choice]}
         </p>
@@ -1245,7 +1253,7 @@ export function ParticipantCard({
             </>
           ))}
       </div>
-      <div hidden={!expanded || editing}>
+      <div hidden={general || !expanded || editing}>
         {active && confirmed && heldRoom && <p>{t.cancelStayBlocked}</p>}
         {revision && !hasPending && (
           <div className="flex flex-wrap gap-x-4">
@@ -1266,7 +1274,7 @@ export function ParticipantCard({
                 {cancelLabel}
               </Button>
             )}
-            {!peerOrder?.stayPending && state === 'canceled' &&
+            {!general && !peerOrder?.stayPending && (state === 'canceled' || (state === 'rejected' && !isFirst)) &&
               row.phase === 'open' &&
               (needsCaregiver ? (
                 <p>{t.party.caregiverFirst}</p>
@@ -1293,7 +1301,6 @@ export function ParticipantCard({
               {member.bookingState && t.party[member.bookingState] + ' · '}
               {t.party.follow}
             </p>
-            {isFirst && peer && <p>{t.co.cancelOwner}</p>}
             {isFirst && row.stayEnabled && !row.stayLocked && !stayStatus?.locked && <p>{t.stayImpact}</p>}
             {error && <p role="alert">{t.checkRecords}</p>}
           </CancellationDialog>

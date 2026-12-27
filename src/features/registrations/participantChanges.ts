@@ -12,6 +12,7 @@ import {stayRequest, type Selection} from './Stay';
 
 type MemberApi = ReturnType<typeof createRegistrationWindowsClient>['me'];
 export type Person = NonNullable<RegistrationWindowMember['participants']>[number] & {
+  joint?: boolean;
   pendingFlightOptionId?: string;
   rebook?: boolean;
   awaitingPassport?: boolean;
@@ -94,6 +95,7 @@ export function eventSnapshot(person: Snapshot): Snapshot {
     basicVersion, basicUntil, basicUpdated, identityLocked, identityLockReason, subjectId, name, kind,
     needs, canSave, canEditEmergency, emergencyContact, emergencyVersion, basic} = person;
   return {
+    ...(person.kind === 'self' && person.profileSyncStatus && {profileSyncStatus: person.profileSyncStatus}),
     passportStatus: person.passportStatus, passportMissing: person.passportMissing,
     supplementPassportVersion: person.supplementPassportVersion,
     canSupplementPhoto: person.canSupplementPhoto, pendingPhotoVersion: person.pendingPhotoVersion,
@@ -177,6 +179,7 @@ export async function saveParticipant({
   requireActive();
   if (room) stayRequest(room);
   if (peer && (shared || agentVersion || delegated)) throw Error();
+  if (peer && !member.joint && (!firstChanged || basicChanged || contact || ticket || flightChanged || room)) throw Error();
   const change = peer ? peer.change : api.person;
   const actor = !peer && (basicChanged || contact) ? await self(auth, signal) : undefined;
   const common = {eventId, entryId, subjectId: actor, participantId: subjectId};
