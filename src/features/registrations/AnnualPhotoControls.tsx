@@ -10,8 +10,9 @@ import {RegistrationMasked} from './RegistrationControls';
 import type {Labels} from './PassportFields';
 
 import {memberPhotoCopy, photoCopy, photoOriginCopy} from './annualPhotoCopy';
+import {useBeforeUnload} from './useBeforeUnload';
 
-type PreviewProps = {locale: Locale; autoFocus?: boolean; textButton?: boolean; onUsePhoto?: () => void} & (
+type PreviewProps = {locale: Locale; subjectLabel?: string; autoFocus?: boolean; textButton?: boolean; onUsePhoto?: () => void} & (
   {imageBase64: string; auth?: never; request?: never; version?: never; origin?: 'local'} |
   {imageBase64?: never; auth: Auth; request: Record<string, unknown>; version: string; origin?: 'pending' | 'source'}
 );
@@ -22,6 +23,7 @@ export function PhotoPreview(props: PreviewProps) {
   const member = memberPhotoCopy[locale];
   const labels = photoOriginCopy[locale];
   const title = origin ? labels[origin] : c[0];
+  const modalTitle = props.subjectLabel ? `${title} · ${props.subjectLabel}` : title;
   const button = props.textButton && onUsePhoto ? member.previewToUse : member.preview;
   const [image,setImage]=useState<string>();
   const [failed,fail]=useState(false);
@@ -61,8 +63,8 @@ export function PhotoPreview(props: PreviewProps) {
       {button}
     </Button>
     {(busy || failed || image) && <PassportPhotoPreview
-      source={image} locale={locale} title={title} closeLabel={c[7]}
-      pending={busy ? title+'…' : undefined} error={failed ? c[6] : undefined}
+      source={image} locale={locale} title={modalTitle} alt={title} closeLabel={c[7]}
+      pending={busy ? modalTitle+'…' : undefined} error={failed ? c[6] : undefined}
       onClose={close} onError={()=>fail(true)}
       actions={onUsePhoto && <>
         {!origin && <p>{c[5]}</p>}
@@ -72,8 +74,8 @@ export function PhotoPreview(props: PreviewProps) {
   </>;
 }
 
-export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh,reloading,stale,setStale,passportVersion,eventVersion,scopeId,pendingPhotoVersion,sourcePhotoVersion,hidden}:{
-  locale:Locale;t:Labels;auth:Auth;eventId:string;entryId:string;subjectId:string;refresh:(saved?:boolean)=>void;
+export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,subjectLabel,refresh,reloading,stale,setStale,passportVersion,eventVersion,scopeId,pendingPhotoVersion,sourcePhotoVersion,hidden}:{
+  locale:Locale;t:Labels;auth:Auth;eventId:string;entryId:string;subjectId:string;subjectLabel?:string;refresh:(saved?:boolean)=>void;
   reloading?:boolean;stale?:'focus'|'notice';setStale:(value?:'focus'|'notice')=>void;
   passportVersion:string;eventVersion?:string;scopeId?:string;pendingPhotoVersion?:string;sourcePhotoVersion?:string;hidden?:boolean;
 }){
@@ -95,6 +97,7 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh
   const addWrap=useRef<HTMLSpanElement>(null);
   const locked = masked || busy || saving || picking;
   const canSave = !locked && consent && !!(image || reuse);
+  useBeforeUnload(open && !!image && !saving);
   useLayoutEffect(()=>()=>active.current?.abort(),[]);
   useEffect(()=>{
     if(!open && !masked && !reloading && stale==='focus'){
@@ -151,7 +154,7 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh
   </>;
   return <div hidden={masked} className="reg-inset grid min-w-0 basis-full gap-3 p-3">
     <PassportScan key={scanKey} locale={locale} eventPhoto photoOnly hidden={masked} disabled={busy || saving}
-      photoActions={!locked && image ? <PhotoPreview locale={locale} imageBase64={image} origin="local" /> : undefined}
+      photoActions={!locked && image ? <PhotoPreview locale={locale} subjectLabel={subjectLabel} imageBase64={image} origin="local" /> : undefined}
       onPicking={pick} onBusy={setBusy} onSelected={()=>{
         if (masked || active.current) return false;
         // A rejected replacement keeps the prior image, but not its confirmation.
@@ -160,14 +163,14 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,refresh
       }} onPhoto={value=>choose(value)}/>
     {!locked && validId(pendingPhotoVersion) && <div className="flex flex-wrap items-center justify-between gap-2">
       <span className="font-semibold">{labels.pendingLabel}</span>
-      <PhotoPreview locale={locale} auth={auth} origin="pending" version={pendingPhotoVersion}
+      <PhotoPreview locale={locale} subjectLabel={subjectLabel} auth={auth} origin="pending" version={pendingPhotoVersion}
         request={{action:'annual_photo_preview',eventId,entryId,subjectId,version:pendingPhotoVersion}}
         onUsePhoto={reuse==='pending' ? undefined : ()=>choose(undefined,'pending')}/>
       {reuse==='pending' && <span className="reg-pill reg-pill--primary" role="status">{c[9]}</span>}
     </div>}
     {!locked && validId(sourcePhotoVersion) && <div className="flex flex-wrap items-center justify-between gap-2">
       <span className="font-semibold">{labels.sourceLabel}</span>
-      <PhotoPreview locale={locale} auth={auth} origin="source" version={sourcePhotoVersion}
+      <PhotoPreview locale={locale} subjectLabel={subjectLabel} auth={auth} origin="source" version={sourcePhotoVersion}
         request={{action:'annual_photo_supplement_source_preview',eventId,entryId,subjectId,version:sourcePhotoVersion}}
         onUsePhoto={reuse==='source' ? undefined : ()=>choose(undefined,'source')}/>
       {reuse==='source' && <span className="reg-pill reg-pill--primary" role="status">{c[4]}</span>}

@@ -1,6 +1,7 @@
 import {Loader2} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 import {useReleaseHold} from '@/lib/use-release-hold';
+import {useBeforeUnload} from './useBeforeUnload';
 import type {
   createRegistrationWindowsClient,
   RegistrationWindowMember,
@@ -82,6 +83,7 @@ export function GeneralRegistration({row, api, auth, locale, labels: t, busy, se
   const [notice, tell] = useState('');
   const [uncertain, markUncertain] = useState(false);
   useReleaseHold(busy || uncertain || consent || Object.keys(answers).length > 0);
+  useBeforeUnload(!busy && !uncertain && (consent || Object.keys(answers).length > 0));
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => {
     if (request.current) {

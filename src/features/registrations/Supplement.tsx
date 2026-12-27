@@ -1,6 +1,7 @@
 import {Check, Loader2} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 import {useReleaseHold} from '@/lib/use-release-hold';
+import {useBeforeUnload} from './useBeforeUnload';
 import type {Locale} from '@/i18n/locales';
 import type {getMessages} from '@/i18n/messages';
 import {visiblePages, type Application, type Answers} from './guest';
@@ -46,6 +47,7 @@ function Details({eventId, entryId, request, locale, labels: t, name}: Props & {
   const [busy, submit] = useState(false);
   const [draft, change] = useState<Record<number, Answers>>({});
   useReleaseHold(busy || state === 'unknown' || (open && Object.keys(draft).length > 0));
+  useBeforeUnload(!busy && open && Object.keys(draft).length > 0);
   const scope = useRef('');
   const writing = useRef<AbortController | null>(null);
   const {trigger, start, back, change: markChanged} = useEditor(open, busy, t.party.discard, () => {show(false); change({});}, Object.keys(draft).length > 0);

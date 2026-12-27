@@ -11,6 +11,7 @@
       "unsaved": "Draft save unconfirmed. Keep this page open.",
       "expired": "Draft expired. Check the details on this page.",
       "resume": "Check and resume",
+      "restored": "Restored unsent draft",
       "discard": "Discard draft",
       "replace": "Replace current input with the draft?"
     },

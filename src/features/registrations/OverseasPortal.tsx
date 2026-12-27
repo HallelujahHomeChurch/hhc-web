@@ -23,6 +23,7 @@ import {validRegistrationName} from './registrationName';
 import {complete, passportWire, type Passport} from './annual';
 import {overseasCopy} from './overseasCopy';
 import {fullName, minor, roomNumbers, partition, type Page, type Person} from './overseas';
+import {useBeforeUnload} from './useBeforeUnload';
 type Props = {locale: Locale; labels: Labels};
 const card = 'reg-card grid min-w-0 gap-4 p-5 sm:p-7';
 const select = 'mt-1 block min-h-11 w-full rounded-xl border border-line bg-paper px-3 py-2.5 text-ink';
@@ -59,6 +60,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const [busyAction, setBusyAction] = useState<string>();
   const [savingAgain, setSavingAgain] = useState(false);
   useReleaseHold(busy || edit != null || rooms || flights);
+  useBeforeUnload(!busy && (edit !== undefined || rooms || flights));
   const [search, query] = useState('');
   const [missing, filter] = useState(false);
   const [notice, tell] = useState('');
@@ -978,7 +980,7 @@ function Editor({
           {imageRequired && !image && <p role="status">{photoCopy[locale][3]}</p>}
           <PassportScan locale={locale} eventPhoto photoOnly={!provide} value={doc}
             photoActions={image && !busy && !picking && !expiredEdit ?
-              <PhotoPreview locale={locale} imageBase64={image} origin="local" /> : undefined}
+              <PhotoPreview locale={locale} subjectLabel={b.registrationName.trim() || (p ? fullName(p) : undefined)} imageBase64={image} origin="local" /> : undefined}
             disabled={busy || expiredEdit} onSelected={() => !busy && !expiredEdit}
             onRemoveFields={provide ? passport : undefined}
             onPicking={pick} onBusy={scan} onPhoto={(data, recognized) => {

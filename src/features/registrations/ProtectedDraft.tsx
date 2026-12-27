@@ -57,6 +57,8 @@ export function useProtectedDraft<T extends object>({auth,target,partition,versi
   const content=values?JSON.stringify(values):undefined;
   const [place,setPlace]=useState<Slot>();
   const slot=active&&place?.tag===tag?place:undefined;
+  const [restoredSlot,setRestoredSlot]=useState<string>();
+  const restored=!!slot&&restoredSlot===slot.tag;
   const [retry,again]=useState(0);
   const reading=useRef<AbortController|null>(null);
   const writing=useRef<AbortController|null>(null);
@@ -73,6 +75,7 @@ export function useProtectedDraft<T extends object>({auth,target,partition,versi
     Promise.all([digest(source),digest(tag)]).then(([id,stamp])=>{
       if(!live)return;
       stored.current=undefined;
+      setRestoredSlot(undefined);
       saving.current=undefined;
       setPlace({key:'annual.v1.'+id,stamp,tag});
     }).catch(()=>{});
@@ -112,7 +115,7 @@ export function useProtectedDraft<T extends object>({auth,target,partition,versi
     const work=new AbortController();
     reading.current=work;
     const event={eventId,eventVersion};
-    const {key,stamp}=slot;
+    const {key,stamp,tag:restoredTag}=slot;
     const eligible=()=>!work.signal.aborted&&!document.hidden&&latest.current.slot===slot&&
       !latest.current.suspended&&!latest.current.content&&latest.current.restoreWhen===restoreWhen;
     async function load(){
@@ -138,6 +141,7 @@ export function useProtectedDraft<T extends object>({auth,target,partition,versi
         if(restored===null)return;
         if(response&&restored){
           stored.current={id:operationId,content:JSON.stringify(response.values)};
+          setRestoredSlot(restoredTag);
           const obsolete=pointers(key).filter(id=>id!==operationId);
           keep(key,[operationId]);
           clean(auth,event,key,obsolete);
@@ -205,8 +209,14 @@ export function useProtectedDraft<T extends object>({auth,target,partition,versi
     return ()=>clearTimeout(timer);
   },[auth,content,slot,suspended,scopeId,entryId,subjectId,eventId,eventVersion,retry]);
 
-  return {discard(){
-    generation.current++;
+  return {
+    restored,
+    dismissRestored(){
+      setRestoredSlot(undefined);
+    },
+    discard(){
+      setRestoredSlot(undefined);
+      generation.current++;
     reading.current?.abort();
     writing.current?.abort();
     writing.current=null;

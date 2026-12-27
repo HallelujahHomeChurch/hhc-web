@@ -1,5 +1,6 @@
 import {useReleaseHold} from '@/lib/use-release-hold';
 import {useProtectedDraft} from './ProtectedDraft';
+import {useBeforeUnload} from './useBeforeUnload';
 import type {Snapshot} from './participantChanges';
 import {AddFamily} from './FamilyInvites';
 import {SignupReview} from './SignupReview';
@@ -15,7 +16,7 @@ import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
 import {PhotoPreview} from './AnnualPhotoControls';
-import {memberPhotoCopy} from './annualPhotoCopy';
+import {memberPhotoCopy, photoCopy} from './annualPhotoCopy';
 import {ArrowRight, CalendarDays, ChevronDown, Loader2} from 'lucide-react';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {eventPassportDeadline} from './AnnualDates';
@@ -201,7 +202,7 @@ export function AnnualRegistration({
     focusChangedPerson(focusAfterChange.current);
     focusAfterChange.current = null;
   }, [party.length]);
-  const {stay, changeStay, needsSelection, familyUI} = useStaySelection(
+  const {stay, changeStay, needsSelection, familyUI, reset: resetStay} = useStaySelection(
     api,
     eventId,
     showStay,
@@ -426,6 +427,7 @@ export function AnnualRegistration({
     applicant.ticket!==person(applicant.profile).ticket)));
   const [draftStarted, setDraftStarted] = useState(false);
   useReleaseHold(busy || draftStarted || picking || scanning || guestScans.length > 0);
+  useBeforeUnload(!busy && (!!photo || Object.values(guestPhotos).some(Boolean)));
   const interacted = useRef(false);
   function beginFilling() {
     interacted.current = true;
@@ -502,6 +504,33 @@ export function AnnualRegistration({
     },
   });
   const stayBlocked = showStay && (needsSelection || (stay.code !== undefined && !stay.checked));
+  function discardRestoredDraft() {
+    recovery.discard();
+    if (!directory) return;
+    interacted.current = false;
+    setDraftStarted(false);
+    clearPhoto();
+    setGuestPhotos({});
+    consent(false);
+    setJointChoice('');
+    setNotice('');
+    resetStay();
+    showProfile(false);
+    const initialApplicant = person(directory.family[0]);
+    const selected =
+      append && appendMode && appendMode !== 'manual'
+        ? availableFamily(directory.family, choices, row).find((p) => p.subjectId === appendMode.subjectId)
+        : undefined;
+    setParty([
+      initialApplicant,
+      ...(selected
+        ? [person(selected)]
+        : append && appendMode === 'manual' && directory.guestEnabled && choices.length
+          ? [newGuest(choices)]
+          : []),
+    ]);
+    setFields(asInput(directory.editable));
+  }
   const ready = (!family.enabled||(append?mayAppend(family.data)&&family.data?.supported:(!family.data?.registered)))&&!family.pending&&(!intakeClosed || row.mode!=='live') &&
     !familyRetry && dataUseConsent &&
     !picking &&
@@ -900,6 +929,7 @@ export function AnnualRegistration({
   const createGuest = () => addPerson(newGuest(choices));
   const pendingInvites = family.data?.items.filter(item => item.direction === 'sent' && item.state === 'pending') ?? [];
   const reviewing = family.enabled && missingPerson === -1 && !stayBlocked;
+  const showReviewCard = family.enabled && !stayBlocked && (!append || missingPerson === -1);
   const selectedFamily = familyUI.relatives.map((member, i) =>
     member.checked ? member.name || `${t.party.familyMember} ${i + 1}` : undefined).filter(Boolean);
   const preference = !showStay ? undefined : stay.choice === 'family' && !familyUI.locked
@@ -956,6 +986,19 @@ export function AnnualRegistration({
         void submit();
       }}
     >
+      {recovery.restored && (
+        <div role="status" className="reg-callout reg-callout--info col-span-full flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+          <span className="font-medium text-ink">{t.drafts.restored}</span>
+          <button
+            type="button"
+            disabled={busy}
+            className="reg-btn-outline min-h-9 text-xs"
+            onClick={discardRestoredDraft}
+          >
+            {t.drafts.discard}
+          </button>
+        </div>
+      )}
       <div className="min-w-0 space-y-4">
       {family.enabled && !append && <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1 basis-40">
@@ -1223,8 +1266,8 @@ export function AnnualRegistration({
                           selected: image ? 'file' : sourceSelected ? 'member' : undefined,
                           removeMemberPhoto: () => setSourcePhoto(undefined),
                           actions: !hideForm && (
-                            image ? <PhotoPreview locale={locale} imageBase64={image} textButton /> :
-                              memberPhotoVersion ? <PhotoPreview key={memberPhotoVersion} locale={locale} auth={auth} autoFocus={sourceSelected}
+                            image ? <PhotoPreview locale={locale} subjectLabel={party.length > 1 ? `${index + 1} · ${nameOf(p, index)}` : undefined} imageBase64={image} textButton /> :
+                              memberPhotoVersion ? <PhotoPreview key={memberPhotoVersion} locale={locale} subjectLabel={party.length > 1 ? `${index + 1} · ${nameOf(p, index)}` : undefined} auth={auth} autoFocus={sourceSelected}
                                 version={memberPhotoVersion} request={{
                                   action:'annual_photo_source_preview',subjectId:p.profile.subjectId,eventId,eventVersion,programRevision,surfaceRevision,
                                   version:memberPhotoVersion,travelVersion:p.profile.travelVersion,fields:[],
@@ -1405,14 +1448,33 @@ export function AnnualRegistration({
               {t.signupReview.invited} · {pendingInvites.length} · {t.co.pending} · {pendingInvites.map(p => p.name).join('、')}
             </p>}
           </div>}
-          {reviewing && <SignupReview labels={t} busy={busy} preference={preference}
+          {showReviewCard && <SignupReview labels={t} busy={busy} preference={preference}
             revisitStay={familyUI.locked ? undefined : () => activate(0, () => jumpTo(stayRef.current?.querySelector<HTMLElement>('input:checked') ?? stayRef.current))}
-            rows={party.slice(append ? 1 : 0).map((p, i) => ({
-              name: nameOf(p, append ? i + 1 : i), ticket: p.ticket, independent:p.independent,
-              firstTime: initial?.Options?.find(option => option.ID === p.firstTime)?.Label,
-              blankNameField: p.ticket === 'manual' ? p.passport?.passportNameBlank : undefined,
-            }))}
-            revisit={i => revisit(append ? i + 1 : i)} />}
+            rows={party.slice(append ? 1 : 0).map((p, i) => {
+              const personIndex = append ? i + 1 : i;
+              const personMissing = missingFields[personIndex];
+              const hasPhoto = eventPhotos
+                ? !!(selectedPhoto(personIndex) || (personIndex === 0 && reusablePhoto))
+                : personIndex === 0 && !!photo;
+              const hasPassport = p.ticket !== 'pending' && p.ticket !== 'unselected' && !incompletePassport(p);
+              return {
+                name: nameOf(p, personIndex),
+                ticket: p.ticket,
+                independent: p.independent,
+                firstTime: initial?.Options?.find(option => option.ID === p.firstTime)?.Label,
+                blankNameField: p.ticket === 'manual' ? p.passport?.passportNameBlank : undefined,
+                missing: personMissing,
+                statusTags: [
+                  !personMissing && hasPassport ? t.passportProvided : '',
+                  !personMissing && hasPhoto ? photoCopy[locale][8] : '',
+                ].filter(Boolean),
+              };
+            })}
+            revisit={i => {
+              const personIndex = append ? i + 1 : i;
+              if (missingFields[personIndex]) focusPerson(personIndex);
+              else revisit(personIndex);
+            }} />}
           {syncFields.length>0&&<p className="text-sm text-muted">{t.familyAdd.sync} · {syncFields.join('、')}</p>}
           {joint && addedGuest && (
             <label className="reg-callout flex min-h-11 cursor-pointer items-start gap-3">

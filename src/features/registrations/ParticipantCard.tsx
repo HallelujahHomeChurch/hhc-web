@@ -352,8 +352,9 @@ export function ParticipantCard({
   useEffect(() => {
     if (eventOnly) onTicket(subjectId, person.eventPassportUnverified ? 'failed' : eventProvided ? 'ready' : eventClosed ? 'closed' : eventEditable ? 'missing' : 'failed', person.passportUntil);
   }, [eventOnly, person.eventPassportUnverified, eventProvided, eventEditable, eventClosed, subjectId, person.passportUntil, onTicket]);
+  const previewSubject = members.length > 1 || compactFamily ? person.name : undefined;
   const photoPreview = !masked && active && !peer && !delegated && person.kind==='self' && validId(person.photoVersion) &&
-    <PhotoPreview key={person.photoVersion} locale={locale} auth={auth} version={person.photoVersion} request={{action:'annual_photo_preview',subjectId,eventId,entryId,version:person.photoVersion}}/>;
+    <PhotoPreview key={person.photoVersion} locale={locale} subjectLabel={previewSubject} auth={auth} version={person.photoVersion} request={{action:'annual_photo_preview',subjectId,eventId,entryId,version:person.photoVersion}}/>;
   const [stalePhoto, setStalePhoto] = useState<'focus' | 'notice'>();
   // Keep a returning camera attached only to the same receipt and photo permissions.
   const photoSupplement = active && person.canSupplementPhoto && validId(person.supplementPassportVersion) && !eventClosed &&
@@ -361,7 +362,7 @@ export function ParticipantCard({
       row.eventVersion, row.receipt?.entryVersion, person.eventPassportVersion, person.photoVersion,
       person.supplementPassportVersion, person.pendingPhotoVersion, person.sourcePhotoVersion].join('/')}
       hidden={masked || (compactFamily && !expanded)} locale={locale} t={t} auth={auth}
-      eventId={eventId} entryId={entryId} subjectId={subjectId}
+      eventId={eventId} entryId={entryId} subjectId={subjectId} subjectLabel={previewSubject}
       stale={stalePhoto} setStale={setStalePhoto} reloading={reloading}
       refresh={(saved = false)=>{reloadBasic(saved, saved ? 'passport' : undefined);refresh();}}
       scopeId={peer?.scopeId} eventVersion={row.eventVersion} passportVersion={person.supplementPassportVersion}

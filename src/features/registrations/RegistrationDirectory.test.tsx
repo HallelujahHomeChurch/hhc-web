@@ -4810,6 +4810,15 @@ function expectNoDraftUI(){
   for(const copy of Object.values(d))expect(screen.queryByText(copy)).toBeNull();
 }
 
+function expectRestoredDraftBar(){
+  const d=getMessages('zh-Hant').registrations.drafts;
+  expect(screen.getByText(d.restored)).toBeVisible();
+  expect(screen.getByRole('button',{name:d.discard})).toBeVisible();
+  for(const [key,copy] of Object.entries(d)){
+    if(key!=='restored'&&key!=='discard')expect(screen.queryByText(copy)).toBeNull();
+  }
+}
+
 it('P06 N17 isolates same-name append drafts by chosen subject and keeps the name out of storage',async()=>{
   sessionStorage.clear();
   const {page,subjectId,second}=addFamilyFixture();
@@ -4858,7 +4867,7 @@ it('N17 preserves an event name through protected signup recovery without import
   const next=render(directory());
   fireEvent.click(await screen.findByText('報名'));
   expect(await screen.findByText('另填年會名')).toBeVisible();
-  expectNoDraftUI();
+  expectRestoredDraftBar();
   expect(screen.getByRole('checkbox',{name:/我已閱讀並同意/})).not.toBeChecked();
   next.unmount();
   sessionStorage.clear();
@@ -4917,7 +4926,7 @@ it('keeps only an opaque pointer, rechecks the signup draft and requires fresh c
   await act(async()=>read.resolve());
   await waitFor(()=>expect(screen.getByLabelText('是')).toBeChecked());
   expect(contact).toHaveFocus();
-  expectNoDraftUI();
+  expectRestoredDraftBar();
   expect(screen.getByRole('checkbox',{name:/我已閱讀並同意/})).not.toBeChecked();
   expect(screen.getByLabelText('聯絡人姓名')).toHaveValue('合成聯絡人0');
   expect(submit).not.toHaveBeenCalled();
