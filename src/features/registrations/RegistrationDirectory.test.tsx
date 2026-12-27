@@ -1078,6 +1078,48 @@ it('allows a household lookup outage to fall back to a single applicant with a r
   expect(await screen.findByText('報名已送出')).toBeVisible();
 });
 
+it('suspends a mixed party on a self-only fallback and restores the same guests on retry', async () => {
+  const {submit} = start();
+  const guest = {subjectId: crypto.randomUUID(), kind: 'child', registrationName: '原有孩子',
+    basicVersion: crypto.randomUUID(), additionalVersion: crypto.randomUUID()};
+  let unavailable = false;
+  vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId: id};
+    if (body.action !== 'annual_review') throw Error();
+    if (unavailable && body.includeDependents) throw {status: 503};
+    return {...source, guestEnabled: true, dependents: body.includeDependents ? [guest] : []};
+  });
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByText(/新增家屬/, {selector: 'summary'}));
+  fireEvent.click(screen.getByRole('button', {name: '原有孩子'}));
+  fireEvent.click(screen.getByRole('button', {name: /新增家屬/}));
+  const names = screen.getAllByLabelText('姓名');
+  fireEvent.change(names[2], {target: {value: '手填家人'}});
+  fireEvent.click(screen.getByLabelText('長輩'));
+  await enterDate('生日', '2020-01-01', 1);
+  expect(screen.getByText('這個類型限年滿 18 歲。')).toBeVisible();
+  fireEvent.click(screen.getByLabelText('孩子'));
+  expect(screen.queryByText('這個類型限年滿 18 歲。')).toBeNull();
+  const hidden = vi.spyOn(document, 'hidden', 'get');
+  try {
+    unavailable = true;
+    hidden.mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    const alert = await screen.findByText(/暫時無法讀取家庭名單/);
+    expect(screen.queryByRole('button', {name: '確認報名'})).toBeNull();
+    expect(names[1]).not.toBeVisible();
+    unavailable = false;
+    fireEvent.click(within(alert).getByRole('button'));
+    await waitFor(() => expect(screen.getByDisplayValue('手填家人')).toBeVisible());
+    expect(screen.getByDisplayValue('原有孩子')).toBeVisible();
+    expect(submit).not.toHaveBeenCalled();
+  } finally {
+    hidden.mockRestore();
+  }
+}, 10000);
+
 it('masks a draft in the background and removes only a family member whose authority was revoked', async () => {
   start();
   const guest = {
@@ -1094,6 +1136,7 @@ it('masks a draft in the background and removes only a family member whose autho
   fireEvent.change(await screen.findByLabelText('姓名'), {target: {value: '保留'}});
   fireEvent.click(screen.getByText(/新增家屬/));
   fireEvent.click(screen.getByRole('button', {name: '原有孩子'}));
+  acknowledge();
   fireEvent.click(screen.getAllByLabelText('是')[0]);
   const hidden = vi.spyOn(document, 'hidden', 'get');
   try {
@@ -1107,6 +1150,7 @@ it('masks a draft in the background and removes only a family member whose autho
     expect(screen.getByDisplayValue('保留')).toBeVisible();
     expect(screen.getByLabelText('是')).toBeChecked();
     expect(screen.queryByText('原有孩子')).toBeNull();
+    expect(screen.getByRole('checkbox', {name: /我已閱讀並同意/})).not.toBeChecked();
   } finally {
     hidden.mockRestore();
   }

@@ -10,7 +10,7 @@ import {mayAppend,familyRequest,type FamilyAccess} from './household';
 import {Button, Checkbox} from '@hallelujahhomechurch/ui';
 import {EmergencyBatch,emptyContact} from './EmergencyBatch';
 import {emergencyValue} from './EmergencyFields';
-import {awaitingChoice,canRefresh,guestPolicy,possibleGuests,category,adult,guestLabel} from "./GuestPolicy";
+import {awaitingChoice,canRefresh,guestPolicy,possibleGuests,category,adult,invalidGuestAge,guestLabel} from "./GuestPolicy";
 import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
@@ -191,6 +191,7 @@ export function AnnualRegistration({
   function removePerson(index: number) {
     if(appendMode&&returnToEntry){recovery.discard();returnToEntry();return;}
     focusAfterChange.current = index + 1 < party.length ? index : index - 1;
+    consent(false);
     clearGuestPhoto(party[index].profile.subjectId);
     setParty(party.filter((_, i) => i !== index));
   }
@@ -307,7 +308,7 @@ export function AnnualRegistration({
   const [verifiedResume, verified] = useState(resume);
   const [checkedAttempt, setCheckedAttempt] = useState(0);
   const accept = useEffectEvent((data: Awaited<ReturnType<typeof profiles>>) => {
-    if (party.length === 0) {
+    if (!party.length || (appendMode && party.length === 1 && directory?.familyUnavailable)) {
       const applicant = person(data.family[0]);
       const selected = append && appendMode && appendMode !== 'manual'
         ? availableFamily(data.family,choices,row).find(p=>p.subjectId===appendMode.subjectId)
@@ -321,6 +322,8 @@ export function AnnualRegistration({
     } else {
       let changed = false;
       const next = party.flatMap((p, index): Person[] => {
+        // A self-only fallback cannot establish that a family member was removed.
+        if (index > 0 && data.familyUnavailable) return [p];
         if (p.local && data.guestEnabled) return [data.needsEnabled ? p : {...p, needs: undefined}];
         const profile = data.family.find(
           (f) => f.subjectId === p.profile.subjectId && f.kind === p.profile.kind,
@@ -368,6 +371,7 @@ export function AnnualRegistration({
         setError('profile');
         return;
       }
+      if (next.length < party.length) consent(false);
       if (changed) setNotice(t.groupChanged);
       setParty(next);
     }
@@ -401,7 +405,7 @@ export function AnnualRegistration({
     if (index === 0 && applicantIssue) return applicantIssue;
     if (index > 0 && (awaitingChoice(p, policy.types) || !guestReady(p) ||
       !optionsFor(index).some(t => t.typeId === category(p)) ||
-      (p.profile.kind === 'eventGuest' && ruleFor(p) === 'adultOnly' && !adult(p.guest?.birthDate)))) return t.applicant;
+      invalidGuestAge(p, ruleFor(p)))) return t.applicant;
     if (p.ticket === 'unselected') return travel?.Label ?? t.party.flight;
     if (!emergencyValue(p.emergencyContact)) return t.emergency.title;
     if (photoRequired && !(eventPhotos && (selectedPhoto(index) || (index === 0 && reusablePhoto))))
@@ -412,7 +416,9 @@ export function AnnualRegistration({
   const missingPerson = missingFields.findIndex(field => field !== undefined);
   const intakeClosed=useStayDeadline(row.closesAt);
   const stayClosed=useStayDeadline(stayDeadlineOf(appendStay)??stayDeadlineOf(row)??row.activityUntil);
+  const familyRetry = directory?.familyUnavailable && (party.length > 1 || !!appendMode);
   const rechecking = resume !== verifiedResume || attempt !== checkedAttempt;
+  const hideForm = rechecking || !!error || familyRetry;
   const started=!!(nameEdited||dirty||party.length>1||(!append&&applicant&&(
     applicant.independent||applicant.firstTime||applicant.needs||applicant.emergencyContact||applicant.passport||
     applicant.ticket!==person(applicant.profile).ticket)));
@@ -438,7 +444,7 @@ export function AnnualRegistration({
     auth,target:{eventId,eventVersion,entryId:append,subjectId:append?applicant?.profile.subjectId:undefined,kind:append?'append':'signup'},
     partition:append&&appendMode ? (appendMode==='manual'?'manual':appendMode.subjectId):undefined,
     enabled:family.enabled&&valid&&!!directory&&!!applicant,
-    paused:busy||rechecking||!!error||intakeClosed||picking||scanning||!!guestScans.length||family.pending||!canResumeDraft,
+    paused:busy||rechecking||directory?.familyUnavailable||!!error||intakeClosed||picking||scanning||!!guestScans.length||family.pending||!canResumeDraft,
     restoreWhen:!draftStarted&&!familyUI.loading?'signup':undefined,
     // The old draft digest ended with a boolean for the retired name editor.
     // All scope, consent and record revisions remain identical on both reads.
@@ -495,7 +501,7 @@ export function AnnualRegistration({
   });
   const stayBlocked = showStay && (needsSelection || (stay.code !== undefined && !stay.checked));
   const ready = (!family.enabled||(append?mayAppend(family.data)&&family.data?.supported:(!family.data?.registered)))&&!family.pending&&(!intakeClosed || row.mode!=='live') &&
-    dataUseConsent &&
+    !familyRetry && dataUseConsent &&
     !picking &&
     !scanning &&
     guestScans.length === 0 &&
@@ -840,22 +846,23 @@ export function AnnualRegistration({
         </button>
       </div>
     );
-  if (error)
-    return (
-      <div role="alert">
-        {error === 'profile' ? t.profileFailed : t[error]}{' '}
-        <button
-          className={link}
-          onClick={() => {
-            setError(undefined);
-            retry((n) => n + 1);
-          }}
-        >
-          {t.retry}
-        </button>
-      </div>
-    );
-  if (!party.length || !directory) return <p role="status">{t.loading}</p>;
+  // Keep the editors mounted during retries so the scanner can still distinguish
+  // its suggestions from manual changes when the user replaces a photo.
+  const retryAlert = (error || (familyRetry && !rechecking)) && (
+    <div role="alert">
+      {error ? (error === 'profile' ? t.profileFailed : t[error]) : t.familyAdd.failed}{' '}
+      <button
+        className={link}
+        onClick={() => {
+          setError(undefined);
+          retry((n) => n + 1);
+        }}
+      >
+        {t.retry}
+      </button>
+    </div>
+  );
+  if (!party.length || !directory) return retryAlert || <p role="status">{t.loading}</p>;
   const basicDeadline = row.basicUntil && (
     <SectionDeadline labels={t} locale={locale} until={row.basicUntil} signup />
   );
@@ -913,7 +920,7 @@ export function AnnualRegistration({
   const content = (
     <form
       ref={form}
-      hidden={rechecking}
+      hidden={hideForm}
       className={'min-w-0 wrap-anywhere [&_input]:scroll-mt-24 [&_textarea]:scroll-mt-24 ' + (family.enabled && !append ? 'grid items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:gap-7' : 'space-y-5')}
       onPointerDownCapture={beginFilling}
       onClickCapture={beginFilling}
@@ -1186,7 +1193,7 @@ export function AnnualRegistration({
                         key={index === 0 ? scanKey : p.profile.subjectId+":"+String(guestScanKeys[p.profile.subjectId]??0)}
                         eventPhoto
                         photoOnly={p.ticket === 'pending' && !cutoffPassed(p)}
-                        hidden={rechecking}
+                        hidden={hideForm}
                         locale={locale}
                         value={documentFields}
                         replaceable={original}
@@ -1195,7 +1202,7 @@ export function AnnualRegistration({
                           disabled: busy,
                           selected: image ? 'file' : sourceSelected ? 'member' : undefined,
                           removeMemberPhoto: () => setSourcePhoto(undefined),
-                          actions: !rechecking && (
+                          actions: !hideForm && (
                             image ? <PhotoPreview locale={locale} imageBase64={image} textButton /> :
                               memberPhotoVersion ? <PhotoPreview key={memberPhotoVersion} locale={locale} auth={auth} autoFocus={sourceSelected}
                                 version={memberPhotoVersion} request={{
@@ -1443,7 +1450,7 @@ export function AnnualRegistration({
   );
   return (
     <>
-      {rechecking && <p role="status">{t.loading}</p>}
+      {retryAlert || (rechecking && <p role="status">{t.loading}</p>)}
       {content}
     </>
   );
