@@ -4228,14 +4228,14 @@ async function openFamilyPanel(){
 }
 
 it.each(['child', 'elder'])('keeps the manual append for %s after a rejected review', async kind => {
-  const {lookup, review, submit} = addFamilyFixture('empty');
+  const {lookup, review, submit, subjectId} = addFamilyFixture('empty');
   const fallback = lookup.getMockImplementation()!;
   const attachmentVersion = crypto.randomUUID();
   lookup.mockImplementation(async (body, auth, signal) => {
-    if (body.action === 'annual_guests') return {subjects: [crypto.randomUUID()]};
+    if (body.action === 'annual_guests') return {subjects: [review.mock.calls.length ? subjectId : crypto.randomUUID()]};
     if (body.action === 'annual_photo_stage') return {attachmentVersion};
-    if (body.action === 'annual_review') return {...source, guestEnabled: true, dependents: [], values: {}, registrationName: '',
-      editable: {email: source.editable.email}, missingFields: ['name', 'phone', 'gender', 'birthday'],
+    if (body.action === 'annual_review') return {expiresAt: newExpiry(), guestEnabled: true, dependents: [], values: {},
+      editable: {mobile: '', gender: '', birthDate: '', email: source.editable.email}, missingFields: ['name', 'phone', 'gender', 'birthday'],
       confirmedContactEnabled: true, eventPhotoEnabled: true, eventPhotoRequired: true};
     return fallback(body, auth, signal);
   });
@@ -4271,7 +4271,9 @@ it.each(['child', 'elder'])('keeps the manual append for %s after a rejected rev
   expect(lookup.mock.calls.find(([q]) => q.action === 'annual_authorize')![0].participants).toMatchObject([
     {useCurrentProfile: true}, {kind, registrationName: '合成家人', attachmentVersion, passport: {passportNumber: 'TEST12345'}},
   ]);
-});
+  fireEvent.click(await screen.findByRole('button', {name: '查看成員卡'}));
+  expect(document.activeElement?.id).toContain(subjectId);
+}, 10_000);
 
 it('previews an attached passport photo from the existing registration card', async () => {
   const {lookup, submit} = addFamilyFixture();

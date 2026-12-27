@@ -9,9 +9,10 @@ it('passes partial suggestions through with the same-origin Web worker and model
   const signal = new AbortController().signal;
   const details = {number: 'TEST1', expiry: '2033-03-04'};
   vi.mocked(scan).mockResolvedValue(details);
-  expect(await scanPassport(file, signal)).toEqual(details);
+  const onUnreadable = vi.fn();
+  expect(await scanPassport(file, signal, onUnreadable)).toEqual(details);
   const base = '/assets/passport-ocr-7-2.0.6';
   expect(scan).toHaveBeenCalledWith(file, signal, {
     workerPath: base + '/worker.min.js', corePath: base + '/core.wasm.js', langPath: base,
-  });
+  }, onUnreadable);
 });

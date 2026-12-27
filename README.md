@@ -661,7 +661,12 @@ suggest a number and expiry only. Keep manual edits when replacing a photo,
 discard suggestions tied to the old photo and review spelling against the
 printed page. Consent to reuse an existing photo applies to its reviewed
 version only. The picker and preview come from `@hallelujahhomechurch/ui/passport`.
-The registration flow owns upload and authorization.
+The registration flow owns upload and authorization. Once the validated,
+normalized photo is ready, release the form and run OCR in the background.
+A failed or timed-out scan keeps the attachment and manual input. Cancel
+outstanding suggestions on submission, deferral, removal or replacement.
+When recognition fails, a possible shadow or glare can be mentioned in the
+existing status. This never requires a retake or changes upload or preview.
 
 Read older encrypted drafts only after the usual owner, scope and version checks.
 Keep draft saves and restore in the background: restore only before the user

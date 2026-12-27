@@ -1,8 +1,8 @@
 import {useState} from 'react';
 import type {Passport} from './annual';
-import {fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import {beforeEach, expect, it, vi} from 'vitest';
+import {beforeEach, onTestFinished, expect, it, vi} from 'vitest';
 import {getMessages} from '@/i18n/messages';
 import {PassportScan} from './PassportScan';
 import {preparePassportPhoto} from '@hallelujahhomechurch/passport-scanner';
@@ -45,6 +45,7 @@ it('returns base64url JPEG and six fields, clears only on replacement/removal, a
   expect(props.onPicking.mock.calls).toEqual([[true], [false]]);
   await screen.findByText(/Check your passport/);
   expect(props.onPhoto.mock.calls).toEqual([
+    ['_9j_2Q', undefined],
     [
       '_9j_2Q',
       {
@@ -58,15 +59,15 @@ it('returns base64url JPEG and six fields, clears only on replacement/removal, a
     ],
   ]);
   choose();
-  await waitFor(() => expect(props.onPhoto).toHaveBeenNthCalledWith(2, undefined));
+  await waitFor(() => expect(props.onPhoto).toHaveBeenNthCalledWith(3, undefined));
   await screen.findByText(/Check your passport/);
   fireEvent.click(screen.getByRole('button', {name: 'Remove photo'}));
-  expect(props.onPhoto).toHaveBeenNthCalledWith(4, undefined);
+  expect(props.onPhoto).toHaveBeenNthCalledWith(6, undefined);
   const input = screen.getByLabelText('Choose passport photo');
   fireEvent.click(input);
   fireEvent(input, new Event('cancel'));
   expect(props.onPicking).toHaveBeenLastCalledWith(false);
-  expect(props.onPhoto).toHaveBeenCalledTimes(4);
+  expect(props.onPhoto).toHaveBeenCalledTimes(6);
 });
 
 it('keeps the member upload picker through camera cancellation and revalidation', async () => {
@@ -136,7 +137,7 @@ it('drops late work on removal', async () => {
   fireEvent.click(screen.getByRole('button', {name: 'Remove photo'}));
   expect(vi.mocked(scanPassport).mock.calls[0][1].aborted).toBe(true);
   expect(props.onBusy).toHaveBeenLastCalledWith(false);
-  expect(props.onPhoto).not.toHaveBeenCalled();
+  expect(props.onPhoto.mock.calls).toEqual([['_9j_2Q', undefined], [undefined]]);
 });
 
 it('allows manual input after OCR failure but rejects an invalid photo', async () => {
@@ -164,7 +165,7 @@ it.each(['partial', 'manual'])('clears %s guidance when deferring, without disca
   expect(screen.queryByText(guidance)).toBeNull();
   rerender(<PassportScan {...props} eventPhoto />);
   expect(screen.queryByText(guidance)).toBeNull();
-  expect(props.onPhoto).toHaveBeenCalledTimes(1);
+  expect(props.onPhoto).toHaveBeenCalledTimes(mode === 'partial' ? 2 : 1);
   expect(scanPassport).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', {name:'Remove photo'}));
   expect(props.onPhoto).toHaveBeenLastCalledWith(undefined);
@@ -177,7 +178,7 @@ it('keeps the previous photo if the applicant declines replacement', async () =>
   props.onSelected.mockReturnValueOnce(false);
   choose();
   expect(preparePassportPhoto).toHaveBeenCalledTimes(1);
-  expect(props.onPhoto).toHaveBeenCalledTimes(1);
+  expect(props.onPhoto).toHaveBeenCalledTimes(2);
   expect(screen.getByRole('button', {name: 'Remove photo'})).toBeVisible();
 });
 
@@ -315,7 +316,7 @@ it.each(['success', 'invalid', 'unreadable'])(
         passportNumber:'TEST2', passportExpiry:'2033-03-04',
         nationality:'TW', issuingCountry:'US',
       });
-    } else if (result === 'invalid') expect(props.onPhoto).toHaveBeenCalledTimes(1);
+    } else if (result === 'invalid') expect(props.onPhoto).toHaveBeenCalledTimes(2);
     else expect(props.onPhoto).toHaveBeenLastCalledWith('_9j_2Q', undefined);
   },
 );
@@ -355,7 +356,7 @@ it('keeps an explicitly cleared full name empty when scanning another photo', as
   render(<PassportScan {...props} value={cleared} replaceable={saved} />);
   choose();
   await screen.findByText(/Check your passport/);
-  const fields = props.onPhoto.mock.calls[0][1];
+  const fields = props.onPhoto.mock.calls[1][1];
   expect(fields).toHaveProperty('passportNumber', sample.number);
   for (const key of Object.keys(cleared)) expect(fields).not.toHaveProperty(key);
 });
@@ -366,7 +367,7 @@ it('preserves a saved printed name when the MRZ normalizes punctuation on initia
   render(<PassportScan {...props} value={original} replaceable={original}/>);
   choose();
   await screen.findByText(/Check your passport/);
-  const fields = props.onPhoto.mock.calls[0][1];
+  const fields = props.onPhoto.mock.calls[1][1];
   expect(fields).toHaveProperty('passportNumber', sample.number);
   for (const key of ['passportFamilyName','passportGivenName']) expect(fields).not.toHaveProperty(key);
 });
@@ -399,11 +400,31 @@ it('removes suggestions from the old attachment and keeps manual edits on replac
   expect(screen.getByLabelText('Expiry')).toHaveValue('2038-10-01');
 });
 
+it.each(['remove','glare'])('preserves both name parts after a guest corrects one and chooses %s', async action => {
+  const onRemoveFields = vi.fn();
+  const {rerender} = render(<PassportScan {...props} onRemoveFields={onRemoveFields} />);
+  choose();
+  await screen.findByText(/Check your passport/);
+  rerender(<PassportScan {...props} onRemoveFields={onRemoveFields}
+    value={{...props.onPhoto.mock.calls[1][1],passportGivenName:'EDITED'}} />);
+  if (action === 'remove') {
+    fireEvent.click(screen.getByRole('button', {name:'Remove photo'}));
+  } else {
+    vi.mocked(scanPassport).mockImplementationOnce(async (_file,_signal,hint) => {
+      hint?.('glare');
+      return undefined;
+    });
+    choose();
+    await screen.findByText(/Possible glare/);
+  }
+  expect(onRemoveFields).toHaveBeenCalledExactlyOnceWith({passportFamilyName:'SAMPLE',passportGivenName:'EDITED'});
+});
+
 it('retains deliberately cleared original fields before selecting a new attachment', async () => {
   render(<PassportScan {...props} value={{...saved, passportNumber:''}} replaceable={saved}/>);
   choose();
   await screen.findByText(/Check your passport/);
-  expect(props.onPhoto.mock.calls[0][1]).not.toHaveProperty('passportNumber');
+  expect(props.onPhoto.mock.calls[1][1]).not.toHaveProperty('passportNumber');
 });
 
 it('shows preparation, not recognition, and withholds the local preview during replacement', async () => {
@@ -435,4 +456,68 @@ it.each(['reading', 'review'])('retires a local %s after rejecting a multi-file 
   expect(screen.getByRole('alert')).toHaveTextContent('Choose one photo per person.');
   expect(screen.queryByText(labels.applyScan)).toBeNull();
   expect(onFields).not.toHaveBeenCalled();
+});
+
+it.each(['glare', 'shadow'] as const)('keeps the selected photo and only changes the status for %s', async issue => {
+  vi.mocked(scanPassport).mockImplementationOnce(async (_file, _signal, onUnreadable) => {
+    onUnreadable?.(issue);
+    return undefined;
+  });
+  const {rerender} = render(<PassportScan {...props} />);
+  choose();
+  expect(await screen.findByText(new RegExp(issue))).toHaveAttribute('role', 'status');
+  expect(screen.getByText(new RegExp(issue))).toHaveTextContent('Photo selected');
+  expect(props.onPhoto).toHaveBeenCalledExactlyOnceWith(expect.any(String), undefined);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByRole('button', {name:'Remove photo'})).toBeEnabled();
+  rerender(<PassportScan {...props} photoOnly />);
+  expect(screen.queryByText(new RegExp(issue))).toBeNull();
+  expect(scanPassport).toHaveBeenCalledTimes(1);
+});
+
+it.each(['submit', 'defer', 'timeout'])('makes a prepared photo available before OCR and ignores a late result after %s', async action => {
+  vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
+  onTestFinished(() => { vi.useRealTimers(); });
+  const pending = Promise.withResolvers<typeof sample>();
+  vi.mocked(scanPassport).mockReturnValueOnce(pending.promise);
+  const view = (busy = false, later = false) => <PassportScan {...props} disabled={busy} photoOnly={later}
+    eventPhoto photoActions={<button>Preview selected</button>} />;
+  const {rerender} = render(view());
+  await act(async () => { choose(); await vi.dynamicImportSettled(); });
+  expect(scanPassport).toHaveBeenCalledOnce();
+  expect(props.onPhoto).toHaveBeenCalledExactlyOnceWith('_9j_2Q', undefined);
+  expect(props.onBusy).toHaveBeenLastCalledWith(false);
+  expect(screen.getByText('Preview selected')).toBeEnabled();
+  const signal = vi.mocked(scanPassport).mock.calls[0][1];
+  if (action === 'timeout') {
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(screen.getByText(/Enter the details manually/)).toBeVisible();
+  } else {
+    rerender(view(action === 'submit', action === 'defer'));
+    rerender(view());
+  }
+  expect(signal.aborted).toBe(true);
+  await act(async () => { pending.resolve(sample); });
+  expect(props.onPhoto).toHaveBeenCalledExactlyOnceWith('_9j_2Q', undefined);
+  expect(screen.queryByText(/Check your passport/)).toBeNull();
+});
+
+it.each(['reading','review'])('retires local %s when the parent starts saving', async phase => {
+  const labels = getMessages('en').registrations;
+  const onFields = vi.fn();
+  const pending = Promise.withResolvers<typeof sample>();
+  if (phase === 'reading') vi.mocked(scanPassport).mockReturnValueOnce(pending.promise);
+  const view = (disabled: boolean) => <PassportScan locale="en" labels={labels} local={labels.party}
+    replaceable={saved} value={saved} disabled={disabled} onBusy={props.onBusy}
+    onPicking={props.onPicking} onFields={onFields} />;
+  const {rerender} = render(view(false));
+  choose();
+  await waitFor(() => expect(scanPassport).toHaveBeenCalledOnce());
+  if (phase === 'review') await screen.findByText(labels.applyScan);
+  rerender(view(true));
+  expect(screen.queryByText(labels.applyScan)).toBeNull();
+  rerender(view(false));
+  await act(async () => { pending.resolve(sample); });
+  expect(onFields).not.toHaveBeenCalled();
+  expect(screen.queryByText(labels.applyScan)).toBeNull();
 });

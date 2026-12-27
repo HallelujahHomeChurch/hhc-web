@@ -1256,13 +1256,15 @@ export function AnnualRegistration({
                         replaceable={original}
                         onPicking={onPicking}
                         onBusy={setScanning}
+                        disabled={busy}
                         onPhoto={scanned}
                         onSelected={() => assisted}
                       /></div>
                     )}
                     {!eventPhotos && index > 0 && (
                       <PassportScan
-                        key={category(p)}
+                        key={category(p)+':'+String(guestScanKeys[p.profile.subjectId]??0)}
+                        disabled={busy}
                         local={t.party}
                         labels={t}
                         locale={locale}
@@ -1282,7 +1284,7 @@ export function AnnualRegistration({
                           disabled={index > 0 && guestScans.includes('scan-' + p.profile.subjectId)}
                           onClick={() => {
                             if (index === 0) clearPhoto();
-                            else if(eventPhotos)clearGuestPhoto(p.profile.subjectId);
+                            else clearGuestPhoto(p.profile.subjectId);
                             update({ticket: 'saved', passport: undefined});
                           }}
                         >
