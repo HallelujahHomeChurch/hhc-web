@@ -611,13 +611,15 @@ export function AnnualRegistration({
     setNotice('');
     try {
       const prior = !append && readPendingSubmission(pendingKey);
+      const stillOpen = (current: RegistrationWindowMember) =>
+        canApply(current) && current.programRevision === programRevision && current.surfaceRevision === surfaceRevision &&
+        'annualConsent' in current && current.annualConsent === true;
       if (prior === undefined) {
         // Storage is unreadable. Require a fresh open window without a receipt before writing.
         const result = await api.query({}, signal).catch(() => undefined);
         signal.throwIfAborted();
         const current = result?.rows.find(r => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion);
-        if (!current || current.receipt || !canApply(current) || current.programRevision !== programRevision ||
-            current.surfaceRevision !== surfaceRevision || !('annualConsent' in current) || current.annualConsent !== true) {
+        if (!current || current.receipt || !stillOpen(current)) {
           setError(current?.receipt ? 'checkParty' : 'submit');
           return;
         }
@@ -646,7 +648,7 @@ export function AnnualRegistration({
             return;
           }
           // A stale tab cannot use an earlier lease to submit a new operation.
-          if (!record) {
+          if (!record || !stillOpen(record)) {
             setError('submit');
             return;
           }

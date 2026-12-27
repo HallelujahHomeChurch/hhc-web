@@ -5576,6 +5576,26 @@ it.each(['getItem', 'setItem', 'removeItem'] as const)('keeps a single confirmed
   }
 });
 
+it.each([{mode:'none'}, {programRevision:crypto.randomUUID()}, {surfaceRevision:crypto.randomUUID()}, {annualConsent:false}])(
+  'rechecks the registration window after the old lease expires (%o)', async change => {
+    const {submit, review} = start();
+    fireEvent.click(await screen.findByText('報名'));
+    fireEvent.click(await screen.findByLabelText('是'));
+    deferPassports();
+    acknowledge();
+    const key = ['annual-submission', event.eventId, event.eventVersion, id].join('/');
+    sessionStorage.setItem(key, crypto.randomUUID() + '/1');
+    try {
+      api.query.mockResolvedValueOnce({rows: [{...event, annualConsent:true, ...change}]});
+      fireEvent.click(screen.getByText('確認報名'));
+      expect(await screen.findByRole('alert')).toHaveTextContent(getMessages('zh-Hant').registrations.checkRecords);
+      expect(review).not.toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+      expect(vi.mocked(annualRequest).mock.calls.some(([q]) => q.action === 'annual_authorize')).toBe(false);
+    } finally { sessionStorage.removeItem(key); }
+  }
+);
+
 it.each([true, false])('does not write with unreadable storage and no verified open entry (receipt=%s)', async receipt => {
   const {submit} = start();
   fireEvent.click(await screen.findByText('報名'));
