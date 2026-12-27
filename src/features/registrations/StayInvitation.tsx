@@ -1,3 +1,4 @@
+import {Loader2} from 'lucide-react';
 import {useState} from 'react';
 import type {RegistrationStayResult} from '@hallelujahhomechurch/operations-client';
 import type {Labels} from './PassportFields';
@@ -7,13 +8,14 @@ type Props = {
   current: RegistrationStayResult;
   eventId: string;
   labels: Labels;
+  busyAction?: 'invite' | 'revoke' | 'change';
   submit?: (action: 'invite' | 'revoke') => Promise<void>;
 };
 
 const action = 'min-h-11 font-semibold underline text-primary';
 const primary = 'min-h-11 min-w-0 rounded-full bg-primary-solid px-4 py-2 font-semibold text-primary-foreground';
 
-export function StayInvitation({current, labels, eventId, submit,canInvite=true,canRevoke=true}: Props) {
+export function StayInvitation({current, labels, eventId, busyAction, submit,canInvite=true,canRevoke=true}: Props) {
   const t = labels.party;
   const [confirm, setConfirm] = useState<'invite' | 'revoke'>();
   const [notice, setNotice] = useState('');
@@ -59,8 +61,17 @@ export function StayInvitation({current, labels, eventId, submit,canInvite=true,
           <p role="alert">{t.replaceWarning}</p>
           <div className="flex flex-wrap gap-x-4">
             <button type="button" className={action} onClick={() => setConfirm(undefined)}>{t.back}</button>
-            <button type="button" className={action} onClick={() => void submit(confirm)}>
-              {confirm === 'invite' ? t.confirmInvite : t.confirmRevoke}
+            <button type="button" className={action + ' inline-flex items-center gap-1.5'} onClick={() => void submit(confirm)}>
+              {busyAction === confirm ? (
+                <>
+                  <Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                  {labels.submittingRequest}
+                </>
+              ) : confirm === 'invite' ? (
+                t.confirmInvite
+              ) : (
+                t.confirmRevoke
+              )}
             </button>
           </div>
         </div>
@@ -68,10 +79,17 @@ export function StayInvitation({current, labels, eventId, submit,canInvite=true,
         <div className="flex flex-wrap items-center gap-x-4 text-sm">
           {canInvite && <button
             type="button"
-            className={action}
+            className={action + ' inline-flex items-center gap-1.5'}
             onClick={() => hasInvite ? setConfirm('invite') : void submit('invite')}
           >
-            {t.invite}
+            {!hasInvite && busyAction === 'invite' ? (
+              <>
+                <Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                {labels.submittingRequest}
+              </>
+            ) : (
+              t.invite
+            )}
           </button>}
           {hasInvite && canRevoke && (
             <button type="button" className={action} onClick={() => setConfirm('revoke')}>{t.revoke}</button>

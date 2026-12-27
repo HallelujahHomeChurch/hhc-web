@@ -1,5 +1,7 @@
+import {minimumPassportExpiry} from './deadlineDate';
 import {useReleaseHold} from '@/lib/use-release-hold';
 import {useProtectedDraft} from './ProtectedDraft';
+import {useBeforeUnload} from './useBeforeUnload';
 import type {Snapshot} from './participantChanges';
 import {AddFamily} from './FamilyInvites';
 import {SignupReview} from './SignupReview';
@@ -15,9 +17,9 @@ import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
 import {PhotoPreview} from './AnnualPhotoControls';
-import {memberPhotoCopy} from './annualPhotoCopy';
-import {ArrowRight, CalendarDays, ChevronDown} from 'lucide-react';
-import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
+import {memberPhotoCopy, photoCopy} from './annualPhotoCopy';
+import {ArrowRight, CalendarDays, ChevronDown, Loader2} from 'lucide-react';
+import {deadlinePassed, stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {eventPassportDeadline} from './AnnualDates';
 import {SectionDeadline} from './SectionDeadline';
 import {NeedsField, participantCardClass, ParticipantForm} from './ParticipantForm';
@@ -37,9 +39,11 @@ import {
   currentWindow,
   allocateGuests,
   checkAnnualAuthorization,
-  annualLeaseMayBeLive,
+  annualRetryAt,
   matchesAnnualSubmission,
   guestReady,
+  validBirthday,
+  validGuestEmail,
   approval,
   complete,
   completeSplitPassport,
@@ -82,9 +86,27 @@ type Props = {
   labels: Labels;
   done: (r: RegistrationWindowReceipt, added?: string, syncStatus?: Snapshot['profileSyncStatus']) => void;
   records: () => void;
+  refresh: () => void;
   busy: boolean;
   setBusy: (v: boolean) => void;
 };
+// Keep only the operation ID and lease if the browser refuses a tab-storage write.
+const unsavedSubmissions = new Map<string, string>();
+function readPendingSubmission(key: string) {
+  const prior = unsavedSubmissions.get(key);
+  if (prior) return prior;
+  try { return sessionStorage.getItem(key); }
+  catch { return undefined; }
+}
+function rememberSubmission(key: string, value: string) {
+  try { sessionStorage.setItem(key, value); }
+  catch { unsavedSubmissions.set(key, value); }
+}
+function forgetPendingSubmission(key: string) {
+  unsavedSubmissions.delete(key);
+  try { sessionStorage.removeItem(key); }
+  catch { /* A stale pointer still requires a matching receipt on re-entry. */ }
+}
 const link = 'min-h-11 text-left font-semibold text-primary underline';
 const pill =
   'flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-line px-3 py-2 text-[0.9375rem] accent-primary-solid has-checked:border-primary has-checked:bg-primary-soft';
@@ -100,6 +122,7 @@ export function AnnualRegistration({
   labels: t,
   done,
   records,
+  refresh,
   busy,
   setBusy,
 }: Props) {
@@ -123,8 +146,12 @@ export function AnnualRegistration({
     party.slice(1).map(p => [p.profile.subjectId,guestName(p),p.guest?.birthDate])]) : '';
   const guestsReviewed = !!guestKey && reviewedGuests === guestKey;
   const addedGuest = append && party.length === 2 ? party[1] : undefined;
-  const eligible = addedGuest && (addedGuest.profile.kind === 'elder' ||
-    (addedGuest.profile.kind === 'child' && !adult(addedGuest.guest?.birthDate)));
+  const birthday = addedGuest?.guest?.birthDate;
+  const kind = addedGuest?.profile.kind;
+  const eligible = addedGuest && (kind === 'elder' || kind === 'child') &&
+    (addedGuest.local || addedGuest.profile.missingFields?.includes('birthday')
+      ? validBirthday(birthday) && adult(birthday) === (kind === 'elder')
+      : addedGuest.profile.jointEligible === true);
   const joint = eligible && family.enabled ? family.data?.items.find(item =>
     item.state === 'active' && item.joint && item.jointName?.trim() && item.jointScopeId && validId(item.jointScopeId)) : undefined;
   const jointKey = joint && addedGuest ? JSON.stringify([eventId,eventVersion,append,joint.scopeId,
@@ -201,7 +228,7 @@ export function AnnualRegistration({
     focusChangedPerson(focusAfterChange.current);
     focusAfterChange.current = null;
   }, [party.length]);
-  const {stay, changeStay, needsSelection, familyUI} = useStaySelection(
+  const {stay, changeStay, needsSelection, familyUI, reset: resetStay} = useStaySelection(
     api,
     eventId,
     showStay,
@@ -218,6 +245,11 @@ export function AnnualRegistration({
     'groupChanged' | 'profile' | 'submit' | 'checkParty' | 'staleProfile' | 'profileSaved' | 'noUpdate' | 'checkProfile'
   >();
   const [notice, setNotice] = useState('');
+  const [retryAt, setRetryAt] = useState<string>();
+  const waitOver = useStayDeadline(retryAt);
+  const waiting = !!retryAt && !waitOver;
+  const [photoProgress, setPhotoProgress] = useState<{current: number; total: number}>();
+  const [slowSubmit, setSlowSubmit] = useState(false);
   const edits = fields && asProfile(fields);
   const dirty = !append && !!(directory && edits && changed(directory.editable, edits));
   const nameEdited = !append && !!directory && edits?.registrationName !== directory.editable.registrationName;
@@ -231,7 +263,7 @@ export function AnnualRegistration({
     setGuestScanKeys(current=>({...current,[subject]:(current[subject]??0)+1}));
   }
   const eventPhotos = !!directory?.eventPhotoEnabled;
-  const photoRequired = !!directory?.eventPhotoRequired;
+  const photoRequired = (p: Person) => !!directory?.eventPhotoRequired && p.ticket !== 'pending';
   const selectedPhoto = (index: number) => index === 0 ? photo : guestPhotos[party[index]?.profile.subjectId];
   const [picking, onPicking] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -403,12 +435,16 @@ export function AnnualRegistration({
   const missingFields = party.map((p, index) => {
     if (index === 0 && append) return undefined;
     if (index === 0 && applicantIssue) return applicantIssue;
-    if (index > 0 && (awaitingChoice(p, policy.types) || !guestReady(p) ||
-      !optionsFor(index).some(t => t.typeId === category(p)) ||
-      invalidGuestAge(p, ruleFor(p)))) return t.applicant;
+    if (index > 0) {
+      if (awaitingChoice(p, policy.types)) return t.applicant;
+      if (p.guest?.birthDate && !validBirthday(p.guest.birthDate)) return t.profileFields.birthday;
+      if (p.guest?.mobile !== undefined && !validGuestEmail(p.guest.email)) return t.party.contact;
+      if (!guestReady(p) || !optionsFor(index).some(t => t.typeId === category(p)) ||
+          invalidGuestAge(p, ruleFor(p))) return t.applicant;
+    }
     if (p.ticket === 'unselected') return travel?.Label ?? t.party.flight;
     if (!emergencyValue(p.emergencyContact)) return t.emergency.title;
-    if (photoRequired && !(eventPhotos && (selectedPhoto(index) || (index === 0 && reusablePhoto))))
+    if (photoRequired(p) && !(eventPhotos && (selectedPhoto(index) || (index === 0 && reusablePhoto))))
       return photoLabels.title;
     if (incompletePassport(p)) return t.passportTitle;
     if (!p.firstTime) return initial?.Label || t.party.first;
@@ -424,6 +460,7 @@ export function AnnualRegistration({
     applicant.ticket!==person(applicant.profile).ticket)));
   const [draftStarted, setDraftStarted] = useState(false);
   useReleaseHold(busy || draftStarted || picking || scanning || guestScans.length > 0);
+  useBeforeUnload(!busy && (!!photo || Object.values(guestPhotos).some(Boolean)));
   const interacted = useRef(false);
   function beginFilling() {
     interacted.current = true;
@@ -500,8 +537,40 @@ export function AnnualRegistration({
     },
   });
   const stayBlocked = showStay && (needsSelection || (stay.code !== undefined && !stay.checked));
-  const ready = (!family.enabled||(append?mayAppend(family.data)&&family.data?.supported:(!family.data?.registered)))&&!family.pending&&(!intakeClosed || row.mode!=='live') &&
-    !familyRetry && dataUseConsent &&
+  function discardRestoredDraft() {
+    recovery.discard();
+    if (!directory) return;
+    interacted.current = false;
+    setDraftStarted(false);
+    clearPhoto();
+    setGuestPhotos({});
+    consent(false);
+    setJointChoice('');
+    setNotice('');
+    resetStay();
+    showProfile(false);
+    const initialApplicant = person(directory.family[0]);
+    const selected =
+      append && appendMode && appendMode !== 'manual'
+        ? availableFamily(directory.family, choices, row).find((p) => p.subjectId === appendMode.subjectId)
+        : undefined;
+    setParty([
+      initialApplicant,
+      ...(selected
+        ? [person(selected)]
+        : append && appendMode === 'manual' && directory.guestEnabled && choices.length
+          ? [newGuest(choices)]
+          : []),
+    ]);
+    setFields(asInput(directory.editable));
+  }
+  const appendIssue = append && family.enabled && (
+    row.participants?.some(p => p.pendingStay) ? t.familyAdd.stayPending :
+    row.participants?.some(p => p.state === 'append_pending') ? t.familyAdd.appendPending :
+    row.participants?.some(p => p.subjectId === addedGuest?.profile.subjectId) ? t.familyAdd.reselect : undefined
+  );
+  const ready = !appendIssue && (!family.enabled||(append?mayAppend(family.data)&&family.data?.supported:(!family.data?.registered)))&&!family.pending&&(!intakeClosed || row.mode!=='live') &&
+    !waiting && !familyRetry && dataUseConsent &&
     !picking &&
     !scanning &&
     guestScans.length === 0 &&
@@ -527,23 +596,41 @@ export function AnnualRegistration({
     const confirmedContact = !append && directory?.confirmedContactEnabled && (eventPhotos || !photo) ? edits : undefined;
     let submitted: {operationId: string; subjectId: string} | undefined;
     const pendingKey = ['annual-submission', eventId, eventVersion, party[0]?.profile.subjectId].join('/');
-    const forgetSubmission = () => sessionStorage.removeItem(pendingKey);
+    const forgetSubmission = () => forgetPendingSubmission(pendingKey);
     setBusy(true);
+    setPhotoProgress(undefined);
+    const slow = window.setTimeout(() => setSlowSubmit(true), 5000);
+    signal.addEventListener('abort', () => window.clearTimeout(slow), {once: true});
     let added: string | undefined;
     let sending = false;
+    let staging: number | undefined;
+    let authorizedUntil: number | undefined;
     let writing = false;
     let saved = false;
     let authorizedTravel = false;
     setNotice('');
     try {
-      const prior = !append && sessionStorage.getItem(pendingKey);
+      const prior = !append && readPendingSubmission(pendingKey);
+      const stillOpen = (current: RegistrationWindowMember) =>
+        canApply(current) && current.programRevision === programRevision && current.surfaceRevision === surfaceRevision &&
+        'annualConsent' in current && current.annualConsent === true;
+      if (prior === undefined) {
+        // Storage is unreadable. Require a fresh open window without a receipt before writing.
+        const result = await api.query({}, signal).catch(() => undefined);
+        signal.throwIfAborted();
+        const current = result?.rows.find(r => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion);
+        if (!current || current.receipt || !stillOpen(current)) {
+          setError(current?.receipt ? 'checkParty' : 'submit');
+          return;
+        }
+      }
       if (prior) {
         const [operationId, lease] = prior.split('/');
         if (!validId(operationId) || !Number.isFinite(Number(lease))) {
           forgetSubmission();
         } else {
-          const {rows} = await api.query({}, signal);
-          const record = rows.find(r => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion);
+          const lookup = await api.query({}, signal).catch(() => undefined);
+          const record = lookup?.rows.find(r => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion);
           const subjectId = party[0].profile.subjectId;
           signal.throwIfAborted();
           if (record?.receipt) {
@@ -561,8 +648,14 @@ export function AnnualRegistration({
             return;
           }
           // A stale tab cannot use an earlier lease to submit a new operation.
-          if (!record || annualLeaseMayBeLive(lease)) {
+          if (!record || !stillOpen(record)) {
             setError('submit');
+            return;
+          }
+          const retry = annualRetryAt(Number(lease));
+          if (!retry) { setError('submit'); return; }
+          if (!deadlinePassed(Date.parse(retry))) {
+            setRetryAt(retry);
             return;
           }
           forgetSubmission();
@@ -590,6 +683,12 @@ export function AnnualRegistration({
         if(!guestsReviewed&&names.has(key)){setReviewedGuests(guestKey);setNotice(t.co.verifyGuest);return;}
         names.add(key);
       }
+      if (showStay && confirmedContact && await familyUI.changedBeforeSubmit(signal)) {
+        consent(false);
+        setNotice(t.stayChanged);
+        activate(0, () => jumpTo(stayRef.current));
+        return;
+      }
       const operationId = crypto.randomUUID();
       let people = party;
       let allocationRow: RegistrationWindowMember = row;
@@ -604,6 +703,11 @@ export function AnnualRegistration({
             latest.stayLocked!==row.stayLocked||!latest.participants?.length||
             latest.participants.some(p=>p.pendingStay||p.state==='append_pending'||p.subjectId===party[1]?.profile.subjectId)))||
           !canRefresh(policy.types,guestPolicy(latest).types,party,latest.participants??[])) {
+          if (append && latest?.receipt?.entryId === append) {
+            consent(false);
+            setJointChoice('');
+            refresh();
+          }
           setNotice(t.groupChanged);
           return;
         }
@@ -686,11 +790,21 @@ export function AnnualRegistration({
       }
       const attachments = new Map<number, string>();
       if (eventPhotos) {
+        const stagedIndices: number[] = [];
         for (let index = append ? 1 : 0; index < people.length; index++) {
           const imageBase64 = selectedPhoto(index);
+          const source = index === 0 && reusablePhoto ? sourcePhoto : undefined;
+          if (imageBase64 || source) stagedIndices.push(index);
+        }
+        for (let step = 0; step < stagedIndices.length; step++) {
+          const index = stagedIndices[step];
+          if (stagedIndices.length > 1) {
+            setPhotoProgress({current: step + 1, total: stagedIndices.length});
+          }
+          const imageBase64 = selectedPhoto(index);
           const source = index===0 && reusablePhoto ? sourcePhoto : undefined;
-          if (!imageBase64 && !source) continue;
           const p = people[index];
+          staging = index;
           const attachment = await annualRequest({
             action: 'annual_photo_stage', submission, kind: p.profile.kind, subjectId: p.profile.subjectId,
             ...(source ? {sourcePhotoVersion:source} : {imageBase64}), dataUseConsent,
@@ -699,7 +813,9 @@ export function AnnualRegistration({
           }, auth, signal) as {attachmentVersion?: string};
           if (!validId(attachment.attachmentVersion)) throw Error();
           attachments.set(index, attachment.attachmentVersion!);
+          staging = undefined;
         }
+        if (stagedIndices.length > 1) setPhotoProgress(undefined);
       }
       const participants = people.map((p, index) =>
         append && index === 0
@@ -765,7 +881,10 @@ export function AnnualRegistration({
       authorizedTravel = syncTravel;
       signal.throwIfAborted();
       submitted = {operationId, subjectId: people[0].profile.subjectId};
-      if (confirmedContact) sessionStorage.setItem(pendingKey, operationId + '/' + result.expiresAt);
+      if (confirmedContact) {
+        authorizedUntil = result.expiresAt;
+        rememberSubmission(pendingKey, operationId + '/' + authorizedUntil);
+      }
       sending = true;
       const receipt = await api.submit(request, signal);
       if (receipt.mode !== submission.mode || !receipt.entryId || (append && receipt.entryId !== append))
@@ -777,13 +896,18 @@ export function AnnualRegistration({
       }
     } catch (cause) {
       if (signal.aborted) return;
-      const failure = cause as {status?: number; saved?: boolean};
+      const failure = cause as {status?: number; code?: string; saved?: boolean};
+      if (staging !== undefined && !saved) {
+        setNotice(nameOf(party[staging], staging) + ' · ' + t.photoStageFailed);
+        focusPerson(staging);
+        return;
+      }
       if (!sending && !saved && !authorizedTravel && !failure?.saved &&
           (failure?.status === 400 || (append && failure?.status === 422))) {
         setNotice(append ? t.checkGuest : t.checkProfile);
         return;
       }
-      if (photo && (sending || authorizedTravel || saved || failure?.saved)) {
+      if (photo && !eventPhotos && (sending || authorizedTravel || saved || failure?.saved)) {
         clearPhoto();
         setParty((current) =>
           current.map((person, i) => (i === 0 ? {...person, ticket: 'manual', passport: undefined} : person)),
@@ -796,6 +920,14 @@ export function AnnualRegistration({
             (r) => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion && r.receipt?.mode === 'live',
           );
           if (signal.aborted) return;
+          if (!append && !found && failure?.status === 409 && failure.code === 'registration_conflict' &&
+              rows.some(r => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion && !r.receipt)) {
+            if (authorizedUntil) setRetryAt(annualRetryAt(authorizedUntil));
+            setNotice(t.submitConflict);
+            consent(false);
+            if (showStay) await familyUI.changedBeforeSubmit(signal);
+            return;
+          }
           if (found?.receipt) {
             if (!submitted || !matchesAnnualSubmission(found, submitted, append, added)) {
               setError('checkParty');
@@ -831,16 +963,21 @@ export function AnnualRegistration({
 
       setError(writing ? 'noUpdate' : 'checkProfile');
     } finally {
+      window.clearTimeout(slow);
       pending.current = null;
-      if (!signal.aborted) setBusy(false);
+      if (!signal.aborted) {
+        setPhotoProgress(undefined);
+        setSlowSubmit(false);
+        setBusy(false);
+      }
     }
   }
-  if(family.enabled&&!append&&family.data?.registered)return <p role="alert">{t.co.registered} <button className={link} onClick={records}>{t.mine}</button></p>;
-  if (!valid) return <p role="alert">{t.failed}</p>;
+  if(family.enabled&&!append&&family.data?.registered)return <p role="alert" className="reg-callout reg-callout--info">{t.co.registered} <button className={link} onClick={records}>{t.mine}</button></p>;
+  if (!valid) return <p role="alert" className="reg-callout reg-callout--danger">{t.failed}</p>;
   if (error === 'submit' || error === 'checkParty')
     return (
-      <div role="alert">
-        {error === 'checkParty' ? t.checkParty : t.checkRecords}{' '}
+      <div role="alert" className="reg-callout reg-callout--warning">
+        {error === 'submit' ? t.checkRecords : t[error]}{' '}
         <button className={link} onClick={records}>
           {t.mine}
         </button>
@@ -880,6 +1017,7 @@ export function AnnualRegistration({
   const createGuest = () => addPerson(newGuest(choices));
   const pendingInvites = family.data?.items.filter(item => item.direction === 'sent' && item.state === 'pending') ?? [];
   const reviewing = family.enabled && missingPerson === -1 && !stayBlocked;
+  const showReviewCard = family.enabled && !stayBlocked && (!append || missingPerson === -1);
   const selectedFamily = familyUI.relatives.map((member, i) =>
     member.checked ? member.name || `${t.party.familyMember} ${i + 1}` : undefined).filter(Boolean);
   const preference = !showStay ? undefined : stay.choice === 'family' && !familyUI.locked
@@ -924,7 +1062,10 @@ export function AnnualRegistration({
       className={'min-w-0 wrap-anywhere [&_input]:scroll-mt-24 [&_textarea]:scroll-mt-24 ' + (family.enabled && !append ? 'grid items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:gap-7' : 'space-y-5')}
       onPointerDownCapture={beginFilling}
       onClickCapture={beginFilling}
-      onChangeCapture={beginFilling}
+      onChangeCapture={() => {
+        beginFilling();
+        if (recovery.restored) recovery.dismissRestored();
+      }}
       onKeyDownCapture={event => {if(event.key!=='Tab')beginFilling();}}
       onInvalidCapture={event => {
         const input = event.target as HTMLElement;
@@ -936,6 +1077,19 @@ export function AnnualRegistration({
         void submit();
       }}
     >
+      {recovery.restored && (
+        <div role="status" className="reg-callout reg-callout--info col-span-full flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+          <span className="font-medium text-ink">{t.drafts.restored}</span>
+          <button
+            type="button"
+            disabled={busy}
+            className="reg-btn-outline min-h-9 text-xs"
+            onClick={discardRestoredDraft}
+          >
+            {t.drafts.discard}
+          </button>
+        </div>
+      )}
       <div className="min-w-0 space-y-4">
       {family.enabled && !append && <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1 basis-40">
@@ -1064,6 +1218,8 @@ export function AnnualRegistration({
                   ) : index === 0 && fields && (
                     <ApplicantFields
                       signupDeadline={basicDeadline}
+                      onCollapse={family.enabled && editProfile && !applicantIssue && !dirty && !nameEdited ? () => showProfile(false) : undefined}
+                      collapseLabel={t.collapse}
                       disabled={busy}
                       labels={t}
                       verifiedEmail={verifiedEmail}
@@ -1188,6 +1344,10 @@ export function AnnualRegistration({
                           }
                         },
                       }}/>}
+                    {p.ticket === 'pending' && !image && directory.eventPhotoRequired && (
+                      <p role="status" className="text-sm text-muted">{photoLabels.deferred}</p>
+                    )}
+                    {photoRequired(p) && !eventPhotos && <p role="alert">{cutoffPassed(p) ? t.profileFailed : t.photoUnavailable}</p>}
                     {eventPhotos && (
                       <PassportScan
                         key={index === 0 ? scanKey : p.profile.subjectId+":"+String(guestScanKeys[p.profile.subjectId]??0)}
@@ -1198,22 +1358,20 @@ export function AnnualRegistration({
                         value={documentFields}
                         replaceable={original}
                         memberUpload={{
-                          required: photoRequired,
+                          required: photoRequired(p),
                           disabled: busy,
                           selected: image ? 'file' : sourceSelected ? 'member' : undefined,
                           removeMemberPhoto: () => setSourcePhoto(undefined),
                           actions: !hideForm && (
-                            image ? <PhotoPreview locale={locale} imageBase64={image} textButton /> :
-                              memberPhotoVersion ? <PhotoPreview key={memberPhotoVersion} locale={locale} auth={auth} autoFocus={sourceSelected}
+                            image ? <PhotoPreview locale={locale} subjectLabel={party.length > 1 ? `${index + 1} · ${nameOf(p, index)}` : undefined} imageBase64={image} textButton /> :
+                              memberPhotoVersion && <PhotoPreview key={memberPhotoVersion} locale={locale} subjectLabel={party.length > 1 ? `${index + 1} · ${nameOf(p, index)}` : undefined} auth={auth} autoFocus={sourceSelected}
                                 version={memberPhotoVersion} request={{
                                   action:'annual_photo_source_preview',subjectId:p.profile.subjectId,eventId,eventVersion,programRevision,surfaceRevision,
                                   version:memberPhotoVersion,travelVersion:p.profile.travelVersion,fields:[],
                                 }} textButton onUsePhoto={sourceSelected ? undefined : () => {
                                   clearPhoto();
                                   setSourcePhoto(memberPhotoVersion);
-                                }} /> :
-                                index === 0 && p.ticket === 'pending' && sourcePhoto &&
-                                <p role="status" className="text-sm text-muted">{photoLabels.deferredSource}</p>
+                                }} />
                           ),
                         }}
                         onSelected={() => !busy}
@@ -1243,7 +1401,7 @@ export function AnnualRegistration({
                           {t.amendPassport}
                         </button>
                       </>
-                    ) : <PassportFields
+                    ) : <PassportFields minimumExpiry={minimumPassportExpiry(row)}
                       disabled={busy}
                       locale={locale}
                       labels={t}
@@ -1385,14 +1543,33 @@ export function AnnualRegistration({
               {t.signupReview.invited} · {pendingInvites.length} · {t.co.pending} · {pendingInvites.map(p => p.name).join('、')}
             </p>}
           </div>}
-          {reviewing && <SignupReview labels={t} busy={busy} preference={preference}
+          {showReviewCard && <SignupReview labels={t} busy={busy} preference={preference}
             revisitStay={familyUI.locked ? undefined : () => activate(0, () => jumpTo(stayRef.current?.querySelector<HTMLElement>('input:checked') ?? stayRef.current))}
-            rows={party.slice(append ? 1 : 0).map((p, i) => ({
-              name: nameOf(p, append ? i + 1 : i), ticket: p.ticket, independent:p.independent,
-              firstTime: initial?.Options?.find(option => option.ID === p.firstTime)?.Label,
-              blankNameField: p.ticket === 'manual' ? p.passport?.passportNameBlank : undefined,
-            }))}
-            revisit={i => revisit(append ? i + 1 : i)} />}
+            rows={party.slice(append ? 1 : 0).map((p, i) => {
+              const personIndex = append ? i + 1 : i;
+              const personMissing = missingFields[personIndex];
+              const hasPhoto = eventPhotos
+                ? !!(selectedPhoto(personIndex) || (personIndex === 0 && reusablePhoto))
+                : personIndex === 0 && !!photo;
+              const hasPassport = p.ticket !== 'pending' && p.ticket !== 'unselected' && !incompletePassport(p);
+              return {
+                name: nameOf(p, personIndex),
+                ticket: p.ticket,
+                independent: p.independent,
+                firstTime: initial?.Options?.find(option => option.ID === p.firstTime)?.Label,
+                blankNameField: p.ticket === 'manual' ? p.passport?.passportNameBlank : undefined,
+                missing: personMissing,
+                statusTags: [
+                  !personMissing && hasPassport ? t.passportProvided : '',
+                  !personMissing && hasPhoto ? photoCopy[locale][8] : '',
+                ].filter(Boolean),
+              };
+            })}
+            revisit={i => {
+              const personIndex = append ? i + 1 : i;
+              if (missingFields[personIndex]) focusPerson(personIndex);
+              else revisit(personIndex);
+            }} />}
           {syncFields.length>0&&<p className="text-sm text-muted">{t.familyAdd.sync} · {syncFields.join('、')}</p>}
           {joint && addedGuest && (
             <label className="reg-callout flex min-h-11 cursor-pointer items-start gap-3">
@@ -1415,11 +1592,27 @@ export function AnnualRegistration({
               aria-describedby="annual-data-use"
               onChange={(e) => consent(e.target.checked)}
             />
-            {t.party.dataConfirm}
+            {(() => {
+              const match = t.party.dataConfirm.match(/^(.*?)([（(][^）)]+[）)])$/);
+              return match ? (
+                <span>
+                  {match[1]}
+                  <span className="whitespace-nowrap">{match[2]}</span>
+                </span>
+              ) : (
+                t.party.dataConfirm
+              );
+            })()}
           </label>
         </div>
       )}
-      {notice && <p role="alert" className="reg-callout reg-callout--danger">{notice}</p>}
+      {(appendIssue || notice) && <p role="alert" className="reg-callout reg-callout--danger">{appendIssue || notice}</p>}
+      {waiting && retryAt && (
+        <p role="status" className="reg-callout reg-callout--info">
+          {t.retrySubmission.replace('{time}', new Date(retryAt).toLocaleTimeString(locale))}{' '}
+          <button type="button" className={link} onClick={records}>{t.mine}</button>
+        </p>
+      )}
       {missingPerson < 0 && (familyUI.loading ? <p role="status">{t.loading}</p> : stayPrompt)}
       {missingPerson >= 0 && (
         <button className="reg-callout reg-callout--warning flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 text-start font-semibold text-ink hover:opacity-90" type="button" onClick={() => focusPerson(missingPerson)}>
@@ -1430,19 +1623,32 @@ export function AnnualRegistration({
           <ArrowRight size={16} aria-hidden="true" className="shrink-0 text-primary" />
         </button>
       )}
+      {busy && slowSubmit && (
+        <p role="status" className="reg-callout reg-callout--info flex items-center gap-2 font-semibold text-ink">
+          <Loader2 size={15} aria-hidden="true" className="shrink-0 animate-spin motion-reduce:animate-none text-primary" />
+          {t.saveWaiting}
+        </p>
+      )}
       {(!append || party.length > 1) && (
         <Button
           type="submit"
           isDisabled={busy || !ready}
           className="min-h-12 w-full rounded-full bg-primary-solid px-5 font-semibold text-primary-foreground disabled:opacity-50"
         >
-          {busy
-            ? t.registrationSending
-            : append
-              ? t.party.append
-              : dirty || syncTravel
-                ? t.syncAndRegister
-                : t.confirmRegistration}
+          {busy ? (
+            <>
+              <Loader2 size={16} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+              {photoProgress
+                ? `${t.registrationSending.replace(/[.…]+$/, '')} (${photoProgress.current}/${photoProgress.total})…`
+                : t.registrationSending}
+            </>
+          ) : append ? (
+            t.party.append
+          ) : dirty || syncTravel ? (
+            t.syncAndRegister
+          ) : (
+            t.confirmRegistration
+          )}
         </Button>
       )}
       </div>

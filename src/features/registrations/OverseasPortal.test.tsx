@@ -1,4 +1,5 @@
-import {fireEvent, render, screen} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import {fireEvent, render, screen, within} from '@testing-library/react';
 import {it, vi, expect} from 'vitest';
 import {getMessages} from '@/i18n/messages';
 import {OverseasPortal} from './OverseasPortal';
@@ -287,25 +288,59 @@ it('discards the attachment when an existing participant cancels the passport up
   expect(screen.getByText('請提供護照照片')).toBeVisible();
 });
 
-it('keeps an identical manual number after deferring and returning to the document', async () => {
+it('confirms deferring the whole document and restores the required photo check on return', async () => {
   await editWithPhoto(false);
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   try {
     confirm.mockReturnValueOnce(false);
     fireEvent.click(screen.getByLabelText('稍後補件'));
-    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/保留照片.*送出.*移除/));
+    expect(confirm).toHaveBeenCalledWith(getMessages('zh-Hant').registrations.discardPassport);
     expect(screen.getByLabelText('護照號碼')).toHaveValue('TEST1');
     expect(screen.getByText(/僅辨識出護照號碼/)).toBeVisible();
     fireEvent.click(screen.getByLabelText('稍後補件'));
     expect(screen.queryByText(/僅辨識出護照號碼/)).toBeNull();
-    expect(screen.getByRole('button', {name:'預覽剛選的照片'})).toBeEnabled();
+    expect(screen.queryByRole('button', {name:'預覽剛選的照片'})).toBeNull();
+    expect(screen.queryByLabelText('選擇護照照片')).toBeNull();
     fireEvent.click(screen.getByLabelText('填寫'));
     expect(screen.queryByText(/僅辨識出護照號碼/)).toBeNull();
-    const number = screen.getByLabelText('護照號碼');
-    fireEvent.change(number, {target:{value:'TEST1'}});
-    fireEvent.click(screen.getByRole('button', {name:'移除照片'}));
-    expect(number).toHaveValue('TEST1');
+    expect(screen.getByLabelText('護照號碼')).toHaveValue('');
+    expect(screen.getByText('請提供護照照片')).toBeVisible();
+    fireEvent.click(screen.getByLabelText('稍後補件'));
+    expect(screen.queryByText('請提供護照照片')).toBeNull();
+    expect(screen.getByText('護照資料與照片都可以後補。')).toBeVisible();
   } finally {
     confirm.mockRestore();
   }
 });
+
+it('creates an overseas registration with no attachment or document on a required-photo event', async () => {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const later = new Date(Date.now() + 86400000).toISOString();
+  const page = {
+    Revision: crypto.randomUUID(), Label:'Demo', Expires:later, Create:true, People:[],
+    EditBasic:true, EditActivity:true, EditPassport:true, PhotoEnabled:true, PhotoRequired:true,
+    BasicUntil:later, ActivityUntil:later, PassportUntil:later,
+  };
+  const mock = vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(page).mockResolvedValueOnce({saved:true}).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.click(await screen.findByText(/新增報名人/));
+  for (const [label, value] of Object.entries({姓名:'合成團員',手機:'+886912345678',聯絡人姓名:'合成家人',聯絡人電話:'+886923456789'}))
+    fireEvent.change(screen.getByLabelText(label),{target:{value}});
+  const date = within(screen.getByRole('group',{name:'生日'})).getAllByRole('spinbutton');
+  for (const [unit,value] of Object.entries({year:'1991',month:'03',day:'12'}))
+    await userEvent.type(date.find(s=>s.dataset.type===unit)!, value);
+  fireEvent.change(screen.getByLabelText(/性別/),{target:{value:'female'}});
+  fireEvent.change(screen.getByLabelText(/首次參加宣教年會/),{target:{value:'false'}});
+  fireEvent.click(screen.getByLabelText(/已取得本人或監護人/));
+  const save = screen.getByText('儲存變更');
+  expect(save).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('稍後補件'));
+  expect(save).toBeEnabled();
+  fireEvent.click(save);
+  await screen.findByText('已儲存');
+  expect(mock.mock.calls.map(([q])=>q)).toMatchObject([{Action:'login'},{Action:'list'},{Action:'add'},{Action:'list'}]);
+  expect(mock.mock.calls[2][0]).toHaveProperty('Passport', undefined);
+  expect(mock.mock.calls[2][0]).not.toHaveProperty('AttachmentVersion');
+},15000);

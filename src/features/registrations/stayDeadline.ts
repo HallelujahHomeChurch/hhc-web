@@ -6,9 +6,13 @@ export function stayDeadlineOf(record: object | undefined) {
     ? record.stayChangeUntil : undefined;
 }
 
+export function deadlinePassed(at: number) {
+  return !(Date.now() < at);
+}
+
 export function useStayDeadline(value?: string) {
   const at = value === undefined ? Infinity : Date.parse(value);
-  const expired = () => !(Date.now() < at);
+  const expired = () => deadlinePassed(at);
   return useSyncExternalStore((notify) => {
     if (!Number.isFinite(at) || expired()) return () => {};
     let timer: ReturnType<typeof setTimeout>;

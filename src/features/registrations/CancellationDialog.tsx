@@ -1,4 +1,5 @@
 import {Button, Dialog} from '@hallelujahhomechurch/ui';
+import {Loader2} from 'lucide-react';
 import {useContext, useRef, useLayoutEffect, type ReactNode} from 'react';
 import {RegistrationMasked} from './RegistrationControls';
 import type {Labels} from './PassportFields';
@@ -55,7 +56,14 @@ export function CancellationDialog({
             {t.keepRegistration}
           </Button>
           <Button variant="danger" isDisabled={busy} onPress={confirm}>
-            {busy ? t.loading : title}
+            {busy ? (
+              <>
+                <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                {t.submittingRequest}
+              </>
+            ) : (
+              title
+            )}
           </Button>
         </div>
       </div>

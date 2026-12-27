@@ -18,3 +18,13 @@ export function eventDates(locale: Locale, row?: {startsAt?: string; endsAt:stri
   const first=taiwanDate(locale,start), last=formatDeadlineDate(locale,end);
   return first===last?first:`${first} – ${last}`;
 }
+
+// Account compares the event's Taipei calendar date, clamping to the last day of the target month.
+export function minimumPassportExpiry(row: object) {
+  if (!('startsAt' in row) || typeof row.startsAt !== 'string') return;
+  const start = new Date(Date.parse(row.startsAt) + 8 * 3600000);
+  if (!Number.isFinite(start.getTime())) return;
+  const last = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 7, 0));
+  last.setUTCDate(Math.min(last.getUTCDate(), start.getUTCDate()));
+  return last.toISOString().slice(0, 10);
+}

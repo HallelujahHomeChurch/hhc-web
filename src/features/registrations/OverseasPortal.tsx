@@ -3,7 +3,7 @@
 import {useReleaseHold} from '@/lib/use-release-hold';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Button, Field, SearchInput, type PhoneDraft} from '@hallelujahhomechurch/ui';
-import {BedDouble, IdCard, Lock, Phone, Plane, PlaneLanding, PlaneTakeoff, UserRound} from 'lucide-react';
+import {BedDouble, IdCard, Loader2, Lock, Phone, Plane, PlaneLanding, PlaneTakeoff, UserRound} from 'lucide-react';
 import {MemberMark} from './AnnualVisuals';
 import type {Locale} from '@/i18n/locales';
 import type {GroupLeg} from './overseas';
@@ -20,9 +20,10 @@ import {passportReasons} from './passportIssues';
 import {PassportFields, type Labels} from './PassportFields';
 import {NameFields} from './NameFields';
 import {validRegistrationName} from './registrationName';
-import {complete, passportWire, type Passport} from './annual';
+import {complete, passportWire, validBirthday, type Passport} from './annual';
 import {overseasCopy} from './overseasCopy';
 import {fullName, minor, roomNumbers, partition, type Page, type Person} from './overseas';
+import {useBeforeUnload} from './useBeforeUnload';
 type Props = {locale: Locale; labels: Labels};
 const card = 'reg-card grid min-w-0 gap-4 p-5 sm:p-7';
 const select = 'mt-1 block min-h-11 w-full rounded-xl border border-line bg-paper px-3 py-2.5 text-ink';
@@ -56,7 +57,10 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const [rooms, setRooms] = useState(false);
   const [flights, setFlights] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<string>();
+  const [savingAgain, setSavingAgain] = useState(false);
   useReleaseHold(busy || edit != null || rooms || flights);
+  useBeforeUnload(!busy && (edit !== undefined || rooms || flights));
   const [search, query] = useState('');
   const [missing, filter] = useState(false);
   const [notice, tell] = useState('');
@@ -77,6 +81,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
     active.current?.abort();
     active.current = null;
     setBusy(false);
+    setBusyAction(undefined);
+    setSavingAgain(false);
     setPage(undefined);
     dismiss();
     tell('');
@@ -108,6 +114,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
     const request = new AbortController();
     active.current = request;
     setBusy(true);
+    setBusyAction(Action);
+    setSavingAgain(again);
     tell('');
     const Group = location.hash.slice(1);
     const call = <T,>(action: string, data?: object) =>
@@ -177,6 +185,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
       if (active.current === request) {
         active.current = null;
         setBusy(false);
+        setBusyAction(undefined);
+        setSavingAgain(false);
       }
     }
   }
@@ -226,7 +236,14 @@ export function OverseasPortal({locale, labels: t}: Props) {
             />
           </label>
           <Button type="submit" isDisabled={busy}>
-            {c.login}
+            {busy && busyAction === 'login' ? (
+              <>
+                <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                {t.submittingRequest}
+              </>
+            ) : (
+              c.login
+            )}
           </Button>
         </form>
       ) : (
@@ -268,7 +285,14 @@ export function OverseasPortal({locale, labels: t}: Props) {
           </header>
           {refreshOnly && (
             <Button isDisabled={busy} onPress={() => void run('list')}>
-              {c.refresh}
+              {busy && busyAction === 'list' ? (
+                <>
+                  <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                  {t.loading}
+                </>
+              ) : (
+                c.refresh
+              )}
             </Button>
           )}
           {idle && !refreshOnly && (
@@ -304,7 +328,14 @@ export function OverseasPortal({locale, labels: t}: Props) {
                   </Button>
                 )}
                 <Button variant="ghost" isDisabled={busy} onPress={() => void run('list')}>
-                  {c.refresh}
+                  {busy && busyAction === 'list' ? (
+                    <>
+                      <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                      {t.loading}
+                    </>
+                  ) : (
+                    c.refresh
+                  )}
                 </Button>
               </div>
               {page.People.length > 0 && (
@@ -376,6 +407,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
               locale={locale}
               labels={t}
               busy={busy}
+              savingAgain={savingAgain}
               cancel={dismiss}
               key={page.Revision}
               save={(data, again, image) => void run(edit ? 'edit' : 'add', data, again, image)}
@@ -582,7 +614,14 @@ function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
           {t.cancelEdit}
         </Button>
         <Button type="submit" isDisabled={busy || !selected.length}>
-          {t.saveChanges} · {selected.length}
+          {busy ? (
+            <>
+              <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+              {t.savingChanges}
+            </>
+          ) : (
+            `${t.saveChanges} · ${selected.length}`
+          )}
         </Button>
       </div>
     </form>
@@ -657,7 +696,14 @@ function Rooms({page, locale, labels: t, busy, cancel, save}: FormProps) {
         {c.preview} · {c.hint}
       </label>
       <Button isDisabled={busy || !confirmed} onPress={() => save(groups)}>
-        {t.saveChanges}
+        {busy ? (
+          <>
+            <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+            {t.savingChanges}
+          </>
+        ) : (
+          t.saveChanges
+        )}
       </Button>
       <Button variant="ghost" isDisabled={busy} onPress={cancel}>
         {t.cancelEdit}
@@ -671,9 +717,10 @@ function Editor({
   locale,
   labels: t,
   busy,
+  savingAgain = false,
   cancel,
   save,
-}: FormProps & {person: Person | null}) {
+}: FormProps & {person: Person | null; savingAgain?: boolean}) {
   const c = overseasCopy(locale);
   const [b, update] = useState(
     p?.Basic ?? {registrationName: '', gender: '', mobile: '', birthDate: '', needs: ''},
@@ -693,7 +740,7 @@ function Editor({
   const [image, photo] = useState<string>();
   const [picking, pick] = useState(false);
   const [scanning, scan] = useState(false);
-  const imageRequired = page.PhotoRequired && (!p || provide && p.PhotoProvided);
+  const imageRequired = page.PhotoRequired && provide;
   const [consent, agree] = useState(false);
   const operation = useRef<{key: string; id: string} | null>(null);
   const basicClosed = useStayDeadline(page.BasicUntil);
@@ -721,7 +768,7 @@ function Editor({
     !staleBasic && !staleActivity && !expiredEdit &&
     (!same || distinct === same.Entry) &&
     validRegistrationName(b.registrationName, p?.Basic.registrationName) &&
-    b.birthDate &&
+    validBirthday(b.birthDate) &&
     b.mobile &&
     b.gender &&
     first &&
@@ -755,7 +802,7 @@ function Editor({
     };
     const key = JSON.stringify({data, image});
     if (operation.current?.key !== key) operation.current = {key, id: crypto.randomUUID()};
-    save({...data, Operation: operation.current.id}, again, !p || provide ? image : undefined);
+    save({...data, Operation: operation.current.id}, again, provide ? image : undefined);
   }
   return (
     <section className={card}>
@@ -771,9 +818,11 @@ function Editor({
           labels={t}
           label={t.profileFields.birthday}
           value={b.birthDate}
+          invalid={!validBirthday(b.birthDate)}
           disabled={locked}
           onChange={(birthDate) => update({...b, birthDate})}
         />
+        {b.birthDate && !validBirthday(b.birthDate) && <p role="alert">{t.invalidBirthday}</p>}
         <label className="text-sm font-semibold text-muted">
           {t.profileFields.gender}
           <select
@@ -906,8 +955,8 @@ function Editor({
         title:t.passportTitle,disabled:busy || picking || scanning,value:provide?'fill':'later',
         items:[{id:'fill',label:t.fillPassport},{id:'later',label:t.deferPassport}],
         change:id=>{
-          const warning = image ? memberPhotoCopy[locale].deferWithPhoto : memberPhotoCopy[locale].discard;
-          if (id === 'later' && Object.keys(doc).length && !window.confirm(warning)) return;
+          if (id === 'later' && (image || Object.keys(doc).length) && !window.confirm(t.discardPassport)) return;
+          photo(undefined);
           toggle(id==='fill');
           passport({});
         },
@@ -928,17 +977,19 @@ function Editor({
         </label>
       )}
       {provide && <PassportFields labels={t} locale={locale} value={doc} change={passport} disabled={busy || expiredEdit} />}
-      {page.PhotoEnabled && (!p || provide) && (
+      {!provide && !p && page.PhotoRequired && !image && <p role="status">{memberPhotoCopy[locale].deferred}</p>}
+      {imageRequired && !page.PhotoEnabled && <p role="alert">{!p && canEditPassport ? t.photoUnavailable : t.profileFailed}</p>}
+      {page.PhotoEnabled && provide && (
         <div>
           {imageRequired && !image && <p role="status">{photoCopy[locale][3]}</p>}
-          <PassportScan locale={locale} eventPhoto photoOnly={!provide} value={doc}
+          <PassportScan locale={locale} eventPhoto value={doc}
             photoActions={image && !busy && !picking && !expiredEdit ?
-              <PhotoPreview locale={locale} imageBase64={image} origin="local" /> : undefined}
+              <PhotoPreview locale={locale} subjectLabel={b.registrationName.trim() || (p ? fullName(p) : undefined)} imageBase64={image} origin="local" /> : undefined}
             disabled={busy || expiredEdit} onSelected={() => !busy && !expiredEdit}
-            onRemoveFields={provide ? passport : undefined}
+            onRemoveFields={passport}
             onPicking={pick} onBusy={scan} onPhoto={(data, recognized) => {
               photo(data);
-              if (provide && recognized) passport(current => ({...current, ...recognized}));
+              if (recognized) passport(current => ({...current, ...recognized}));
             }} />
         </div>
       )}
@@ -965,11 +1016,25 @@ function Editor({
         <div className="flex flex-wrap gap-2">
           {!p && (
             <Button variant="outline" isDisabled={busy || !valid} onPress={() => submit(true)}>
-              {c.again}
+              {busy && savingAgain ? (
+                <>
+                  <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                  {t.savingChanges}
+                </>
+              ) : (
+                c.again
+              )}
             </Button>
           )}
           <Button isDisabled={busy || !valid} onPress={() => submit(false)}>
-            {t.saveChanges}
+            {busy && !savingAgain ? (
+              <>
+                <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                {t.savingChanges}
+              </>
+            ) : (
+              t.saveChanges
+            )}
           </Button>
         </div>
       </div>

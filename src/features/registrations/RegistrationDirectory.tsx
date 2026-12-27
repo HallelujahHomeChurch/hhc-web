@@ -3,7 +3,7 @@
 import {CancellationContext, noActivePeople, resultMessage, useCancellationChecks} from './cancellation';
 import dynamic from 'next/dynamic';
 import {useCallback, useEffect, useState, useRef, useMemo} from 'react';
-import {CalendarDays, MapPin} from 'lucide-react';
+import {CalendarDays, Loader2, MapPin} from 'lucide-react';
 import {
   createRegistrationWindowsClient,
   type RegistrationWindowMember,
@@ -106,11 +106,13 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   const [mine, setMine] = useState(false);
   const [fromMine, setFromMine] = useState(false);
   const origin = useRef<string | undefined>(undefined);
+  const detailEntry = useRef<string | undefined>(undefined);
   const listScroll = useRef(0);
   const listHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const sync = () => {
       const hash = window.location.hash;
+      if (hash !== detailEntry.current) detailEntry.current = undefined;
       const eventId = member && hash.startsWith('#event-') ? hash.slice(7).split('/')[0] : undefined;
       const editor = invitationGuard.current;
       // A same-tab invitation can change only the fragment. Reinitialize the
@@ -145,9 +147,15 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   }
   const [events, setEvents] = useState<Event[]>();
   const [revision, reload] = useState(0);
+  const [slowCheckRevision, setSlowCheckRevision] = useState(-1);
   const refreshDirectory = useCallback(() => reload((n) => n + 1), []);
   const {checks, begin, startRead} = useCancellationChecks(refreshDirectory);
   const masked = availability !== 'ready';
+  useEffect(() => {
+    if (availability !== 'checking') return;
+    const timer = window.setTimeout(() => setSlowCheckRevision(revision), 250);
+    return () => window.clearTimeout(timer);
+  }, [availability, revision]);
   useEffect(() => {
     if (!masked) return;
     // Keep the same five-minute deadline through repeated failures/retries.
@@ -334,10 +342,22 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   });
   if (active && owner && api && showDetail) {
     const checkingAnnual = availability === 'checking' && isAnnualWindow(active);
+    const showCheckingPill = checkingAnnual && slowCheckRevision === revision;
     return (
       <RegistrationMasked value={masked}>
         <div ref={detail}>
-        {checkingAnnual && <span className="sr-only" role="status">{t.loading}</span>}
+        {checkingAnnual && (
+          showCheckingPill ? (
+            <div className="shell pt-3">
+              <p role="status" className="reg-pill reg-pill--primary w-fit">
+                <Loader2 size={13} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                <span>{t.loading}</span>
+              </p>
+            </div>
+          ) : (
+            <span className="sr-only" role="status">{t.loading}</span>
+          )
+        )}
         {!checkingAnnual && recovery}
         {feedback}
         <div hidden={masked && !checkingAnnual} inert={masked} onSubmitCapture={masked ? (e) => {
@@ -354,7 +374,13 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
             labels={t}
             api={actions!}
             refresh={refreshDirectory}
-            back={() => choose(fromMine)}
+            back={() => {
+              // Only pop an entry opened from this mounted list. A shared link can have an external referrer.
+              if (detailEntry.current && location.hash === detailEntry.current) {
+                detailEntry.current = undefined;
+                window.history.back();
+              } else choose(fromMine);
+            }}
             fromMine={fromMine}
             records={() => {
               choose(true);
@@ -494,7 +520,8 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
                         origin.current = row.eventId;
                         listScroll.current = window.scrollY;
                         setFromMine(mine);
-                        window.location.hash = 'event-' + row.eventId;
+                        detailEntry.current = '#event-' + row.eventId;
+                        window.location.hash = detailEntry.current;
                         select(row.eventId);
                       }}
                     >

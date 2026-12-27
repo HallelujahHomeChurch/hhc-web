@@ -46,6 +46,7 @@ export type Profile = {
   subjectId: string;
   kind: 'self' | 'child' | 'elder' | 'eventGuest';
   phone?: string;
+  jointEligible?: boolean;
   missingFields?: ('name' | 'gender' | 'birthday' | 'phone' | 'email')[];
   basicVersion: string;
   additionalVersion: string;
@@ -77,7 +78,8 @@ function reviewDependents(rows: ReviewProfile[] | undefined, selfId: string): Pr
     const registrationName = row.registrationName ?? '';
     if (!validRegistrationName(registrationName) &&
         !(registrationName === '' && missingFields?.includes('name'))) continue;
-    family.push({subjectId, kind, registrationName, missingFields, basicVersion, additionalVersion, travelVersion});
+    family.push({subjectId, kind, registrationName, missingFields, basicVersion, additionalVersion, travelVersion,
+      ...(typeof row.jointEligible === 'boolean' && {jointEligible: row.jointEligible})});
   }
   return family;
 }
@@ -216,12 +218,28 @@ export function passportEdit(
     ticket: 'manual',
   };
 }
+// Account parses date-only birthdays at midnight UTC when freezing a registration.
+export function validBirthday(value?: string): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return false;
+  const date = new Date(value);
+  return date.getTime() <= Date.now() && date.toISOString().slice(0, 10) === value;
+}
+
+export function validGuestEmail(value?: string) {
+  const email = value?.trim();
+  if (!email || email.length > 254) return false;
+  const [local, domain, extra] = email.split('@');
+  return extra === undefined && !!domain &&
+    local.split('.').every(part => /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+$/i.test(part)) &&
+    domain.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
+}
+
 export const guestReady = ({local, guest, profile, proxyConfirmed, registrationName}: Person) =>
   (profile.kind !== 'eventGuest' || proxyConfirmed === true) &&
   validRegistrationName(registrationName) &&
   (!(local || profile.missingFields?.includes('gender')) || !!guest?.gender) &&
-  (!(local || profile.missingFields?.includes('birthday')) || !!guest?.birthDate) &&
-  (!guest || !('mobile' in guest) || (!!guest.email?.trim() && !!guest.mobile && /^\+[1-9]\d{1,14}$/.test(guest.mobile)));
+  (!(local || profile.missingFields?.includes('birthday')) || validBirthday(guest?.birthDate)) &&
+  (!guest || !('mobile' in guest) || (validGuestEmail(guest.email) && validMobile(guest.mobile)));
 export async function self(auth: Auth, signal: AbortSignal) {
   const data = (await annualRequest({action: 'annual_self'}, auth, signal)) as {subjectId: string};
   if (!validId(data?.subjectId)) throw Error();
@@ -296,7 +314,6 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal, purp
     expiresAt * 1000 <= Date.now()
   )
     throw Error();
-  const birth = typeof editable.birthDate === 'string' ? new Date(editable.birthDate) : undefined;
   return {
     family: [applicant, ...reviewDependents(data.dependents, subjectId)],
     expiresAt,
@@ -304,8 +321,7 @@ export async function profiles(row: Scope, auth: Auth, signal: AbortSignal, purp
       registrationName: applicant.registrationName,
       mobile: validMobile(editable.mobile) ? editable.mobile : '',
       gender: ['male', 'female', 'other', 'prefer_not_to_say'].includes(editable.gender) ? editable.gender : '',
-      birthDate: birth && birth.getTime() <= Date.now() && birth.toISOString().slice(0, 10) === editable.birthDate
-        ? editable.birthDate : '',
+      birthDate: validBirthday(editable.birthDate) ? editable.birthDate : '',
       email: editable.email,
     },
     passport,
@@ -440,13 +456,15 @@ export function matchesAnnualSubmission(
       p.appendOperationId === submitted.operationId && (p.state === 'active' || p.state === 'append_pending'));
 }
 
-export function annualLeaseMayBeLive(expiresAt: string) {
-  return Date.now() <= (Number(expiresAt) + 30) * 1000;
+// Include the server's 30-second safety margin and the last accepted millisecond.
+export function annualRetryAt(expiresAt: number) {
+  const retry = new Date((expiresAt + 30) * 1000 + 1);
+  return Number.isFinite(retry.getTime()) ? retry.toISOString() : undefined;
 }
 
 export function approval({profile, ticket, independent, passport, guest, needs, proxyConfirmed, emergencyContact, registrationName}: Person) {
   const contact = emergencyValue(emergencyContact);
-  if (!validTicket(ticket) || !contact || (guest && 'mobile' in guest && (!guest.mobile || !guest.email?.trim()))) throw Error();
+  if (!validTicket(ticket) || !contact || (guest && 'mobile' in guest && (!validMobile(guest.mobile) || !validGuestEmail(guest.email)))) throw Error();
   if (profile.kind === 'eventGuest' && !proxyConfirmed) throw Error();
   if (!validRegistrationName(registrationName)) throw Error();
   const {kind, subjectId, basicVersion, additionalVersion, travelVersion} = profile;

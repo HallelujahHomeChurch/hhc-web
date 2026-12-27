@@ -19,14 +19,14 @@ import {annualForm, isAnnualWindow, currentWindow, canApply, receiptLabel, valid
 import {GeneralRegistration} from './GeneralRegistration';
 import {PassportFollowUp} from './PassportFields';
 import {useAccountAuthorization} from '@/components/layout/AccountControl';
-import {useContext, useState, useEffect, useLayoutEffect, useRef, useMemo, useImperativeHandle, type Ref} from 'react';
+import {useCallback, useContext, useState, useEffect, useLayoutEffect, useRef, useMemo, useImperativeHandle, type Ref} from 'react';
 import {AddFamily,FamilyInvites} from './FamilyInvites';
 import {AppendChoices,type AppendChoice} from './FamilyChoices';
 import {mayAppend,useHousehold} from './household';
 import {AnnualDates} from './AnnualDates';
-import {eventDates} from './deadlineDate';
+import {minimumPassportExpiry, eventDates} from './deadlineDate';
 import {AnnualSkyline} from './AnnualVisuals';
-import {ArrowLeft, BedDouble, CalendarDays, ChevronDown, ClipboardList, MapPin, Users} from 'lucide-react';
+import {ArrowLeft, BedDouble, CalendarDays, Check, ChevronDown, ClipboardList, MapPin, Users} from 'lucide-react';
 import {createRoomNavigation, RoomNavigation} from './PersonalRoom';
 import type {
   createRegistrationWindowsClient,
@@ -142,7 +142,11 @@ export function EventRegistration({
   const scope = saved && nameScope(saved.entryId, participants ?? [], resume);
   const currentPeople = people?.scope === scope ? people : undefined;
   const bySubject = currentPeople?.status === 'ready' ? currentPeople.bySubject : undefined;
-  const [stayStatus, setStayStatus] = useState<RegistrationStayResult>();
+  const [stayRead, setStayRead] = useState<{receipt?: RegistrationWindowReceipt; status?: RegistrationStayResult}>();
+  const stayStatus = stayRead?.status;
+  const setStayStatus = useCallback((status?: RegistrationStayResult) => {
+    setStayRead({receipt: saved, status});
+  }, [saved]);
   const personalPending = participants?.some((p) => p.pendingStay);
   const stayPending = personalPending || !!stayStatus?.pending;
   const usesStay = saved?.mode === 'live' && (saved.state === 'confirmed' || saved.state === 'pending') &&
@@ -245,6 +249,28 @@ export function EventRegistration({
       target?.scrollIntoView?.({block:'start'});
     });
   }
+  useEffect(() => {
+    if (!annualLayout || append || added || typeof IntersectionObserver === 'undefined') return;
+    const targets: [typeof panel, HTMLElement | null][] = [
+      ['mine', document.getElementById('annual-mine')],
+      ['stay', document.getElementById(saved ? 'annual-stay' : 'annual-signup-stay')],
+      ['manage', document.getElementById('annual-manage')],
+    ];
+    const elements = targets.filter((entry): entry is [typeof panel, HTMLElement] => !!entry[1]);
+    if (!elements.length) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+        const found = visible && elements.find(([, el]) => el === visible.target);
+        if (found) selectPanel(found[0]);
+      },
+      {rootMargin: '-15% 0px -60% 0px', threshold: 0.05},
+    );
+    for (const [, el] of elements) observer.observe(el);
+    return () => observer.disconnect();
+  }, [annualLayout, append, added, saved, usesStay]);
   const manageLayout = annualLayout && !!saved && !append && !added && !!participants?.length;
   const loadingPeople = manageLayout && (!currentPeople || currentPeople.status === 'loading');
   const invites = family.enabled && (!append || !mayAppend(family.data)) && <div tabIndex={-1} id="annual-manage" className="scroll-mt-24">
@@ -275,7 +301,7 @@ export function EventRegistration({
     <StayInvitationDraft value={fromInvitation || !saved ? invitation : undefined}>
     <FamilyReports value={report}>
     <main data-registration-page data-registration-management={saved || row.delegations?.length ? true : undefined} data-sentry-block data-sentry-mask
-      className={'shell space-y-3 py-3 sm:space-y-5 sm:py-7 [overflow-wrap:anywhere] ' + (annualLayout ? 'max-w-5xl' : 'max-w-3xl')}>
+      className={'shell space-y-3 py-3 sm:space-y-5 sm:py-7 [overflow-wrap:anywhere] ' + (annualLayout && !append ? 'max-w-5xl' : 'max-w-3xl')}>
       <button
         className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary"
         aria-label={append ? undefined : t.party.back + ' · ' + (fromMine ? t.mine : t.list)}
@@ -285,7 +311,7 @@ export function EventRegistration({
         <ArrowLeft size={18} aria-hidden="true" />
         {append ? t.party.back + ' · ' + t.manage : backLabel}
       </button>
-      {annualLayout&&!append&&!added&&<nav aria-label={row.title} className="grid grid-cols-3 border-b border-line sm:flex sm:justify-center sm:gap-4">
+      {annualLayout&&!append&&!added&&<nav aria-label={row.title} className="grid grid-cols-3 border-b border-line sm:flex sm:justify-center sm:gap-4 lg:hidden">
         {tabs.map(({id,label,icon:Icon})=><button type="button" key={id} aria-current={panel===id?'location':undefined}
           disabled={busy||(id==='stay'&&(saved?!usesStay:!row.stayEnabled||!!row.stayLocked))}
           onClick={()=>navigate(id)}
@@ -359,8 +385,11 @@ export function EventRegistration({
           <div role="status" className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className={'reg-pill ' + (saved.state === 'confirmed' && !noActivePeople(row) ? 'reg-pill--success' : saved.state === 'canceled' || noActivePeople(row) ? 'reg-pill--muted' : 'reg-pill--primary')}>
+                {receipt?.entryId === saved.entryId && saved.state !== 'canceled' && !noActivePeople(row) && (
+                  <Check size={13} aria-hidden="true" />
+                )}
                 {saved.state === 'pending' ? <><span>{t.registered}</span> · {t.pending}</> :
-                  noActivePeople(row) ? t.noActivePeople : t[receiptLabel(row, saved.state)]}
+                  noActivePeople(row) ? <span>{t.noActivePeople}</span> : <span>{t[receiptLabel(row, saved.state)]}</span>}
               </h2>
               <p className="reg-code-badge">{t.number} · {saved.entryId.slice(0, 8).toUpperCase()}</p>
             </div>
@@ -426,6 +455,7 @@ export function EventRegistration({
                 members={participants}
                 household={household}
                 stayStatus={stayStatus}
+                stayReceipt={stayRead?.receipt}
                 entryId={saved.entryId}
                 auth={auth}
                 api={api}
@@ -506,7 +536,7 @@ export function EventRegistration({
               <LegacyBasic locale={locale} key={saved.entryId} auth={auth} eventId={row.eventId} entryId={saved.entryId} labels={t}/>
           )}
           {!fromInvitation && saved.mode === 'live' && !participants?.length && row.ticketFollowUp && (
-            <PassportFollowUp
+            <PassportFollowUp minimumExpiry={minimumPassportExpiry(row)}
               locale={locale}
               resume={resume}
               eventId={row.eventId}
@@ -519,7 +549,7 @@ export function EventRegistration({
           {!fromInvitation && saved.mode === 'live' &&
             !participants?.length &&
             row.dependentTicketSubjects?.map((id) => (
-              <PassportFollowUp
+              <PassportFollowUp minimumExpiry={minimumPassportExpiry(row)}
                 locale={locale}
                 key={id}
                 resume={resume}
@@ -596,6 +626,7 @@ export function EventRegistration({
         </section>
       ) : canApply(row) && row.form?.ID === annualForm ? (
         <AnnualRegistration
+          refresh={refresh}
           family={family} appendMode={appendMode} appendStay={append?stayStatus:undefined}
           returnToEntry={()=>setAppend(false)}
           key={row.mode + (append ? saved?.entryId : '')}

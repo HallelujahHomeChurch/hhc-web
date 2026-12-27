@@ -1,4 +1,5 @@
-import {BedDouble, CalendarDays, ChevronDown, Phone, Plane, UserRound} from 'lucide-react';
+import {minimumPassportExpiry} from './deadlineDate';
+import {BedDouble, CalendarDays, Check, ChevronDown, Loader2, Phone, Plane, UserRound} from 'lucide-react';
 import {MemberMark} from './AnnualVisuals';
 import {onlyPassportPhotoMissing, passportReasons} from './passportIssues';
 import {RoomCode,RoomNavigation,type RoomInfo} from './PersonalRoom';
@@ -7,7 +8,7 @@ import {familyIssue} from './household';
 import {useProtectedDraft} from './ProtectedDraft';
 import {CancellationContext, resultMessage, unresolved} from './cancellation';
 import {Button, Checkbox} from '@hallelujahhomechurch/ui';
-import {useState, useEffect, useRef, useContext, useLayoutEffect, type ReactNode} from 'react';
+import {useState, useEffect, useEffectEvent, useRef, useContext, useLayoutEffect, type ReactNode} from 'react';
 import type {AnnualPeopleProps} from './AnnualPeople';
 import {originalFields, basicChange, basicIssue} from './basicChange';
 import {asInput} from './ApplicantFields';
@@ -20,11 +21,11 @@ import {CancellationDialog, dangerButton} from './CancellationDialog';
 import {savedType, guestLabel} from './GuestPolicy';
 import {useEditor, EditScope} from './RegistrationField';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
-import {complete, passportWire, isPassportDraft, receiptLabel, self, validId} from './annual';
+import {complete, passportWire, isPassportDraft, receiptLabel, samePassport, self, validId} from './annual';
 import {StayFields, useStaySelection, sameStay, familyNotice} from './Stay';
 import {annualRequest} from './annualTransport';
 import {PhotoPreview, SupplementPhoto} from './AnnualPhotoControls';
-import {PassportFields, PassportFollowUp, PassportHeading, type TicketSave, type Labels} from './PassportFields';
+import {PassportFields, PassportFollowUp, PassportHeading, type TicketSave, type TicketViewSnapshot, type Labels} from './PassportFields';
 import {
   saveParticipant,
   currentFlight,
@@ -65,6 +66,7 @@ export function ParticipantCard({
   peer,peerOrder,reportCancel,compactFamily,originalApplicant,
   delegated,
   stayStatus,
+  stayReceipt,
   household = [],
   members,
   childNames,
@@ -74,6 +76,10 @@ export function ParticipantCard({
   registerTask,
   nextTask,
   restore,
+  savedFeedback,
+  reloadCount = 0,
+  reloading = false,
+  markSaved,
   onEdit,
   onTicket,
   onActivity,
@@ -82,6 +88,10 @@ export function ParticipantCard({
   registerTask: (open: (task: Task) => void) => () => void;
   nextTask?: string;
   restore?: ReceiptSection;
+  savedFeedback?: {section?: ReceiptSection; reloading: boolean; request: boolean};
+  reloadCount?: number;
+  reloading?: boolean;
+  markSaved?: (section?: ReceiptSection) => void;
   onEdit: () => void;
   childNames: string[];
   person: Snapshot;
@@ -91,17 +101,30 @@ export function ParticipantCard({
 }) {
   const {eventId} = row;
   const {subjectId, state, revision, agentVersion} = member;
-  const [selected, setSelected] = useState(false);
   const [saved, setSaved] = useState(false);
   const [checkFamily, setCheckFamily] = useState(false);
   const [error, setError] = useState(false);
   const [unclearOrder,unclear]=useState<typeof peerOrder>();
   if(error&&peerOrder&&unclearOrder!==peerOrder)setError(false);
   const [busy, setBusy] = useState(false);
+  const [runningAction, setRunningAction] = useState<'save' | 'contact' | PersonAction>();
   const [draft, setDraft] = useState<Draft & {section: ReceiptSection}>();
   const [scanBusy, setScanBusy] = useState(false);
   const ticketSave = useRef<TicketSave>(null);
   const [passportVersion, setPassportVersion] = useState<string>();
+  const [ticketRecheck, setTicketRecheck] = useState(0);
+  const [ticketView, setTicketView] = useState<TicketViewSnapshot>();
+  const [reconciling, setReconciling] = useState<{
+    reloadGen: number;
+    ticketGen: number;
+    passportVersion?: string;
+    order?: typeof peerOrder;
+    previousMember?: Person;
+    sharedStay: boolean;
+    person: Snapshot;
+  }>();
+  const [committedReconcile, setCommittedReconcile] = useState<{section: ReceiptSection; discard: boolean}>();
+  const announcedReconcile = useRef<object | undefined>(undefined);
   const [editorTouched, setEditorTouched] = useState(false);
   const touched = useRef(false);
   function touchEditor() {
@@ -136,6 +159,7 @@ export function ParticipantCard({
     const {signal} = controller;
     pending.current = controller;
     setBusy(true);
+    setRunningAction(action);
     setError(false);
     let succeeded = false;
     try {
@@ -194,6 +218,7 @@ export function ParticipantCard({
       pending.current = null;
       if (!signal.aborted) {
         setBusy(false);
+        setRunningAction(undefined);
         if (succeeded || action === 'cancel') {
           setConfirm(undefined);
           setDraft(undefined);
@@ -330,8 +355,9 @@ export function ParticipantCard({
   useEffect(() => {
     if (eventOnly) onTicket(subjectId, person.eventPassportUnverified ? 'failed' : eventProvided ? 'ready' : eventClosed ? 'closed' : eventEditable ? 'missing' : 'failed', person.passportUntil);
   }, [eventOnly, person.eventPassportUnverified, eventProvided, eventEditable, eventClosed, subjectId, person.passportUntil, onTicket]);
+  const previewSubject = members.length > 1 || compactFamily ? person.name : undefined;
   const photoPreview = !masked && active && !peer && !delegated && person.kind==='self' && validId(person.photoVersion) &&
-    <PhotoPreview key={person.photoVersion} locale={locale} auth={auth} version={person.photoVersion} request={{action:'annual_photo_preview',subjectId,eventId,entryId,version:person.photoVersion}}/>;
+    <PhotoPreview key={person.photoVersion} locale={locale} subjectLabel={previewSubject} auth={auth} version={person.photoVersion} request={{action:'annual_photo_preview',subjectId,eventId,entryId,version:person.photoVersion}}/>;
   const [stalePhoto, setStalePhoto] = useState<'focus' | 'notice'>();
   // Keep a returning camera attached only to the same receipt and photo permissions.
   const photoSupplement = active && person.canSupplementPhoto && validId(person.supplementPassportVersion) && !eventClosed &&
@@ -339,9 +365,9 @@ export function ParticipantCard({
       row.eventVersion, row.receipt?.entryVersion, person.eventPassportVersion, person.photoVersion,
       person.supplementPassportVersion, person.pendingPhotoVersion, person.sourcePhotoVersion].join('/')}
       hidden={masked || (compactFamily && !expanded)} locale={locale} t={t} auth={auth}
-      eventId={eventId} entryId={entryId} subjectId={subjectId}
-      stale={stalePhoto} setStale={setStalePhoto}
-      refresh={()=>{reloadBasic(false);refresh();}}
+      eventId={eventId} entryId={entryId} subjectId={subjectId} subjectLabel={previewSubject}
+      stale={stalePhoto} setStale={setStalePhoto} reloading={reloading}
+      refresh={(saved = false)=>{reloadBasic(saved, saved ? 'passport' : undefined);refresh();}}
       scopeId={peer?.scopeId} eventVersion={row.eventVersion} passportVersion={person.supplementPassportVersion}
       pendingPhotoVersion={person.pendingPhotoVersion} sourcePhotoVersion={person.sourcePhotoVersion}/>;
   const showPassport = (eventOnly && active && member.ticketChange !== 'pending') ||
@@ -398,12 +424,150 @@ export function ParticipantCard({
       (firstChanged && !canFirst) ||
       (flightChanged && !canFlight));
 
-  const [checkingOrder,recheck]=useState<{order:typeof peerOrder;person:Snapshot}>();
-  if(checkingOrder&&peerOrder&&peerOrder!==checkingOrder.order&&person!==checkingOrder.person&&!masked){
-    recheck(undefined);
-    if(!stale&&draft&&checkingOrder.order?.receipt.entryVersion===peerOrder.receipt.entryVersion&&
-        !Object.values(progress).some(Boolean)&&JSON.stringify(person.peerTicket)===JSON.stringify(draft.source.peerTicket)&&
-        saveError===t.partialSave)setSaveError('');
+  // Reconcile an uncertain write against fresh reads without prompting to
+  // discard or dropping the recovery envelope before the server state is known.
+  function startReconcile() {
+    if (busy || scanBusy || pending.current || reconciling || !draft) return;
+    const nextTicket = ticketChanged && !eventOnly && !peer ? ticketRecheck + 1 : 0;
+    if (nextTicket) setTicketRecheck(nextTicket);
+    const needsMember = !peer && submittedSections.some(([key]) =>
+      key === 'first' || key === 'flight' || key === 'stay');
+    setReconciling({
+      previousMember: needsMember ? member : undefined,
+      sharedStay: needsMember && stayEdit && !!shared,
+      reloadGen: reloadCount,
+      ticketGen: nextTicket,
+      passportVersion,
+      order: peerOrder,
+      person,
+    });
+    if (peer) {
+      refresh();
+      return;
+    }
+    reloadBasic(false);
+    if (needsMember) refresh();
+  }
+
+  const checkOnce = useEffectEvent(() => {
+    if (saveError === t.partialSave && !document.hidden && navigator.onLine) startReconcile();
+  });
+  useEffect(() => {
+    if (saveError !== t.partialSave) return;
+    // Give the outstanding transaction time to settle. Only read, never replay the write.
+    const check = () => checkOnce();
+    const timer = window.setTimeout(check, 1500);
+    window.addEventListener('online', check);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('online', check);
+    };
+  }, [saveError, t.partialSave]);
+
+  useEffect(() => {
+    if (!reconciling) return;
+    // A missing read permits another check, never another write.
+    const timer = window.setTimeout(() => setReconciling(undefined), 30_000);
+    return () => window.clearTimeout(timer);
+  }, [reconciling]);
+
+  // Account and Operations resolve independently. Even when versions are unchanged,
+  // a fresh directory response supplies new participant and receipt objects.
+  const reconcileArrived =
+    !!reconciling &&
+    !!draft &&
+    !masked &&
+    !reloading &&
+    (peer
+      ? !!peerOrder && peerOrder !== reconciling.order && person !== reconciling.person
+      : reloadCount > reconciling.reloadGen &&
+        member !== reconciling.previousMember &&
+        (!reconciling.sharedStay || (!!row.receipt && stayReceipt === row.receipt)) &&
+        (reconciling.ticketGen === 0 ||
+          (!!ticketView && ticketView.recheck === reconciling.ticketGen && ticketView.ready)));
+  if (reconcileArrived && reconciling && draft) {
+    const expectedContact = emergencyValue(draft.contact, draft.source.emergencyContact?.phone);
+    const sectionCommitted = (key: SaveSection) => {
+      if (key === 'basic') {
+        const versionChanged = activityEdit
+          ? person.activityVersion !== draft.source.activityVersion || person.basicVersion !== draft.source.basicVersion
+          : person.basicVersion !== draft.source.basicVersion;
+        return versionChanged && (!draft.basic || !basicChange(person, draft.basic, draft.needs));
+      }
+      if (key === 'emergency') {
+        return (
+          person.emergencyVersion !== draft.source.emergencyVersion &&
+          !!expectedContact &&
+          person.emergencyContact?.name === expectedContact.name &&
+          person.emergencyContact?.phone === expectedContact.phone
+        );
+      }
+      if (key === 'ticket') {
+        if (eventOnly) {
+          return person.eventPassportVersion !== draft.source.eventPassportVersion && !!person.eventPassportVersion;
+        }
+        if (peer) {
+          return (
+            JSON.stringify(person.peerTicket) !== JSON.stringify(draft.source.peerTicket) &&
+            (person.peerTicket?.state === 'review' || person.peerTicket?.state === 'ready')
+          );
+        }
+        if (!ticketView?.version || ticketView.version === reconciling.passportVersion) return false;
+        if (draft.ticket.useSaved) return ticketView.state === 'review' || ticketView.state === 'ready';
+        return ticketView.passport
+          ? samePassport(ticketView.passport, draft.ticket.passport)
+          : ticketView.state === 'review' || ticketView.state === 'ready';
+      }
+      if (key === 'first') return revision !== draft.revision && member.firstTime === draft.firstTime;
+      if (key === 'flight') {
+        return (
+          revision !== draft.revision &&
+          (currentFlight(member) === draft.target ||
+            (member.ticketChange === 'pending' && !!draft.target && member.pendingFlightOptionId === flightOptions[draft.target]))
+        );
+      }
+      if (key === 'stay') {
+        if (!draft.room) return false;
+        return shared
+          ? stayStatus?.revision !== draft.roomVersion && sameStay(draft.room, stayStatus?.pending ?? stayStatus)
+          : revision !== draft.revision && sameStay(draft.room, member.pendingStay ?? member.stay);
+      }
+      return false;
+    };
+    setReconciling(undefined);
+    if ((reconciling.ticketGen && !ticketView?.version) ||
+        (reconciling.previousMember && !validId(revision)) ||
+        (reconciling.sharedStay && !validId(stayStatus?.revision))) {
+      // An unreadable version is not evidence that the server rejected our change.
+      setSaveError(t.partialSave);
+    } else if (submittedSections.length > 0 && submittedSections.every(([key]) => sectionCommitted(key))) {
+      setCommittedReconcile({section: draft.section, discard: dirty});
+      setConfirm(undefined);
+      setDraft(undefined);
+      setSaveError('');
+      reset();
+    } else {
+      const someCommitted = submittedSections.some(([key]) => sectionCommitted(key));
+      if (someCommitted && !firstChanged && !flightChanged && !stayChanged) {
+        setSaveError('');
+      } else if (someCommitted) {
+        const nextProgress = {...progress};
+        for (const [key] of submittedSections) {
+          if (sectionCommitted(key)) nextProgress[key] = true;
+        }
+        setProgress(nextProgress);
+        setDraft({...draft, source: person});
+        const remainingConflict =
+          (firstChanged && !sectionCommitted('first') && revision !== draft.revision) ||
+          (flightChanged && !sectionCommitted('flight') && revision !== draft.revision) ||
+          (stayChanged &&
+            !sectionCommitted('stay') &&
+            (shared ? stayStatus?.revision !== draft.roomVersion : revision !== draft.revision));
+        setSaveError(remainingConflict ? '' : t.saveNotSent);
+      } else {
+        setSaveError(stale ? '' : t.saveNotSent);
+      }
+    }
   }
   const invalid =
     stale ||
@@ -458,10 +622,18 @@ export function ParticipantCard({
       return true;
     },
   });
+  useLayoutEffect(() => {
+    if (!committedReconcile || announcedReconcile.current === committedReconcile) return;
+    announcedReconcile.current = committedReconcile;
+    if (committedReconcile.discard) recovery.discard();
+    markSaved?.(committedReconcile.section);
+  }, [committedReconcile, recovery, markSaved]);
+
   function close() {
     if(editing&&dirty)recovery.discard();
     setConfirm(undefined);
     setDraft(undefined);
+    setReconciling(undefined);
     setSaveError('');
     reset();
   }
@@ -605,6 +777,9 @@ export function ParticipantCard({
       setSaveError(t.party.reconnect);
       return;
     }
+    // A pending stay can hide the family picker. Compare the submitted roster,
+    // not the list recomputed from the next response.
+    if (stayChanged && shared) setDraft({...draft, room});
     setSubmittedSections(changedSections.filter(([, , changed]) => changed));
     setProgress({});
     const controller = new AbortController();
@@ -688,26 +863,25 @@ export function ParticipantCard({
     ['flight', t.party.flight, flightChanged],
     ['stay', t.party.stay, stayChanged],
   ];
-  const formSection = section === 'basic' || section === 'passport' || section === 'emergency';
   const saving = section === 'flight' || stayEdit ? t.submittingRequest : t.savingChanges;
   const unconfirmed = submittedSections.length === 1 && progress[submittedSections[0][0]] === false;
   const controls = editing && (
-    <div className={formSection ? 'space-y-2 pt-1' :
-      'sticky bottom-[var(--site-bottom-inset,0px)] z-10 space-y-2 border-t border-line bg-paper py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]'}>
-      <p role="status" aria-atomic="true" className={busy && slowSave ? 'text-sm font-semibold text-ink' : 'sr-only'}>
+    <div className="space-y-2.5 pt-2">
+      <p role="status" aria-atomic="true" className={busy && slowSave ? 'reg-callout reg-callout--info flex items-center gap-2 font-semibold text-ink' : 'sr-only'}>
+        {busy && slowSave && <Loader2 size={15} aria-hidden="true" className="shrink-0 animate-spin motion-reduce:animate-none text-primary" />}
         {busy && (slowSave ? t.saveWaiting : saving)}
       </p>
       {(stale || saveError) && (
-        <div role="alert">
-          <span>{stale ? t.party.reconnect : saveError === t.partialSave && unconfirmed
+        <div role="alert" className={'reg-callout space-y-2 ' + (stale || saveError === t.partialSave || saveError === t.saveNotSent ? 'reg-callout--warning' : 'reg-callout--danger')}>
+          <span className="block font-semibold">{stale ? t.party.reconnect : saveError === t.partialSave && unconfirmed
             ? t.saveUnconfirmed : saveError}</span>
           {saveError===t.partialSave&&saveIssue&&saveIssue!=='unavailable'&&<p>{t.co[saveIssue]}</p>}
           {saveError === t.partialSave && (
-            <ul className="max-h-[22dvh] overflow-auto py-1 text-sm">
+            <ul className="max-h-[22dvh] space-y-1.5 overflow-auto py-0.5 text-sm">
               {submittedSections.map(([key, label]) => (
-                <li className="flex flex-wrap justify-between gap-x-2" key={key}>
-                  {label}
-                  <strong>
+                <li className="flex flex-wrap items-center gap-2" key={key}>
+                  <span>{label}</span>
+                  <strong className={'reg-pill ' + (progress[key] === true ? 'reg-pill--success' : progress[key] === false ? 'reg-pill--warning' : 'reg-pill--muted')}>
                     {progress[key] === true
                       ? t.savedSections
                       : progress[key] === false
@@ -721,24 +895,26 @@ export function ParticipantCard({
           {(stale || saveError === t.partialSave || saveError === t.party.reconnect) && (
             <button
               type="button"
-              className={button}
-              onClick={() => {
-                if(peer){recheck({order:peerOrder,person});refresh();return;}
-                if (editor.back() && !stale && saveError !== t.partialSave) {
-                  reloadBasic(false);
-                  refresh();
-                }
-              }}
+              disabled={!!reconciling}
+              className={button + ' inline-flex items-center gap-1.5'}
+              onClick={stale && saveError !== t.partialSave ? editor.back : startReconcile}
             >
-              {t.retry}
+              {reconciling ? (
+                <>
+                  <Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                  {t.loading}
+                </>
+              ) : (
+                t.retry
+              )}
             </button>
           )}
         </div>
       )}
-      <div className={'border-t border-line pt-3 ' + (formSection ? 'grid grid-cols-2 gap-3 sm:ms-auto sm:max-w-64' : 'grid grid-cols-2 gap-3')}>
+      <div className="grid grid-cols-2 gap-3 border-t border-line pt-3 sm:ms-auto sm:max-w-64">
         <Button
           variant="outline"
-          isDisabled={busy || scanBusy}
+          isDisabled={busy || scanBusy || !!reconciling}
           onPress={() => {
             if (editor.back())
               requestAnimationFrame(() =>
@@ -750,12 +926,17 @@ export function ParticipantCard({
         >
           {t.cancelSection}
         </Button>
-        <Button isDisabled={busy || invalid} onPress={() => void save()}>
-          {busy
-            ? saving
-            : section === 'flight' || stayEdit
-              ? t.sendRequest
-              : t.emergency.save}
+        <Button isDisabled={busy || invalid || !!reconciling} onPress={() => void save()}>
+          {busy ? (
+            <>
+              <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+              {saving}
+            </>
+          ) : section === 'flight' || stayEdit ? (
+            t.sendRequest
+          ) : (
+            t.emergency.save
+          )}
         </Button>
       </div>
     </div>
@@ -790,6 +971,23 @@ export function ParticipantCard({
     }
     return null;
   }
+  function sectionBadge(key: ReceiptSection) {
+    if (section === key || savedFeedback?.section !== key) return null;
+    if (savedFeedback.reloading) {
+      return (
+        <span role="status" className="reg-pill reg-pill--primary">
+          <Loader2 size={13} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+          {savedFeedback.request ? t.requestSubmitted : t.savedRefreshing}
+        </span>
+      );
+    }
+    return (
+      <span role="status" className="reg-pill reg-pill--success">
+        <Check size={13} aria-hidden="true" />
+        {savedFeedback.request ? t.requestSubmitted : t.originalEntry}
+      </span>
+    );
+  }
   function area(key: ReceiptSection, title: string, action: string | undefined, content: ReactNode) {
     const current = section === key;
     const Icon = {basic: UserRound, emergency: Phone, flight: Plane, activity: CalendarDays, stay: BedDouble, passport: null}[key];
@@ -814,9 +1012,12 @@ export function ParticipantCard({
         {key !== 'passport' && (
           <div className="space-y-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="min-w-0 flex-1 text-base font-bold sm:text-lg">
-                <span className="inline-flex items-center gap-2.5">{Icon && <span className="reg-sec-icon"><Icon aria-hidden="true" size={16} /></span>}<span>{title}</span></span>
-              </h4>
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                <h4 className="text-base font-bold sm:text-lg">
+                  <span className="inline-flex items-center gap-2.5">{Icon && <span className="reg-sec-icon"><Icon aria-hidden="true" size={16} /></span>}<span>{title}</span></span>
+                </h4>
+                {sectionBadge(key)}
+              </div>
               {current ? (
                 <strong className="reg-pill reg-pill--primary">{t.editingCard}</strong>
               ) : (
@@ -1059,7 +1260,8 @@ export function ParticipantCard({
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <PassportHeading labels={t} status={passportLabel ?? (person.eventPassportUnverified ? t.passportUnavailable : eventProvided ? t.passportProvided :
-                    eventClosed ? t.passportOverdue : eventEditable ? t.passportPending : member.contactPending ? t.party.pendingContact : t.eventPassportLocked)} />
+                    eventClosed ? t.passportOverdue : eventEditable ? t.passportPending : member.contactPending ? t.party.pendingContact : t.eventPassportLocked)}
+                    feedback={!passportEdit ? sectionBadge('passport') : undefined} />
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     {photoPreview}
                     {passportEdit ? (
@@ -1084,7 +1286,7 @@ export function ParticipantCard({
                   label={!eventProvided || passportLabel === t.passportPhotoPending ? t.due : undefined} />}
                 {eventEditable && passportEdit && (
                   <>
-                    <PassportFields locale={locale} labels={t} disabled={busy}
+                    <PassportFields minimumExpiry={minimumPassportExpiry(row)} locale={locale} labels={t} disabled={busy}
                       value={draft?.ticket.passport ?? {}}
                       change={(passport) => patch({ticket: {passport}})} />
                     <p className="text-sm text-muted">{t.eventPassportConsent}</p>
@@ -1093,13 +1295,14 @@ export function ParticipantCard({
               </div>
             ) : !showPassport ? <>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <PassportHeading labels={t} status={passportLabel} />
+                <PassportHeading labels={t} status={passportLabel} feedback={sectionBadge('passport')} />
                 {photoPreview}
                 {photoSupplement}
               </div>
               {passportIssues}
-            </> : <PassportFollowUp
+            </> : <PassportFollowUp minimumExpiry={minimumPassportExpiry(row)}
               passportLabel={passportLabel}
+              statusFeedback={sectionBadge('passport')}
               photoPreview={photoPreview}
               photoSupplement={photoSupplement || passportIssues.length ? <>{passportIssues}{photoSupplement}</> : undefined}
               card={{
@@ -1110,6 +1313,8 @@ export function ParticipantCard({
                 saveRef: ticketSave,
                 busy,
                 onBusy: setScanBusy,
+                recheck: ticketRecheck,
+                onTicketView: setTicketView,
               }}
               personId={subjectId}
               name={person.name}
@@ -1253,10 +1458,17 @@ export function ParticipantCard({
               <button
                 type="button"
                 data-task-contact=""
-                className={button}
+                className={button + ' inline-flex items-center gap-1.5'}
                 onClick={() => void run('contact')}
               >
-                {t.party.confirmContact}
+                {busy && runningAction === 'contact' ? (
+                  <>
+                    <Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                    {t.savingChanges}
+                  </>
+                ) : (
+                  t.party.confirmContact
+                )}
               </button>
             )}
           </p>
@@ -1266,24 +1478,31 @@ export function ParticipantCard({
           !peer && person.canSave &&
           !delegated &&
           (checkFamily ? (
-            <p role="alert">{t.familyAdd.checkFamily}</p>
+            <p role="alert" className="reg-callout reg-callout--warning">{t.familyAdd.checkFamily}</p>
           ) : saved ? (
-            <p>{t.party.saved}</p>
+            <p role="status" className="reg-pill reg-pill--success w-fit">
+              <Check size={13} aria-hidden="true" />
+              <span>{t.party.saved}</span>
+            </p>
           ) : (
-            <>
-              <label className="flex min-h-11 items-center gap-2">
-                <Checkbox checked={selected} onChange={(e) => setSelected(e.target.checked)} />
-                {t.party.save}
-              </label>
-              {selected && (
-                <p>
-                  {t.party.pendingSave}{' '}
-                  <button type="button" className={button} onClick={() => void run('save')}>
-                    {t.party.submitSave}
-                  </button>
-                </p>
-              )}
-            </>
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={busy}
+                className="reg-btn-soft min-h-10 text-sm"
+                onClick={() => void run('save')}
+              >
+                {busy && runningAction === 'save' ? (
+                  <>
+                    <Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                    {t.savingChanges}
+                  </>
+                ) : (
+                  t.party.save
+                )}
+              </button>
+              <span className="text-xs text-muted">{t.party.pendingSave}</span>
+            </div>
           ))}
       </div>
       <div hidden={general || !expanded || editing}>
@@ -1340,8 +1559,15 @@ export function ParticipantCard({
         )}
         {!hasPending && confirm === 'reapply' && !needsCaregiver && (
           <div className="space-y-2">
-            <button className={button} onClick={() => void run('reapply')}>
-              {person.name} · {t.party.reapply}
+            <button className={button + ' inline-flex items-center gap-1.5'} onClick={() => void run('reapply')}>
+              {busy && runningAction === 'reapply' ? (
+                <>
+                  <Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                  {t.submittingRequest}
+                </>
+              ) : (
+                `${person.name} · ${t.party.reapply}`
+              )}
             </button>
             <button className={button + ' ml-4'} onClick={editor.back}>
               {t.party.back}

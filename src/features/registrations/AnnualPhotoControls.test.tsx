@@ -82,7 +82,7 @@ it('keeps the camera input during revalidation and sends a photo once after cons
   await userEvent.dblClick(save());
   expect(choose()).toBeDisabled();
   expect(consent()).toBeDisabled();
-  expect(save()).toBeDisabled();
+  expect(screen.getByRole('button', {name: labels.savingChanges})).toBeDisabled();
   const writes = vi.mocked(annualRequest).mock.calls.filter(([q]) => q.action === 'annual_photo_supplement');
   expect(writes).toHaveLength(1);
   expect(writes[0][0]).toMatchObject({passportVersion: person.supplementPassportVersion, imageBase64: '_9j_2Q', subjectId, entryId, samePassport: true, dataUseConsent: true});

@@ -1,4 +1,4 @@
-import {BedDouble} from 'lucide-react';
+import {BedDouble, Loader2} from 'lucide-react';
 import {RoomGroups,type RoomInfo,type RoomPerson} from './PersonalRoom';
 import type {Person} from './participantChanges';
 import type {Locale} from '@/i18n/locales';
@@ -38,6 +38,18 @@ function groupSummary(t: Labels['party'], count: number) {
 // lives only in the current event's draft, never in persistent storage.
 export const StayInvitationDraft = createContext<string | undefined>(undefined);
 export type Household = {subjectId: string; name: string; required: boolean; stay?: Pick<RegistrationStayResult, "choice" | "groupId">}[];
+async function readFamily(api: Props['api'], eventId: string, signal: AbortSignal) {
+  const result = await api.stay({eventId, stay: {action: 'family'}}, signal);
+  if (
+    typeof result.familyLocked !== 'boolean' ||
+    typeof result.suggestFamily !== 'boolean' ||
+    !Array.isArray(result.members) ||
+    result.members.some((m) => !validId(m.subjectId) || typeof m.available !== 'boolean')
+  )
+    throw Error();
+  return result;
+}
+
 export function useStaySelection(
   api: Props['api'],
   eventId: string,
@@ -58,14 +70,7 @@ export function useStaySelection(
     const controller = new AbortController();
     const {signal} = controller;
     async function load() {
-      const result = await api.stay({eventId, stay: {action: 'family'}}, signal);
-      if (
-        typeof result.familyLocked !== 'boolean' ||
-        typeof result.suggestFamily !== 'boolean' ||
-        !Array.isArray(result.members) ||
-        result.members.some((m) => !validId(m.subjectId) || typeof m.available !== 'boolean')
-      )
-        throw Error();
+      const result = await readFamily(api, eventId, signal);
       if (!signal.aborted) setSnapshot({key, result});
     }
     load().catch(() => {
@@ -116,6 +121,18 @@ export function useStaySelection(
     },
     familyUI: {
       locked,
+      async changedBeforeSubmit(signal: AbortSignal) {
+        // A relative may have included this applicant while the form was open.
+        const latest = await readFamily(api, eventId, signal).catch(() => undefined);
+        signal.throwIfAborted();
+        if (!latest) return false; // Preserve the server-verified fallback on a directory outage.
+        const changed = latest.familyLocked !== locked ||
+          (locked && latest.familyHostName !== family?.familyHostName) ||
+          stay.familySubjects?.some(id => !household.some(p => p.subjectId === id) &&
+            !latest.members.some(m => m.subjectId === id && m.available));
+        if (changed) setSnapshot({key, result: latest});
+        return changed;
+      },
       host: family?.familyHostName ?? current?.familyHostName,
       relatives,
       toggle: (subject: string, checked: boolean) => setOverrides((old) => ({...old, [subject]: checked})),
@@ -215,7 +232,7 @@ export function StayFields({
       {!familyUI?.locked && !familyUI?.loading && !familyUI?.unavailable && signupDeadline}
       {familyUI?.loading && <p role="status">{labels.loading}</p>}
       {familyUI?.unavailable && (
-        <p role="alert">
+        <p role="alert" className="reg-callout reg-callout--warning">
           {t.familyUnavailable}{' '}
           <button type="button" className={action} onClick={familyUI.retry}>
             {labels.retry}
@@ -283,14 +300,21 @@ export function StayFields({
                 </label>
                 <button
                   type="button"
-                  className={action}
+                  className={action + ' inline-flex items-center gap-1.5'}
                   disabled={familyUI?.loading || familyUI?.unavailable || loading || !!value.checked || !value.code}
                   onClick={() => void join()}
                 >
-                  {t.join}
+                  {loading ? (
+                    <>
+                      <Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                      {labels.loading}
+                    </>
+                  ) : (
+                    t.join
+                  )}
                 </button>
               </div>
-              {error && <p role="alert">{t.invalid}</p>}
+              {error && <p role="alert" className="reg-callout reg-callout--danger">{t.invalid}</p>}
               {preview && value.checked ? (
                 <p role="status">{groupSummary(t, preview.people)} · {personal || confirmed ? t.requestHint : t.joinHint}</p>
               ) : <p className="text-sm text-muted">{t.joinFirst}</p>}
@@ -369,6 +393,7 @@ export function StayRecord({
   );
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<'invite' | 'revoke' | 'change'>();
   const request = useRef<AbortController | null>(null);
   const reading = useRef<AbortController | null>(null);
   const [attempt, retry] = useState(0);
@@ -418,6 +443,7 @@ export function StayRecord({
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
+    setBusyAction(action);
     setStatus('');
     try {
       if(picking && action==='change'){
@@ -455,7 +481,10 @@ export function StayRecord({
       }
     } finally {
       request.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) {
+        setBusy(false);
+        setBusyAction(undefined);
+      }
     }
   }
   function back() {
@@ -502,7 +531,7 @@ export function StayRecord({
     <SectionDeadline labels={labels} locale={locale} until={until} label={labels.stayCutoff} closedLabel={labels.stayClosed} />
   );
   return (
-    <fieldset disabled={busy} onChangeCapture={editorChange} className="min-w-0 w-full space-y-3 rounded-2xl border border-line bg-paper p-4 sm:p-6">
+    <fieldset disabled={busy} onChangeCapture={editorChange} className="reg-card min-w-0 w-full space-y-3 p-4 sm:p-5">
       {integrated && <h3 className="text-lg font-bold">{multiple ? t.sharedStay : t.stay}</h3>}
       {!current && !status && <p role="status">{labels.loading}</p>}
       {current && (
@@ -573,17 +602,24 @@ export function StayRecord({
               {current.groupId && current.choice === 'friends' && !unchanged && !invalid && (
                 <p className="text-sm text-muted">{t.moveWarning}</p>
               )}
-              <div className="flex flex-wrap gap-x-5">
-                <button type="button" className={action} onClick={leaveEditor}>
+              <div className="grid grid-cols-2 gap-3 border-t border-line pt-3 sm:ms-auto sm:max-w-72">
+                <button type="button" className="reg-btn-outline min-h-11 justify-center text-sm" onClick={leaveEditor}>
                   {t.back}
                 </button>
                 <button
                   type="button"
-                  className={action}
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-primary-solid px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50"
                   disabled={unchanged || needsSelection || needsCode}
                   onClick={() => void submit('change')}
                 >
-                  {t.requestStay}
+                  {busy && busyAction === 'change' ? (
+                    <>
+                      <Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                      {labels.submittingRequest}
+                    </>
+                  ) : (
+                    t.requestStay
+                  )}
                 </button>
               </div>
             </>
@@ -597,6 +633,7 @@ export function StayRecord({
                   eventId={eventId}
                   current={current}
                   labels={labels}
+                  busyAction={busy ? busyAction : undefined}
                   submit={personalPending ? undefined : submit}
                 />
               )}
@@ -620,7 +657,7 @@ export function StayRecord({
         </>
       )}
       {status && (
-        <p role="status">
+        <p role="status" className={status === labels.failed ? 'reg-callout reg-callout--danger' : 'reg-callout reg-callout--primary font-semibold'}>
           {status}{' '}
           {!current && (
             <button
@@ -639,7 +676,7 @@ export function StayRecord({
   );
 }
 
-export function sameStay(selection: Selection,current?:StayStatus){
+export function sameStay(selection: Selection, current?: Pick<StayStatus, 'choice' | 'familySubjects' | 'groupId'>) {
   return selection.choice === current?.choice &&
     (selection.choice === 'office' ||
       (selection.choice === 'family' &&

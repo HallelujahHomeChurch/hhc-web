@@ -7,7 +7,7 @@ import {Choices, RegistrationDate, RegistrationGender, RegistrationMasked} from 
 import {NameFields} from './NameFields';
 import {RegistrationPhone} from './RegistrationPhone';
 import type {Labels} from './PassportFields';
-import {person, type Person} from './annual';
+import {person, validBirthday, validGuestEmail, type Person} from './annual';
 
 export const newGuest = (types = guestPolicy({}).types): Person => {
   const p:Person = {
@@ -38,6 +38,8 @@ export function GuestFields({
   const masked = useContext(RegistrationMasked);
   const selected = types.find(t=>t.typeId===category(p));
   const missing = p.profile.missingFields;
+  const badBirthday = !!p.guest?.birthDate && !validBirthday(p.guest.birthDate);
+  const badEmail = !!p.guest?.email && !validGuestEmail(p.guest.email);
   const ageError = invalidGuestAge(p, selected?.rule);
   const set = (field: string, value: string) => change({guest: {...p.guest, [field]: value}});
   return (
@@ -61,8 +63,8 @@ export function GuestFields({
       {(p.local || missing?.includes('birthday')) && (
         <div className="col-span-full min-w-0 sm:col-span-1">
           <RegistrationDate labels={t} label={t.profileFields.birthday} value={p.guest?.birthDate}
-            invalid={!p.guest?.birthDate || ageError} disabled={disabled} onChange={(date) => set('birthDate', date)} />
-          {ageError && <p role="alert">{t.party.adultOnly}</p>}
+            invalid={!p.guest?.birthDate || badBirthday || ageError} disabled={disabled} onChange={(date) => set('birthDate', date)} />
+          {(badBirthday || ageError) && <p role="alert">{badBirthday ? t.invalidBirthday : t.party.adultOnly}</p>}
         </div>
       )}
       {(p.local || missing?.includes('gender')) && (
@@ -99,9 +101,11 @@ export function GuestFields({
               type="email"
               required
               autoComplete="off"
+              aria-invalid={badEmail}
               value={p.guest.email}
               onChange={(e) => set('email', e.target.value)}
             />
+            {badEmail && <span role="alert">{t.invalidGuestEmail}</span>}
           </label>
         </>
       )}

@@ -133,3 +133,17 @@ describe('existing annual registration snapshot', () => {
     expect(source.basic.registrationName).toBe('林安');
   });
 });
+
+it('rejects consecutive dots in the guest address and clears the error after correction', () => {
+  render(<Harness/>);
+  fireEvent.click(screen.getByRole('checkbox', {name:labels.party.own}));
+  fireEvent.change(screen.getByLabelText(labels.profileFields.phone), {target:{value:'+819012345678'}});
+  const email = screen.getByLabelText(labels.party.contact);
+  fireEvent.change(email, {target:{value:'child..family@example.invalid'}});
+  expect(email).toHaveAttribute('aria-invalid','true');
+  expect(screen.getByText(labels.invalidGuestEmail)).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('incomplete');
+  fireEvent.change(email, {target:{value:'child.family+test@example.invalid'}});
+  expect(screen.queryByText(labels.invalidGuestEmail)).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent('child.family+test@example.invalid');
+});

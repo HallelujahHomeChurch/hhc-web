@@ -1,4 +1,5 @@
 import {Button, Checkbox} from '@hallelujahhomechurch/ui';
+import {Loader2} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 import type {EmergencyContact} from './EmergencyFields';
 import type {Labels} from './PassportFields';
@@ -58,7 +59,16 @@ export function EmergencyBatch({source,targets,labels:t,apply,refresh,disabled}:
         <Checkbox checked={chosen.includes(p.id)} onChange={e=>setChosen(e.target.checked?[...chosen,p.id]:chosen.filter(id=>id!==p.id))}/>
         {i+1}. {p.name}
       </label>)}
-      <Button isDisabled={!selected.length||busy} onPress={()=>void save()}>{t.annualDates.apply} · {selected.length}</Button>
+      <Button isDisabled={!selected.length||busy} onPress={()=>void save()}>
+        {busy ? (
+          <>
+            <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+            {t.savingChanges}
+          </>
+        ) : (
+          `${t.annualDates.apply} · ${selected.length}`
+        )}
+      </Button>
     </fieldset>}
   </div>;
 }
