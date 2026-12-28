@@ -78,6 +78,7 @@ import {PassportFields, type Labels} from './PassportFields';
 type Props = {
   family:FamilyAccess;
   appendMode?:AppendChoice;
+  onAppendStored?: (expiresAt: number, position?: number) => void;
   leaving?: boolean;
   beforeReturn?:Ref<() => Promise<boolean>>;
   returnToEntry?:()=>void;
@@ -117,7 +118,7 @@ const pill =
   'flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-line px-3 py-2 text-[0.9375rem] accent-primary-solid has-checked:border-primary has-checked:bg-primary-soft';
 
 export function AnnualRegistration({
-  family,appendMode,appendStay,returnToEntry,beforeReturn,leaving,
+  family,appendMode,appendStay,onAppendStored,returnToEntry,beforeReturn,leaving,
   locale,
   append,
   resume,
@@ -201,6 +202,14 @@ export function AnnualRegistration({
   function focusField(id: number) {
     const section = form.current?.querySelector<HTMLElement>('[data-annual-person="' + id + '"]');
     if (!section) return;
+    if (typeof missingFields[id] === 'object') {
+      const check = section.querySelector<HTMLElement>('[data-passport-check] button, [data-passport-check] input');
+      if (check) {
+        check.focus({preventScroll: true});
+        check.closest('[data-passport-check]')?.scrollIntoView?.({block: 'center'});
+        return;
+      }
+    }
     // Checking :invalid can dispatch validation events on the date picker's hidden input.
     // Use the visible field's validation state and focus its first interactive control.
     const fields = section.querySelectorAll<HTMLElement>('input, [data-registration-invalid], a[href]');
@@ -253,6 +262,9 @@ export function AnnualRegistration({
   >();
   const [notice, setNotice] = useState('');
   const [retryAt, setRetryAt] = useState<string>();
+  type Attempt = {operationId: string; subjectId: string; added?: string; checkSync: boolean; lease?: number};
+  const [lastAttempt, setLastAttempt] = useState<Attempt>();
+  const [lookupMessage, setLookupMessage] = useState('');
   const waitOver = useStayDeadline(retryAt);
   const waiting = !!retryAt && !waitOver;
   const [photoProgress, setPhotoProgress] = useState<{current: number; total: number}>();
@@ -451,6 +463,12 @@ export function AnnualRegistration({
     : undefined;
   const incompletePassport = (p: Person) =>
     p.ticket === 'manual' ? !complete(p.passport) : p.ticket === 'pending' && cutoffPassed(p);
+  const photoChecks = party.map((p, index) => {
+    if (!needsPhotoCheck(p, index)) return;
+    const values = p.passport ?? (index === 0 ? directory?.passport : undefined);
+    const differences = passportInputKeys.filter(key => p.photoReview?.[key] && p.photoReview[key] !== values?.[key]);
+    return {differences, prompt: differences.length ? t.reviewPassportDifferences : t.confirmSamePassport};
+  });
   const missingFields = party.map((p, index) => {
     if (index === 0 && append) return undefined;
     if (index === 0 && applicantIssue) return applicantIssue;
@@ -466,10 +484,15 @@ export function AnnualRegistration({
     if (photoRequired(p) && !(eventPhotos && (selectedPhoto(index) || (index === 0 && reusablePhoto))))
       return photoLabels.title;
     if (incompletePassport(p)) return t.passportTitle;
-    if (needsPhotoCheck(p, index) && !p.photoConfirmed) return photoLabels.title;
+    if (photoChecks[index] && !p.photoConfirmed) return photoChecks[index];
     if (!p.firstTime) return initial?.Label || t.party.first;
   });
   const missingPerson = missingFields.findIndex(field => field !== undefined);
+  const firstMissing = missingFields[missingPerson];
+  const progressLabel = (index: number) => {
+    const field = missingFields[index];
+    return typeof field === 'string' ? t.missingAnswer + ' · ' + field : field?.prompt;
+  };
   const intakeClosed=useStayDeadline(row.closesAt);
   const stayClosed=useStayDeadline(stayDeadlineOf(appendStay)??stayDeadlineOf(row)??row.activityUntil);
   const familyRetry = directory?.familyUnavailable && (party.length > 1 || !!appendMode);
@@ -563,8 +586,18 @@ export function AnnualRegistration({
   const photoAtRisk = localPhoto || picking || scanning || guestScans.length > 0;
   useImperativeHandle(photoAtRisk || (draftStarted && started) ? beforeReturn : null, () => async () => {
     const stored = !draftStarted || !started || await recovery.flush();
-    if (photoAtRisk) return window.confirm(stored ? t.drafts.leavePhoto : t.drafts.leaveBoth);
-    return stored || window.confirm(t.drafts.leaveUnsaved);
+    if (photoAtRisk && !window.confirm(stored ? t.drafts.leavePhoto : t.drafts.leaveBoth)) return false;
+    if (!stored) return photoAtRisk || window.confirm(t.drafts.leaveUnsaved);
+    const expiresAt = recovery.storedUntil();
+    if (expiresAt && append && appendMode && party.length === 2 && directory) {
+      if (appendMode === 'manual') onAppendStored?.(expiresAt);
+      else {
+        const candidates = availableFamily(directory.family, optionsFor(1), row);
+        const index = candidates.findIndex(p => p.subjectId === appendMode.subjectId);
+        if (index >= 0 && party[1].profile.subjectId === appendMode.subjectId) onAppendStored?.(expiresAt, index + 1);
+      }
+    }
+    return true;
   });
   const stayBlocked = showStay && (needsSelection || (stay.code !== undefined && !stay.checked));
   function discardRestoredDraft() {
@@ -609,6 +642,62 @@ export function AnnualRegistration({
     (eventPhotos || !photo || applicant?.independent || (syncTravel && sync?.photoUpload)) &&
     party.length > 0 &&
     missingPerson === -1;
+  const pendingKey = ['annual-submission', eventId, eventVersion, party[0]?.profile.subjectId].join('/');
+  const forgetSubmission = () => forgetPendingSubmission(pendingKey);
+  const stillOpen = (current: RegistrationWindowMember) =>
+    canApply(current) && current.programRevision === programRevision && current.surfaceRevision === surfaceRevision &&
+    'annualConsent' in current && current.annualConsent === true;
+  async function acceptReceipt(record: RegistrationWindowMember, sent: Attempt, signal: AbortSignal) {
+    const {operationId, subjectId, added, checkSync} = sent;
+    const receipt = record.receipt;
+    if (!receipt || subjectId !== party[0]?.profile.subjectId ||
+        !matchesAnnualSubmission(record, sent, append, added)) {
+      setError('checkParty');
+      return;
+    }
+    let syncStatus: Snapshot['profileSyncStatus'];
+    if (checkSync) {
+      const result = await annualStep(signal, step => annualRequest({
+        action: 'annual_result', eventId, entryId: receipt.entryId, operationId, subjectId,
+      }, auth, step)) as Pick<Snapshot, 'profileSyncStatus'>;
+      signal.throwIfAborted();
+      forgetSubmission();
+      syncStatus = result.profileSyncStatus;
+    }
+    recovery.discard();
+    done(receipt, added, syncStatus);
+  }
+  // An explicit lookup never calls submit, renews a lease or stages another photo.
+  async function checkSubmission() {
+    if (!lastAttempt || document.hidden || busy || pending.current || rechecking || leaving) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    const {signal} = controller;
+    setBusy(true);
+    setLookupMessage('');
+    try {
+      const {rows} = await annualStep(signal, step => api.query({}, step));
+      signal.throwIfAborted();
+      const record = rows.find(r => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion);
+      if (record?.receipt) await acceptReceipt(record, lastAttempt, signal);
+      else if (record && stillOpen(record)) {
+        // Restore edits only when the same lease still guards a new submission.
+        const retry = lastAttempt.lease && annualRetryAt(lastAttempt.lease);
+        if (error === 'submit' && retry && !append) {
+          setError(undefined);
+          setRetryAt(retry);
+          consent(false);
+          setNotice(t.submitConflict);
+        }
+        setLookupMessage(t.submissionNotFound);
+      } else setLookupMessage(t.submissionLookupFailed);
+    } catch {
+      if (!signal.aborted) setLookupMessage(t.submissionLookupFailed);
+    } finally {
+      pending.current = null;
+      if (!signal.aborted) setBusy(false);
+    }
+  }
   async function submit() {
     if (
       document.hidden ||
@@ -626,9 +715,9 @@ export function AnnualRegistration({
     const query = () => annualStep(signal, step => api.query({}, step));
     const account = (body: Record<string, unknown>) => annualStep(signal, step => annualRequest(body, auth, step));
     const confirmedContact = !append && directory?.confirmedContactEnabled && (eventPhotos || !photo) ? edits : undefined;
-    let submitted: {operationId: string; subjectId: string} | undefined;
-    const pendingKey = ['annual-submission', eventId, eventVersion, party[0]?.profile.subjectId].join('/');
-    const forgetSubmission = () => forgetPendingSubmission(pendingKey);
+    let submitted: Attempt | undefined;
+    setLastAttempt(undefined);
+    setLookupMessage('');
     setBusy(true);
     setPhotoProgress(undefined);
     const slow = window.setTimeout(() => setSlowSubmit(true), 5000);
@@ -643,9 +732,6 @@ export function AnnualRegistration({
     setNotice('');
     try {
       const prior = !append && readPendingSubmission(pendingKey);
-      const stillOpen = (current: RegistrationWindowMember) =>
-        canApply(current) && current.programRevision === programRevision && current.surfaceRevision === surfaceRevision &&
-        'annualConsent' in current && current.annualConsent === true;
       if (prior === undefined) {
         // Storage is unreadable. Require a fresh open window without a receipt before writing.
         const result = await query().catch(() => undefined);
@@ -665,18 +751,11 @@ export function AnnualRegistration({
           const record = lookup?.rows.find(r => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion);
           const subjectId = party[0].profile.subjectId;
           signal.throwIfAborted();
+          const sent = {operationId, subjectId, checkSync: true, lease: Number(lease)};
+          setLastAttempt(sent);
           if (record?.receipt) {
-            if (!matchesAnnualSubmission(record, {operationId, subjectId})) {
-              setError('checkParty');
-              return;
-            }
-            const result = await account({
-              action: 'annual_result', subjectId, eventId, operationId, entryId: record.receipt.entryId,
-            }) as Pick<Snapshot, 'profileSyncStatus'>;
-            signal.throwIfAborted();
-            forgetSubmission();
-            recovery.discard();
-            done(record.receipt, undefined, result.profileSyncStatus);
+            try { await acceptReceipt(record, sent, signal); }
+            catch { if (!signal.aborted) setError('submit'); }
             return;
           }
           // A stale tab cannot use an earlier lease to submit a new operation.
@@ -907,7 +986,8 @@ export function AnnualRegistration({
       checkAnnualAuthorization(result,operationId);
       authorizedTravel = syncTravel;
       signal.throwIfAborted();
-      submitted = {operationId, subjectId: people[0].profile.subjectId};
+      submitted = {operationId, subjectId: people[0].profile.subjectId, added, checkSync: !!confirmedContact, lease: confirmedContact ? result.expiresAt : undefined};
+      setLastAttempt(submitted);
       if (confirmedContact) {
         authorizedUntil = result.expiresAt;
         rememberSubmission(pendingKey, operationId + '/' + authorizedUntil);
@@ -967,22 +1047,8 @@ export function AnnualRegistration({
             if (showStay) await annualStep(signal, step => familyUI.changedBeforeSubmit(step));
             return;
           }
-          if (found?.receipt) {
-            if (!submitted || !matchesAnnualSubmission(found, submitted, append, added)) {
-              setError('checkParty');
-              return;
-            }
-            let syncStatus: Snapshot['profileSyncStatus'];
-            if (!append && directory?.confirmedContactEnabled) {
-              const result = await account({
-                action: 'annual_result', eventId, entryId: found.receipt.entryId, ...submitted,
-              }) as Pick<Snapshot, 'profileSyncStatus'>;
-              signal.throwIfAborted();
-              forgetSubmission();
-              syncStatus = result.profileSyncStatus;
-            }
-            recovery.discard();
-            done(found.receipt, added, syncStatus);
+          if (found?.receipt && submitted) {
+            await acceptReceipt(found, submitted, signal);
             return;
           }
         } catch {
@@ -1013,13 +1079,18 @@ export function AnnualRegistration({
   }
   if(family.enabled&&!append&&family.data?.registered)return <p role="alert" className="reg-callout reg-callout--info">{t.co.registered} <button className={link} onClick={records}>{t.mine}</button></p>;
   if (!valid) return <p role="alert" className="reg-callout reg-callout--danger">{t.failed}</p>;
+  const lookupControl = lastAttempt && <>
+    <button type="button" className={link} disabled={busy || rechecking || leaving} onClick={checkSubmission}>
+      {busy ? t.loading : t.checkSubmission}
+    </button>
+    {lookupMessage && <span role="status" className="block">{lookupMessage}</span>}
+  </>;
   if (error === 'submit' || error === 'checkParty')
     return (
       <div role="alert" className="reg-callout reg-callout--warning">
-        {error === 'submit' ? t.checkRecords : t[error]}{' '}
-        <button className={link} onClick={records}>
-          {t.mine}
-        </button>
+        {error === 'submit' ? (lastAttempt ? t.submissionUnknown : t.checkRecords) : t[error]}{' '}
+        {lookupControl}{' '}
+        <button type="button" className={link} disabled={busy || leaving} onClick={records}>{t.mine}</button>
       </div>
     );
   // Keep the editors mounted during retries so the scanner can still distinguish
@@ -1056,7 +1127,23 @@ export function AnnualRegistration({
   const createGuest = () => addPerson(newGuest(choices));
   const pendingInvites = family.data?.items.filter(item => item.direction === 'sent' && item.state === 'pending') ?? [];
   const reviewing = family.enabled && missingPerson === -1 && !stayBlocked;
-  const showReviewCard = family.enabled && !stayBlocked && (!append || missingPerson === -1);
+  const directGuest = canAdd && !directory.familyUnavailable && !available.length && party.length < 100 &&
+    !intakeClosed && family.data?.open && !family.pending && !family.issue &&
+    !family.data.items.some(item => ['pending', 'review', 'incomplete'].includes(item.state)) &&
+    !row.participants?.some(p => p.pendingStay || p.state === 'append_pending');
+  const sourceContact = !append && party.length > 1 ? emergencyValue(party[0].emergencyContact) : undefined;
+  const recipients = sourceContact ? party.flatMap((p, i) => i && emptyContact(p.emergencyContact)
+    ? [{id: p.profile.subjectId, name: nameOf(p, i), position: i + 1}] : []) : [];
+  function applyContact(ids: string[]) {
+    if (busy || document.hidden) return;
+    beginFilling();
+    setParty(current => {
+      const contact = emergencyValue(current[0]?.emergencyContact);
+      if (!contact) return current;
+      return current.map(p => ids.includes(p.profile.subjectId) && emptyContact(p.emergencyContact)
+        ? {...p, emergencyContact: contact} : p);
+    });
+  }
   const selectedFamily = familyUI.relatives.map((member, i) =>
     member.checked ? member.name || `${t.party.familyMember} ${i + 1}` : undefined).filter(Boolean);
   const preference = !showStay ? undefined : stay.choice === 'family' && !familyUI.locked
@@ -1123,9 +1210,9 @@ export function AnnualRegistration({
           </button>
         </div>
       )}
-      <div className="min-w-0 space-y-4">
-      {family.enabled && !append && <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0 flex-1 basis-40">
+      <div className={family.enabled && !append ? "flex min-w-0 flex-col gap-4" : "min-w-0 space-y-4"}>
+      {family.enabled && !append && <div className="contents flex-wrap items-center justify-between gap-3 lg:flex">
+        <div className="min-w-0 lg:flex-1 lg:basis-40">
           <h2 className="text-lg font-bold">{t.applicant}{party.length > 1 && ` · ${party.length} ${t.party.count}`}</h2>
           {reviewing && <button type="button" className={link} disabled={busy} onClick={() => jumpTo(reviewRef.current)}>
             {t.signupReview.jump} <ArrowRight size={16} aria-hidden="true" className="inline" />
@@ -1133,24 +1220,32 @@ export function AnnualRegistration({
           {party.length === 1 && missingPerson === 0 && (
             <button type="button" onClick={() => focusPerson(0)}
               className="flex min-h-11 cursor-pointer items-center gap-2 text-start text-sm font-semibold text-primary hover:underline">
-              {t.missingAnswer} · {missingFields[0]} <ArrowRight size={16} aria-hidden="true" className="shrink-0" />
+              {progressLabel(0)} <ArrowRight size={16} aria-hidden="true" className="shrink-0" />
             </button>
           )}
         </div>
-        <AddFamily key={resume} family={family} labels={t} closed={intakeClosed}
-          blocked={party.length >= 100 ? t.party.unavailable : undefined} disabled={busy}>
-          {close => directory.familyUnavailable ? <p role="alert">{t.party.familyError}{' '}
-            <button className={link} type="button" onClick={() => {close(); retry(n => n + 1);}}>{t.retry}</button></p> :
-            <FamilyChoices labels={t} locale={locale} available={available} choices={choices} manual={!!canAdd}
-              choose={mode => {
-                close();
-                if (mode === 'manual') createGuest();
-                else {
-                  const selected = available.find(p => p.subjectId === mode.subjectId);
-                  if (selected) addPerson(person(selected));
-                }
-              }}/>}
-        </AddFamily>
+        <div className="order-last lg:order-none" onMouseDown={e => {
+          // In WebKit, blurring an international number collapses its hint under the pointer before click.
+          if (e.button === 0 && (e.target as Element).closest('button') &&
+              document.activeElement?.matches('[data-international="true"] input[type="tel"]')) e.preventDefault();
+        }}>
+          {directGuest ? (
+            <button type="button" className="reg-btn-soft" disabled={busy} onClick={createGuest}>＋ {t.party.append}</button>
+          ) : <AddFamily key={resume} family={family} labels={t} closed={intakeClosed}
+            blocked={party.length >= 100 ? t.party.unavailable : undefined} disabled={busy}>
+            {close => directory.familyUnavailable ? <p role="alert">{t.party.familyError}{' '}
+              <button className={link} type="button" onClick={() => {close(); retry(n => n + 1);}}>{t.retry}</button></p> :
+              <FamilyChoices labels={t} locale={locale} available={available} choices={choices} manual={!!canAdd}
+                choose={mode => {
+                  close();
+                  if (mode === 'manual') createGuest();
+                  else {
+                    const selected = available.find(p => p.subjectId === mode.subjectId);
+                    if (selected) addPerson(person(selected));
+                  }
+                }}/>}
+          </AddFamily>}
+        </div>
       </div>}
       {append && (
         <div className="space-y-2">
@@ -1171,11 +1266,10 @@ export function AnnualRegistration({
           )}
         </div>
       )}
-      {!append&&party.length>1&&party[0]?.emergencyContact&&emergencyValue(party[0].emergencyContact)&&
-        <EmergencyBatch source={emergencyValue(party[0].emergencyContact)!} labels={t} disabled={busy}
-          targets={party.flatMap((p,i)=>i&&emptyContact(p.emergencyContact)?[{id:p.profile.subjectId,name:nameOf(p,i)}]:[])}
-          apply={async ids=>setParty(current=>current.map(p=>ids.includes(p.profile.subjectId)&&emptyContact(p.emergencyContact)
-            ?{...p,emergencyContact:emergencyValue(current[0].emergencyContact)}:p))}/>}
+      {sourceContact && recipients.length > 1 && (
+        <EmergencyBatch source={sourceContact} labels={t} disabled={busy} targets={recipients}
+          apply={async ids => applyContact(ids)} />
+      )}
       {!append && party.length > 1 && (
         <nav aria-label={t.applicant} className="reg-card p-3">
           <div className="reg-scrollbar-none relative flex items-stretch gap-2 overflow-x-auto pb-0.5">
@@ -1191,7 +1285,7 @@ export function AnnualRegistration({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-bold text-ink">{i + 1} · {nameOf(p, i)}<span className="sr-only"> · </span></span>
                     <span className={'block truncate text-xs font-semibold ' + (isMissing ? 'text-primary' : 'text-muted')}>
-                      {isMissing ? `${t.missingAnswer} · ${missingFields[i]}` : p.ticket === 'pending' ? t.passportLater : t.signupReview.ready}
+                      {isMissing ? progressLabel(i) : p.ticket === 'pending' ? t.passportLater : t.signupReview.ready}
                     </span>
                   </span>
                 </button>
@@ -1234,8 +1328,7 @@ export function AnnualRegistration({
         const documentFields = p.passport ?? original;
         const savedWithoutValues = index > 0 && p.ticket === 'saved' && !documentFields;
         const image = selectedPhoto(index);
-        const differences = passportInputKeys.filter(key => p.photoReview?.[key] &&
-          p.photoReview[key] !== documentFields?.[key]);
+        const differences = photoChecks[index]?.differences ?? [];
         const deferFamilyPhoto = index > 0 && p.ticket === 'pending' && !cutoffPassed(p);
         const sourceSelected = index === 0 && reusablePhoto;
         const memberPhotoVersion = index === 0 && p.ticket === 'saved' && validId(sync?.photoVersion) &&
@@ -1307,6 +1400,12 @@ export function AnnualRegistration({
                   )}
                 </>
               }
+              emergencyAction={recipients.length === 1 && recipients[0].id === p.profile.subjectId && (
+                <button type="button" className="reg-btn-soft text-start" disabled={busy}
+                  onClick={() => applyContact([p.profile.subjectId])}>
+                  {t.applyApplicantEmergency.replace('{recipient}', () => recipients[0].position + ' · ' + recipients[0].name)}
+                </button>
+              )}
               emergency={{
                 disabled: busy,
                 value: p.emergencyContact,
@@ -1466,20 +1565,22 @@ export function AnnualRegistration({
                         }}
                       />
                     )}
-                    {needsPhotoCheck(p, index) && differences.length > 0 && !p.photoConfirmed ? (
-                      <PassportScanReview title={t.scanCompare} applyLabel={t.applyScan} skipLabel={t.confirmKeepScan}
-                        isDisabled={busy}
-                        rows={differences.map(key => ({label: t[key], before: documentFields?.[key], value: p.photoReview?.[key]}))}
-                        onApply={() => {
-                          const passport = {...documentFields};
-                          for (const key of differences) passport[key] = p.photoReview?.[key];
-                          if (passport.passportFamilyName && passport.passportGivenName) delete passport.passportNameBlank;
-                          update({passport, photoReview: undefined});
-                        }}
-                        onSkip={() => update({photoReview: undefined})}
-                      />
-                    ) : needsPhotoCheck(p, index) && (
-                      <label className="flex min-h-11 items-center gap-3 font-semibold">
+                    {differences.length > 0 && !p.photoConfirmed ? (
+                      <div data-passport-check>
+                        <PassportScanReview title={t.scanCompare} applyLabel={t.applyScan} skipLabel={t.confirmKeepScan}
+                          isDisabled={busy}
+                          rows={differences.map(key => ({label: t[key], before: documentFields?.[key], value: p.photoReview?.[key]}))}
+                          onApply={() => {
+                            const passport = {...documentFields};
+                            for (const key of differences) passport[key] = p.photoReview?.[key];
+                            if (passport.passportFamilyName && passport.passportGivenName) delete passport.passportNameBlank;
+                            update({passport, photoReview: undefined});
+                          }}
+                          onSkip={() => update({photoReview: undefined})}
+                        />
+                      </div>
+                    ) : photoChecks[index] && (
+                      <label data-passport-check className="flex min-h-11 items-center gap-3 font-semibold">
                         <Checkbox required checked={!!p.photoConfirmed} disabled={busy}
                           className="size-5 shrink-0 accent-primary-solid"
                           onChange={e => update({photoConfirmed: e.target.checked})} />
@@ -1570,7 +1671,7 @@ export function AnnualRegistration({
               <div className="reg-card-footer -mx-4 -mb-4 mt-2 justify-end sm:-mx-6 sm:-mb-6">
                 {nextPerson >= 0 ? (
                   <button type="button" className="reg-btn-soft" onClick={() => focusPerson(nextPerson)}>
-                    {t.signupReview.next} · {nextPerson + 1} · {nameOf(party[nextPerson], nextPerson)} · {missingFields[nextPerson]}
+                    {t.signupReview.next} · {nextPerson + 1} · {nameOf(party[nextPerson], nextPerson)}
                   </button>
                 ) : index < party.length - 1 && (stayPrompt || (reviewing &&
                   <button type="button" className="reg-btn-soft" onClick={() => jumpTo(reviewRef.current)}>{t.signupReview.jump}</button>))}
@@ -1638,11 +1739,10 @@ export function AnnualRegistration({
               {t.signupReview.invited} · {pendingInvites.length} · {t.co.pending} · {pendingInvites.map(p => p.name).join('、')}
             </p>}
           </div>}
-          {showReviewCard && <SignupReview labels={t} busy={busy} preference={preference}
+          {reviewing && <SignupReview labels={t} busy={busy} preference={preference}
             revisitStay={familyUI.locked ? undefined : () => activate(0, () => jumpTo(stayRef.current?.querySelector<HTMLElement>('input:checked') ?? stayRef.current))}
             rows={party.slice(append ? 1 : 0).map((p, i) => {
               const personIndex = append ? i + 1 : i;
-              const personMissing = missingFields[personIndex];
               const hasPhoto = eventPhotos
                 ? !!(selectedPhoto(personIndex) || (personIndex === 0 && reusablePhoto))
                 : personIndex === 0 && !!photo;
@@ -1653,18 +1753,13 @@ export function AnnualRegistration({
                 independent: p.independent,
                 firstTime: initial?.Options?.find(option => option.ID === p.firstTime)?.Label,
                 blankNameField: p.ticket === 'manual' ? p.passport?.passportNameBlank : undefined,
-                missing: personMissing,
                 statusTags: [
-                  !personMissing && hasPassport ? t.passportProvided : '',
-                  !personMissing && hasPhoto ? photoCopy[locale][8] : '',
+                  hasPassport ? t.passportProvided : '',
+                  hasPhoto ? photoCopy[locale][8] : '',
                 ].filter(Boolean),
               };
             })}
-            revisit={i => {
-              const personIndex = append ? i + 1 : i;
-              if (missingFields[personIndex]) focusPerson(personIndex);
-              else revisit(personIndex);
-            }} />}
+            revisit={i => revisit(append ? i + 1 : i)} />}
           {syncFields.length>0&&<p className="text-sm text-muted">{t.familyAdd.sync} · {syncFields.join('、')}</p>}
           {joint && addedGuest && (
             <label className="reg-callout flex min-h-11 cursor-pointer items-start gap-3">
@@ -1705,15 +1800,17 @@ export function AnnualRegistration({
       {waiting && retryAt && (
         <p role="status" className="reg-callout reg-callout--info">
           {t.retrySubmission.replace('{time}', new Date(retryAt).toLocaleTimeString(locale))}{' '}
-          <button type="button" className={link} onClick={records}>{t.mine}</button>
+          {lookupControl}
         </p>
       )}
       {missingPerson < 0 && (familyUI.loading ? <p role="status">{t.loading}</p> : stayPrompt)}
       {missingPerson >= 0 && (
         <button className="reg-callout reg-callout--warning flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 text-start font-semibold text-ink hover:opacity-90" type="button" onClick={() => focusPerson(missingPerson)}>
           <span>
-            {t.completeFirst} · {nameOf(party[missingPerson], missingPerson)} ·{' '}
-            {missingFields[missingPerson]}
+            {typeof firstMissing === 'string' && t.completeFirst + ' · '}
+            {!append && party.length > 1 && (missingPerson + 1) + ' · '}
+            {nameOf(party[missingPerson], missingPerson)} ·{' '}
+            {typeof firstMissing === 'string' ? firstMissing : firstMissing?.prompt}
           </span>
           <ArrowRight size={16} aria-hidden="true" className="shrink-0 text-primary" />
         </button>

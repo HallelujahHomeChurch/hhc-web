@@ -9,7 +9,7 @@ export function emptyContact(value?:EmergencyContact) {
   return !value?.name && !value?.phone && !value?.draft?.raw;
 }
 
-type Recipient={id:string;name:string};
+type Recipient={id:string;name:string;position:number};
 export function EmergencyBatch({source,targets,labels:t,apply,refresh,disabled}:{
   source:EmergencyContact;
   targets:Recipient[];
@@ -55,9 +55,9 @@ export function EmergencyBatch({source,targets,labels:t,apply,refresh,disabled}:
       onClick={()=>{if(open){toggle(false);setChosen([]);}else if(!refresh||start())toggle(true);}}>{t.annualDates.applyEmergency}</button>
     {open&&<fieldset disabled={busy||disabled} className="reg-inset min-w-0 space-y-2 p-3.5">
       <legend className="px-1 text-sm font-bold">{source.name} · {source.phone}</legend>
-      {targets.map((p,i)=><label key={p.id} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+      {targets.map(p=><label key={p.id} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
         <Checkbox checked={chosen.includes(p.id)} onChange={e=>setChosen(e.target.checked?[...chosen,p.id]:chosen.filter(id=>id!==p.id))}/>
-        {i+1}. {p.name}
+        {p.position} · {p.name}
       </label>)}
       <Button isDisabled={!selected.length||busy} onPress={()=>void save()}>
         {busy ? (

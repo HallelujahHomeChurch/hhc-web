@@ -155,6 +155,9 @@ it('filters only the current group by name and missing passport, without sending
   render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
   fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
   fireEvent.change(await screen.findByLabelText('搜尋姓名'), {target: {value: 'Name1'}});
+  expect(screen.getByText('待補護照 · 3')).toBeVisible();
+  expect(screen.getByText('顯示 1／4 人')).toBeVisible();
+  expect(screen.getByRole('checkbox', {name: '只看待補護照'})).not.toBeChecked();
   expect(screen.getByText('Test Name1')).toBeTruthy();
   expect(screen.queryByText('Test Name0')).toBeNull();
   fireEvent.click(screen.getByRole('checkbox'));
@@ -166,6 +169,47 @@ it('filters only the current group by name and missing passport, without sending
   expect(screen.queryByText('Test Name1')).toBeNull();
   expect(mock).toHaveBeenCalledTimes(2);
 });
+
+it.each(['logout', 'expiry'])('keeps filters after saving but clears them on %s', async end => {
+  const {page, mock} = await prepareEdit({filtered: true});
+  mock.mockResolvedValueOnce({attachmentVersion: crypto.randomUUID()}).mockResolvedValueOnce({saved: true})
+    .mockResolvedValueOnce({...page, People: [{...page.People[0], PassportStatus: 'provided'}]});
+  fireEvent.click(screen.getByText(labels.saveChanges));
+  await screen.findByText('已儲存');
+  expect(screen.getByLabelText('搜尋姓名')).toHaveValue('Test');
+  expect(screen.getByRole('checkbox')).toBeChecked();
+  expect(screen.getByText('顯示 0／1 人')).toBeVisible();
+  expect(screen.queryByRole('article')).toBeNull();
+  fireEvent.click(screen.getByText('清除篩選'));
+  expect(screen.getByLabelText('搜尋姓名')).toHaveValue('');
+  expect(screen.getByRole('checkbox')).not.toBeChecked();
+  expect(screen.getByRole('article')).toBeVisible();
+  expect(mock).toHaveBeenCalledTimes(5);
+  fireEvent.change(screen.getByLabelText('搜尋姓名'), {target: {value: 'Test'}});
+  fireEvent.click(screen.getByRole('checkbox'));
+  if (end === 'logout') {
+    mock.mockResolvedValueOnce(true);
+    await act(async () => { fireEvent.click(screen.getByText('登出')); });
+  } else {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 30 * 60000);
+    try { fireEvent(document, new Event('visibilitychange')); } finally { clock.mockRestore(); }
+  }
+  mock.mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  expect(await screen.findByLabelText('搜尋姓名')).toHaveValue('');
+  expect(screen.getByRole('checkbox')).not.toBeChecked();
+});
+
+function discardExpiredPassport() {
+  const discard = screen.getByRole('button', {name: '捨棄這次護照與照片變更'});
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  try {
+    fireEvent.click(discard);
+    expect(confirm).toHaveBeenCalledWith(labels.discardPassport);
+    expect(screen.queryByLabelText('護照號碼')).toBeNull();
+    expect(screen.queryByLabelText('選擇護照照片')).toBeNull();
+  } finally { confirm.mockRestore(); }
+}
 
 it.each(['overdue', undefined])('reopens only the extended passport after group deadlines with status %s', async status => {
   history.replaceState(null, '', '#' + crypto.randomUUID());
@@ -197,9 +241,9 @@ it.each(['overdue', undefined])('reopens only the extended passport after group 
   try {
     fireEvent(document, new Event('visibilitychange'));
     expect(screen.getByText(/已超過護照修改期限/)).toBeVisible();
-    expect(toggle).toBeChecked();
+    expect(screen.queryByLabelText('填寫或更新護照')).toBeNull();
     expect(screen.getByText('儲存變更')).toBeDisabled();
-    fireEvent.click(toggle);
+    discardExpiredPassport();
     expect(screen.queryByText(/已超過護照修改期限/)).toBeNull();
   } finally {
     now.mockRestore();
@@ -256,7 +300,7 @@ it('closes an open room editor at the lodging cutoff without closing intake', as
 vi.mock('@hallelujahhomechurch/passport-scanner', () => ({preparePassportPhoto: async (file: File) => file}));
 vi.mock('./ocr/passport-scan', () => ({scanPassport: vi.fn(async () => ({number:'TEST1', expiry:'2032-10-24'}))}));
 
-async function editWithPhoto(existing: boolean, options: {cutoff?: string; minor?: boolean; passportUntil?: string; groupPassportUntil?: string} = {}) {
+async function editWithPhoto(existing: boolean, options: {filtered?: boolean; cutoff?: string; minor?: boolean; passportUntil?: string; groupPassportUntil?: string} = {}) {
   history.replaceState(null, '', '#' + crypto.randomUUID());
   const later = new Date(Date.now() + 86400000).toISOString();
   const page = {
@@ -273,6 +317,10 @@ async function editWithPhoto(existing: boolean, options: {cutoff?: string; minor
   vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
   render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
   fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  if (options.filtered) {
+    fireEvent.change(await screen.findByLabelText('搜尋姓名'), {target: {value: 'Test'}});
+    fireEvent.click(screen.getByRole('checkbox', {name: '只看待補護照'}));
+  }
   fireEvent.click(await screen.findByText(existing ? '編輯' : /新增報名人/));
   if (existing) fireEvent.click(screen.getByLabelText('填寫或更新護照'));
   const file = new File([Uint8Array.of(255,216,255,217)], 'test.jpg', {type:'image/jpeg'});
@@ -720,6 +768,21 @@ it('explains a late add rejected after the passport deadline changed',async()=>{
   expect(screen.getByDisplayValue('合成團員')).toBeVisible();
 },15000);
 
+it.each([{roster: []}, {roster: [people[0], people[1], people[3]]}])(
+  'warns before adding a minor without an eligible caregiver (case %#)', async ({roster}) => {
+    const {save, mock} = await addWithoutPassport(roster);
+    const year = within(screen.getByRole('group', {name: '生日'})).getAllByRole('spinbutton').find(s => s.dataset.type === 'year')!;
+    await userEvent.type(year, '2020');
+    fireEvent.click(screen.getByLabelText(/已取得本人或監護人/));
+    expect(screen.getByText(/目前沒有可選的照顧人/)).toBeVisible();
+    expect(screen.queryByRole('combobox', {name: /照顧人/})).toBeNull();
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getByText(labels.cancelEdit));
+    expect(screen.getByText(/新增未成年團員前/)).toBeVisible();
+    expect(mock).toHaveBeenCalledTimes(2);
+  }, 15000,
+);
+
 it('uses full roster numbers to distinguish namesakes and submits the selected caregiver', async () => {
   const adults = ['1990-03-01', '1985-08-02'].map(birthDate => ({
     ...people[2], Entry: crypto.randomUUID(), Basic: {...people[2].Basic, birthDate},
@@ -761,7 +824,7 @@ it.each(['basic', 'activity', 'passport'])('stops after staging when edited %s d
     expect(screen.getByDisplayValue('TEST1')).toBeVisible();
     if (section === 'passport') {
       expect(screen.getByText(labels.passportClosed)).toBeVisible();
-      fireEvent.click(screen.getByLabelText('填寫或更新護照'));
+      discardExpiredPassport();
     } else {
       fireEvent.click(screen.getByText(section === 'basic' ? '捨棄基本資料變更' : '捨棄活動資料變更'));
       mock.mockResolvedValueOnce({attachmentVersion: crypto.randomUUID()});
@@ -811,7 +874,11 @@ it('lets a renewed editor drop only an expired passport while preserving the new
     fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
     await waitFor(() => expect(screen.queryByText(/登入即將到期/)).toBeNull());
     expect(screen.getByText(labels.saveChanges)).toBeDisabled();
-    fireEvent.click(screen.getByLabelText('填寫或更新護照'));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    try { fireEvent.click(screen.getByText('捨棄這次護照與照片變更')); } finally { confirm.mockRestore(); }
+    expect(screen.getByDisplayValue('TEST1')).toBeVisible();
+    expect(screen.getByText(labels.saveChanges)).toBeDisabled();
+    discardExpiredPassport();
     expect(screen.getByDisplayValue('新的聯絡人')).toBeVisible();
     expect(screen.getByText(labels.saveChanges)).toBeEnabled();
     expect(mock).toHaveBeenCalledTimes(4);
@@ -845,7 +912,10 @@ it.each([{EditPassport: false}, {Revision: crypto.randomUUID()}, {IdentityLocked
       mock.mockResolvedValueOnce(true).mockResolvedValueOnce({...page, EditBasic: false, EditActivity: false,
         People: [{...page.People[0], ...change}]});
       fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
-      expect(await screen.findByText(/無法安全重試/)).toBeVisible();
+      expect(await screen.findByText(/資料或權限已變更，本次尚未送出.*捨棄輸入.*最新名單/)).toBeVisible();
+      expect(screen.queryByText(/儲存時發生衝突|無法安全重試/)).toBeNull();
+      expect(screen.getByDisplayValue('TEST1')).toBeVisible();
+      expect(mock.mock.calls.slice(2).map(([q]) => q)).toMatchObject([{Action: 'login'}, {Action: 'list'}]);
       expect(screen.getByText(labels.saveChanges)).toBeDisabled();
       expect(mock).toHaveBeenCalledTimes(4);
     } finally { clock.mockRestore(); }
