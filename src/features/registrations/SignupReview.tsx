@@ -12,6 +12,7 @@ export function SignupReview({labels: t, rows, preference, revisit, revisitStay,
     independent?: Person['independent'];
     firstTime?: string;
     blankNameField?: string;
+    heldPhoto?: boolean;
     statusTags?: string[];
   }[];
   preference?: string;
@@ -24,7 +25,7 @@ export function SignupReview({labels: t, rows, preference, revisit, revisitStay,
     <section aria-label={copy.title} data-sentry-mask className="reg-inset px-4 py-1 sm:px-5">
       <h3 className="pt-3 pb-2 text-base font-bold">{copy.title}</h3>
       <ol className="divide-y divide-line">
-        {rows.map(({name, ticket, independent, firstTime, blankNameField, statusTags}, index) => (
+        {rows.map(({name, ticket, independent, firstTime, blankNameField, heldPhoto, statusTags}, index) => (
           <li key={index}>
             <button type="button" disabled={busy} onClick={() => revisit(index)}
               className="flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-lg py-2.5 text-start transition-colors hover:bg-primary-soft/60 focus-visible:outline-2 focus-visible:outline-primary">
@@ -32,7 +33,7 @@ export function SignupReview({labels: t, rows, preference, revisit, revisitStay,
                 <span className="block text-sm font-bold">{index + 1} · {name}</span>
                 <span className="block text-xs text-muted">
                   {independent ? t[independent] : t.assisted}
-                  {ticket === 'pending' && <strong className="text-ink"> · {copy.later}</strong>}
+                  {ticket === 'pending' && <strong className="text-ink"> · {heldPhoto ? copy.photoLater : copy.later}</strong>}
                   {statusTags?.map((tag) => (
                     <span key={tag}> · {tag}</span>
                   ))}

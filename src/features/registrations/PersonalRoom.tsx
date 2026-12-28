@@ -5,6 +5,7 @@ import type {RegistrationStayResult} from '@hallelujahhomechurch/operations-clie
 import type {AnnualPeopleProps} from './AnnualPeople';
 import type {Person} from './participantChanges';
 import type {Labels} from './PassportFields';
+import {annualStep} from './annualStep';
 import {validId} from './annual';
 import {StayInvitation} from './StayInvitation';
 
@@ -126,19 +127,32 @@ export function RoomCode({api,eventId,entryId,member,labels,primary,refresh}:{
     const request=new AbortController();
     pending.current=request;
     setBusy(true);
-    fail(false);
     try {
       const revision=updated?.revision ?? primary?.revision ?? result?.revision ?? member.revision;
       if(!revision)throw Error();
-      const next=primary
-        ? await api.stay({eventId,entryId,stay:{action,revision}},request.signal)
-        : await individual(api,{eventId,entryId,person:{subjectId:member.subjectId,revision,
-            action:action==='status'?'stayStatus':action==='invite'?'stayInvite':'stayRevoke'}},request.signal);
+      const send=(operation:typeof action)=>annualStep<RegistrationStayResult|Status>(request.signal,signal=>primary
+        ? api.stay({eventId,entryId,stay:operation==='status'?{action:'status'}:{action:operation,revision}},signal)
+        : individual(api,{eventId,entryId,person:{subjectId:member.subjectId,revision,
+            action:operation==='status'?'stayStatus':operation==='invite'?'stayInvite':'stayRevoke'}},signal));
+      let next;
+      try {
+        next=await send(action);
+      } catch(error) {
+        if(action==='status'||!(error instanceof DOMException && error.name==='TimeoutError'))throw error;
+        // A lost write response may already have rotated the code.
+        action='status';
+        fail(true);
+        refresh();
+        next=await send(action);
+      }
       if(request.signal.aborted)return;
-      if(next.groupId!==member.stay?.groupId || !validId(next.revision) ||
-        (action==='status')!==(revision===next.revision))throw Error();
-      if('locked' in next)setUpdated(next);
-      else if('canRevoke' in next)setResult(next);
+      if(!member.stay?.groupId || next.groupId!==member.stay.groupId || !validId(next.revision) ||
+        (action==='status' ? !primary && revision!==next.revision : revision===next.revision))throw Error();
+      if('locked' in next){
+        if(next.choice!=='friends'||next.awaitingHost||next.locked||next.pending||next.familyLocked)throw Error();
+        setUpdated(next);
+      } else setResult(next);
+      fail(false);
       if(action!=='status')refresh();
     } catch {
       if(!request.signal.aborted){fail(true);setResult(undefined)}
@@ -148,7 +162,7 @@ export function RoomCode({api,eventId,entryId,member,labels,primary,refresh}:{
   }
   if(hidden)return null;
   const current=updated ?? primary ?? (result && {...result,locked:false,choice:'friends' as const});
-  if(failed)return <p role="alert">{labels.failed} <button type="button" className="min-h-11 underline" onClick={()=>{refresh(); if(!primary)void run('status')}}>{labels.retry}</button></p>;
+  if(failed)return <p role="alert">{labels.failed} <button type="button" className="min-h-11 underline" disabled={busy} onClick={()=>{refresh(); void run('status')}}>{busy?labels.loading:labels.retry}</button></p>;
   if(!current)return <button type="button" className="min-h-11 text-primary underline" disabled={busy}
     onClick={()=>void run('status')}>{busy?labels.loading:labels.room.manage}</button>;
   if(result&&!result.canInvite&&!result.canRevoke)return <p>{labels.room.following}</p>;
