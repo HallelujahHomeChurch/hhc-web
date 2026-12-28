@@ -4,6 +4,7 @@ import {useProtectedDraft} from './ProtectedDraft';
 import {useBeforeUnload} from './useBeforeUnload';
 import type {Snapshot} from './participantChanges';
 import {AddFamily} from './FamilyInvites';
+import {validRegistrationName} from './registrationName';
 import {SignupReview} from './SignupReview';
 import {MemberMark} from './AnnualVisuals';
 import {availableFamily,FamilyChoices,type AppendChoice} from './FamilyChoices';
@@ -45,6 +46,7 @@ import {
   guestReady,
   validBirthday,
   validGuestEmail,
+  validMobile,
   approval,
   complete,
   completeSplitPassport,
@@ -474,10 +476,17 @@ export function AnnualRegistration({
     if (index === 0 && applicantIssue) return applicantIssue;
     if (index > 0) {
       if (awaitingChoice(p, policy.types)) return t.applicant;
-      if (p.guest?.birthDate && !validBirthday(p.guest.birthDate)) return t.profileFields.birthday;
-      if (p.guest?.mobile !== undefined && !validGuestEmail(p.guest.email)) return t.party.contact;
-      if (!guestReady(p) || !optionsFor(index).some(t => t.typeId === category(p)) ||
-          invalidGuestAge(p, ruleFor(p))) return t.applicant;
+      if (!validRegistrationName(p.registrationName)) return t.profileFields.name;
+      const checkBirthday = p.guest?.birthDate || p.local || p.profile.missingFields?.includes('birthday');
+      if ((checkBirthday && !validBirthday(p.guest?.birthDate)) || invalidGuestAge(p, ruleFor(p)))
+        return t.profileFields.birthday;
+      if ((p.local || p.profile.missingFields?.includes('gender')) && !p.guest?.gender) return t.profileFields.gender;
+      if (p.guest?.mobile !== undefined) {
+        if (!validMobile(p.guest.mobile)) return t.profileFields.phone;
+        if (!validGuestEmail(p.guest.email)) return t.party.contact;
+      }
+      if (p.profile.kind === 'eventGuest' && !p.proxyConfirmed) return t.proxyConfirmation;
+      if (!guestReady(p) || !optionsFor(index).some(t => t.typeId === category(p))) return t.applicant;
     }
     if (p.ticket === 'unselected') return travel?.Label ?? t.party.flight;
     if (!emergencyValue(p.emergencyContact)) return t.emergency.title;
@@ -652,6 +661,10 @@ export function AnnualRegistration({
     const receipt = record.receipt;
     if (!receipt || subjectId !== party[0]?.profile.subjectId ||
         !matchesAnnualSubmission(record, sent, append, added)) {
+      const original = append && receipt?.entryId === append && receipt.mode === 'live' &&
+        (receipt.state === 'confirmed' || receipt.state === 'pending') && subjectId === party[0]?.profile.subjectId &&
+        record.participants?.some(p => p.position === 1 && p.subjectId === subjectId && p.state === 'active');
+      if (append) setLookupMessage(original ? t.appendUnconfirmed : t.submissionLookupFailed);
       setError('checkParty');
       return;
     }
@@ -1750,6 +1763,7 @@ export function AnnualRegistration({
               return {
                 name: nameOf(p, personIndex),
                 ticket: p.ticket,
+                heldPhoto: eventPhotos && personIndex > 0 && !!guestPhotos[p.profile.subjectId],
                 independent: p.independent,
                 firstTime: initial?.Options?.find(option => option.ID === p.firstTime)?.Label,
                 blankNameField: p.ticket === 'manual' ? p.passport?.passportNameBlank : undefined,

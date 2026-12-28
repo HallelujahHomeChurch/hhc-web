@@ -1466,7 +1466,7 @@ it('accepts returned documents from the delegated original entry while contact i
 });
 
 it.each([
-  [false, 'match'], [true, 'match'], [false, 'other'], [false, 'missing'],
+  [false, 'match'], [true, 'match'], [false, 'delayed'], [false, 'other'], [false, 'missing'],
 ] as const)('checks the exact append after a lost response (split=%s, proof=%s)', async (split, proof) => {
   const entryId = crypto.randomUUID(),
     guest = crypto.randomUUID(),
@@ -1501,8 +1501,12 @@ it.each([
   const review = vi.fn(async (body) => ({operationId: body.operationId, state: 'pending', mode: 'live'}));
   const refreshed = Promise.withResolvers<void>();
   const submit = vi.fn(async (body: {operationId: string}) => {
-    const appendOperationId = proof === 'match' ? body.operationId : proof === 'other' ? crypto.randomUUID() : undefined;
+    const appendOperationId = proof === 'match' || proof === 'delayed' ? body.operationId : proof === 'other' ? crypto.randomUUID() : undefined;
     const next = {rows: [{...record, annualOperationId: crypto.randomUUID(), participants: [applicant, {...child, appendOperationId}]}]};
+    if (proof === 'delayed') {
+      const original = {rows: [{...next.rows[0], participants: [applicant]}]};
+      api.query.mockResolvedValueOnce(original).mockResolvedValueOnce(original).mockResolvedValueOnce(original);
+    }
     api.query.mockResolvedValueOnce(next).mockImplementation(async () => {
       await refreshed.promise;
       return next;
@@ -1553,7 +1557,14 @@ it.each([
   deferPassports();
   acknowledge();
   fireEvent.click(screen.getByRole('button', {name: '新增家人'}));
-  if (proof !== 'match') {
+  if (proof === 'delayed') {
+    const lookup = await screen.findByRole('button',{name:'查詢這次報名'});
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(lookup);
+      expect(await screen.findByText('原報名仍在，尚未確認這次新增。')).toBeVisible();
+    }
+    fireEvent.click(lookup);
+  } else if (proof !== 'match') {
     expect(await screen.findByText(getMessages('zh-Hant').registrations.checkParty)).toBeVisible();
     expect(submit).toHaveBeenCalledOnce();
     return;
@@ -2625,7 +2636,7 @@ it('keeps special requests and family choices separate when a guest is added or 
   expect(guest).toHaveValue('');
   fireEvent.change(guest, {target: {value:'個人\n第二行'}});
   expect(selfNeeds).toHaveValue(long);
-  fireEvent.click(screen.getByRole('button', {name:/合成 同行\s*·\s*尚未填寫 · 報名人資料/}));
+  fireEvent.click(screen.getByRole('button', {name:/合成 同行\s*·\s*尚未填寫 · 生日/}));
   expect(dateSegments('生日', 1)[0]).toHaveFocus();
   fireEvent.click(screen.getByRole('button', {name:'移除'}));
   expect(screen.queryByDisplayValue('個人\n第二行')).toBeNull();
@@ -3218,6 +3229,35 @@ it.each([true,false])('requires a separate spouse mandate regardless of reminder
   expect(review).not.toHaveBeenCalled();
   expect(submit).not.toHaveBeenCalled();
   expect(vi.mocked(annualRequest).mock.calls.some(([q])=>q.action==='annual_guests')).toBe(false);
+});
+
+it('orders guest contact and mandate prompts by field and focuses the missing input', async () => {
+  const types = [{typeId:crypto.randomUUID(),rule:'adultOnly',labels:{'zh-Hant':'家人'},enabled:true,sortOrder:0,maxPerEntry:1,remindMembership:false}];
+  start(undefined,undefined,undefined,event.form,{revision:crypto.randomUUID(),types});
+  vi.mocked(annualRequest).mockResolvedValueOnce({subjectId:id}).mockResolvedValueOnce({...source,guestEnabled:true});
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByRole('button',{name:/新增家屬/}));
+  fireEvent.change(screen.getAllByLabelText('姓名')[1],{target:{value:'合成家人'}});
+  fireEvent.click(screen.getAllByLabelText('是')[0]);
+  deferPassports();
+  fillEmergency();
+  await enterDate('生日','1988-05-01',1);
+  fireEvent.click(screen.getAllByLabelText('男')[1]);
+  fireEvent.click(screen.getByLabelText('使用家屬本人的聯絡資料'));
+  const mobile = screen.getAllByLabelText('手機')[1];
+  const email = screen.getByLabelText('電子信箱');
+  function focus(label:string, input:HTMLElement) {
+    fireEvent.click(screen.getByRole('button',{name:new RegExp('請先填寫.*'+label)}));
+    expect(input).toHaveFocus();
+  }
+  focus('手機', mobile);
+  fireEvent.change(email,{target:{value:'guest@example.invalid'}});
+  focus('手機', mobile);
+  fireEvent.change(mobile,{target:{value:'+886900000001'}});
+  fireEvent.change(email,{target:{value:''}});
+  focus('電子信箱', email);
+  fireEvent.change(email,{target:{value:'guest@example.invalid'}});
+  focus('代報同意',screen.getByRole('checkbox',{name:/我確認這位家屬/}));
 });
 
 it('resets the guest mandate on birthday and gender changes but keeps it for contact edits', async () => {
@@ -4534,7 +4574,7 @@ it('shows all three paths, omits permanent linking for existing links and uses a
   expect(submit).not.toHaveBeenCalled();
 });
 
-function addFamilyFixture(scenario:'open'|'empty'|'unavailable'|'locked'|'blocked'|'stale'|'signup'='open'){
+function addFamilyFixture(scenario:'open'|'empty'|'unavailable'|'locked'|'blocked'|'stale'|'signup'='open', eventPhotoEnabled=false){
   const entryId=crypto.randomUUID(), subjectId=crypto.randomUUID(), second=crypto.randomUUID();
   const receipt={entryId,entryVersion:crypto.randomUUID(),mode:'live',state:'confirmed'};
   const owner={subjectId:id,position:1,choice:'independent',firstTime:true,state:'active',revision:crypto.randomUUID(),
@@ -4558,7 +4598,7 @@ function addFamilyFixture(scenario:'open'|'empty'|'unavailable'|'locked'|'blocke
     if(body.action==='annual_people')return {people:(body.subjects as string[]).map(person=>({subjectId:person,kind:person===id?'self':'child',name:person===id?'已報會員':'同姓名'}))};
     if(body.action==='annual_review'){
       if(scenario==='unavailable')throw {status:503};
-      return {...source,guestEnabled:true,needsEnabled:true,registrationName:'已報會員',
+      return {...source,guestEnabled:true,needsEnabled:true,eventPhotoEnabled,registrationName:'已報會員',
         dependents:scenario==='empty'?[]:scenario==='stale'&&body.includePassport?[saved(second)]:[saved(subjectId),saved(second)]};
     }
     if(body.action==='annual_household'&&(body.command as {task:string}).task==='list')
@@ -5730,6 +5770,24 @@ it('bounds both a stalled signup and its receipt check, retaining the lease and 
     expect(sessionStorage.getItem(key)).toBe(lease);
     expect(screen.getByRole('alert')).toHaveTextContent(labels.submissionUnknown);
   } finally { vi.useRealTimers(); sessionStorage.clear(); }
+});
+
+it('shows a held family photo only while deferring the guest passport', async () => {
+  addFamilyFixture('open', true);
+  const panel = await openFamilyPanel();
+  fireEvent.click((await panel.findAllByRole('button', {name:/同姓名.*帶入/}))[0]);
+  fireEvent.click(await screen.findByLabelText('否'));
+  fireEvent.click(screen.getByLabelText('稍後補填'));
+  fillEmergency();
+  const summary = () => screen.getByRole('region',{name:'送出前核對'});
+  expect(summary()).toHaveTextContent('護照後補');
+  fireEvent.click(screen.getByLabelText('填寫'));
+  fireEvent.click(screen.getByText('photo without OCR'));
+  fireEvent.click(screen.getByLabelText('稍後補填'));
+  expect(summary()).toHaveTextContent('照片與資料一併後補');
+  fireEvent.click(screen.getByLabelText('填寫'));
+  expect(screen.getByRole('button',{name:'預覽'})).toBeVisible();
+  expect(screen.queryByText(/照片與資料一併後補/)).toBeNull();
 });
 
 it('checks the original order once when an append stalls, without replaying it', async () => {
