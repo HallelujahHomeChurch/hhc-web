@@ -13,7 +13,7 @@ import {AnnualTransportError, overseasRequest} from './annualTransport';
 import {Choices, RegistrationDate} from './RegistrationControls';
 import {EmergencyFields, emergencyValue, type EmergencyContact} from './EmergencyFields';
 import {RegistrationPhone} from './RegistrationPhone';
-import {useStayDeadline} from './stayDeadline';
+import {deadlinePassed, useStayDeadline} from './stayDeadline';
 import {SectionDeadline} from './SectionDeadline';
 import {PassportScan} from './PassportScan';
 import {PhotoPreview} from './AnnualPhotoControls';
@@ -29,6 +29,14 @@ import {useBeforeUnload} from './useBeforeUnload';
 type Props = {locale: Locale; labels: Labels};
 const card = 'reg-card grid min-w-0 gap-4 p-5 sm:p-7';
 const select = 'mt-1 block min-h-11 w-full rounded-xl border border-line bg-paper px-3 py-2.5 text-ink';
+const normalize = (v: string) => v.replace(/\s/g, '').normalize('NFKC').toLowerCase();
+function rosterName(person: Person, people: Person[], birthYear?: string) {
+  const name = fullName(person);
+  const key = normalize(name);
+  if (!people.some(p => p.Entry !== person.Entry && normalize(fullName(p)) === key)) return name;
+  return ['#' + (people.indexOf(person) + 1), name, birthYear].filter(Boolean).join(' · ');
+}
+
 function PassportStatus({person, until, labels: t}: {person?: Person | null; until: string; labels: Labels}) {
   const closed = useStayDeadline(until);
   if (person?.PassportStatus === 'unverified') return t.passportUnavailable;
@@ -54,19 +62,33 @@ function PersonEdit({person, page, busy, open, labels}: {
 
 type Review = {kind: 'conflict' | 'uncertain'; state: 'pending' | 'blocked' | 'retry'};
 
-function canRetry(before: Page, next: Page, person: Person | null, kind: Review['kind']) {
+function canRetry(before: Page, next: Page, person: Person | null, kind: Review['kind'] | 'renew') {
   const rotated = before.Revision !== next.Revision;
   // An uncertain add/edit may already have committed. Only replay its exact request.
   if (rotated && kind === 'uncertain') return false;
-  if (before.MinimumPassportExpiry !== next.MinimumPassportExpiry || before.EditBasic !== next.EditBasic || before.EditActivity !== next.EditActivity ||
-      before.EditPassport !== next.EditPassport || before.PhotoEnabled !== next.PhotoEnabled ||
+  // On renewal only, a scheduled cutoff can close a section without changing its data.
+  const closed = (until: string) => kind === 'renew' && !rotated && Date.now() >= Date.parse(until);
+  const sameAccess = (was: boolean | undefined, now: boolean | undefined, until: string) =>
+    was === now || (was && now === false && closed(until));
+  if (!sameAccess(before.EditBasic, next.EditBasic, before.BasicUntil) ||
+      !sameAccess(before.EditActivity, next.EditActivity, before.ActivityUntil) ||
+      !sameAccess(before.EditPassport, next.EditPassport, before.PassportUntil ?? before.ActivityUntil) ||
+      before.MinimumPassportExpiry !== next.MinimumPassportExpiry || before.PhotoEnabled !== next.PhotoEnabled ||
       before.PhotoRequired !== next.PhotoRequired || before.BasicUntil !== next.BasicUntil ||
       before.ActivityUntil !== next.ActivityUntil || before.PassportUntil !== next.PassportUntil) return false;
-  if (!person) return next.Create && JSON.stringify(before.People) === JSON.stringify(next.People);
+  function samePerson(prior: Person, current: Person) {
+    const until = prior.PassportUntil ?? before.PassportUntil ?? before.ActivityUntil;
+    if (!sameAccess(prior.EditPassport, current.EditPassport, until)) return false;
+    const overdue = closed(until) && prior.PassportStatus === 'missing' && current.PassportStatus === 'overdue';
+    return JSON.stringify({...prior, EditPassport: current.EditPassport,
+      PassportStatus: overdue ? 'overdue' : prior.PassportStatus}) === JSON.stringify(current);
+  }
+  if (!person) return next.Create && before.People.length === next.People.length &&
+    before.People.every((row, i) => samePerson(row, next.People[i]));
   const matches = next.People.filter(row => row.Entry === person.Entry);
   // The per-person revision covers passport and photo changes that aren't visible in the roster.
   return matches.length === 1 && !matches[0].IdentityLocked &&
-    (!rotated || validId(person.Revision)) && JSON.stringify(person) === JSON.stringify(matches[0]);
+    (!rotated || validId(person.Revision)) && samePerson(person, matches[0]);
 }
 
 export function OverseasPortal({locale, labels: t}: Props) {
@@ -142,7 +164,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
       window.removeEventListener('pagehide', clear);
     };
   }, [checkSession, clear]);
-  async function run(Action: string, details?: object, again = false, image?: string) {
+  async function run(Action: string, details?: object, again = false, image?: string, writeUntil = Infinity) {
     if (active.current) return;
     if (page && until.current <= Date.now()) {
       checkSession();
@@ -173,6 +195,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
       if (Action === 'add' || Action === 'edit') {
         const data = details as {Operation: string; Entry?: string; Passport?: object; Consent: boolean};
         try {
+          if (deadlinePassed(writeUntil)) return;
           let attachment = staged.current.get(data.Operation);
           if (image && !attachment) {
             const result = await call<{attachmentVersion: string}>(Action, {
@@ -188,6 +211,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
             checkSession();
             return;
           }
+          // Upload may finish after a section closes. Leave its changes for explicit discard.
+          if (deadlinePassed(writeUntil)) return;
           outcome.current = 'pending';
           const result = await call<{saved: boolean}>(Action, {
             Expected: page?.Revision, ...data, ...(attachment ? {AttachmentVersion: attachment} : {}),
@@ -243,7 +268,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
       if (renewing && edit !== undefined) {
         if (renewalDenied) tell(c.denied);
         // A fresh login must not silently rebase edits onto a changed participant.
-        if (!canRetry(page, next, edit, 'conflict')) setReview({kind: 'conflict', state: 'blocked'});
+        if (!canRetry(page, next, edit, 'renew')) setReview({kind: 'conflict', state: 'blocked'});
+        else if (edit) setEdit(next.People.find(row => row.Entry === edit.Entry));
         return;
       }
       if (Action === 'login' && outcome.current === 'pending') tell(c.checkRoster);
@@ -298,7 +324,6 @@ export function OverseasPortal({locale, labels: t}: Props) {
     form.reset();
     void run('login', {Password});
   }
-  const normalize = (v: string) => v.replace(/\s/g, '').normalize('NFKC').toLowerCase();
   const shown =
     page?.People.filter(
       (p) => (!missing || needsPassport(p)) && normalize(fullName(p)).includes(normalize(search)),
@@ -475,7 +500,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
                       <MemberMark name={fullName(p)} />
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="text-base font-bold sm:text-lg">{fullName(p)}</h2>
+                          <h2 className="text-base font-bold sm:text-lg">{rosterName(p, page.People)}</h2>
                           <span className={'reg-pill ' + (!needsPassport(p) && p.PassportStatus !== 'unverified' ? 'reg-pill--success' : 'reg-pill--warning')}>
                             <PassportStatus person={p} until={p.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil} labels={t} />
                           </span>
@@ -531,7 +556,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
               key={editorKey}
               review={review}
               reload={() => void run('list')}
-              save={(data, again, image) => void run(edit ? 'edit' : 'add', data, again, image)}
+              save={(data, again, image, writeUntil) => void run(edit ? 'edit' : 'add', data, again, image, writeUntil)}
             />
           )}
         </>
@@ -543,7 +568,7 @@ type FormProps = Props & {
   page: Page;
   busy: boolean;
   cancel: () => void;
-  save: (data: object, again?: boolean, image?: string) => void;
+  save: (data: object, again?: boolean, image?: string, writeUntil?: number) => void;
 };
 const flightCopy = {
   'zh-Hant': ['登記或編輯機票','同班機的團員可一起勾選（最多 50 人）。已有行程請單獨編輯。','去程','回程','航班號碼','航線','當地日期','起飛時間','起飛地時區','訂位代號','機票號碼'],
@@ -755,7 +780,7 @@ function Rooms({page, locale, labels: t, busy, cancel, save}: FormProps) {
   const groups = partition(page.People, choices);
   const names = (ids: string[]) =>
     page.People.filter((p) => ids.includes(p.Entry))
-      .map(fullName)
+      .map(p => rosterName(p, page.People))
       .join('、');
   const before = roomNumbers(page.People);
   const blocked = new Set(page.People.filter((p) => p.Locked && validId(p.Room)).map((p) => before[p.Entry]));
@@ -862,8 +887,9 @@ function Editor({
   const expiredEdit = !!p && optionalPassport && !canEditPassport;
   const provide = optionalPassport || (!p && !canEditPassport);
   const [doc, passport] = useState<Passport>({});
-  const minExpiry = !p && !canEditPassport ? page.MinimumPassportExpiry : undefined;
-  const shortExpiry = minExpiry && doc.passportExpiry && doc.passportExpiry < minExpiry;
+  const minExpiry = !p ? page.MinimumPassportExpiry : undefined;
+  const belowMinimum = minExpiry && doc.passportExpiry && doc.passportExpiry < minExpiry;
+  const shortExpiry = !canEditPassport && belowMinimum;
   const [image, photo] = useState<string>();
   const [picking, pick] = useState(false);
   const [scanning, scan] = useState(false);
@@ -952,7 +978,13 @@ function Editor({
     const key = JSON.stringify({data, image});
     confirm(false);
     if (review?.kind === 'conflict' || operation.current?.key !== key) operation.current = {key, id: crypto.randomUUID()};
-    save({...data, Operation: operation.current.id}, again, provide ? image : undefined);
+    const needsOpenPassport = p ? provide : !provide || belowMinimum;
+    const writeUntil = Math.min(
+      changedBasic ? Date.parse(page.BasicUntil) : Infinity,
+      changedActivity ? Date.parse(page.ActivityUntil) : Infinity,
+      needsOpenPassport ? Date.parse(until) : Infinity,
+    );
+    save({...data, Operation: operation.current.id}, again, provide ? image : undefined, writeUntil);
   }
   return (
     <section className={card}>
@@ -1021,7 +1053,7 @@ function Editor({
                 (x) => x.Adult && (x.Entry === guardian || (!x.Locked && !validId(x.Room))),
               ).map((x) => (
                 <option key={x.Entry} value={x.Entry}>
-                  {fullName(x)}
+                  {rosterName(x, page.People, x.Basic.birthDate.slice(0, 4))}
                 </option>
               ))}
             </select>

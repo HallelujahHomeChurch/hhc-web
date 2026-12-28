@@ -10,7 +10,7 @@ import type {Locale} from '@/i18n/locales';
 import {memberClient} from './memberClient';
 import {LegacyBasic} from './LegacyBasic';
 import {AnnualPeople, nameScope, type ParticipantRead} from './AnnualPeople';
-import {StayRecord, StayInvitationDraft} from './Stay';
+import {canJoinStay, StayRecord, StayInvitationDraft, type StayJoin} from './Stay';
 import {FamilyGroup} from './FamilyGroup';
 import {AnnualRegistration} from './AnnualRegistration';
 import type {Snapshot} from './participantChanges';
@@ -27,7 +27,7 @@ import {AnnualDates} from './AnnualDates';
 import {minimumPassportExpiry, eventDates} from './deadlineDate';
 import {AnnualSkyline} from './AnnualVisuals';
 import {ArrowLeft, BedDouble, CalendarDays, Check, ChevronDown, ClipboardList, MapPin, Users} from 'lucide-react';
-import {createRoomNavigation, RoomNavigation} from './PersonalRoom';
+import {createRoomNavigation, RoomNavigation, type RoomInfo} from './PersonalRoom';
 import type {
   createRegistrationWindowsClient,
   RegistrationWindowReceipt,
@@ -163,6 +163,15 @@ export function EventRegistration({
   const usesStay = saved?.mode === 'live' && (saved.state === 'confirmed' || saved.state === 'pending') &&
     row.stayEnabled && !split && !!participants?.length;
   const activeParticipants = participants?.filter((p) => p.state === 'active') ?? [];
+  // The receipt version changes after a join. Retain only the target, never the invitation code.
+  const [joined, setJoined] = useState<StayJoin>();
+  const recipient = fromInvitation && joined && joined.entryId === saved?.entryId
+    ? activeParticipants.find(p => p.subjectId === joined.subjectId) : undefined;
+  const room: RoomInfo | undefined = recipient?.pendingStay ?? recipient?.stay;
+  const joinStatus = room && room.groupId === joined?.groupId && (
+    room.invitationInvalid ? t.party.pendingInvalid : room.awaitingHost ? t.party.awaitingHost :
+    recipient?.pendingStay ? t.party.stayPending : room.effective && t.party.alreadyJoined
+  );
   const household = activeParticipants
     .filter((p) => p.position !== 1)
     .map((p) => ({
@@ -509,7 +518,15 @@ export function EventRegistration({
                 {stayStatus?.pending&&<p className="reg-callout reg-callout--warning">{t.party.stayPending} · {t.party[stayStatus.pending.choice]}</p>}
                 <p className="text-xs text-muted">{t.room.preference}</p>
               </section>}
-              <StayRecord locale={locale}
+              {recipient ? <>
+                <p role="status" className="reg-callout reg-callout--primary font-semibold">
+                  {recipient.position} · {bySubject?.get(recipient.subjectId)} · <span>{t.originalEntry}</span>
+                  {joinStatus && <> · <span>{joinStatus}</span></>}
+                </p>
+                {!stayPending && !row.stayLocked && activeParticipants.some(p =>
+                  canJoinStay(p) && p.subjectId !== recipient.subjectId && p.stay?.groupId !== joined?.groupId) &&
+                  <Button variant="outline" onPress={() => setJoined(undefined)}>{t.room.choose}</Button>}
+              </> : <StayRecord locale={locale}
                 sharedPeople={Object.values(sharedRooms).flatMap(r=>family.data && family.data===r.generation?r.people:[])}
                 people={activeParticipants.map(p=>({...p,name:bySubject?.get(p.subjectId)??''}))} integrated={activeParticipants.some(p=>p.position===1 && !!p.stay)}
                 key={[resume, saved.entryId, saved.entryVersion, row.stayLocked].join('/')}
@@ -520,12 +537,12 @@ export function EventRegistration({
                 multiple={activeParticipants.length > 1}
                 ownerName={bySubject?.get(activeParticipants.find(p => p.position === 1)?.subjectId ?? activeParticipants[0]?.subjectId)}
                 household={household}
-                refresh={refresh}
+                refresh={result => {setJoined(result); refresh();}}
                 personalPending={!!personalPending}
                 blocked={!!row.stayLocked || activeParticipants.some((p) => !bySubject?.get(p.subjectId))}
                 api={api}
                 labels={t}
-              />
+              />}
             </div>
             )}
           {fromInvitation && (

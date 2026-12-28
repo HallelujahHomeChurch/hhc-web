@@ -2,6 +2,7 @@
   "registrations": {
     "guestPolicyUnavailable": "暫時無法核對同行者設定，請稍後再試。",
     "drafts": {
+      "leaveBoth": "照片不會保留，草稿也未確認存好。確定要放棄未儲存的變更並返回嗎？",
       "leavePhoto": "草稿不會保留照片。確定要返回並稍後重新選取照片嗎？",
       "leaveUnsaved": "無法確認草稿已儲存。仍要返回並放棄未儲存的變更嗎？",
       "offered": "這個分頁有未送出的草稿，可在 20 分鐘內重新核對。",
@@ -193,6 +194,7 @@
       "requestStay": "送出住宿申請",
       "stayPending": "住宿變更待審",
       "childStay": "孩子的住宿會隨照顧者一併調整。",
+      "alreadyJoined": "已加入此同房組",
       "joinFirst": "請先確認 16 碼邀請碼，再送出。",
       "awaitingHost": "待同房發起人報名核准",
       "caregiverFirst": "請先由照顧者重新申請，核准後再為孩子申請。",
@@ -330,6 +332,7 @@
     "scanLocalHint": "只在裝置辨識，不上傳照片。確認後才會套用變更，保留手動修改的欄位。",
     "scanCompare": "請核對原資料與掃描結果",
     "applyScan": "套用掃描結果",
+    "confirmKeepScan": "已核對是同一本護照，保留原資料",
     "skipScan": "保留原資料",
     "scanUnchanged": "沒有可套用的新資料，已保留原欄位。",
     "eventPassportConsent": "儲存即同意將護照資料用於本次年會報名核對，活動結束後保留 30 天。此操作不會委託訂票或更新會員資料。",

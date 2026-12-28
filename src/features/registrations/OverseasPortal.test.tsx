@@ -65,6 +65,8 @@ it('retains save acknowledgement when the read fails and clears data on failed l
   render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
   fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
   fireEvent.click(await screen.findByText('調整同住組'));
+  fireEvent.change(screen.getByRole('combobox',{name:/#3 · Test Person/}),{target:{value:'1'}});
+  expect(screen.getByText(/#1 · Test Person、#2 · Test Person、#3 · Test Person/)).toBeVisible();
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(screen.getByText('儲存變更'));
   expect(await screen.findByText('已儲存 · 重新載入')).toBeTruthy();
@@ -129,6 +131,8 @@ it('clears the roster if authority expires between commit and refresh', async ()
   render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
   fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
   fireEvent.click(await screen.findByText('調整同住組'));
+  fireEvent.change(screen.getByRole('combobox',{name:/#3 · Test Person/}),{target:{value:'1'}});
+  expect(screen.getByText(/#1 · Test Person、#2 · Test Person、#3 · Test Person/)).toBeVisible();
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(screen.getByText('儲存變更'));
   expect(await screen.findByText(/已儲存.*失效/)).toBeTruthy();
@@ -232,6 +236,8 @@ it('closes an open room editor at the lodging cutoff without closing intake', as
   render(<OverseasPortal locale="zh-Hant" labels={labels} />);
   fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
   fireEvent.click(await screen.findByText('調整同住組'));
+  fireEvent.change(screen.getByRole('combobox',{name:/#3 · Test Person/}),{target:{value:'1'}});
+  expect(screen.getByText(/#1 · Test Person、#2 · Test Person、#3 · Test Person/)).toBeVisible();
   fireEvent.click(screen.getByRole('checkbox'));
   expect(screen.getByText(labels.saveChanges)).toBeEnabled();
   const now = vi.spyOn(Date, 'now').mockReturnValue(at);
@@ -250,15 +256,16 @@ it('closes an open room editor at the lodging cutoff without closing intake', as
 vi.mock('@hallelujahhomechurch/passport-scanner', () => ({preparePassportPhoto: async (file: File) => file}));
 vi.mock('./ocr/passport-scan', () => ({scanPassport: vi.fn(async () => ({number:'TEST1', expiry:'2032-10-24'}))}));
 
-async function editWithPhoto(existing: boolean, options: {cutoff?: string; minor?: boolean} = {}) {
+async function editWithPhoto(existing: boolean, options: {cutoff?: string; minor?: boolean; passportUntil?: string; groupPassportUntil?: string} = {}) {
   history.replaceState(null, '', '#' + crypto.randomUUID());
   const later = new Date(Date.now() + 86400000).toISOString();
   const page = {
     Revision: crypto.randomUUID(), Label: 'Demo', Expires: later, Create: !existing,
     EditBasic: true, EditActivity: true, EditPassport: true, PhotoEnabled: true, PhotoRequired: true,
-    BasicUntil: options.cutoff ?? later, ActivityUntil: options.cutoff ?? later, PassportUntil: later,
+    BasicUntil: options.cutoff ?? later, ActivityUntil: options.cutoff ?? later, PassportUntil: options.groupPassportUntil ?? later,
     People: existing ? [{
-      ...people[options.minor ? 1 : 0], Revision: crypto.randomUUID(), PhotoProvided: true, EditPassport: true,
+      ...people[options.minor ? 1 : 0], Revision: crypto.randomUUID(), PhotoProvided: true,
+      EditPassport: true, PassportUntil: options.passportUntil, PassportStatus: 'missing',
       Emergency: {name: 'Demo', phone: '+886912345678'},
       Basic: {...people[0].Basic, birthDate: '1990-01-01', gender: 'female', mobile: '+886912345679'},
     }] : [],
@@ -318,11 +325,11 @@ it('confirms deferring the whole document and restores the required photo check 
   }
 });
 
-async function addWithoutPassport() {
+async function addWithoutPassport(roster: Person[] = []) {
   history.replaceState(null, '', '#' + crypto.randomUUID());
   const later = new Date(Date.now() + 86400000).toISOString();
   const page = {
-    Revision: crypto.randomUUID(), Label:'Demo', Expires:later, Create:true, People:[],
+    Revision: crypto.randomUUID(), Label:'Demo', Expires:later, Create:true, People:roster,
     EditBasic:true, EditActivity:true, EditPassport:true, PhotoEnabled:true, PhotoRequired:true,
     BasicUntil:later, ActivityUntil:later, PassportUntil:later,
   };
@@ -712,3 +719,135 @@ it('explains a late add rejected after the passport deadline changed',async()=>{
   expect(await screen.findByText(/護照效期不足/)).toBeVisible();
   expect(screen.getByDisplayValue('合成團員')).toBeVisible();
 },15000);
+
+it('uses full roster numbers to distinguish namesakes and submits the selected caregiver', async () => {
+  const adults = ['1990-03-01', '1985-08-02'].map(birthDate => ({
+    ...people[2], Entry: crypto.randomUUID(), Basic: {...people[2].Basic, birthDate},
+  }));
+  const {save, mock, page} = await addWithoutPassport([people[3], ...adults]);
+  const year = within(screen.getByRole('group', {name: '生日'})).getAllByRole('spinbutton').find(s => s.dataset.type === 'year')!;
+  await userEvent.type(year, '2020');
+  const select = screen.getByLabelText(/照顧人（請先/);
+  const options = within(select).getAllByRole('option');
+  expect(options).toHaveLength(3);
+  expect(options[1]).toHaveTextContent(/#2.*Test Person.*1990/);
+  expect(options[2]).toHaveTextContent(/#3.*Test Person.*1985/);
+  await userEvent.selectOptions(select, options[2]);
+  fireEvent.click(screen.getByLabelText(/已取得本人或監護人/));
+  mock.mockResolvedValueOnce({saved: true}).mockResolvedValueOnce(page);
+  fireEvent.click(save);
+  await screen.findByText('已儲存');
+  expect(mock.mock.calls[2][0]).toMatchObject({Action: 'add', Guardian: adults[1].Entry});
+  expect(screen.getByRole('heading', {name: '#3 · Test Person'})).toBeVisible();
+}, 15000);
+
+it.each(['basic', 'activity', 'passport'])('stops after staging when edited %s details close and retains open changes', async section => {
+  const cutoff = Date.now() + 60000;
+  const at = new Date(cutoff).toISOString();
+  const {mock, page} = await prepareEdit(section === 'passport' ? {passportUntil: at} : {cutoff: at});
+  if (section === 'activity') {
+    fireEvent.change(screen.getByLabelText('聯絡人姓名'), {target: {value: 'Demo'}});
+    fireEvent.change(screen.getByLabelText(/特殊需求/), {target: {value: '新需求'}});
+  }
+  const photo = Promise.withResolvers<unknown>();
+  mock.mockReturnValueOnce(photo.promise);
+  const save = screen.getByText(labels.saveChanges);
+  fireEvent.click(save);
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(cutoff);
+  try {
+    await act(async () => photo.resolve({attachmentVersion: crypto.randomUUID()}));
+    expect(mock).toHaveBeenCalledTimes(3);
+    expect(save).toBeDisabled();
+    expect(screen.getByDisplayValue('TEST1')).toBeVisible();
+    if (section === 'passport') {
+      expect(screen.getByText(labels.passportClosed)).toBeVisible();
+      fireEvent.click(screen.getByLabelText('填寫或更新護照'));
+    } else {
+      fireEvent.click(screen.getByText(section === 'basic' ? '捨棄基本資料變更' : '捨棄活動資料變更'));
+      mock.mockResolvedValueOnce({attachmentVersion: crypto.randomUUID()});
+    }
+    expect(save).toBeEnabled();
+    mock.mockResolvedValueOnce({saved: true}).mockResolvedValueOnce(page);
+    fireEvent.click(save);
+    await screen.findByText('已儲存');
+    const edit = mock.mock.calls.at(-2)![0];
+    expect(edit).toMatchObject({Action: 'edit', Expected: page.Revision, Basic: page.People[0].Basic,
+      Emergency: {name: section === 'passport' ? '新的聯絡人' : 'Demo'},
+      Passport: section === 'passport' ? undefined : {Number: 'TEST1'}});
+    if (section === 'passport') expect(edit).not.toHaveProperty('AttachmentVersion');
+    else expect(edit).toHaveProperty('AttachmentVersion', expect.any(String));
+  } finally { clock.mockRestore(); }
+});
+
+it('renews a passport-only edit after other sections close without requiring conflict confirmation', async () => {
+  const start = Date.now();
+  const cutoff = new Date(start + 20 * 60000).toISOString();
+  const {page, mock} = await prepareEdit({cutoff, groupPassportUntil: cutoff, passportUntil: new Date(start + 3600000).toISOString()});
+  fireEvent.change(screen.getByLabelText('聯絡人姓名'), {target: {value: 'Demo'}});
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(start + 25 * 60000);
+  try {
+    fireEvent(document, new Event('visibilitychange'));
+    mock.mockResolvedValueOnce(true).mockResolvedValueOnce({...page, EditBasic: false, EditActivity: false, EditPassport: false});
+    fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+    await waitFor(() => expect(screen.queryByText(/登入即將到期/)).toBeNull());
+    expect(screen.queryByText(/無法安全重試/)).toBeNull();
+    expect(screen.queryByLabelText(/我已核對/)).toBeNull();
+    expect(screen.getByLabelText('聯絡人姓名')).toBeDisabled();
+    const attachmentVersion = crypto.randomUUID();
+    mock.mockResolvedValueOnce({attachmentVersion}).mockResolvedValueOnce({saved: true}).mockResolvedValueOnce(page);
+    fireEvent.click(screen.getByText(labels.saveChanges));
+    await screen.findByText('已儲存');
+    expect(mock.mock.calls[5][0]).toMatchObject({Action: 'edit', Expected: page.Revision,
+      Entry: adult, Emergency: page.People[0].Emergency, Passport: {Number: 'TEST1'}, AttachmentVersion: attachmentVersion});
+  } finally { clock.mockRestore(); }
+});
+
+it('lets a renewed editor drop only an expired passport while preserving the new contact', async () => {
+  const {page, mock} = await prepareEdit({passportUntil: new Date(Date.now() + 20 * 60000).toISOString()});
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 25 * 60000);
+  try {
+    fireEvent(document, new Event('visibilitychange'));
+    mock.mockResolvedValueOnce(true).mockResolvedValueOnce({...page, People: [{...page.People[0], EditPassport: false, PassportStatus: 'overdue'}]});
+    fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+    await waitFor(() => expect(screen.queryByText(/登入即將到期/)).toBeNull());
+    expect(screen.getByText(labels.saveChanges)).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('填寫或更新護照'));
+    expect(screen.getByDisplayValue('新的聯絡人')).toBeVisible();
+    expect(screen.getByText(labels.saveChanges)).toBeEnabled();
+    expect(mock).toHaveBeenCalledTimes(4);
+  } finally { clock.mockRestore(); }
+});
+
+it('commits once when only unchanged sections close during upload', async () => {
+  const cutoff = Date.now() + 60000;
+  const {page, mock} = await prepareEdit({cutoff: new Date(cutoff).toISOString()});
+  fireEvent.change(screen.getByLabelText('聯絡人姓名'), {target: {value: 'Demo'}});
+  const photo = Promise.withResolvers<unknown>();
+  mock.mockReturnValueOnce(photo.promise).mockResolvedValueOnce({saved: true}).mockResolvedValueOnce(page);
+  fireEvent.click(screen.getByText(labels.saveChanges));
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(cutoff);
+  try {
+    const attachmentVersion = crypto.randomUUID();
+    await act(async () => photo.resolve({attachmentVersion}));
+    await screen.findByText('已儲存');
+    expect(mock).toHaveBeenCalledTimes(5);
+    expect(mock.mock.calls[3][0]).toMatchObject({Action: 'edit', AttachmentVersion: attachmentVersion,
+      Emergency: page.People[0].Emergency, Passport: {Number: 'TEST1'}});
+  } finally { clock.mockRestore(); }
+});
+
+it.each([{EditPassport: false}, {Revision: crypto.randomUUID()}, {IdentityLocked: true}])(
+  'blocks renewal across a cutoff when the participant also changed %j', async change => {
+    const {page, mock} = await prepareEdit({cutoff: new Date(Date.now() + 20 * 60000).toISOString()});
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 25 * 60000);
+    try {
+      fireEvent(document, new Event('visibilitychange'));
+      mock.mockResolvedValueOnce(true).mockResolvedValueOnce({...page, EditBasic: false, EditActivity: false,
+        People: [{...page.People[0], ...change}]});
+      fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+      expect(await screen.findByText(/無法安全重試/)).toBeVisible();
+      expect(screen.getByText(labels.saveChanges)).toBeDisabled();
+      expect(mock).toHaveBeenCalledTimes(4);
+    } finally { clock.mockRestore(); }
+  },
+);

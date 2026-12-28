@@ -397,6 +397,7 @@ export function ParticipantCard({
     !!draft &&
     (draft.contact?.name !== draft.source.emergencyContact?.name ||
       draft.contact?.phone !== draft.source.emergencyContact?.phone);
+  const manualPassport = draft?.ticket.useSaved ? undefined : draft?.ticket.passport;
   const ticketChanged =
     passportEdit && !!(draft?.ticket.passport || draft?.ticket.useSaved);
   const room = shared ? stay : draft?.room;
@@ -574,7 +575,7 @@ export function ParticipantCard({
     scanBusy ||
     saveError === t.partialSave ||
     (ticketChanged &&
-      (!showPassport || (eventOnly && !eventEditable) || flightChanged || (!!draft?.ticket.passport && !complete(draft.ticket.passport)))) ||
+      (!showPassport || (eventOnly && !eventEditable) || flightChanged || (!!manualPassport && !complete(manualPassport)))) ||
     (flightChanged && target === 'assisted' && ((flightClosed || member.canDelegateFlight === false) || !draft?.delegate)) ||
     (stayChanged &&
       ((shared && (needsSelection || familyUI.locked)) ||
@@ -593,7 +594,7 @@ export function ParticipantCard({
       ...(section==='basic'?{basic:draft.basic}:{}),
       ...(activityEdit?{needs:draft.needs,firstTime:draft.firstTime}:{}),
       ...(section==='emergency'?{contact:draft.contact}:{}),
-      ...(passportEdit&&draft.ticket.passport?{ticket:draft.ticket}:{}),
+      ...(passportEdit&&draft.ticket.passport?{ticket:{version:draft.ticket.version,passport:draft.ticket.passport}}:{}),
       ...(section==='flight'?{target:draft.target}:{}),
       ...(stayEdit&&room&&room.choice!=='friends'?{room:{choice:room.choice,familySubjects:room.familySubjects},shared,touchedStay:true}:{}),
     }}:undefined,
@@ -757,17 +758,16 @@ export function ParticipantCard({
       setSaveError(t.emergency.hint);
       return;
     }
-    const eventDocument = draft.ticket.passport;
     const ticket = ticketChanged ? (eventOnly ? {
-      ready: !!eventEditable && !!eventDocument && complete(eventDocument),
+      ready: !!eventEditable && !!manualPassport && complete(manualPassport),
       submit: async () => {
         if (peer) return (await peer.update('eventPassport', subjectId, {
-          previous: draft.source.eventPassportVersion, dataUseConsent: true, passport: passportWire(eventDocument),
+          previous: draft.source.eventPassportVersion, dataUseConsent: true, passport: passportWire(manualPassport),
         }, signal)).saved;
         const result = await annualRequest({
           action: 'annual_event_passport', subjectId: await self(auth, signal), eventId, entryId,
           participantId: subjectId, eventPassportVersion: draft.source.eventPassportVersion,
-          dataUseConsent: true, passport: passportWire(eventDocument),
+          dataUseConsent: true, passport: passportWire(manualPassport),
         }, auth, signal) as {saved: boolean};
         return result.saved;
       },

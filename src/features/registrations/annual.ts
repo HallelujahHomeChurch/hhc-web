@@ -138,6 +138,8 @@ export type Person = {
   firstTime?: string;
   emergencyContact?: EmergencyContact;
   photoConfirmed?: boolean;
+  // In-memory only. An empty review means existing text has no matching scan yet.
+  photoReview?: Passport;
   ticket: 'saved' | 'manual' | 'pending' | 'unselected';
   independent?: IndependentFlight;
   passport?: Passport;

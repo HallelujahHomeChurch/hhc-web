@@ -35,6 +35,7 @@ type Props = {
       local?: never;
       onPhoto: (photo: string | undefined, fields?: Passport) => void;
       onSelected: () => boolean;
+      onRead?: (values: Passport) => void;
       onRemoveFields?: (remaining: Passport) => void;
     }
   | {local: Labels['party']; onFields: (fields: Passport) => void}
@@ -237,6 +238,7 @@ export function PassportScan(props: Props) {
         return;
       }
       if (image && Object.keys(fields).length) latest.current.onPhoto(image, fields);
+      latest.current.onRead?.(values);
       attached.current = fields;
       setStatus(outcome);
     } catch {

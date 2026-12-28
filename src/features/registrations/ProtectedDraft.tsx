@@ -9,6 +9,10 @@ type Target=AnnualScope&{scopeId?:string;entryId?:string;subjectId?:string;kind:
 type Slot={key:string;stamp:string;tag:string};
 type Loaded<T>={values:T;expiresAt:string};
 type Envelope={id:string;content:string};
+type Stored=Envelope&{expiresAt:number};
+function saved(draft:Stored|undefined,content:string){
+  return draft?.content===content&&draft.expiresAt>Date.now();
+}
 async function digest(value:string){
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));
   return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
@@ -64,7 +68,7 @@ export function useProtectedDraft<T extends object>({auth,target,partition,versi
   const reading=useRef<AbortController|null>(null);
   const writeNow=useRef<(() => Promise<void>) | undefined>(undefined);
   const writing=useRef<AbortController|null>(null);
-  const stored=useRef<Envelope|undefined>(undefined);
+  const stored=useRef<Stored|undefined>(undefined);
   const saving=useRef<Envelope|undefined>(undefined);
   const generation=useRef(0);
   const suspended=masked||paused;
@@ -139,11 +143,12 @@ export function useProtectedDraft<T extends object>({auth,target,partition,versi
           if(![400,401,403,404,410,412].includes((error as {status?:number}|null)?.status??0))return;
         }
         if(!eligible()||!pointers(key).includes(operationId))return;
-        const restored=!!response?.values&&Date.parse(response.expiresAt)>Date.now()&&latest.current.restore(response.values);
+        const expiresAt=response?Date.parse(response.expiresAt):0;
+        const restored=!!response?.values&&expiresAt>Date.now()&&latest.current.restore(response.values);
         // null: another section or an editor that has already been touched.
         if(restored===null)return;
         if(response&&restored){
-          stored.current={id:operationId,content:JSON.stringify(response.values)};
+          stored.current={id:operationId,content:JSON.stringify(response.values),expiresAt};
           setRestoredSlot(restoredTag);
           const obsolete=pointers(key).filter(id=>id!==operationId);
           keep(key,[operationId]);
@@ -178,11 +183,11 @@ export function useProtectedDraft<T extends object>({auth,target,partition,versi
         clean(auth,event,key,ids);
       }
     }catch{return;}
-    if(suspended||!content||content===stored.current?.content||writing.current)return;
+    if(suspended||!content||writing.current)return;
     const epoch=generation.current;
     const save=async()=>{
       if(document.hidden||latest.current.slot!==slot||latest.current.suspended||latest.current.content!==content||
-         generation.current!==epoch||writing.current||content===stored.current?.content)return;
+         generation.current!==epoch||writing.current||saved(stored.current,content))return;
       reading.current?.abort();
       const work=new AbortController();
       writing.current=work;
@@ -194,17 +199,18 @@ export function useProtectedDraft<T extends object>({auth,target,partition,versi
         keep(key,previous?[operationId,previous]:[operationId]);
         clean(auth,event,key,ids.filter(id=>id!==operationId&&id!==previous));
         const fields={scopeId,entryId,subjectId,stamp,operationId};
-        const {expiresAt}=await annualStep(work.signal,signal=>
+        const result=await annualStep(work.signal,signal=>
           familyRequest<{expiresAt:string}>(auth,event,'draftSave',{...fields,data:JSON.parse(content)},signal)
           .catch(async(error)=>{
             // An earlier unacknowledged save may already own this ID.
             if(signal.aborted||(error?.status<500&&error.status!==412))throw error;
             return familyRequest<Loaded<T>>(auth,event,'draftLoad',fields,signal);
           }));
+        const expiresAt=Date.parse(result.expiresAt);
         if(work.signal.aborted||latest.current.slot!==slot||latest.current.content!==content||
-           !(Date.parse(expiresAt)>Date.now())||pointers(key)[0]!==operationId)return;
+           !(expiresAt>Date.now())||pointers(key)[0]!==operationId)return;
         keep(key,[operationId]);
-        stored.current={content,id:operationId};
+        stored.current={content,id:operationId,expiresAt};
         saving.current=undefined;
         if(previous)clean(auth,event,key,[previous]);
       }catch{/* Background recovery is best effort, never a submit prerequisite. */}
@@ -217,7 +223,8 @@ export function useProtectedDraft<T extends object>({auth,target,partition,versi
       return pending ??= save().finally(()=>{pending=undefined;});
     };
     writeNow.current=start;
-    const timer=setTimeout(start,1250);
+    // Unchanged drafts expire normally. Only an explicit return may renew them.
+    const timer=content===stored.current?.content?undefined:setTimeout(start,1250);
     return ()=>{
       clearTimeout(timer);
       if(!pending)writeNow.current=undefined;
@@ -229,8 +236,8 @@ export function useProtectedDraft<T extends object>({auth,target,partition,versi
     async flush(){
       if(!content)return true;
       if(!slot||suspended)return false;
-      if(content!==stored.current?.content)await writeNow.current?.();
-      return latest.current.slot===slot&&latest.current.content===content&&stored.current?.content===content;
+      if(!saved(stored.current,content))await writeNow.current?.();
+      return latest.current.slot===slot&&latest.current.content===content&&saved(stored.current,content);
     },
     dismissRestored(){
       setRestoredSlot(undefined);
