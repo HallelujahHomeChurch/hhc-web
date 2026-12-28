@@ -3,7 +3,7 @@ import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import type {createRegistrationWindowsClient, RegistrationStayResult} from '@hallelujahhomechurch/operations-client';
 import {getMessages} from '@/i18n/messages';
-import {StayInvitationDraft, StayRecord} from './Stay';
+import {StayFields, StayInvitationDraft, StayRecord, useStaySelection} from './Stay';
 
 const eventId = crypto.randomUUID();
 const entryId = crypto.randomUUID();
@@ -436,4 +436,31 @@ it('excludes joined adults from a follow-up and blocks a changed invitation even
   expect(await screen.findByText(labels.stayInviteChanged)).toBeVisible();
   expect(action(labels.party.requestStay)).toBeDisabled();
   expect(person).not.toHaveBeenCalled();
+});
+
+it('keeps a single family retry by the prefilled code and still requires preview after recovery', async () => {
+  const stay = vi.fn().mockRejectedValueOnce(Error()).mockResolvedValueOnce(family)
+    .mockResolvedValueOnce({groupId, people: 2});
+  const api = {stay} as unknown as ReturnType<typeof createRegistrationWindowsClient>['me'];
+  function Fields() {
+    const selection = useStaySelection(api, eventId, true, [], 0);
+    return <StayFields api={api} eventId={eventId} labels={labels} names={[]} familyUI={selection.familyUI}
+      value={selection.stay} change={selection.changeStay} />;
+  }
+  render(<StayInvitationDraft.Provider value={code}><Fields /></StayInvitationDraft.Provider>);
+  const input = screen.getByRole('textbox', {name: labels.party.code});
+  await screen.findByText(labels.party.familyUnavailable);
+  expect(input).toHaveValue(code);
+  expect(input).toHaveAccessibleDescription(new RegExp(labels.party.familyUnavailable));
+  expect(action(labels.party.join)).toBeDisabled();
+  expect(screen.queryByText(labels.party.joinFirst)).toBeNull();
+  fireEvent.change(input, {target: {value: newCode}});
+  click(labels.retry);
+  await waitFor(() => expect(action(labels.party.join)).toBeEnabled());
+  expect(input).toHaveValue(newCode);
+  expect(screen.getByText(labels.party.joinFirst)).toBeVisible();
+  expect(stay.mock.calls.map(([q]) => q.stay.action)).toEqual(['family', 'family']);
+  click(labels.party.join);
+  expect(await screen.findByText(labels.party.joinHint)).toBeVisible();
+  expect(stay.mock.calls.at(-1)?.[0].stay).toEqual({action: 'preview', code: newCode});
 });
