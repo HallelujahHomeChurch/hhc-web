@@ -2,6 +2,8 @@
   "registrations": {
     "guestPolicyUnavailable": "暂时无法核对同行者设置，请稍后再试。",
     "drafts": {
+      "leavePhoto": "草稿不会保留照片。确定要返回并稍后重新选择照片吗？",
+      "leaveUnsaved": "无法确认草稿已保存。仍要返回并放弃未保存的更改吗？",
       "offered": "当前标签页有未提交的草稿，可在 20 分钟内重新核对。",
       "reading": "正在核对本次报名与权限…",
       "changed": "资料、权限或期限已更改，无法沿用草稿。",
@@ -336,7 +338,7 @@
     "optionalPassport": "可后补",
     "usePassport": "使用会员护照",
     "fillPassport": "填写",
-    "discardPassport": "改成稍后补件会清除本次未提交的护照资料和照片。确定继续？",
+    "discardPassport": "要清除这位报名者尚未提交的护照资料和照片吗？",
     "deferPassport": "稍后补件",
     "addPerson": "新增同行报名人",
     "removePerson": "移除",

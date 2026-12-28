@@ -26,7 +26,7 @@ import {NeedsField, participantCardClass, ParticipantForm} from './ParticipantFo
 import {Choices} from './RegistrationControls';
 import {GuestFields, guestName, newGuest} from './GuestFields';
 import {useStaySelection, StayFields, stayRequest, type Selection} from './Stay';
-import {useEffect, useEffectEvent, useLayoutEffect, useRef, useState} from 'react';
+import {type Ref, useImperativeHandle, useEffect, useEffectEvent, useLayoutEffect, useRef, useState} from 'react';
 import type {
   createRegistrationWindowsClient,
   RegistrationWindowMember,
@@ -76,6 +76,8 @@ import {PassportFields, type Labels} from './PassportFields';
 type Props = {
   family:FamilyAccess;
   appendMode?:AppendChoice;
+  leaving?: boolean;
+  beforeReturn?:Ref<() => Promise<boolean>>;
   returnToEntry?:()=>void;
   appendStay?: Pick<RegistrationStayResult,'choice'|'locked'|'familyLocked'|'stayChangeUntil'|'pending'>;
   append?: string;
@@ -113,7 +115,7 @@ const pill =
   'flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-line px-3 py-2 text-[0.9375rem] accent-primary-solid has-checked:border-primary has-checked:bg-primary-soft';
 
 export function AnnualRegistration({
-  family,appendMode,appendStay,returnToEntry,
+  family,appendMode,appendStay,returnToEntry,beforeReturn,leaving,
   locale,
   append,
   resume,
@@ -547,6 +549,11 @@ export function AnnualRegistration({
       }
       return true;
     },
+  });
+  useImperativeHandle(beforeReturn, () => async () => {
+    if ((picking || scanning || guestScans.length || Object.values(guestPhotos).some(Boolean)) &&
+        !window.confirm(t.drafts.leavePhoto)) return false;
+    return await recovery.flush() || window.confirm(t.drafts.leaveUnsaved);
   });
   const stayBlocked = showStay && (needsSelection || (stay.code !== undefined && !stay.checked));
   function discardRestoredDraft() {
@@ -1067,6 +1074,7 @@ export function AnnualRegistration({
   const content = (
     <form
       ref={form}
+      inert={leaving}
       hidden={hideForm}
       className={'min-w-0 wrap-anywhere [&_input]:scroll-mt-24 [&_textarea]:scroll-mt-24 ' + (family.enabled && !append ? 'grid items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:gap-7' : 'space-y-5')}
       onInvalidCapture={event => {
@@ -1184,6 +1192,17 @@ export function AnnualRegistration({
           if ('passport' in patch || 'ticket' in patch) patch = {...patch, photoConfirmed: false};
           setParty((current) => current.map((v, i) => (i === index ? {...v, ...patch} : v)));
         };
+        const updateGuest = (patch: Partial<Person>, replacingIdentity = false) => {
+          if (replacingIdentity) {
+            // A deferred guest photo is still held even when selectedPhoto hides it.
+            const subject = p.profile.subjectId;
+            if ((guestPhotos[subject] || Object.values(p.passport ?? {}).some(Boolean)) &&
+                !window.confirm(t.discardPassport)) return;
+            clearGuestPhoto(subject);
+            patch = {...patch, passport: undefined};
+          }
+          update(patch);
+        };
         const assisted = p.ticket !== 'unselected' && !p.independent;
         const nextMissing = missingFields.findIndex((field, i) => i > index && field !== undefined);
         const nextPerson = nextMissing < 0 ? missingPerson : nextMissing;
@@ -1256,7 +1275,7 @@ export function AnnualRegistration({
                       locale={locale}
                       disabled={busy}
                       value={p}
-                      change={update}
+                      change={updateGuest}
                       labels={t}
                     />
                   )}

@@ -158,3 +158,14 @@ it('keeps storage failures local to the draft on save, reconnect and discard', a
     page.unmount();
   } finally { blocked.mockRestore(); }
 }, 8000);
+
+it('joins a pending draft write when leaving and ignores the old timer',async()=>{
+  const saved=Promise.withResolvers<typeof response>();
+  request.mockImplementationOnce(()=>saved.promise);
+  const page=renderHook(()=>useFixture({field:'latest'}));
+  await waitFor(()=>expect(commands('draftSave')).toHaveLength(1),{timeout:3000});
+  const flushed=page.result.current.flush();
+  saved.resolve(response);
+  expect(await flushed).toBe(true);
+  expect(commands('draftSave')).toHaveLength(1);
+});

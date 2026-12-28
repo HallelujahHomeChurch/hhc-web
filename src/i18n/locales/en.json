@@ -2,6 +2,8 @@
   "registrations": {
     "guestPolicyUnavailable": "Guest settings are unavailable. Please try again later.",
     "drafts": {
+      "leavePhoto": "Drafts do not include photos. Go back and select the photos again later?",
+      "leaveUnsaved": "We could not confirm that your draft was saved. Go back and discard unsaved changes?",
       "offered": "This tab has an unfinished draft. Check it within 20 minutes.",
       "reading": "Checking this registration and access…",
       "changed": "Details, permissions or a deadline changed. This draft cannot be restored.",

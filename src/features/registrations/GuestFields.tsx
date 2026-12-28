@@ -2,7 +2,7 @@ import type {Locale} from '@/i18n/locales';
 import {GuestMembershipHint} from './GuestMembershipHint';
 import {awaitingChoice,invalidGuestAge,category,guestLabel,guestPolicy,selectType,type GuestType} from './GuestPolicy';
 import {Checkbox, Input} from '@hallelujahhomechurch/ui';
-import {useContext} from 'react';
+import {useContext, useRef} from 'react';
 import {Choices, RegistrationDate, RegistrationGender, RegistrationMasked} from './RegistrationControls';
 import {NameFields} from './NameFields';
 import {RegistrationPhone} from './RegistrationPhone';
@@ -32,7 +32,7 @@ export function GuestFields({
   types?:GuestType[]; locale?:Locale; disabled?: boolean;
   value: Person;
   remove: ()=>void;
-  change: (patch: Partial<Person>) => void;
+  change: (patch: Partial<Person>, replacingIdentity?: boolean) => void;
   labels: Labels;
 }) {
   const masked = useContext(RegistrationMasked);
@@ -41,7 +41,12 @@ export function GuestFields({
   const badBirthday = !!p.guest?.birthDate && !validBirthday(p.guest.birthDate);
   const badEmail = !!p.guest?.email && !validGuestEmail(p.guest.email);
   const ageError = invalidGuestAge(p, selected?.rule);
-  const set = (field: string, value: string) => change({guest: {...p.guest, [field]: value}});
+  const enteringName = useRef(false);
+  const set = (field: 'birthDate' | 'gender' | 'email', value: string) => {
+    const previous = p.guest?.[field];
+    const changed = field !== 'email' && value !== previous;
+    change({guest: {...p.guest, [field]: value}, ...(changed && {proxyConfirmed: false})}, changed && !!previous);
+  };
   return (
     <div className="grid min-w-0 grid-cols-2 items-start gap-3 sm:gap-4">
       {p.local && !masked && (
@@ -50,7 +55,7 @@ export function GuestFields({
             items: types.map(type => ({id: type.typeId, label: guestLabel(type, locale, type.typeId === 'elder' ? t.party.elder : t.party.child)})),
             change: id => {
               const next = types.find(type => type.typeId === id);
-              if (next && id !== category(p)) change(selectType(p, next));
+              if (next && id !== category(p)) change(selectType(p, next), true);
             },
           }} />
         </div>
@@ -58,8 +63,15 @@ export function GuestFields({
       {!masked && selected?.remindMembership && <GuestMembershipHint labels={t} disabled={disabled} person={p} remove={remove} proceed={()=>change({proceed:true})} />}
       {!selected && <p className="col-span-full" role="alert">{t.party.unavailable}</p>}
       {!awaitingChoice(p,types) && <>
-      <NameFields labels={t} disabled={disabled} value={p.registrationName}
-        change={registrationName => change({registrationName})} />
+      <div className="contents" onFocus={() => { enteringName.current = !guestName(p); }}
+        onBlur={() => { enteringName.current = false; }}>
+        <NameFields labels={t} disabled={disabled} value={p.registrationName}
+          change={registrationName => {
+            const changed = registrationName.trim() !== guestName(p);
+            change({registrationName, ...(changed && {proxyConfirmed: false})},
+              changed && !!guestName(p) && !enteringName.current);
+          }} />
+      </div>
       {(p.local || missing?.includes('birthday')) && (
         <div className="col-span-full min-w-0 sm:col-span-1">
           <RegistrationDate labels={t} label={t.profileFields.birthday} value={p.guest?.birthDate}
