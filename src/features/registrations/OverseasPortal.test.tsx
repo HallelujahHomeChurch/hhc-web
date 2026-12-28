@@ -4,7 +4,8 @@ import {it, vi, expect} from 'vitest';
 import {getMessages} from '@/i18n/messages';
 import {OverseasPortal} from './OverseasPortal';
 import {AnnualTransportError, overseasRequest} from './annualTransport';
-import {minor, roomNumbers, partition, type Person} from './overseas';
+import {overseasCopy} from './overseasCopy';
+import {availableNewGuardian, minor, independentRoomMember, roomNumbers, partition, type Person} from './overseas';
 vi.mock('./annualTransport', () => ({
   overseasRequest: vi.fn(),
   AnnualTransportError: class extends Error {
@@ -932,4 +933,137 @@ it('returns to the roster with current photo status after an uncertain commit th
   expect(screen.queryByText('已儲存')).toBeNull();
   expect(screen.queryByText(/無法安全重試/)).toBeNull();
   expect(mock.mock.calls).toHaveLength(5);
+});
+
+
+const careCopy = overseasCopy('zh-Hant');
+async function carePortal(options: {release?: 'guardian' | 'pending'; noCandidates?:boolean; office?:boolean; closed?:boolean} = {}) {
+  const Group = crypto.randomUUID();
+  history.replaceState(null, '', '#' + Group);
+  const until = new Date(Date.now() + 3600000).toISOString();
+  const past = '2020-01-01T00:00:00Z';
+  const target = {...people[0], Entry:crypto.randomUUID(), Revision:crypto.randomUUID(),
+    Room:options.office ? '' : room, Guardian: options.release === 'guardian' ? adult : '', Adult: !options.release,
+    CareRequired: !options.release, CarePending: options.release !== 'guardian', CareReview:true, CanConfirmCare:!options.noCandidates,
+    CaregiverEntries:!options.noCandidates && !options.release ? [adult] : [], Locked:false,
+    Basic:{...people[0].Basic,registrationName:'待確認團員',birthDate:options.release ? '1990-01-01' : '2020-01-01'}};
+  const chosen = {...people[0], Entry:adult, Room:target.Room, Locked:!!options.closed, CareRequired:false,
+    Basic:{...people[0].Basic,registrationName:'同名成人',birthDate:'1990-03-12'}};
+  const other = {...chosen, Entry:single, Basic:{...chosen.Basic,birthDate:'1985-04-12'}};
+  const page = {Revision:crypto.randomUUID(), Label:'Demo', Expires:until, BasicUntil:past, ActivityUntil:options.closed ? past : until,
+    PassportUntil:until, EditStay:!options.closed, EditActivity:false, EditBasic:false, People:[target, chosen, other]};
+  const mock = vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={labels} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  await screen.findByText('待確認團員');
+  return {Group, page, target, chosen, other, mock};
+}
+
+it('confirms an eligible same-room caregiver after the stay window closes and reads back the exact guardian', async () => {
+  const {Group, page, target, chosen, mock} = await carePortal({closed:true});
+  expect(screen.getByText(careCopy.carePending)).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:careCopy.careAssign}));
+  const box = screen.getByRole('combobox',{name:careCopy.careAssign});
+  expect(within(box).getAllByRole('option')).toHaveLength(2);
+  expect(within(box).getByRole('option',{name:'#2 · 同名成人 · 1990'})).toHaveValue(chosen.Entry);
+  expect(screen.queryByRole('option',{name:/1985/})).toBeNull();
+  fireEvent.change(box,{target:{value:chosen.Entry}});
+  const save = screen.getByRole('button',{name:labels.saveChanges});
+  expect(save).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(careCopy.careConsent));
+  mock.mockResolvedValueOnce({saved:true,revision:crypto.randomUUID()}).mockResolvedValueOnce({...page,Revision:crypto.randomUUID(),
+    People:[{...target, Guardian:chosen.Entry, CarePending:false, CareReview:false, CanConfirmCare:false}, ...page.People.slice(1)]});
+  fireEvent.click(save);
+  await screen.findByText('已儲存',{}, {timeout:10000});
+  expect(screen.getByText('照顧人 · #2 · 同名成人 · 1990')).toBeVisible();
+  expect(screen.queryByText(careCopy.carePending)).toBeNull();
+  expect(screen.queryByRole('button',{name:careCopy.careAssign})).toBeNull();
+  const Operation = (mock.mock.calls[2][0] as {Operation:string}).Operation;
+  expect(Operation).toMatch(/^[0-9a-f-]{36}$/);
+  expect(mock.mock.calls[2][0]).toEqual({Action:'care',Group,Expected:page.Revision,Entry:target.Entry,
+    Guardian:chosen.Entry,Consent:true,Operation});
+  expect(mock.mock.calls[3][0]).toEqual({Action:'list',Group});
+},30000);
+
+it('explains incompatible care or room and prevents a pending assigned participant from changing room groups', async () => {
+  await carePortal({noCandidates:true});
+  expect(screen.getByText(careCopy.carePending)).toBeVisible();
+  expect(screen.getByText(careCopy.careOffice)).toBeVisible();
+  expect(screen.getByText(careCopy.careRoomsBlocked)).toBeVisible();
+  expect(screen.queryByRole('button',{name:careCopy.careAssign})).toBeNull();
+  expect(screen.queryByRole('button',{name:careCopy.rooms})).toBeNull();
+});
+
+it('leaves an unassigned pending minor with the office while allowing other eligible room members to group', async () => {
+  const {page, target, chosen, other, mock} = await carePortal({office:true});
+  fireEvent.click(screen.getByRole('button',{name:careCopy.rooms}));
+  const boxes = screen.getAllByRole('combobox');
+  expect(boxes).toHaveLength(2);
+  for (const box of boxes) fireEvent.change(box,{target:{value:'1'}});
+  expect(screen.getByText(/辦公室安排 · 待確認團員 \(1\)/)).toBeVisible();
+  fireEvent.click(screen.getByRole('checkbox'));
+  mock.mockResolvedValueOnce({saved:true}).mockResolvedValueOnce(page);
+  fireEvent.click(screen.getByRole('button',{name:labels.saveChanges}));
+  await screen.findByText('已儲存',{}, {timeout:10000});
+  expect(mock.mock.calls[2][0]).toMatchObject({Action:'rooms',Rooms:[[target.Entry],[chosen.Entry,other.Entry]]});
+},30000);
+
+it.each(['guardian','pending'] as const)('ends an old or pending adult care arrangement only on explicit confirmation (%s)', async release => {
+  const {Group, page, target, mock} = await carePortal({release,closed:true});
+  fireEvent.click(screen.getByRole('button',{name: release === 'guardian' ? careCopy.careRelease : careCopy.careResolveAdult}));
+  const save = screen.getByRole('button',{name:labels.saveChanges});
+  expect(save).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(release === 'guardian' ? careCopy.careConsent : careCopy.careResolveConsent));
+  const cleared = {...target, Guardian:'', CarePending:false, CareReview:false, CanConfirmCare:false};
+  mock.mockResolvedValueOnce({saved:true}).mockResolvedValueOnce({...page, Revision:crypto.randomUUID(), People:[cleared,...page.People.slice(1)]});
+  fireEvent.click(save);
+  await screen.findByText('已儲存',{}, {timeout:10000});
+  expect(screen.queryByRole('button',{name:careCopy.careRelease})).toBeNull();
+  expect(screen.queryByRole('button',{name:careCopy.careResolveAdult})).toBeNull();
+  expect(independentRoomMember(cleared)).toBe(true);
+  expect(mock.mock.calls[2][0]).toMatchObject({Action:'care',Group,Expected:page.Revision,Entry:target.Entry,
+    Guardian:'00000000-0000-0000-0000-000000000000',Consent:true,Operation:expect.any(String)});
+},30000);
+
+it.each([403,409,0])('reads current care authority after relationship, room, version or uncertain write failure (%s)', async status => {
+  const {Group, page, target, chosen, mock} = await carePortal({office:true});
+  fireEvent.click(screen.getByRole('button',{name:careCopy.careAssign}));
+  fireEvent.change(screen.getByRole('combobox',{name:careCopy.careAssign}),{target:{value:chosen.Entry}});
+  fireEvent.click(screen.getByLabelText(careCopy.careConsent));
+  const result = status===0 ? {...target,Guardian:chosen.Entry,CarePending:false,CanConfirmCare:false} :
+    {...target,CarePending:true,CanConfirmCare:false,CaregiverEntries:[]};
+  mock.mockRejectedValueOnce(status===0 ? new DOMException('Timed out','TimeoutError') : Object.assign(new AnnualTransportError(),{status}))
+    .mockResolvedValueOnce({...page,Revision:crypto.randomUUID(),People:[result,...page.People.slice(1)]});
+  fireEvent.click(screen.getByRole('button',{name:labels.saveChanges}));
+  const notice = status===403 ? careCopy.careInvalid : status===409 ? careCopy.careRefresh : careCopy.careCurrent;
+  expect(await screen.findByText(notice,{}, {timeout:10000})).toBeVisible();
+  expect(screen.queryByRole('button',{name:careCopy.careAssign})).toBeNull();
+  expect(screen.queryByText('已儲存')).toBeNull();
+  expect(mock.mock.calls).toHaveLength(4);
+  expect(mock.mock.calls[3][0]).toEqual({Action:'list',Group});
+},30000);
+
+
+it('offers a newly adult person as a caregiver only after explicit care confirmation', () => {
+  const unresolved = {...people[2], Adult:false, CareRequired:false, CarePending:true, Guardian:'', Room:''};
+  expect(availableNewGuardian(unresolved)).toBe(false);
+  expect(availableNewGuardian({...unresolved, CarePending:false})).toBe(true);
+});
+
+
+it('explains how to correct locked identity details even without a room lock or missing passport', async () => {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const until = new Date(Date.now() + 3600000).toISOString();
+  const person = {...people[0], Locked:false, IdentityLocked:true, CarePending:false, CareReview:false,
+    PassportStatus:'provided', PassportMissing:[], Basic:{...people[0].Basic,registrationName:'鎖定團員'}};
+  vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce({
+    Revision:crypto.randomUUID(), Label:'Demo', Expires:until, BasicUntil:until, ActivityUntil:until, PassportUntil:until,
+    EditBasic:true, EditActivity:true, EditStay:true, People:[person],
+  });
+  render(<OverseasPortal locale="zh-Hant" labels={labels} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  expect(await screen.findByText(careCopy.identityLocked)).toBeVisible();
+  expect(screen.getByText(labels.passportProvided)).toBeVisible();
+  expect(screen.queryByRole('button',{name:'編輯'})).toBeNull();
+  expect(screen.queryByText(careCopy.locked,{exact:true})).toBeNull();
 });

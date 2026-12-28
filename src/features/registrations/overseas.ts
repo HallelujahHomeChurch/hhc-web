@@ -20,6 +20,10 @@ export type Person = PassportWindow & {
   SupplementPassportVersion?: string;
   PhotoSupplementBlockedReason?: string;
   CareReview?: boolean;
+  CareRequired?: boolean;
+  CarePending?: boolean;
+  CanConfirmCare?: boolean;
+  CaregiverEntries?: string[];
   Entry: string;
   Room: string;
   Guardian: string;
@@ -49,6 +53,9 @@ export type Page = PassportWindow & {
   People: Person[];
 };
 export const fullName = (p: Person) => p.Basic.registrationName;
+export const requiresCare = (p: Person) => p.CareRequired ?? !p.Adult;
+export const independentRoomMember = (p: Person) => !requiresCare(p) && !validId(p.Guardian);
+export const availableNewGuardian = (p: Person) => independentRoomMember(p) && !p.CarePending && !p.Locked && !validId(p.Room);
 export function minor(day: string, now = Date.now()) {
   if (!day) return false;
   const birthday = new Date(day);
@@ -63,7 +70,7 @@ export function partition(people: Person[], choices: Record<string, number>) {
   const groups = new Map<number, string[]>([[0, []]]);
   for (const p of people) {
     if (p.Locked) continue;
-    const n = choices[validId(p.Guardian) ? p.Guardian : p.Entry];
+    const n = p.CarePending ? 0 : choices[validId(p.Guardian) ? p.Guardian : p.Entry];
     if (n === undefined) throw Error();
     if (!groups.has(n)) groups.set(n, []);
     groups.get(n)!.push(p.Entry);

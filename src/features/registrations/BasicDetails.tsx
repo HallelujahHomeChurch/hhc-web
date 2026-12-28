@@ -43,7 +43,7 @@ export function BasicDetails({
         verifiedEmail={!!basic.email} value={basic} disabled={readOnly}
         identityLocked={person.identityLocked} change={(basic) => change({basic})}
       />
-      {(person.careReview || (editing && validBirthday(basic.birthDate) && validBirthday(person.basic?.birthDate) &&
+      {(person.careReview || (editing && (person.kind === 'child' || person.kind === 'elder') && validBirthday(basic.birthDate) && validBirthday(person.basic?.birthDate) &&
         basic.birthDate !== person.basic.birthDate && adult(basic.birthDate) !== adult(person.basic.birthDate))) &&
         <p role="status" className="text-sm text-muted">{t.careReview}</p>}
       {!basic.email && <p className="text-sm text-muted">{t.noContactEmail}</p>}

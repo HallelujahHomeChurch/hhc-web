@@ -63,7 +63,7 @@ export function ReceiptBasic({
           {email && <Value label={t.party.contact} value={email} />}
         </>
       )}
-      {(person.careReview || (editing && validBirthday(value.birthDate) && validBirthday(person.basic?.birthDate) &&
+      {(person.careReview || (editing && (person.kind === 'child' || person.kind === 'elder') && validBirthday(value.birthDate) && validBirthday(person.basic?.birthDate) &&
         value.birthDate !== person.basic.birthDate && adult(value.birthDate) !== adult(person.basic.birthDate))) &&
         <p role="status" className="text-sm text-muted">{t.careReview}</p>}
       {!email && <p className="text-sm text-muted">{t.noContactEmail}</p>}
