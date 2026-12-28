@@ -655,18 +655,29 @@ applicant through `useCurrentProfile`. Profile updates carry mobile, gender and
 birth date only. Corrections limited to contact details use `contactOnly`.
 Passport names and the member's profile name remain separate.
 
-The shared passport scanner reads the normalized photo on the device using
-same-origin assets at `/assets/passport-ocr-7-2.0.6`. A partial read may
-suggest a number and expiry only. Keep manual edits when replacing a photo,
-discard suggestions tied to the old photo and review spelling against the
-printed page. Consent to reuse an existing photo applies to its reviewed
-version only. The picker and preview come from `@hallelujahhomechurch/ui/passport`.
-The registration flow owns upload and authorization. Once the validated,
-normalized photo is ready, release the form and run OCR in the background.
-A failed or timed-out scan keeps the attachment and manual input. Cancel
-outstanding suggestions on submission, deferral, removal or replacement.
-When recognition fails, a possible shadow or glare can be mentioned in the
-existing status. This never requires a retake or changes upload or preview.
+The browser normalizes the photo with the local photo preparation helper.
+It no longer runs a recognition worker or downloads a model. A photo stays
+in the form until the user explicitly requests a scan or submits. For the
+applicant or an overseas operator who has already checked the appropriate
+consent box, when the picker displays the automatic scan notice,
+choosing a new attachment also requests recognition. A later checkbox change
+does not send a prior selection. When scanning for another person, the scan
+action explicitly confirms participant or guardian permission unless the
+overseas operator already confirmed it. Text-only corrections always require the
+separate scan action and never attach the photo. Photo-only and deferred
+attachments skip recognition entirely.
+
+Release the form after normalization. Send only the normalized image to the
+existing passport photo endpoint, using the encrypted annual_photo_scan
+action or the overseas scan action with the current group, revision and a
+fresh operation ID. Release Account support first. The eight-second scan
+deadline does not affect submission. A failure keeps the attachment and
+manual input. Shadow and glare hints never require a retake. Ignore results
+after submission, deferral, removal, replacement or consent withdrawal.
+Partial reads can suggest number and expiry only. Keep manual edits,
+discard suggestions tied to old photos and review spelling against the
+printed page. Consent to reuse a photo applies to its reviewed version only.
+The picker and preview come from `@hallelujahhomechurch/ui/passport`.
 
 Read older encrypted drafts only after the usual owner, scope and version checks.
 Keep draft saves and restore in the background: restore only before the user

@@ -6,7 +6,7 @@ import {annualRequest} from './annualTransport';
 const surname = getMessages('zh-Hant').registrations.passportFamilyName;
 const givenNames = getMessages('zh-Hant').registrations.passportGivenName;
 const scanFixture = vi.hoisted(() => ({real: false, scan: vi.fn()}));
-vi.mock('@hallelujahhomechurch/passport-scanner', () => ({preparePassportPhoto: async (f: File) => f}));
+vi.mock('./ocr/prepare-passport-photo', () => ({preparePassportPhoto: async (f: File) => f}));
 vi.mock('./ocr/passport-scan', () => ({scanPassport: scanFixture.scan}));
 vi.mock('./PassportScan', async (original) => {
   const actual = await original<typeof import('./PassportScan')>();
@@ -6314,6 +6314,7 @@ it.each(['different','matching','unreadable','keep','delayed'])('checks a restor
    fireEvent.change(input,{target:{files:[file]}});
   };
   choose(1);
+  fireEvent.click(await screen.findByText('傳送辨識'));
   await screen.findByDisplayValue('TEST1111');
   await waitFor(()=>expect(requests.some(q=>q.task==='draftSave'&&JSON.stringify(q.data).includes('TEST1111'))).toBe(true),{timeout:4000});
   page.unmount();
@@ -6323,6 +6324,7 @@ it.each(['different','matching','unreadable','keep','delayed'])('checks a restor
   fireEvent.click(await panel2.findByText('＋ 手動新增'));
   await screen.findByDisplayValue('TEST1111');
   choose(2);
+  fireEvent.click(await screen.findByText('傳送辨識'));
   await waitFor(()=>expect(scanFixture.scan).toHaveBeenCalledTimes(2));
   expect(screen.getByLabelText('護照號碼')).toHaveValue('TEST1111');
   acknowledge();

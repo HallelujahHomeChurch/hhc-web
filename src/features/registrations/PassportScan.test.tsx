@@ -5,10 +5,10 @@ import userEvent from '@testing-library/user-event';
 import {beforeEach, onTestFinished, expect, it, vi} from 'vitest';
 import {getMessages} from '@/i18n/messages';
 import {PassportScan} from './PassportScan';
-import {preparePassportPhoto} from '@hallelujahhomechurch/passport-scanner';
+import {preparePassportPhoto} from './ocr/prepare-passport-photo';
 import {scanPassport} from './ocr/passport-scan';
 
-vi.mock('@hallelujahhomechurch/passport-scanner', () => ({preparePassportPhoto: vi.fn()}));
+vi.mock('./ocr/prepare-passport-photo', () => ({preparePassportPhoto: vi.fn()}));
 vi.mock('./ocr/passport-scan', () => ({scanPassport: vi.fn()}));
 const sample = {
   family: 'SAMPLE',
@@ -19,7 +19,9 @@ const sample = {
   expiry: '2033-03-04',
 };
 const file = new File([Uint8Array.of(255, 216, 255, 217)], 'test.jpg', {type: 'image/jpeg'});
+const scope = {Group: crypto.randomUUID(), Expected: crypto.randomUUID()};
 const props = {
+  scope, scanConsent: true,
   locale: 'en',
   onSelected: vi.fn(() => true),
   onBusy: vi.fn(),
@@ -191,13 +193,13 @@ it('keeps the previous photo if the applicant declines replacement', async () =>
   expect(screen.getByRole('button', {name: 'Remove photo'})).toBeVisible();
 });
 
-it('fills only missing fields without attaching or encoding an image on local-only scans', async () => {
+it('fills only missing fields and does not attach the photo to a text-only correction', async () => {
   const onFields = vi.fn();
   const prepared = new File([], 'demo.jpg');
   const read = vi.spyOn(prepared, 'arrayBuffer');
   vi.mocked(preparePassportPhoto).mockResolvedValue(prepared);
   render(
-    <PassportScan
+    <PassportScan scope={scope}
       locale="en"
       local={getMessages('en').registrations.party}
       value={{passportNumber: 'KEEP'}}
@@ -207,6 +209,7 @@ it('fills only missing fields without attaching or encoding an image on local-on
     />,
   );
   choose();
+  fireEvent.click(await screen.findByText('Send for scanning'));
   await screen.findByText('Check the scanned details.');
   expect(read).not.toHaveBeenCalled();
   expect(onFields).toHaveBeenCalledWith({
@@ -241,19 +244,22 @@ const scanned = {
 it('requires explicit approval to replace an existing document and preserves edited fields', async () => {
   const labels = getMessages('en').registrations;
   const onFields = vi.fn();
-  const base = {locale: props.locale, labels, local: labels.party, replaceable: saved,
+  const base = {scope, locale: props.locale, labels, local: labels.party, replaceable: saved,
     onBusy: props.onBusy, onPicking: props.onPicking, onFields};
   const {rerender} = render(<PassportScan {...base} value={saved} />);
   choose();
+  fireEvent.click(await screen.findByText('Send for scanning'));
   await screen.findByText(labels.scanCompare);
   expect(onFields).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText(labels.skipScan));
   expect(onFields).not.toHaveBeenCalled();
   choose();
+  fireEvent.click(await screen.findByText('Send for scanning'));
   await screen.findByText(labels.scanCompare);
   rerender(<PassportScan {...base} value={{...saved, passportNumber: 'KEPT', issuingCountry: ''}} />);
   expect(screen.queryByText(labels.applyScan)).toBeNull();
   choose();
+  fireEvent.click(await screen.findByText('Send for scanning'));
   fireEvent.click(await screen.findByText(labels.applyScan));
   expect(onFields).toHaveBeenCalledOnce();
   expect(onFields.mock.calls[0][0]).not.toHaveProperty('passportNumber');
@@ -264,12 +270,13 @@ it('requires explicit approval to replace an existing document and preserves edi
 it('waits for the revalidated original before processing a photo returned by a mobile camera', async () => {
   const labels = getMessages('en').registrations;
   const onFields = vi.fn();
-  const base = {locale: props.locale, labels, local: labels.party,
+  const base = {scope, locale: props.locale, labels, local: labels.party,
     onBusy: props.onBusy, onPicking: props.onPicking, onFields};
   const {rerender} = render(<PassportScan {...base} hidden />);
   choose();
   expect(preparePassportPhoto).not.toHaveBeenCalled();
   rerender(<PassportScan {...base} value={saved} replaceable={saved} />);
+  fireEvent.click(await screen.findByText('Send for scanning'));
   expect(await screen.findByText(labels.scanCompare)).toBeVisible();
   expect(onFields).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText(labels.applyScan));
@@ -279,9 +286,10 @@ it('waits for the revalidated original before processing a photo returned by a m
 it('does not mark unchanged scan results as applied', async () => {
   const labels = getMessages('en').registrations;
   const onFields = vi.fn();
-  render(<PassportScan locale="en" labels={labels} local={labels.party} replaceable={scanned}
+  render(<PassportScan scope={scope} locale="en" labels={labels} local={labels.party} replaceable={scanned}
     value={scanned} onBusy={props.onBusy} onPicking={props.onPicking} onFields={onFields} />);
   choose();
+  fireEvent.click(await screen.findByText('Send for scanning'));
   expect(await screen.findByText(labels.scanUnchanged)).toBeVisible();
   expect(onFields).not.toHaveBeenCalled();
 });
@@ -351,9 +359,10 @@ it('compares all name parts together when the surname is unchanged', async () =>
   const labels = getMessages('en').registrations;
   const onFields = vi.fn();
   const old = {...scanned, passportGivenName: 'PREVIOUS'};
-  render(<PassportScan locale="en" labels={labels} local={labels.party} replaceable={old}
+  render(<PassportScan scope={scope} locale="en" labels={labels} local={labels.party} replaceable={old}
     value={old} onBusy={props.onBusy} onPicking={props.onPicking} onFields={onFields} />);
   choose();
+  fireEvent.click(await screen.findByText('Send for scanning'));
   fireEvent.click(await screen.findByText(labels.applyScan));
   expect(onFields).toHaveBeenCalledWith({
     passportFamilyName: 'SAMPLE', passportGivenName: 'DEMO',
@@ -454,9 +463,10 @@ it.each(['reading', 'review'])('retires a local %s after rejecting a multi-file 
   const onFields = vi.fn();
   const reading = Promise.withResolvers<typeof sample>();
   if (phase === 'reading') vi.mocked(scanPassport).mockReturnValueOnce(reading.promise);
-  render(<PassportScan locale="en" labels={labels} local={labels.party} value={saved} replaceable={saved}
+  render(<PassportScan scope={scope} locale="en" labels={labels} local={labels.party} value={saved} replaceable={saved}
     onBusy={props.onBusy} onPicking={props.onPicking} onFields={onFields} />);
   choose();
+  fireEvent.click(await screen.findByText('Send for scanning'));
   await waitFor(() => expect(scanPassport).toHaveBeenCalledOnce());
   if (phase === 'review') await screen.findByText(labels.applyScan);
   fireEvent.drop(screen.getByTestId('file-upload-dropzone'), {dataTransfer: {files: [file, file]}});
@@ -500,7 +510,7 @@ it.each(['submit', 'defer', 'timeout'])('makes a prepared photo available before
   expect(screen.getByText(/keep filling/i)).toHaveAttribute('role', 'status');
   const signal = vi.mocked(scanPassport).mock.calls[0][1];
   if (action === 'timeout') {
-    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(8_000); });
     expect(screen.getByText(/Enter the details manually/)).toBeVisible();
   } else {
     rerender(view(action === 'submit', action === 'defer'));
@@ -518,11 +528,12 @@ it.each(['reading','review'])('retires local %s when the parent starts saving', 
   const onFields = vi.fn();
   const pending = Promise.withResolvers<typeof sample>();
   if (phase === 'reading') vi.mocked(scanPassport).mockReturnValueOnce(pending.promise);
-  const view = (disabled: boolean) => <PassportScan locale="en" labels={labels} local={labels.party}
+  const view = (disabled: boolean) => <PassportScan scope={scope} locale="en" labels={labels} local={labels.party}
     replaceable={saved} value={saved} disabled={disabled} onBusy={props.onBusy}
     onPicking={props.onPicking} onFields={onFields} />;
   const {rerender} = render(view(false));
   choose();
+  fireEvent.click(await screen.findByText('Send for scanning'));
   await waitFor(() => expect(scanPassport).toHaveBeenCalledOnce());
   if (phase === 'review') await screen.findByText(labels.applyScan);
   rerender(view(true));
@@ -531,4 +542,85 @@ it.each(['reading','review'])('retires local %s when the parent starts saving', 
   await act(async () => { pending.resolve(sample); });
   expect(onFields).not.toHaveBeenCalled();
   expect(screen.queryByText(labels.applyScan)).toBeNull();
+});
+
+it('keeps the photo usable but requires an explicit send when consent was not given at selection', async () => {
+  const {rerender} = render(<PassportScan {...props} scanConsent={false} />);
+  expect(screen.getByText(/Send the photo for scanning/)).toBeVisible();
+  choose();
+  const send = await screen.findByRole('button', {name:'Send for scanning'});
+  expect(props.onPhoto).toHaveBeenCalledExactlyOnceWith('_9j_2Q', undefined);
+  expect(props.onBusy).toHaveBeenLastCalledWith(false);
+  rerender(<PassportScan {...props} />);
+  expect(scanPassport).not.toHaveBeenCalled();
+  fireEvent.click(send);
+  await screen.findByText(/Check your passport/);
+  expect(scanPassport).toHaveBeenCalledExactlyOnceWith(file, expect.any(AbortSignal), expect.any(Function), scope, '_9j_2Q');
+});
+
+it('does not transfer scan approval to replacements or deferred attachments', async () => {
+  const view = (later = false) => <PassportScan {...props} scanConsent={false} photoOnly={later} />;
+  const {rerender} = render(view());
+  choose();
+  fireEvent.click(await screen.findByText('Send for scanning'));
+  await screen.findByText(/Check your passport/);
+  choose();
+  await screen.findByText('Send for scanning');
+  rerender(view(true));
+  expect(screen.queryByText('Send for scanning')).toBeNull();
+  expect(scanPassport).toHaveBeenCalledOnce();
+  expect(props.onPhoto).toHaveBeenLastCalledWith('_9j_2Q', undefined);
+});
+
+it('aborts an automatic scan when consent is revoked', async () => {
+  vi.mocked(scanPassport).mockImplementation(() => new Promise(() => {}));
+  const {rerender} = render(<PassportScan {...props} />);
+  expect(screen.getByText(/Choosing a photo sends/)).toBeVisible();
+  choose();
+  await waitFor(() => expect(scanPassport).toHaveBeenCalledOnce());
+  rerender(<PassportScan {...props} scanConsent={false} />);
+  expect(vi.mocked(scanPassport).mock.calls[0][1].aborted).toBe(true);
+  expect(screen.queryByText(/Reading passport/)).toBeNull();
+});
+
+it('ties the proxy permission statement to the scan action without submitting the form', async () => {
+  const submit = vi.fn();
+  render(<form onSubmit={submit}><PassportScan {...props} onBehalf scanConsent={false} /></form>);
+  choose();
+  const send = await screen.findByRole('button', {name: 'Send for scanning'});
+  expect(send).toHaveAccessibleDescription(/permission from the participant or guardian/);
+  expect(scanPassport).not.toHaveBeenCalled();
+  fireEvent.click(send);
+  await screen.findByText(/Check your passport/);
+  expect(scanPassport).toHaveBeenCalledOnce();
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('discards an explicitly requested scan if the overseas operator withdraws consent', async () => {
+  const pending = Promise.withResolvers<typeof sample>();
+  vi.mocked(scanPassport).mockReturnValueOnce(pending.promise);
+  const view = (consent: boolean) => <PassportScan {...props} onBehalf scanConsent={consent} />;
+  const {rerender} = render(view(false));
+  choose();
+  const send = await screen.findByRole('button', {name:'Send for scanning'});
+  rerender(view(true));
+  rerender(view(false));
+  rerender(view(true));
+  expect(scanPassport).not.toHaveBeenCalled();
+  fireEvent.click(send);
+  await waitFor(() => expect(scanPassport).toHaveBeenCalledOnce());
+  rerender(view(false));
+  expect(vi.mocked(scanPassport).mock.calls[0][1].aborted).toBe(true);
+  await act(async () => { pending.resolve(sample); });
+  expect(props.onPhoto).toHaveBeenCalledExactlyOnceWith('_9j_2Q', undefined);
+  expect(screen.queryByText(/Check your passport/)).toBeNull();
+});
+
+it('never treats general annual consent as permission to scan a family member’s document', async () => {
+  const annual = {auth: {getAccessToken: vi.fn(), refreshAfterUnauthorized: vi.fn()},
+    subjectId: crypto.randomUUID(), request: {entryId: crypto.randomUUID(), eventId: crypto.randomUUID()}};
+  render(<PassportScan {...props} scope={annual} onBehalf />);
+  choose();
+  expect(await screen.findByText('Send for scanning')).toBeVisible();
+  expect(scanPassport).not.toHaveBeenCalled();
 });

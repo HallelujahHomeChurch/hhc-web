@@ -298,7 +298,7 @@ it('closes an open room editor at the lodging cutoff without closing intake', as
   }
 });
 
-vi.mock('@hallelujahhomechurch/passport-scanner', () => ({preparePassportPhoto: async (file: File) => file}));
+vi.mock('./ocr/prepare-passport-photo', () => ({preparePassportPhoto: async (file: File) => file}));
 vi.mock('./ocr/passport-scan', () => ({scanPassport: vi.fn(async () => ({number:'TEST1', expiry:'2032-10-24'}))}));
 
 async function editWithPhoto(existing: boolean, options: {filtered?: boolean; cutoff?: string; minor?: boolean; pendingCare?: boolean; passportUntil?: string; groupPassportUntil?: string} = {}) {
@@ -327,6 +327,7 @@ async function editWithPhoto(existing: boolean, options: {filtered?: boolean; cu
   if (existing) fireEvent.click(screen.getByLabelText('填寫或更新護照'));
   const file = new File([Uint8Array.of(255,216,255,217)], 'test.jpg', {type:'image/jpeg'});
   fireEvent.change(screen.getByLabelText('選擇護照照片'), {target: {files: [file]}});
+  fireEvent.click(await screen.findByText('傳送辨識'));
   await screen.findByDisplayValue('TEST1');
   return page;
 }
@@ -799,6 +800,7 @@ it('blocks short validity only for a late add and accepts the minimum expiry',as
     vi.mocked(scanPassport).mockResolvedValueOnce({number:'TEST1',expiry,family:'TEST',given:'ALPHA',nationality:'TW',issuer:'TW'});
     const file=new File([Uint8Array.of(255,216,255,217)],'test.jpg',{type:'image/jpeg'});
     fireEvent.change(screen.getByLabelText('選擇護照照片'),{target:{files:[file]}});
+    fireEvent.click(await screen.findByText('傳送辨識'));
     if(expiry==='2032-10-24'){
       expect(await screen.findByText(/2032-10-25/)).toBeVisible();
       fireEvent.click(screen.getByRole('button',{name:'移除照片'}));

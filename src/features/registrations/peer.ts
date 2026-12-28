@@ -52,7 +52,7 @@ export function peerClient(auth:Auth,event:AnnualScope,scopeId:string,entryId:st
     }
     return rows;
   }
-  return {scopeId,read,people,
+  return {scopeId,eventVersion:event.eventVersion,read,people,
     async change(body:{eventId:string;entryId:string;person:{subjectId:string}},signal:AbortSignal){
       if(body.entryId!==entryId||body.eventId!==event.eventId||'agentVersion' in body.person)throw Error();
       const result=await request<{receipt:Receipt;participantState?:string}>('change',{subjectId:body.person.subjectId,person:body.person},signal);

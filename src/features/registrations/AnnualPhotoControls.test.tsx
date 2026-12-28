@@ -1,7 +1,7 @@
 import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {beforeEach, expect, it, vi} from 'vitest';
-import {preparePassportPhoto} from '@hallelujahhomechurch/passport-scanner';
+import {preparePassportPhoto} from './ocr/prepare-passport-photo';
 import {getMessages} from '@/i18n/messages';
 import {AnnualPeople, type AnnualPeopleProps} from './AnnualPeople';
 import {PhotoPreview} from './AnnualPhotoControls';
@@ -10,7 +10,7 @@ import {RegistrationMasked} from './RegistrationControls';
 import {annualRequest} from './annualTransport';
 import {scanPassport} from './ocr/passport-scan';
 
-vi.mock('@hallelujahhomechurch/passport-scanner', () => ({preparePassportPhoto: vi.fn()}));
+vi.mock('./ocr/prepare-passport-photo', () => ({preparePassportPhoto: vi.fn()}));
 vi.mock('./ocr/passport-scan', () => ({scanPassport: vi.fn()}));
 vi.mock('./annualTransport', () => ({annualRequest: vi.fn()}));
 
@@ -276,7 +276,7 @@ it('closes a stale photo form when household access is revoked during revalidati
   };
   const people = vi.fn().mockResolvedValueOnce([{...person, kind:'child', sourcePhotoVersion:undefined, pendingPhotoVersion:undefined}])
     .mockRejectedValueOnce({status:403});
-  const peer = {scopeId, people, read:vi.fn(), change:vi.fn(), update:vi.fn(), passport:vi.fn()};
+  const peer = {scopeId, eventVersion:props.row.eventVersion, people, read:vi.fn(), change:vi.fn(), update:vi.fn(), passport:vi.fn()};
   render(<AnnualPeople {...props} members={[child]} peer={peer} peerOrder={peerOrder} resume={0} />);
   await userEvent.click(await screen.findByRole('button', {name:'Add photo'}));
   upload();

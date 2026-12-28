@@ -1434,6 +1434,7 @@ function Editor({
         <div data-photo>
           {imageRequired && !image && <p role="status">{photoCopy[locale][3]}</p>}
           <PassportScan key={scanKey} locale={locale} eventPhoto value={doc}
+            scope={{Group: location.hash.slice(1), Expected: page.Revision, Entry: p?.Entry}} onBehalf scanConsent={consent}
             photoActions={image && !busy && !picking && !expiredEdit ?
               <PhotoPreview locale={locale} subjectLabel={b.registrationName.trim() || (p ? fullName(p) : undefined)} imageBase64={image} origin="local" /> : undefined}
             disabled={busy || expiredEdit} onSelected={() => !busy && !expiredEdit}

@@ -1335,6 +1335,12 @@ export function AnnualRegistration({
           update(patch);
         };
         const assisted = p.ticket !== 'unselected' && !p.independent;
+        // A new guest's client-side ID is not an authorized subject yet.
+        const scanScope = {
+          auth, subjectId: p.local ? party[0].profile.subjectId : p.profile.subjectId,
+          request: {kind: p.profile.kind, eventId, eventVersion, programRevision, surfaceRevision,
+            ...(p.local && {draft: true as const})},
+        };
         const nextMissing = missingFields.findIndex((field, i) => i > index && field !== undefined);
         const nextPerson = nextMissing < 0 ? missingPerson : nextMissing;
         const original = index === 0 ? directory.passport : undefined;
@@ -1520,7 +1526,7 @@ export function AnnualRegistration({
                     )}
                     {photoRequired(p) && !eventPhotos && <p role="alert">{cutoffPassed(p) ? t.profileFailed : t.photoUnavailable}</p>}
                     {eventPhotos && !deferFamilyPhoto && (
-                      <PassportScan
+                      <PassportScan scope={scanScope} onBehalf={index > 0} scanConsent={dataUseConsent}
                         key={index === 0 ? scanKey : p.profile.subjectId+":"+String(guestScanKeys[p.profile.subjectId]??0)}
                         eventPhoto
                         photoOnly={p.ticket === 'pending' && !cutoffPassed(p)}
@@ -1623,7 +1629,7 @@ export function AnnualRegistration({
                       }
                     />}
                     {!eventPhotos && index === 0 && syncableName && sync?.photoUpload && (
-                      <div hidden={!assisted}><PassportScan hidden={!assisted}
+                      <div hidden={!assisted}><PassportScan scope={scanScope} scanConsent={dataUseConsent} hidden={!assisted}
                         key={scanKey}
                         locale={locale}
                         value={documentFields}
@@ -1636,7 +1642,7 @@ export function AnnualRegistration({
                       /></div>
                     )}
                     {!eventPhotos && index > 0 && (
-                      <PassportScan
+                      <PassportScan scope={scanScope} onBehalf scanConsent={dataUseConsent}
                         key={category(p)+':'+String(guestScanKeys[p.profile.subjectId]??0)}
                         disabled={busy}
                         local={t.party}
