@@ -77,6 +77,21 @@ import {annualRequest} from './annualTransport';
 import {annualStep} from './annualStep';
 import {PassportFields, type Labels} from './PassportFields';
 
+const removalPrompt = {
+  'zh-Hant': '要移除這位家人嗎？這次填寫的資料和選取的照片都會清除。',
+  'zh-Hans': '要移除这位家人吗？这次填写的资料和选择的照片都会清除。',
+  en: 'Remove this family member? Their new entries and selected photo will be discarded.',
+  ja: 'この家族を外しますか？今回入力した内容と選んだ写真は破棄されます。',
+  ko: '이 가족을 제외할까요? 이번에 입력한 정보와 선택한 사진이 사라집니다.',
+};
+const receiptFound = {
+  'zh-Hant': '已找到報名紀錄，請勿重複送出。',
+  'zh-Hans': '已找到报名记录，请勿重复提交。',
+  en: 'Registration record found. Please do not submit again.',
+  ja: '申込記録が見つかりました。再送信しないでください。',
+  ko: '신청 기록을 찾았습니다. 다시 제출하지 마세요.',
+};
+
 type Props = {
   family:FamilyAccess;
   appendMode?:AppendChoice;
@@ -232,6 +247,16 @@ export function AnnualRegistration({
     focusAfterChange.current = party.length;
     setParty([...party, p]);
   }
+  function requestRemoval(index: number) {
+    const p = party[index];
+    const subject = p.profile.subjectId;
+    const entered = p.registrationName !== p.profile.registrationName || p.guestPhone?.raw ||
+      Object.values(p.guest ?? {}).some(Boolean) || !emptyContact(p.emergencyContact) || p.needs ||
+      p.firstTime || p.independent || p.ticket !== person(p.profile).ticket ||
+      Object.values(p.passport ?? {}).some(Boolean) || guestPhotos[subject] || guestScans.includes('scan-' + subject);
+    if (!entered || window.confirm(removalPrompt[locale])) removePerson(index);
+  }
+  // Linking a spouse through GuestMembershipHint already confirms the discard.
   function removePerson(index: number) {
     if(appendMode&&returnToEntry){recovery.discard();returnToEntry();return;}
     beginFilling();
@@ -260,7 +285,7 @@ export function AnnualRegistration({
   const [editProfile,showProfile] = useState(false);
   const [fields, setFields] = useState<Editable>();
   const [error, setError] = useState<
-    'groupChanged' | 'profile' | 'submit' | 'checkParty' | 'staleProfile' | 'profileSaved' | 'noUpdate' | 'checkProfile'
+    'groupChanged' | 'profile' | 'submit' | 'checkParty' | 'syncUnknown' | 'staleProfile' | 'profileSaved' | 'noUpdate' | 'checkProfile'
   >();
   const [notice, setNotice] = useState('');
   const [retryAt, setRetryAt] = useState<string>();
@@ -670,12 +695,18 @@ export function AnnualRegistration({
     }
     let syncStatus: Snapshot['profileSyncStatus'];
     if (checkSync) {
-      const result = await annualStep(signal, step => annualRequest({
-        action: 'annual_result', eventId, entryId: receipt.entryId, operationId, subjectId,
-      }, auth, step)) as Pick<Snapshot, 'profileSyncStatus'>;
-      signal.throwIfAborted();
+      try {
+        const result = await annualStep(signal, step => annualRequest({
+          action: 'annual_result', eventId, entryId: receipt.entryId, operationId, subjectId,
+        }, auth, step)) as Pick<Snapshot, 'profileSyncStatus'>;
+        signal.throwIfAborted();
+        syncStatus = result.profileSyncStatus;
+      } catch {
+        // Keep the original operation and lease. Only retry the lookup.
+        if (!signal.aborted) setError('syncUnknown');
+        return;
+      }
       forgetSubmission();
-      syncStatus = result.profileSyncStatus;
     }
     recovery.discard();
     done(receipt, added, syncStatus);
@@ -693,6 +724,7 @@ export function AnnualRegistration({
       signal.throwIfAborted();
       const record = rows.find(r => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion);
       if (record?.receipt) await acceptReceipt(record, lastAttempt, signal);
+      else if (error === 'syncUnknown') setLookupMessage(t.submissionLookupFailed);
       else if (record && stillOpen(record)) {
         // Restore edits only when the same lease still guards a new submission.
         const retry = lastAttempt.lease && annualRetryAt(lastAttempt.lease);
@@ -1098,10 +1130,11 @@ export function AnnualRegistration({
     </button>
     {lookupMessage && <span role="status" className="block">{lookupMessage}</span>}
   </>;
-  if (error === 'submit' || error === 'checkParty')
+  if (error === 'submit' || error === 'checkParty' || error === 'syncUnknown')
     return (
       <div role="alert" className="reg-callout reg-callout--warning">
-        {error === 'submit' ? (lastAttempt ? t.submissionUnknown : t.checkRecords) : t[error]}{' '}
+        {error === 'syncUnknown' ? receiptFound[locale] + ' ' + t.profileSyncPending :
+          error === 'submit' ? (lastAttempt ? t.submissionUnknown : t.checkRecords) : t[error]}{' '}
         {lookupControl}{' '}
         <button type="button" className={link} disabled={busy || leaving} onClick={records}>{t.mine}</button>
       </div>
@@ -1335,6 +1368,12 @@ export function AnnualRegistration({
           update(patch);
         };
         const assisted = p.ticket !== 'unselected' && !p.independent;
+        // A new guest's client-side ID is not an authorized subject yet.
+        const scanScope = {
+          auth, subjectId: p.local ? party[0].profile.subjectId : p.profile.subjectId,
+          request: {kind: p.profile.kind, eventId, eventVersion, programRevision, surfaceRevision,
+            ...(p.local && {draft: true as const})},
+        };
         const nextMissing = missingFields.findIndex((field, i) => i > index && field !== undefined);
         const nextPerson = nextMissing < 0 ? missingPerson : nextMissing;
         const original = index === 0 ? directory.passport : undefined;
@@ -1393,7 +1432,7 @@ export function AnnualRegistration({
                     <div className="space-y-1">
                       <div className="flex items-center justify-between gap-3">
                         <h3 className="min-w-0 text-lg font-bold wrap-anywhere">{nameOf(p, index)}</h3>
-                        <button type="button" className={link} onClick={() => removePerson(index)}>
+                        <button type="button" className={link} onClick={() => requestRemoval(index)}>
                           {t.removePerson}
                         </button>
                       </div>
@@ -1520,7 +1559,7 @@ export function AnnualRegistration({
                     )}
                     {photoRequired(p) && !eventPhotos && <p role="alert">{cutoffPassed(p) ? t.profileFailed : t.photoUnavailable}</p>}
                     {eventPhotos && !deferFamilyPhoto && (
-                      <PassportScan
+                      <PassportScan scope={scanScope} onBehalf={index > 0} scanConsent={dataUseConsent}
                         key={index === 0 ? scanKey : p.profile.subjectId+":"+String(guestScanKeys[p.profile.subjectId]??0)}
                         eventPhoto
                         photoOnly={p.ticket === 'pending' && !cutoffPassed(p)}
@@ -1623,7 +1662,7 @@ export function AnnualRegistration({
                       }
                     />}
                     {!eventPhotos && index === 0 && syncableName && sync?.photoUpload && (
-                      <div hidden={!assisted}><PassportScan hidden={!assisted}
+                      <div hidden={!assisted}><PassportScan scope={scanScope} scanConsent={dataUseConsent} hidden={!assisted}
                         key={scanKey}
                         locale={locale}
                         value={documentFields}
@@ -1636,7 +1675,7 @@ export function AnnualRegistration({
                       /></div>
                     )}
                     {!eventPhotos && index > 0 && (
-                      <PassportScan
+                      <PassportScan scope={scanScope} onBehalf scanConsent={dataUseConsent}
                         key={category(p)+':'+String(guestScanKeys[p.profile.subjectId]??0)}
                         disabled={busy}
                         local={t.party}

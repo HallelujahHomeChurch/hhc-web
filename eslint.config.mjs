@@ -9,7 +9,6 @@ const eslintConfig = defineConfig([
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
-    "public/assets/passport-ocr-*/**",
     "out/**",
     "build/**",
     "next-env.d.ts",

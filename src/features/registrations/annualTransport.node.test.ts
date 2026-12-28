@@ -357,9 +357,11 @@ describe('annual applicant profile', () => {
   });
 });
 
-it('uses a separate encrypted endpoint only for photo authorization', async () => {
+it('uses a separate encrypted endpoint for photo authorization and scanning', async () => {
   const imageBase64 = 'A'.repeat(160000);
   const {call, requests} = setup('', undefined, payload => ({payload:{received:payload.imageBase64===imageBase64}}));
+  await expect(call({action:'annual_photo_scan',dataUseConsent:false,imageBase64})).rejects.toThrow();
+  await expect(call({action:'annual_photo_scan',dataUseConsent:true})).rejects.toThrow();
   await expect(call({action:'annual_authorize'})).rejects.toThrow();
   await expect(call({action:'annual_authorize_photo',dataUseConsent:false,imageBase64})).rejects.toThrow();
   await expect(call({action:'annual_authorize', dataUseConsent:true, imageBase64})).rejects.toThrow();
@@ -368,6 +370,9 @@ it('uses a separate encrypted endpoint only for photo authorization', async () =
   expect(requests).toHaveLength(0);
   await expect(call({action:'annual_authorize_photo', dataUseConsent:true, photoVersion:null, imageBase64})).resolves.toEqual({received:true});
   expect(requests.map(r=>r.path)).toEqual(['/api/account/v1/csrf-token',url+'/transport-key',url+'/passport-photo']);
+  expect(requests.at(-1)?.init.body).not.toContain(imageBase64);
+  await expect(call({action:'annual_photo_scan', dataUseConsent:true, imageBase64})).resolves.toEqual({received:true});
+  expect(requests.at(-1)?.path).toBe(url+'/passport-photo');
   expect(requests.at(-1)?.init.body).not.toContain(imageBase64);
 });
 

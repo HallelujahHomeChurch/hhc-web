@@ -1,7 +1,7 @@
 import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {beforeEach, expect, it, vi} from 'vitest';
-import {preparePassportPhoto} from '@hallelujahhomechurch/passport-scanner';
+import {preparePassportPhoto} from './ocr/prepare-passport-photo';
 import {getMessages} from '@/i18n/messages';
 import {AnnualPeople, type AnnualPeopleProps} from './AnnualPeople';
 import {CancellationDialog} from './CancellationDialog';
@@ -9,7 +9,7 @@ import {PassportFollowUp} from './PassportFields';
 import {annualRequest} from './annualTransport';
 import {flightOptions} from './participantChanges';
 
-vi.mock('@hallelujahhomechurch/passport-scanner', () => ({preparePassportPhoto: vi.fn()}));
+vi.mock('./ocr/prepare-passport-photo', () => ({preparePassportPhoto: vi.fn()}));
 vi.mock('./ocr/passport-scan', () => ({scanPassport: vi.fn()}));
 vi.mock('./annualTransport', () => ({annualRequest: vi.fn()}));
 
@@ -634,7 +634,7 @@ it.each(['joint','delegated'] as const)('closes an authorized %s emergency corre
   const person = {subjectId:siblingId,kind:'child',name:'王小華',canEditEmergency:true,basicUntil:sharedBasicCutoff};
   const member = {subjectId:siblingId,revision:siblingRevision,state:'active' as const,choice:'independent' as const,
     firstTime:true,position:2,...(mode==='joint'?{joint:true}:{agentVersion:crypto.randomUUID()})};
-  const peer = {scopeId:crypto.randomUUID(), people:vi.fn().mockResolvedValue([person]),read:vi.fn(),change:vi.fn(),update:vi.fn(),passport:vi.fn()};
+  const peer = {scopeId:crypto.randomUUID(), eventVersion:baseRow().eventVersion, people:vi.fn().mockResolvedValue([person]),read:vi.fn(),change:vi.fn(),update:vi.fn(),passport:vi.fn()};
   const peerOrder = {stayPending:false,receipt:{entryId,entryVersion:crypto.randomUUID(),mode:'live' as const,state:'confirmed' as const,
     submittedAt:new Date().toISOString()},participants:[member]};
   try {

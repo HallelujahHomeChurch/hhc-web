@@ -5,7 +5,7 @@ import type {Locale} from '@/i18n/locales';
 import {SectionDeadline} from './SectionDeadline';
 import {Checkbox,Radio,Input} from '@hallelujahhomechurch/ui';
 import {RegistrationField,useEditor} from './RegistrationField';
-import {createContext, useContext, useEffect, useEffectEvent, useState, useRef} from 'react';
+import {createContext, useContext, useEffect, useEffectEvent, useId, useState, useRef} from 'react';
 import {ChoiceTiles} from './RegistrationControls';
 import type {
   createRegistrationWindowsClient,
@@ -237,19 +237,23 @@ export function StayFields({
       if (!controller.signal.aborted) setLoading(false);
     }
   }
+  const showCode = value.choice === 'friends' && ((personal && !flexible && !value.keepGroup) || value.code !== undefined);
+  const familyStatusId = useId();
+  const familyStatus = familyUI?.loading ? (
+    <p id={familyStatusId} role="status">{labels.loading}</p>
+  ) : familyUI?.unavailable ? (
+    <p id={familyStatusId} role="alert" className="reg-callout reg-callout--warning">
+      {t.familyUnavailable}{' '}
+      <button type="button" className={action} onClick={familyUI.retry}>
+        {labels.retry}
+      </button>
+    </p>
+  ) : null;
   return (
     <fieldset disabled={familyUI?.locked} className="min-w-0 space-y-3">
       <legend className={inline?"sr-only":"pb-2 text-lg font-bold"}><BedDouble aria-hidden="true" size={19} className="me-2 inline text-primary" />{t.stay}</legend>
       {!familyUI?.locked && !familyUI?.loading && !familyUI?.unavailable && signupDeadline}
-      {familyUI?.loading && <p role="status">{labels.loading}</p>}
-      {familyUI?.unavailable && (
-        <p role="alert" className="reg-callout reg-callout--warning">
-          {t.familyUnavailable}{' '}
-          <button type="button" className={action} onClick={familyUI.retry}>
-            {labels.retry}
-          </button>
-        </p>
-      )}
+      {!showCode && familyStatus}
       {!codeOnly && <ChoiceTiles required={false} value={familyUI?.loading || (familyUI?.unavailable&&!familyUI.officeSelected) ? undefined : value.choice}
         items={(['office', 'family', 'friends'] as const).filter(id => !personal || id !== 'family').map(id => ({id, label: t[id],disabled:familyUI?.unavailable&&id!=='office'}))}
         change={id => {
@@ -294,13 +298,14 @@ export function StayFields({
               })} />
           </fieldset>}
           {flexibleFriends && value.create && <p className="text-sm text-muted">{confirmed ? t.createAfterApproval : t.createHint}</p>}
-          {((personal && !flexible && !value.keepGroup) || value.code !== undefined) && (
+          {showCode && (
             <>
               <div className="flex min-w-0 flex-wrap items-end gap-x-4 gap-y-1">
                 <label className="min-w-0">
                   {t.code}
                   <Input
                     autoComplete="off"
+                    aria-describedby={familyStatus ? familyStatusId : undefined}
                     autoCapitalize="characters"
                     spellCheck={false}
                     dir="ltr"
@@ -325,10 +330,11 @@ export function StayFields({
                   )}
                 </button>
               </div>
-              {error && <p role="alert" className="reg-callout reg-callout--danger">{t.invalid}</p>}
+              {familyStatus}
+              {error && !familyStatus && <p role="alert" className="reg-callout reg-callout--danger">{t.invalid}</p>}
               {preview && value.checked ? (
                 <p role="status">{groupSummary(t, preview.people)} · <span>{previewStatus ?? (personal || confirmed ? t.requestHint : t.joinHint)}</span></p>
-              ) : <p className="text-sm text-muted">{t.joinFirst}</p>}
+              ) : !familyStatus && <p className="text-sm text-muted">{t.joinFirst}</p>}
             </>
           )}
         </div>

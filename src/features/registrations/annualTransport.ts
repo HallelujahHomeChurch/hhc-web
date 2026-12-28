@@ -23,6 +23,7 @@ const actions = new Set([
   'annual_authorize',
   'annual_authorize_photo',
   'annual_photo_stage',
+  'annual_photo_scan',
   'annual_photo_preview',
   'annual_photo_source_preview',
   'annual_photo_supplement',
@@ -208,7 +209,7 @@ export async function annualRequest(
     const supplement = body.action === 'annual_photo_supplement';
     if (supplement && !validId(body.passportVersion)) throw new AnnualTransportError();
     const preview = body.action === 'annual_photo_preview' || body.action === 'annual_photo_source_preview' || body.action==='annual_photo_supplement_source_preview';
-    const photo = body.action === 'annual_authorize_photo' || stage || preview || supplement;
+    const photo = body.action === 'annual_authorize_photo' || body.action === 'annual_photo_scan' || stage || preview || supplement;
     if (((photo && !preview) || body.action === 'annual_authorize' || body.action === 'general_review') && body.dataUseConsent !== true)
       throw new AnnualTransportError();
     const image = body.imageBase64;
