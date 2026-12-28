@@ -233,7 +233,7 @@ export function AnnualRegistration({
     focusChangedPerson(focusAfterChange.current);
     focusAfterChange.current = null;
   }, [party.length]);
-  const {stay, changeStay, needsSelection, familyUI, reset: resetStay} = useStaySelection(
+  const {stay, changeStay, needsSelection, familyUI, edited: stayEdited, reset: resetStay} = useStaySelection(
     api,
     eventId,
     showStay,
@@ -436,7 +436,13 @@ export function AnnualRegistration({
       });
     return () => controller.abort();
   }, [eventId, eventVersion, programRevision, surfaceRevision, valid, auth, attempt, resume]);
-  useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => () => {
+    // A directory refresh can mount the receipt before submit returns.
+    if (pending.current) {
+      pending.current.abort();
+      setBusy(false);
+    }
+  }, [setBusy]);
   const verifiedEmail = !!edits?.email && !party[0]?.profile.missingFields?.includes('email');
   const applicantIssue = !append && fields
     ? firstApplicantIssue(fields, t) ?? (!verifiedEmail ? t.profileFields.email : undefined)
@@ -467,12 +473,14 @@ export function AnnualRegistration({
   const familyRetry = directory?.familyUnavailable && (party.length > 1 || !!appendMode);
   const rechecking = resume !== verifiedResume || attempt !== checkedAttempt;
   const hideForm = rechecking || !!error || familyRetry;
-  const started=!!(nameEdited||dirty||party.length>1||(!append&&applicant&&(
+  const started=!!(nameEdited||dirty||party.length>1||
+    (showStay && stayEdited && stay.choice !== 'friends')||(!append&&applicant&&(
     applicant.independent||applicant.firstTime||applicant.needs||applicant.emergencyContact||applicant.passport||
     applicant.ticket!==person(applicant.profile).ticket)));
   const [draftStarted, setDraftStarted] = useState(false);
   useReleaseHold(busy || draftStarted || picking || scanning || guestScans.length > 0);
-  useBeforeUnload(!busy && (!!photo || Object.values(guestPhotos).some(Boolean)));
+  const localPhoto = !!photo || Object.values(guestPhotos).some(Boolean);
+  useBeforeUnload(!busy && localPhoto);
   const interacted = useRef(false);
   // Focus, scrolling and navigation can happen before the protected draft arrives.
   function beginFilling() {
@@ -550,9 +558,9 @@ export function AnnualRegistration({
       return true;
     },
   });
-  useImperativeHandle(beforeReturn, () => async () => {
-    if ((picking || scanning || guestScans.length || Object.values(guestPhotos).some(Boolean)) &&
-        !window.confirm(t.drafts.leavePhoto)) return false;
+  const photoAtRisk = localPhoto || picking || scanning || guestScans.length > 0;
+  useImperativeHandle(photoAtRisk || (draftStarted && started) ? beforeReturn : null, () => async () => {
+    if (photoAtRisk && !window.confirm(t.drafts.leavePhoto)) return false;
     return await recovery.flush() || window.confirm(t.drafts.leaveUnsaved);
   });
   const stayBlocked = showStay && (needsSelection || (stay.code !== undefined && !stay.checked));

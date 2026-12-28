@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import {act, fireEvent, render, screen, within} from '@testing-library/react';
+import {act, fireEvent, render, screen, within, waitFor} from '@testing-library/react';
 import {it, vi, expect} from 'vitest';
 import {getMessages} from '@/i18n/messages';
 import {OverseasPortal} from './OverseasPortal';
@@ -165,10 +165,10 @@ it('filters only the current group by name and missing passport, without sending
 
 it.each(['overdue', undefined])('reopens only the extended passport after group deadlines with status %s', async status => {
   history.replaceState(null, '', '#' + crypto.randomUUID());
-  const later = new Date(Date.now() + 86400000).toISOString();
+  const later = new Date(Date.now() + 60000).toISOString();
   const past = new Date(Date.now() - 86400000).toISOString();
   const page = {
-    Revision: crypto.randomUUID(), Label: 'Demo', Expires: later,
+    Revision: crypto.randomUUID(), Label: 'Demo', Expires: new Date(Date.now() + 3600000).toISOString(),
     EditBasic: false, EditActivity: false, EditPassport: false, EditStay: false,
     BasicUntil: past, ActivityUntil: past, PassportUntil: past,
     People: people.slice(0, 3).map((p, i) => ({
@@ -250,15 +250,15 @@ it('closes an open room editor at the lodging cutoff without closing intake', as
 vi.mock('@hallelujahhomechurch/passport-scanner', () => ({preparePassportPhoto: async (file: File) => file}));
 vi.mock('./ocr/passport-scan', () => ({scanPassport: vi.fn(async () => ({number:'TEST1', expiry:'2032-10-24'}))}));
 
-async function editWithPhoto(existing: boolean) {
+async function editWithPhoto(existing: boolean, options: {cutoff?: string; minor?: boolean} = {}) {
   history.replaceState(null, '', '#' + crypto.randomUUID());
   const later = new Date(Date.now() + 86400000).toISOString();
   const page = {
     Revision: crypto.randomUUID(), Label: 'Demo', Expires: later, Create: !existing,
     EditBasic: true, EditActivity: true, EditPassport: true, PhotoEnabled: true, PhotoRequired: true,
-    BasicUntil: later, ActivityUntil: later, PassportUntil: later,
+    BasicUntil: options.cutoff ?? later, ActivityUntil: options.cutoff ?? later, PassportUntil: later,
     People: existing ? [{
-      ...people[0], Revision: crypto.randomUUID(), PhotoProvided: true, EditPassport: true,
+      ...people[options.minor ? 1 : 0], Revision: crypto.randomUUID(), PhotoProvided: true, EditPassport: true,
       Emergency: {name: 'Demo', phone: '+886912345678'},
       Basic: {...people[0].Basic, birthDate: '1990-01-01', gender: 'female', mobile: '+886912345679'},
     }] : [],
@@ -360,17 +360,118 @@ it('creates an overseas registration with no attachment or document on a require
 const labels = getMessages('zh-Hant').registrations;
 const conflict = Object.assign(new AnnualTransportError(), {status: 409});
 
-async function prepareEdit() {
+async function prepareEdit(options?: Parameters<typeof editWithPhoto>[1]) {
   const {scanPassport} = await import('./ocr/passport-scan');
   vi.mocked(scanPassport).mockResolvedValueOnce({
     number:'TEST1', expiry:'2032-10-24', family:'TEST', given:'ALPHA', nationality:'TW', issuer:'TW',
   });
-  const page = await editWithPhoto(true);
+  const page = await editWithPhoto(true, options);
   fireEvent.change(screen.getByLabelText('聯絡人姓名'), {target: {value: '新的聯絡人'}});
   fireEvent.click(screen.getByLabelText(/我已取得/));
   expect(screen.getByText(labels.saveChanges)).toBeEnabled();
   return {page, mock: vi.mocked(overseasRequest)};
 }
+
+it('keeps the first typed name with a scan but asks before replacing a new participant', async () => {
+  await editWithPhoto(false);
+  const name = screen.getByLabelText('姓名');
+  const consent = screen.getByLabelText(/我已取得/);
+  const prompt = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+  try {
+    await userEvent.type(name, 'Demo');
+    fireEvent.change(screen.getByLabelText(/性別/), {target: {value: 'female'}});
+    fireEvent.click(consent);
+    expect(prompt).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/性別/), {target: {value: 'male'}});
+    expect(prompt).toHaveBeenCalledWith(labels.discardPassport);
+    expect(screen.getByLabelText(/性別/)).toHaveValue('female');
+    expect(screen.getByLabelText('護照號碼')).toHaveValue('TEST1');
+    expect(consent).toBeChecked();
+    fireEvent.blur(name);
+    fireEvent.change(name, {target: {value: '另一團員'}});
+    expect(prompt).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText('護照號碼')).toHaveValue('');
+    expect(screen.queryByRole('button', {name: '預覽剛選的照片'})).toBeNull();
+    expect(consent).not.toBeChecked();
+  } finally {
+    prompt.mockRestore();
+  }
+});
+
+it('drops the previous photo and ignores late OCR when changing a new participant’s birthday', async () => {
+  const {save, mock, page} = await addWithoutPassport();
+  fireEvent.click(screen.getByLabelText('填寫'));
+  const {scanPassport} = await import('./ocr/passport-scan');
+  const scan = Promise.withResolvers<Awaited<ReturnType<typeof scanPassport>>>();
+  const read = vi.fn(() => scan.promise);
+  vi.mocked(scanPassport).mockImplementationOnce(read);
+  const file = new File([Uint8Array.of(255,216,255,217)], 'test.jpg', {type:'image/jpeg'});
+  fireEvent.change(screen.getByLabelText('選擇護照照片'), {target: {files: [file]}});
+  await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+  const prompt = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+  try {
+    const year = within(screen.getByRole('group', {name: '生日'})).getAllByRole('spinbutton').find(s => s.dataset.type === 'year')!;
+    await userEvent.type(year, '{ArrowUp}');
+    expect(year).toHaveAttribute('aria-valuenow', '1991');
+    expect(screen.getByLabelText(/我已取得/)).toBeChecked();
+    await userEvent.type(year, '1989');
+    expect(prompt).toHaveBeenCalledTimes(2);
+    await act(async () => scan.resolve({number: 'OLD', expiry: '2032-10-24'}));
+    expect(screen.getByLabelText('護照號碼')).toHaveValue('');
+    expect(screen.queryByRole('button', {name: '預覽剛選的照片'})).toBeNull();
+    fireEvent.click(screen.getByLabelText('稍後補件'));
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/我已取得/));
+    mock.mockResolvedValueOnce({saved: true}).mockResolvedValueOnce(page);
+    fireEvent.click(save);
+    await screen.findByText('已儲存');
+    expect(mock.mock.calls[2][0]).toMatchObject({Action: 'add', Basic: {birthDate: '1989-03-12'}, Passport: undefined});
+    expect(mock.mock.calls[2][0]).not.toHaveProperty('AttachmentVersion');
+  } finally {
+    prompt.mockRestore();
+  }
+}, 15000);
+
+it('discards only closed changes while preserving a passport update and its photo', async () => {
+  const cutoff = Date.now() + 60000;
+  const {mock, page} = await prepareEdit({cutoff: new Date(cutoff).toISOString()});
+  fireEvent.change(screen.getByLabelText(/首次參加宣教年會/), {target: {value: 'true'}});
+  fireEvent.change(screen.getByLabelText(/特殊需求/), {target: {value: '新需求'}});
+  const save = screen.getByText(labels.saveChanges);
+  const now = vi.spyOn(Date, 'now').mockReturnValue(cutoff);
+  try {
+    fireEvent(document, new Event('visibilitychange'));
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getByText('捨棄基本資料變更'));
+    expect(screen.getByLabelText('聯絡人姓名')).toHaveValue('Demo');
+    expect(screen.getByLabelText(/特殊需求/)).toHaveValue('新需求');
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getByText('捨棄活動資料變更'));
+    expect(screen.getByLabelText(/特殊需求/)).toHaveValue('');
+    expect(save).toBeEnabled();
+    const attachmentVersion = crypto.randomUUID();
+    mock.mockResolvedValueOnce({attachmentVersion}).mockResolvedValueOnce({saved: true}).mockResolvedValueOnce(page);
+    fireEvent.click(save);
+    await screen.findByText('已儲存');
+    expect(mock.mock.calls[2][0]).toMatchObject({ImageBase64: expect.any(String)});
+    expect(mock.mock.calls[3][0]).toMatchObject({First: false, Basic: page.People[0].Basic,
+      Emergency: page.People[0].Emergency, Passport: {Number: 'TEST1'}, AttachmentVersion: attachmentVersion});
+  } finally {
+    now.mockRestore();
+  }
+});
+
+it.each([false, true])('warns before a birthday correction would change the registered minor status (%s)', async registeredMinor => {
+  const {mock} = await prepareEdit({minor: registeredMinor});
+  const year = within(screen.getByRole('group', {name: '生日'})).getAllByRole('spinbutton').find(s => s.dataset.type === 'year')!;
+  await userEvent.type(year, registeredMinor ? '1992' : '2020');
+  expect(screen.getByText(/生日更正.*照顧人/)).toBeVisible();
+  expect(screen.getByText(labels.saveChanges)).toBeDisabled();
+  expect(mock).toHaveBeenCalledTimes(2);
+  await userEvent.type(year, '1990');
+  expect(screen.queryByText(/生日更正.*照顧人/)).toBeNull();
+  expect(screen.getByText(labels.saveChanges)).toBeEnabled();
+});
 
 it.each(['photo', 'edit'])('checks the same participant after a %s conflict before restaging on confirmation', async stage => {
   const {page, mock} = await prepareEdit();
@@ -503,3 +604,111 @@ it('keeps a confirmed edit when the following roster lookup times out, then only
     vi.useRealTimers();
   }
 });
+
+// Advance the session clock independently of the active request's 30-second timer.
+it('warns before expiry and renews an unchanged editor only after login and a roster check', async () => {
+  const {page, mock} = await prepareEdit();
+  const clock = vi.spyOn(Date,'now').mockReturnValue(Date.now() + 25 * 60000);
+  try {
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.getByText(/登入即將到期/)).toBeVisible();
+    mock.mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+    fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+    await waitFor(() => expect(screen.queryByText(/登入即將到期/)).toBeNull());
+    expect(mock.mock.calls.slice(2).map(([q]) => (q as {Action:string}).Action)).toEqual(['login','list']);
+    expect(screen.getByDisplayValue('TEST1')).toBeVisible();
+    expect(screen.getByDisplayValue('新的聯絡人')).toBeVisible();
+    clock.mockReturnValue(Date.now() + 6 * 60000);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.getByText(labels.saveChanges)).toBeEnabled();
+  } finally { clock.mockRestore(); }
+});
+
+it.each([false,true])('clears sensitive inputs on expiry and preserves the write outcome (saved=%s)',async saved=>{
+  const {mock,page}=await prepareEdit();
+  const delayed=Promise.withResolvers<unknown>();
+  mock.mockResolvedValueOnce({attachmentVersion:crypto.randomUUID()});
+  if(saved) mock.mockResolvedValueOnce({saved:true});
+  mock.mockReturnValueOnce(delayed.promise);
+  fireEvent.click(screen.getByText(labels.saveChanges));
+  await waitFor(()=>expect(mock.mock.calls).toHaveLength(saved?5:4));
+  const pending=mock.mock.calls.at(-1)![1];
+  const clock=vi.spyOn(Date,'now').mockReturnValue(Date.now()+29*60000+1000);
+  try {
+    fireEvent(document,new Event('visibilitychange'));
+    expect(pending.aborted).toBe(true);
+    expect(screen.getByLabelText('負責人密碼')).toBeVisible();
+    expect(screen.queryByDisplayValue('TEST1')).toBeNull();
+    expect(screen.getByText(saved?/已儲存.*登入已到期/:/尚未確認.*核對名單/)).toBeVisible();
+    await act(async()=>delayed.resolve({saved:true}));
+    mock.mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+    fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+    await screen.findByText('編輯');
+    if(!saved) expect(screen.getByText(/核對名單/)).toBeVisible();
+    expect(mock.mock.calls.slice(-2).map(([q])=>(q as {Action:string}).Action)).toEqual(['login','list']);
+  } finally { clock.mockRestore(); }
+});
+
+it('blocks short validity only for a late add and accepts the minimum expiry',async()=>{
+  history.replaceState(null,'','#'+crypto.randomUUID());
+  const later=new Date(Date.now()+3600000).toISOString();
+  const page={Revision:crypto.randomUUID(), Label:'Demo', Expires:later, Create:true, People:[],
+    EditBasic:true,EditActivity:true,EditPassport:false,PhotoRequired:true,PhotoEnabled:true,
+    BasicUntil:later,ActivityUntil:later,PassportUntil:new Date(Date.now()-1000).toISOString(), MinimumPassportExpiry:'2032-10-25'};
+  vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={labels}/>);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.click(await screen.findByText(/新增報名人/));
+  const {scanPassport}=await import('./ocr/passport-scan');
+  for(const expiry of ['2032-10-24','2032-10-25']){
+    vi.mocked(scanPassport).mockResolvedValueOnce({number:'TEST1',expiry,family:'TEST',given:'ALPHA',nationality:'TW',issuer:'TW'});
+    const file=new File([Uint8Array.of(255,216,255,217)],'test.jpg',{type:'image/jpeg'});
+    fireEvent.change(screen.getByLabelText('選擇護照照片'),{target:{files:[file]}});
+    if(expiry==='2032-10-24'){
+      expect(await screen.findByText(/2032-10-25/)).toBeVisible();
+      fireEvent.click(screen.getByRole('button',{name:'移除照片'}));
+    }else{
+      await screen.findByDisplayValue('TEST1');
+      expect(screen.queryByText(/2032-10-25/)).toBeNull();
+    }
+  }
+});
+
+it('keeps a mistyped renewal only after checking the old session and never extends its deadline',async()=>{
+  const {page,mock}=await prepareEdit();
+  const start=Date.now();
+  const clock=vi.spyOn(Date,'now').mockReturnValue(start+25*60000);
+  try {
+    fireEvent(document,new Event('visibilitychange'));
+    mock.mockRejectedValueOnce(new AnnualTransportError(403)).mockResolvedValueOnce(page);
+    fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+    await screen.findByText(/密碼有誤/);
+    expect(screen.getByDisplayValue('TEST1')).toBeVisible();
+    clock.mockReturnValue(start+29*60000);
+    fireEvent(document,new Event('visibilitychange'));
+    expect(screen.queryByDisplayValue('TEST1')).toBeNull();
+    expect(screen.getByText(/登入已到期/)).toBeVisible();
+  } finally {clock.mockRestore();}
+});
+
+it('never starts the final edit if photo staging crossed the session deadline',async()=>{
+  const {mock}=await prepareEdit();
+  const photo=Promise.withResolvers<unknown>();
+  mock.mockReturnValueOnce(photo.promise);
+  fireEvent.click(screen.getByText(labels.saveChanges));
+  const clock=vi.spyOn(Date,'now').mockReturnValue(Date.now()+29*60000);
+  try {
+    await act(async()=>photo.resolve({attachmentVersion:crypto.randomUUID()}));
+    expect(mock).toHaveBeenCalledTimes(3);
+    expect(screen.getByText(/登入已到期/)).toBeVisible();
+    expect(screen.queryByDisplayValue('TEST1')).toBeNull();
+  } finally {clock.mockRestore();}
+});
+
+it('explains a late add rejected after the passport deadline changed',async()=>{
+  const {save,mock}=await addWithoutPassport();
+  mock.mockRejectedValueOnce(Object.assign(new AnnualTransportError(),{status:422}));
+  fireEvent.click(save);
+  expect(await screen.findByText(/護照效期不足/)).toBeVisible();
+  expect(screen.getByDisplayValue('合成團員')).toBeVisible();
+},15000);

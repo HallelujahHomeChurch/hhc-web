@@ -84,11 +84,13 @@ export function EventRegistration({
   const [append, setAppend] = useState(false);
   const beforeReturn = useRef<() => Promise<boolean>>(null);
   const [leaving, setLeaving] = useState(false);
-  async function returnToManagement() {
-    if (leaving) return;
+  async function returnFromForm() {
+    if (leaving || busy || (!append && !editor.release())) return;
     setLeaving(true);
     try {
-      if (!beforeReturn.current || await beforeReturn.current()) setAppend(false);
+      if (beforeReturn.current && !(await beforeReturn.current())) return;
+      if (append) setAppend(false);
+      else back();
     } finally { setLeaving(false); }
   }
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -315,7 +317,7 @@ export function EventRegistration({
         className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary"
         aria-label={append ? undefined : t.party.back + ' · ' + (fromMine ? t.mine : t.list)}
         disabled={busy || leaving}
-        onClick={append ? returnToManagement : () => { if (editor.release()) back(); }}
+        onClick={returnFromForm}
       >
         <ArrowLeft size={18} aria-hidden="true" />
         {leaving ? t.drafts.saving : append ? t.party.back + ' · ' + t.manage : backLabel}

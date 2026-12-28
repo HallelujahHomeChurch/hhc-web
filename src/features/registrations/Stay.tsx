@@ -113,6 +113,7 @@ export function useStaySelection(
   return {
     stay,
     changeStay,
+    edited: !locked && (!!manual || Object.keys(overrides).length > 0),
     // On a failed look-up, only an explicit office choice may proceed. The
     // service still verifies that no inherited or locked stay is overridden.
     needsSelection: enabled && !family && !(snapshot?.key===key && !locked && manual?.choice==='office'),

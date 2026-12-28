@@ -58,7 +58,7 @@ function canRetry(before: Page, next: Page, person: Person | null, kind: Review[
   const rotated = before.Revision !== next.Revision;
   // An uncertain add/edit may already have committed. Only replay its exact request.
   if (rotated && kind === 'uncertain') return false;
-  if (before.EditBasic !== next.EditBasic || before.EditActivity !== next.EditActivity ||
+  if (before.MinimumPassportExpiry !== next.MinimumPassportExpiry || before.EditBasic !== next.EditBasic || before.EditActivity !== next.EditActivity ||
       before.EditPassport !== next.EditPassport || before.PhotoEnabled !== next.PhotoEnabled ||
       before.PhotoRequired !== next.PhotoRequired || before.BasicUntil !== next.BasicUntil ||
       before.ActivityUntil !== next.ActivityUntil || before.PassportUntil !== next.PassportUntil) return false;
@@ -88,6 +88,9 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const active = useRef<AbortController | null>(null);
   const staged = useRef(new Map<string, string>());
   const until = useRef(0);
+  const [renewable, setRenewable] = useState(false);
+  const [minutes, setMinutes] = useState(0);
+  const outcome = useRef<'pending' | 'saved' | null>(null);
   const [refreshOnly, refresh] = useState(false);
   const dismiss = useCallback(() => {
     setReview(undefined);
@@ -97,6 +100,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
     setFlights(false);
   }, []);
   const clear = useCallback(() => {
+    until.current = 0;
+    setMinutes(0);
     query('');
     filter(false);
     refresh(false);
@@ -109,30 +114,47 @@ export function OverseasPortal({locale, labels: t}: Props) {
     dismiss();
     tell('');
   }, [dismiss]);
+  const checkSession = useCallback(() => {
+    if (!until.current) return;
+    const left = until.current - Date.now();
+    if (left > 0) {
+      setMinutes(left <= 300000 ? Math.ceil(left / 60000) : 0);
+      return;
+    }
+    clear();
+    tell(outcome.current === 'saved' ? c.saved + ' · ' + c.sessionExpired :
+      outcome.current === 'pending' ? c.sessionExpired + ' ' + c.checkRoster : c.sessionExpired);
+  }, [clear, c.checkRoster, c.saved, c.sessionExpired]);
   useEffect(() => {
     const leave = () => {
       clear();
       location.reload();
     };
-    const interval = setInterval(() => {
-      if (until.current && until.current <= Date.now()) {
-        until.current = 0;
-        clear();
-      }
-    }, 1000);
+    const interval = setInterval(checkSession, 1000);
+    document.addEventListener('visibilitychange', checkSession);
     window.addEventListener('hashchange', leave);
     window.addEventListener('pagehide', clear);
     return () => {
       active.current?.abort();
       clearInterval(interval);
+      document.removeEventListener('visibilitychange', checkSession);
       window.removeEventListener('hashchange', leave);
       window.removeEventListener('pagehide', clear);
     };
-  }, [clear]);
+  }, [checkSession, clear]);
   async function run(Action: string, details?: object, again = false, image?: string) {
     if (active.current) return;
-    if (Action === 'logout') clear();
+    if (page && until.current <= Date.now()) {
+      checkSession();
+      return;
+    }
+    const renewing = Action === 'login' && !!page;
+    if (Action === 'logout') {
+      outcome.current = null;
+      clear();
+    }
     let saved = false;
+    let renewalDenied = false;
     const request = new AbortController();
     active.current = request;
     setBusy(true);
@@ -162,6 +184,11 @@ export function OverseasPortal({locale, labels: t}: Props) {
             attachment = result.attachmentVersion;
             staged.current.set(data.Operation, attachment);
           }
+          if (until.current <= Date.now()) {
+            checkSession();
+            return;
+          }
+          outcome.current = 'pending';
           const result = await call<{saved: boolean}>(Action, {
             Expected: page?.Revision, ...data, ...(attachment ? {AttachmentVersion: attachment} : {}),
           });
@@ -169,11 +196,22 @@ export function OverseasPortal({locale, labels: t}: Props) {
         } catch (error) {
           if (request.signal.aborted) return;
           const status = error instanceof AnnualTransportError ? error.status : 0;
-          if (status && status < 500 && status !== 408 && status !== 409) throw error;
+          if (status && status < 500 && status !== 408) {
+            outcome.current = null;
+            if (status !== 409) throw error;
+          }
           const conflict = status === 409;
           if (conflict) staged.current.delete(data.Operation);
           check = {kind: conflict ? 'conflict' : 'uncertain', state: 'pending'};
           setReview(check);
+        }
+      } else if (renewing) {
+        try {
+          await call('login', details);
+        } catch (e) {
+          // A mistyped password does not revoke the old cookie. Check it before retaining the editor.
+          if (!(e instanceof AnnualTransportError) || e.status !== 403) throw e;
+          renewalDenied = true;
         }
       } else if (Action !== 'list') {
         await call(Action, {Expected: page?.Revision, ...details});
@@ -183,18 +221,33 @@ export function OverseasPortal({locale, labels: t}: Props) {
         clear();
         return;
       }
-      if (Action === 'login') until.current = Date.now() + 29 * 60000;
-      if (Action !== 'list' && !check) {
+      const loginDeadline = Action === 'login' && !renewalDenied ? Date.now() + 29 * 60000 : until.current;
+      if (Action !== 'list' && Action !== 'login' && !check) {
         dismiss();
-        saved = Action !== 'login';
+        saved = true;
+        outcome.current = 'saved';
       }
       const next = await call<Page>('list');
       if (request.signal.aborted) return;
       if (!(Date.parse(next.Expires) > Date.now())) throw new AnnualTransportError(403);
       if (!validId(next.Revision) || !Array.isArray(next.People)) throw new AnnualTransportError();
-      until.current = Math.min(until.current, Date.parse(next.Expires));
+      if (page && until.current <= Date.now()) {
+        checkSession();
+        return;
+      }
+      setRenewable(loginDeadline < Date.parse(next.Expires));
+      until.current = Math.min(loginDeadline, Date.parse(next.Expires));
+      checkSession();
       refresh(false);
       setPage(next);
+      if (renewing && edit !== undefined) {
+        if (renewalDenied) tell(c.denied);
+        // A fresh login must not silently rebase edits onto a changed participant.
+        if (!canRetry(page, next, edit, 'conflict')) setReview({kind: 'conflict', state: 'blocked'});
+        return;
+      }
+      if (Action === 'login' && outcome.current === 'pending') tell(c.checkRoster);
+      if (!check) outcome.current = null;
       if (check && page && edit !== undefined) {
         const retry = canRetry(page, next, edit, check.kind);
         setReview({...check, state: retry ? 'retry' : 'blocked'});
@@ -216,9 +269,9 @@ export function OverseasPortal({locale, labels: t}: Props) {
         tell(c.logoutError);
         return;
       }
-      if (e instanceof AnnualTransportError && (e.status === 403 || e.status === 401)) {
+      if (renewalDenied || (e instanceof AnnualTransportError && (e.status === 403 || e.status === 401))) {
         clear();
-        tell(saved ? c.saved + ' · ' + c.denied : c.denied);
+        tell(saved ? c.saved + ' · ' + c.denied : outcome.current === 'pending' ? c.denied + ' ' + c.checkRoster : c.denied);
         return;
       }
       if (saved) {
@@ -230,7 +283,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
         refresh(true);
         return;
       }
-      tell(c.error);
+      tell(e instanceof AnnualTransportError && e.status === 422 && Action === 'add' ? c.shortExpiry : c.error);
     } finally {
       if (active.current === request) {
         active.current = null;
@@ -239,6 +292,11 @@ export function OverseasPortal({locale, labels: t}: Props) {
         setSavingAgain(false);
       }
     }
+  }
+  function login(form: HTMLFormElement) {
+    const Password = new FormData(form).get('password');
+    form.reset();
+    void run('login', {Password});
   }
   const normalize = (v: string) => v.replace(/\s/g, '').normalize('NFKC').toLowerCase();
   const shown =
@@ -266,9 +324,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
           className={card + ' mx-auto w-full max-w-md'}
           onSubmit={(e) => {
             e.preventDefault();
-            const Password = new FormData(e.currentTarget).get('password');
-            e.currentTarget.reset();
-            void run('login', {Password});
+            login(e.currentTarget);
           }}
         >
           <div className="flex items-center gap-2.5 border-b border-line pb-3">
@@ -298,6 +354,19 @@ export function OverseasPortal({locale, labels: t}: Props) {
         </form>
       ) : (
         <>
+          {minutes > 0 && (
+            <div className="reg-callout reg-callout--warning sticky top-2 z-10 grid gap-2 text-sm">
+              <p role="alert">{c.sessionWarning.replace('{n}', String(minutes))}</p>
+              {edit !== undefined && !review && renewable && (
+                <form className="flex flex-wrap items-end gap-2" onSubmit={e => {e.preventDefault(); login(e.currentTarget);}}>
+                  <label className="min-w-0 flex-1">{c.password}
+                    <input className={select} name="password" type="password" autoComplete="current-password" disabled={busy} required />
+                  </label>
+                  <Button type="submit" isDisabled={busy}>{c.renew}</Button>
+                </form>
+              )}
+            </div>
+          )}
           <header className={card}>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -793,6 +862,8 @@ function Editor({
   const expiredEdit = !!p && optionalPassport && !canEditPassport;
   const provide = optionalPassport || (!p && !canEditPassport);
   const [doc, passport] = useState<Passport>({});
+  const minExpiry = !p && !canEditPassport ? page.MinimumPassportExpiry : undefined;
+  const shortExpiry = minExpiry && doc.passportExpiry && doc.passportExpiry < minExpiry;
   const [image, photo] = useState<string>();
   const [picking, pick] = useState(false);
   const [scanning, scan] = useState(false);
@@ -810,7 +881,29 @@ function Editor({
   const staleBasic = basicClosed && changedBasic;
   const staleActivity = activityClosed && changedActivity;
   const child = p ? !p.Adult : minor(b.birthDate);
+  const changedAgeGroup = p && b.birthDate !== p.Basic.birthDate && validBirthday(b.birthDate) &&
+    minor(b.birthDate) !== child;
   const [distinct, verify] = useState('');
+  const enteringName = useRef(false);
+  const [scanKey, resetScan] = useState(0);
+  function identity(field: 'registrationName' | 'birthDate' | 'gender', value: string) {
+    const prior = b[field].trim();
+    if (!p && prior !== value.trim()) {
+      const initialName = field === 'registrationName' && enteringName.current && value.trim();
+      if (prior && !initialName && (picking || scanning || image || Object.values(doc).some(Boolean))) {
+        if (!window.confirm(t.discardPassport)) return;
+        // Remount to abort the previous person's file preparation and pending OCR.
+        resetScan(key => key + 1);
+        pick(false);
+        photo(undefined);
+        passport({});
+      }
+      agree(false);
+      verify('');
+      confirm(false);
+    }
+    update({...b, [field]: value});
+  }
   const same = page.People.find(
     (x) =>
       x.Entry !== p?.Entry &&
@@ -825,13 +918,13 @@ function Editor({
     !staleBasic && !staleActivity && !expiredEdit &&
     (!same || distinct === same.Entry) &&
     validRegistrationName(b.registrationName, p?.Basic.registrationName) &&
-    validBirthday(b.birthDate) &&
+    validBirthday(b.birthDate) && !changedAgeGroup &&
     b.mobile &&
     b.gender &&
     first &&
     normalizedContact &&
     (!child || validId(guardian)) &&
-    (!provide || complete(doc)) &&
+    (!provide || complete(doc)) && !shortExpiry &&
     (!imageRequired || !!image) && !picking && !scanning &&
     consent;
   function submit(again: boolean) {
@@ -869,24 +962,28 @@ function Editor({
       </div>
       {!p && (basicClosed || activityClosed || !page.EditBasic || !page.EditActivity || !canEditPassport) && <p className="reg-callout reg-callout--warning">{c.late}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
-        <NameFields labels={t} disabled={locked} original={p?.Basic.registrationName}
-          value={b.registrationName} change={(registrationName) => update({...b, registrationName})} />
+        <div className="contents" onFocus={() => { enteringName.current = !b.registrationName.trim(); }}
+          onBlur={() => { enteringName.current = false; }}>
+          <NameFields labels={t} disabled={locked} original={p?.Basic.registrationName}
+            value={b.registrationName} change={name => identity('registrationName', name)} />
+        </div>
         <RegistrationDate
           labels={t}
           label={t.profileFields.birthday}
           value={b.birthDate}
-          invalid={!validBirthday(b.birthDate)}
+          invalid={!validBirthday(b.birthDate) || !!changedAgeGroup}
           disabled={locked}
-          onChange={(birthDate) => update({...b, birthDate})}
+          onChange={date => identity('birthDate', date)}
         />
         {b.birthDate && !validBirthday(b.birthDate) && <p role="alert">{t.invalidBirthday}</p>}
+        {changedAgeGroup && <p role="alert">{c.ageGroup}</p>}
         <label className="text-sm font-semibold text-muted">
           {t.profileFields.gender}
           <select
             className={select}
             value={b.gender}
             disabled={locked}
-            onChange={(e) => update({...b, gender: e.target.value})}
+            onChange={e => identity('gender', e.target.value)}
           >
             <option value="">{c.choose}</option>
             <option value="prefer_not_to_say">{t.privateGender}</option>
@@ -985,8 +1082,24 @@ function Editor({
         <PassportStatus person={p} until={until} labels={t} />
       </h3>
       {canEditPassport && <SectionDeadline labels={t} locale={locale} until={until} label={t.due} />}
-      {staleBasic && <p role="alert">{t.expiredBasic}</p>}
-      {staleActivity && <p role="alert">{t.annualDates.survey} · {t.closed}</p>}
+      {p && staleBasic && <div role="alert">
+        <p>{t.expiredBasic}</p>
+        <Button variant="outline" isDisabled={busy} onPress={() => {
+          update({...p.Basic, needs: b.needs});
+          phone(undefined);
+          contact(p.Emergency);
+          verify('');
+          confirm(false);
+        }}>{c.discardBasic}</Button>
+      </div>}
+      {p && staleActivity && <div role="alert">
+        <p>{t.annualDates.survey} · {t.closed}</p>
+        <Button variant="outline" isDisabled={busy} onPress={() => {
+          update({...b, needs: p.Basic.needs});
+          setFirst(String(p.First));
+          confirm(false);
+        }}>{c.discardActivity}</Button>
+      </div>}
       {expiredEdit && <p role="alert">{t.passportClosed}</p>}
       {!p && canEditPassport && <Choices question={{
         title:t.passportTitle,disabled:busy || picking || scanning,value:provide?'fill':'later',
@@ -1014,12 +1127,13 @@ function Editor({
         </label>
       )}
       {provide && <PassportFields labels={t} locale={locale} value={doc} change={passport} disabled={busy || expiredEdit} />}
+      {shortExpiry && <p role="alert">{c.minExpiry.replace('{date}', minExpiry)}</p>}
       {!provide && !p && page.PhotoRequired && !image && <p role="status">{memberPhotoCopy[locale].deferred}</p>}
       {imageRequired && !page.PhotoEnabled && <p role="alert">{!p && canEditPassport ? t.photoUnavailable : t.profileFailed}</p>}
       {page.PhotoEnabled && provide && (
         <div>
           {imageRequired && !image && <p role="status">{photoCopy[locale][3]}</p>}
-          <PassportScan locale={locale} eventPhoto value={doc}
+          <PassportScan key={scanKey} locale={locale} eventPhoto value={doc}
             photoActions={image && !busy && !picking && !expiredEdit ?
               <PhotoPreview locale={locale} subjectLabel={b.registrationName.trim() || (p ? fullName(p) : undefined)} imageBase64={image} origin="local" /> : undefined}
             disabled={busy || expiredEdit} onSelected={() => !busy && !expiredEdit}
