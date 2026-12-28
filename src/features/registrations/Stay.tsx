@@ -17,6 +17,7 @@ import type {
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import type {Labels} from './PassportFields';
 import {validId} from './annual';
+import {annualStep} from './annualStep';
 import {StayInvitation} from './StayInvitation';
 
 type Props = {eventId: string; api: ReturnType<typeof createRegistrationWindowsClient>['me']; labels: Labels};
@@ -26,7 +27,7 @@ export function familyNotice(t: Labels['party'], name?: string, locked = false) 
   if (!host) return locked ? t.locked : t.familyLocked;
   return (locked ? t.familyHostLocked : t.familyHost).replaceAll('{name}', () => host);
 }
-export type Selection = RegistrationStay & {checked?: boolean; keepGroup?: boolean};
+export type Selection = RegistrationStay & {checked?: boolean; previewGroupId?: string; keepGroup?: boolean};
 const action = 'min-h-11 font-semibold text-primary underline disabled:opacity-50';
 const validCode = /^[A-Z2-7]{16}$/;
 
@@ -70,7 +71,7 @@ export function useStaySelection(
     const controller = new AbortController();
     const {signal} = controller;
     async function load() {
-      const result = await readFamily(api, eventId, signal);
+      const result = await annualStep(signal, step => readFamily(api, eventId, step));
       if (!signal.aborted) setSnapshot({key, result});
     }
     load().catch(() => {
@@ -213,12 +214,12 @@ export function StayFields({
     pending.current = controller;
     setLoading(true);
     try {
-      const result = await api.stay({eventId, stay: {action: 'preview', code}}, controller.signal);
+      const result = await annualStep(controller.signal, step => api.stay({eventId, stay: {action: 'preview', code}}, step));
       if (!validId(result.groupId) || !Number.isInteger(result.people) || result.people < 0) throw Error();
       if (controller.signal.aborted) return;
       setPreview(result);
       setError(false);
-      change({choice: 'friends', code, checked: true});
+      change({choice: 'friends', code, checked: true, previewGroupId: result.groupId});
     } catch {
       if (!controller.signal.aborted) setError(true);
     } finally {
@@ -396,8 +397,10 @@ export function StayRecord({
   const [busyAction, setBusyAction] = useState<'invite' | 'revoke' | 'change'>();
   const request = useRef<AbortController | null>(null);
   const reading = useRef<AbortController | null>(null);
+  const uncertain = useRef<{selection: Selection; revision: string; subjectId?: string} | undefined>(undefined);
   const [attempt, retry] = useState(0);
   const deferRead = useEffectEvent(() => editing || !!request.current);
+  const refreshReceipt = useEffectEvent(refresh);
   useEffect(() => () => request.current?.abort(), []);
   // Each successful directory refresh returns a new receipt, even if only the
   // stay changed on another device. A stale read must never overwrite a write.
@@ -406,10 +409,23 @@ export function StayRecord({
     const controller = new AbortController();
     reading.current = controller;
     const {signal} = controller;
-    api
-      .stay({eventId, entryId, stay: {action: 'status'}}, signal)
-      .then((result: StayStatus) => {
+    const check = uncertain.current;
+    annualStep(signal, step => Promise.all([
+      api.stay({eventId, entryId, stay: {action: 'status'}}, step),
+      check?.subjectId ? api.query({}, step) : undefined,
+    ])).then(([result, directory]) => {
         if (!signal.aborted) {
+          if (check) {
+            const member = directory?.rows.find(row => row.eventId === eventId && row.receipt?.entryId === entryId)
+              ?.participants?.find(p => p.subjectId === check.subjectId && p.state === 'active');
+            const revision = check.subjectId ? member?.revision : result.revision;
+            const room = check.subjectId ? member?.pendingStay ?? member?.stay : result.pending ?? result;
+            if (!validId(revision) || !room) throw Error();
+            uncertain.current = undefined;
+            setStatus(revision === check.revision ? labels.saveNotSent :
+              sameStay(check.selection, room) ? labels.originalEntry : t.reconnect);
+            refreshReceipt();
+          }
           setCurrent(result);
           onStatus(result);
           const issued = !!result.code || ('inviteUnavailable' in result && result.inviteUnavailable === true);
@@ -420,11 +436,12 @@ export function StayRecord({
         if (!signal.aborted) {
           setCurrent(undefined);
           onStatus(undefined);
-          setStatus(labels.failed);
+          setStatus(check ? labels.saveUnconfirmed : labels.failed);
         }
       });
     return () => controller.abort();
-  }, [api, eventId, entryId, receipt, attempt, labels.failed, t.revoked, onStatus]);
+  }, [api, eventId, entryId, receipt, attempt, labels.failed, labels.saveNotSent, labels.saveUnconfirmed,
+    labels.originalEntry, t.reconnect, t.revoked, onStatus]);
   const unchanged = picking ? !target || previewFor!==selectionKey || !selection.checked : sameStay(selection,current);
   const needsCode = selection.code !== undefined && !selection.checked;
   async function submit(action: 'invite' | 'revoke' | 'change') {
@@ -448,14 +465,17 @@ export function StayRecord({
     try {
       if(picking && action==='change'){
         if(!target?.revision || selection.choice!=='friends' || !selection.code || !selection.checked)throw Error();
-        await api.person({eventId,entryId,person:{action:'stay',subjectId:target.subjectId,revision:target.revision,...stayRequest(selection)}},controller.signal);
+        const {subjectId, revision} = target;
+        await annualStep(controller.signal, step => api.person({
+          eventId, entryId, person: {action:'stay', subjectId, revision, ...stayRequest(selection)},
+        }, step));
         if(!controller.signal.aborted){setEdit(false);setStatus(labels.originalEntry);refresh()}
         return;
       }
       const {revision} = current;
       const stay =
         action === 'change' ? ({action, revision, ...stayRequest(selection)} as const) : {action, revision};
-      const result = await api.stay({eventId, entryId, stay}, controller.signal);
+      const result = await annualStep(controller.signal, step => api.stay({eventId, entryId, stay}, step));
       if (!validId(result.revision) || result.revision === revision) throw Error();
       if (!controller.signal.aborted) {
         // Invitation writes leave the pending arrangement alone. Older responses
@@ -477,7 +497,16 @@ export function StayRecord({
       if (!controller.signal.aborted) {
         setCurrent(undefined);
         onStatus(undefined);
-        setStatus(labels.failed);
+        if (action === 'change' && selection.choice === 'friends' && (selection.create || selection.checked)) {
+          // A shared status cannot verify an individual join. Re-read the same adult on the same receipt.
+          uncertain.current = picking && target?.revision
+            ? {selection, revision: target.revision, subjectId: target.subjectId}
+            : {selection, revision: current.revision};
+          setEdit(false);
+          markPreview('');
+          change({choice: 'friends', code: selection.code});
+          retry(n => n + 1);
+        } else setStatus(labels.failed);
       }
     } finally {
       request.current = null;
@@ -657,7 +686,8 @@ export function StayRecord({
         </>
       )}
       {status && (
-        <p role="status" className={status === labels.failed ? 'reg-callout reg-callout--danger' : 'reg-callout reg-callout--primary font-semibold'}>
+        <p role="status" className={status === labels.failed ? 'reg-callout reg-callout--danger' :
+          status === labels.saveUnconfirmed || status === labels.saveNotSent || status === t.reconnect ? 'reg-callout reg-callout--warning' : 'reg-callout reg-callout--primary font-semibold'}>
           {status}{' '}
           {!current && (
             <button
@@ -676,11 +706,18 @@ export function StayRecord({
   );
 }
 
-export function sameStay(selection: Selection, current?: Pick<StayStatus, 'choice' | 'familySubjects' | 'groupId'>) {
-  return selection.choice === current?.choice &&
-    (selection.choice === 'office' ||
-      (selection.choice === 'family' &&
-        (selection.familySubjects?.length ?? 0) === (current.familySubjects?.length ?? 0) &&
-        (selection.familySubjects ?? []).every((id) => current.familySubjects?.includes(id))) ||
-      (selection.choice === 'friends' && !selection.create && !selection.code && (!current.groupId || selection.keepGroup)));
- }
+export function sameStay(selection: Selection, current?: Pick<StayStatus, 'choice' | 'familySubjects' | 'groupId'> & Pick<RoomInfo, 'create' | 'invitationInvalid'>) {
+  if (selection.choice !== current?.choice) return false;
+  if (selection.choice === 'office') return true;
+  if (selection.choice === 'family') return (
+    (selection.familySubjects?.length ?? 0) === (current.familySubjects?.length ?? 0) &&
+    (selection.familySubjects ?? []).every((id) => current.familySubjects?.includes(id))
+  );
+  // Only pending creations carry an explicit marker. An arbitrary new group may be a join.
+  if (selection.create || selection.code !== undefined) {
+    if (!validId(current.groupId) || current.invitationInvalid) return false;
+    if (selection.create) return current.create === true;
+    return !current.create && !!selection.checked && selection.previewGroupId === current.groupId;
+  }
+  return !current.groupId || !!selection.keepGroup;
+}

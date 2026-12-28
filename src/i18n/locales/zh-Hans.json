@@ -417,6 +417,7 @@
     "savedRefreshing": "已保存，正在更新页面…",
     "saveNotSent": "尚未提交，请重试。",
     "requestSubmitted": "申请已提交",
+    "saveConflict": "无法确认本次更改是否已保存。请先核对输入内容。点击“取消”并确认放弃编辑后，即可查看最新报名资料。",
     "saveUnconfirmed": "尚未确认结果，请先刷新核对，勿重复提交。",
     "saveChanges": "保存更改",
     "cancelEdit": "取消编辑",

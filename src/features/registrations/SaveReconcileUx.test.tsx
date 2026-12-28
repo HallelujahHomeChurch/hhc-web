@@ -387,9 +387,13 @@ it('displays submitting feedback instead of generic event-loading text in Cancel
   expect(screen.queryByText(t.loading)).toBeNull();
 });
 
-it.each(['saved', 'unchanged', 'pending flight', 'shared stay', 'failed stay', 'different family stay', 'same family stay'])('waits for the authoritative read before resolving an uncertain write (%s)', async mode => {
+it.each(['saved', 'unchanged', 'pending flight', 'shared stay', 'failed stay', 'different family stay', 'same family stay',
+  'create stay', 'join stay', 'different join stay', 'unverified create stay'])('waits for the authoritative read before resolving an uncertain write (%s)', async mode => {
   const shared = mode.endsWith('stay');
   const family = mode.endsWith('family stay');
+  const create = mode.endsWith('create stay');
+  const join = mode.endsWith('join stay');
+  const groupId = crypto.randomUUID();
   const flight = mode === 'pending flight';
   request.mockImplementation(async body => body.action === 'annual_self'
     ? {subjectId} : {people: [{subjectId, kind: 'self', name: '測試'}]});
@@ -402,7 +406,8 @@ it.each(['saved', 'unchanged', 'pending flight', 'shared stay', 'failed stay', '
       ...(shared && {stay: {choice: 'office' as const}})}],
     api: {
       person: change,
-      stay: ({stay}: {stay: {action: string}}) => stay.action === 'family'
+      stay: ({stay}: {stay: {action: string}}) => stay.action === 'preview'
+        ? Promise.resolve({groupId, people: 1}) : stay.action === 'family'
         ? Promise.resolve({familyLocked: false, suggestFamily: false, members: family
           ? [{name: '家人', subjectId: siblingId, available: true, selected: true}] : []}) : change(),
     } as unknown as AnnualPeopleProps['api'],
@@ -412,7 +417,14 @@ it.each(['saved', 'unchanged', 'pending flight', 'shared stay', 'failed stay', '
   const {rerender} = render(<AnnualPeople {...props}/>);
   const section = shared ? /測試 · 住宿安排/ : flight ? /測試 · 機票如何安排/ : /測試 · 活動資料/;
   fireEvent.click(await screen.findByRole('button', {name: section}));
-  fireEvent.click(await screen.findByLabelText(shared ? '與家人同住' : flight ? t.overseas : '否'));
+  if (create || join) {
+    fireEvent.click(await screen.findByLabelText(t.party.friends));
+    fireEvent.click(screen.getByLabelText(create ? t.party.create : t.party.haveCode));
+    if (join) {
+      fireEvent.change(screen.getByLabelText(t.party.code), {target: {value: 'ABCDEFGHIJKLMN24'}});
+      fireEvent.click(screen.getByText(t.party.join));
+    }
+  } else fireEvent.click(await screen.findByLabelText(shared ? '與家人同住' : flight ? t.overseas : '否'));
   const submit = screen.getByRole('button', {name: shared || flight ? t.sendRequest : t.emergency.save});
   await waitFor(() => expect(submit).toBeEnabled());
   fireEvent.click(submit);
@@ -432,19 +444,27 @@ it.each(['saved', 'unchanged', 'pending flight', 'shared stay', 'failed stay', '
   if (shared) {
     expect(submit).toBeDisabled();
     expect(screen.queryByText(t.saveNotSent)).toBeNull();
+    const friends = {choice: 'friends' as const, groupId: mode === 'different join stay' ? crypto.randomUUID() : groupId};
     const status = {...props.stayStatus!, ...(family && {
       revision: crypto.randomUUID(),
       pending: {choice: 'family' as const, familySubjects: mode === 'same family stay' ? [siblingId] : []},
+    }), ...((create || join) && {
+      revision: crypto.randomUUID(),
+      ...(mode === 'create stay' ? {pending: {...friends, create: true}} : friends),
     })};
     rerender(<AnnualPeople {...fresh} stayReceipt={receipt}
       stayStatus={mode === 'failed stay' ? undefined : status}/>);
   }
-  if (mode === 'failed stay' || mode === 'different family stay') {
+  if (mode === 'unverified create stay' || mode === 'different join stay') {
+    expect(screen.getByRole('alert')).toHaveTextContent(t.saveConflict);
+    expect(screen.queryByText(t.requestSubmitted)).toBeNull();
+    expect(submit).toBeDisabled();
+  } else if (mode === 'failed stay' || mode === 'different family stay') {
     expect(screen.getByRole('alert')).toBeVisible();
     expect(screen.getByRole('button', {name: t.retry})).toBeEnabled();
     expect(submit).toBeDisabled();
     expect(screen.queryByText(t.saveNotSent)).toBeNull();
-  } else if (flight || mode === 'same family stay') {
+  } else if (flight || mode === 'same family stay' || mode === 'join stay' || mode === 'create stay') {
     expect(screen.getByText(t.requestSubmitted)).toBeVisible();
     expect(screen.queryByRole('button', {name: t.sendRequest})).toBeNull();
   } else if (mode === 'saved') {

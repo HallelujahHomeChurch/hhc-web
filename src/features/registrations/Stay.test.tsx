@@ -118,6 +118,36 @@ it('creates a group from the same receipt and uses its returned code', async () 
   });
 });
 
+it('times out a stalled room change and status lookup without replaying the change', async () => {
+  const {stay} = setup({...current, choice:'office', groupId:undefined, code:undefined});
+  fireEvent.click(await screen.findByText(labels.party.inviteRoommate));
+  await waitFor(() => expect(action(labels.party.requestStay)).toBeEnabled());
+  stay.mockImplementationOnce(() => new Promise(() => {})).mockImplementationOnce(() => new Promise(() => {}));
+  vi.useFakeTimers();
+  try {
+    click(labels.party.requestStay);
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    expect(screen.getByText(labels.saveUnconfirmed)).toBeVisible();
+    expect(action(labels.retry)).toBeEnabled();
+    expect(stay.mock.calls.filter(([q]) => q.stay.action === 'change')).toHaveLength(1);
+  } finally { vi.useRealTimers(); }
+});
+
+it('recovers a lost group creation from its pending marker without submitting again', async () => {
+  const {stay}=setup({...current,choice:'office',groupId:undefined,code:undefined});
+  fireEvent.click(await screen.findByText(labels.party.inviteRoommate));
+  await waitFor(()=>expect(action(labels.party.requestStay)).toBeEnabled());
+  const pending = {choice:'friends' as const, groupId, create:true};
+  stay.mockRejectedValueOnce(new Error('lost response')).mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({...current, revision: crypto.randomUUID(), pending});
+  click(labels.party.requestStay);
+  await waitFor(()=>expect(stay.mock.calls.at(-1)![0].stay.action).toBe('status'));
+  click(labels.retry);
+  expect(await screen.findByText(labels.originalEntry)).toBeVisible();
+  expect(stay.mock.calls.filter(([q])=>q.stay.action==='change')).toHaveLength(1);
+});
+
 it('shows an expired invitation separately and prompts for a replacement', async () => {
   const expired = {...current, code: undefined, awaitingHost: true, invitationInvalid: true};
   setup(expired);
@@ -288,12 +318,14 @@ it('opens a scoped stay editor and backs out without changing the booking',async
   expect(stay.mock.calls.every(([q])=>['status','family'].includes(q.stay.action))).toBe(true);
 });
 
-it.each([false,true])('binds an invitation preview to one eligible adult (sole choice %s)', async sole=>{
+it.each(['multiple','sole','lost response','other person'])('binds an invitation preview to one eligible adult (%s)', async mode=>{
+  const sole=mode==='sole';
   const person=vi.fn().mockResolvedValue({});
   const stay=vi.fn(async({stay})=>stay.action==='preview'?{groupId,people:1}:sole?{...current,groupId:undefined,code:undefined}:current);
-  const api={stay,person} as unknown as ReturnType<typeof createRegistrationWindowsClient>['me'];
+  const query=vi.fn();
+  const api={stay,person,query} as unknown as ReturnType<typeof createRegistrationWindowsClient>['me'];
   const people=['甲','乙','孩子'].map((name,i)=>({
-    name,subjectId:crypto.randomUUID(),position:i+1,revision:crypto.randomUUID(),
+    name,subjectId:crypto.randomUUID(),position:i+1,revision:crypto.randomUUID(),state:'active',
     requiresCare:i===2,stay:{choice:'office',canInvite:i!==2&&(!sole||i===1)},
   })) as unknown as (import('./participantChanges').Person & {name:string})[];
   const {StayInvitationDraft}=await import('./Stay');
@@ -331,11 +363,22 @@ it.each([false,true])('binds an invitation preview to one eligible adult (sole c
   click(labels.party.join);
   await waitFor(()=>expect(action(labels.party.requestStay)).toBeEnabled());
   expect(person).not.toHaveBeenCalled();
+  if(mode==='lost response'||mode==='other person'){
+    person.mockRejectedValueOnce(new Error('lost response'));
+    const changed = mode==='other person'?0:1;
+    const participants=people.map((p,i)=>i===changed?{...p,revision:crypto.randomUUID(),pendingStay:{choice:'friends',groupId}}:p);
+    query.mockResolvedValue({rows:[{eventId,receipt:{entryId},participants}]});
+  }
   click(labels.party.requestStay);
   await waitFor(()=>expect(person).toHaveBeenCalledWith({eventId,entryId,person:{
     action:'stay',choice:'friends',subjectId:people[1].subjectId,revision:people[1].revision,code:newCode,
   }},expect.any(AbortSignal)));
   expect(stay.mock.calls.every(([q])=>['status','preview'].includes(q.stay.action))).toBe(true);
+  if(mode==='lost response'||mode==='other person'){
+    expect(await screen.findByText(mode==='lost response'?labels.originalEntry:labels.saveNotSent)).toBeVisible();
+    expect(query).toHaveBeenCalledOnce();
+    expect(person).toHaveBeenCalledOnce();
+  }
 });
 
 it('requires an explicit office fallback after a family suggestion failure',async()=>{

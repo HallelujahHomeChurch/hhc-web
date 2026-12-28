@@ -467,8 +467,14 @@ it('allows a parent to attach only their own photo while the child defers both i
   await enterDate('生日','2020-01-01',1);
   fireEvent.click(screen.getAllByLabelText('男').at(-1)!);
   fireEvent.click(screen.getAllByLabelText('是').at(-1)!);
+  fireEvent.click(screen.getAllByText('photo without OCR')[1]);
   screen.getAllByLabelText('稍後補填').forEach(x=>fireEvent.click(x));
-  fireEvent.click(screen.getAllByText('photo without OCR')[0]);
+  expect(screen.getByText(/這張照片不會隨報名送出/)).toBeVisible();
+  expect(screen.getAllByText('photo without OCR')).toHaveLength(1);
+  fireEvent.click(screen.getAllByLabelText('填寫')[1]);
+  expect(screen.getByRole('button',{name:'預覽'})).toBeVisible();
+  fireEvent.click(screen.getAllByLabelText('稍後補填')[1]);
+  fireEvent.click(screen.getByText('photo without OCR'));
   acknowledge();
   fireEvent.click(screen.getByRole('button',{name:'確認報名'}));
   await waitFor(()=>expect(submit).toHaveBeenCalledOnce());
@@ -495,6 +501,8 @@ it.each(['child','elder'])('appends a %s without a passport or photo before the 
   fireEvent.click(screen.getByLabelText('男'));
   fireEvent.click(screen.getByLabelText('否'));
   fireEvent.click(screen.getByLabelText('稍後補填'));
+  expect(screen.queryByText('photo without OCR')).toBeNull();
+  expect(screen.getByText(/家屬的護照資料和照片請一起後補/)).toBeVisible();
   acknowledge();
   fireEvent.click(screen.getByRole('button',{name:'新增家人'}));
   await waitFor(()=>expect(submit).toHaveBeenCalledOnce());
@@ -543,8 +551,19 @@ it('confirms member photo reuse and keeps a new required photo when deferring or
   expect(confirm).toBeEnabled();
   fireEvent.click(screen.getByRole('radio', {name: '填寫'}));
   expect(screen.getByLabelText('護照號碼')).toHaveValue(examplePassport.passportNumber);
+  expect(confirm).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(/我確認.*同一本護照/));
   expect(confirm).toBeEnabled();
+  fireEvent.click(screen.getByText('photo without OCR'));
+  expect(screen.getByLabelText(/我確認.*同一本護照/)).not.toBeChecked();
+  expect(confirm).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('護照號碼'), {target:{value:'NEW9988'}});
+  expect(screen.queryByLabelText(/我確認.*同一本護照/)).toBeNull();
+  fireEvent.change(screen.getByLabelText('護照號碼'), {target:{value:examplePassport.passportNumber}});
+  expect(confirm).toBeDisabled();
+  const discard = vi.spyOn(window,'confirm').mockReturnValue(true);
   fireEvent.click(screen.getByRole('radio', {name: '稍後補填'}));
+  discard.mockRestore();
   expect(confirm).toBeEnabled();
   fireEvent.click(confirm);
   await waitFor(() => expect(submit).toHaveBeenCalledOnce());
@@ -4910,6 +4929,63 @@ function expectRestoredDraftBar(){
   }
 }
 
+it('restores a delayed append draft after touch, focus and keyboard navigation', async () => {
+  sessionStorage.clear();
+  const {page} = addFamilyFixture();
+  const {requests, delay} = protectedStore();
+  async function openGuest() {
+    const panel = await openFamilyPanel();
+    fireEvent.click((await panel.findAllByRole('button', {name: /同姓名.*帶入/}))[0]);
+    return screen.findByLabelText('聯絡人姓名');
+  }
+  fireEvent.change(await openGuest(), {target: {value: '原聯絡人'}});
+  await waitFor(() => expect(requests.some(q => q.task === 'draftSave')).toBe(true), {timeout: 4500});
+  page.unmount();
+  history.replaceState(null, '', location.pathname);
+  const read = Promise.withResolvers<void>();
+  delay(read.promise);
+  render(directory());
+  const contact = await openGuest();
+  await waitFor(() => expect(requests.some(q => q.task === 'draftLoad')).toBe(true));
+  fireEvent.pointerDown(contact, {pointerType: 'touch'});
+  act(() => contact.focus());
+  fireEvent.click(contact);
+  fireEvent.keyDown(contact, {key: 'ArrowLeft'});
+  await act(async () => read.resolve());
+  expect(contact).toHaveFocus();
+  expect(contact).toHaveValue('原聯絡人');
+  expectRestoredDraftBar();
+  expect(requests.some(q => q.task === 'draftDrop')).toBe(false);
+  sessionStorage.clear();
+}, 10000);
+
+it('saves a family member added by button before any fields change', async () => {
+  sessionStorage.clear();
+  const {subjectId} = addFamilyFixture('signup');
+  const {requests} = protectedStore();
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByRole('button', {name: '＋ 新增家人'}));
+  fireEvent.click((await screen.findAllByRole('button', {name: /同姓名.*帶入/}))[0]);
+  await waitFor(() => expect(requests.find(q => q.task === 'draftSave')?.data)
+    .toMatchObject({inputs: [{subjectId: id}, {subjectId}]}), {timeout: 4500});
+  sessionStorage.clear();
+}, 10000);
+
+it('keeps the applicant editor open after the first character of a missing name', async () => {
+  familyFixture();
+  const lookup = vi.mocked(annualRequest);
+  const prior = lookup.getMockImplementation()!;
+  lookup.mockImplementation(async (body, ...rest) => body.action === 'annual_review'
+    ? {...source, registrationName: '', missingFields: ['name'], guestEnabled: true}
+    : prior(body, ...rest));
+  fireEvent.click(await screen.findByText('報名'));
+  const name = await screen.findByLabelText('姓名');
+  await userEvent.type(name, '陳小明');
+  expect(name).toHaveFocus();
+  expect(name).toHaveValue('陳小明');
+  expect(screen.queryByText('更新會員資料並報名')).toBeNull();
+});
+
 it('P06 N17 isolates same-name append drafts by chosen subject and keeps the name out of storage',async()=>{
   sessionStorage.clear();
   const {page,subjectId,second}=addFamilyFixture();
@@ -5220,7 +5296,7 @@ it.each(['ready','review'])('keeps decline but hides ineffective actions on a tr
   await waitFor(()=>expect(calls.some(q=>q.task==='decline')).toBe(true));
 });
 
-it.each([false, true])('saves a non-booking passport after the basic deadline only if unchanged (concurrent edit %s)', async (concurrent) => {
+it.each(['unchanged', 'changed before save', 'changed during save'])('saves a non-booking passport after the basic deadline only if unchanged (%s)', async (mode) => {
   const entryId = crypto.randomUUID();
   const until = new Date(Date.now()+86400000*10).toISOString();
   api.query.mockResolvedValue({rows: [{
@@ -5230,12 +5306,17 @@ it.each([false, true])('saves a non-booking passport after the basic deadline on
   }]});
   api.group.mockResolvedValue({people:[]});
   let saved = false;
-  vi.mocked(annualRequest).mockImplementation(async body => {
+  const version = crypto.randomUUID();
+  const transport=vi.mocked(annualRequest).mockImplementation(async body => {
     if(body.action==='annual_self') return {subjectId:id};
     if(body.action==='annual_people') return {people:[{subjectId:id,name:'合成會員',kind:'self',
       passportMode:'event',passportUntil:until,canEditEventPassport:true,
-      eventPassportVersion:saved?crypto.randomUUID():undefined}]};
-    if(body.action==='annual_event_passport'){saved=true;return {saved};}
+      eventPassportVersion:saved?version:undefined}]};
+    if(body.action==='annual_event_passport'){
+      saved=true;
+      if (mode === 'changed during save') throw {status:409};
+      return {saved};
+    }
     throw Error();
   });
   render(directory());
@@ -5251,7 +5332,7 @@ it.each([false, true])('saves a non-booking passport after the basic deadline on
   await enterDate('護照效期','2033-09-22');
   await chooseCountry('國籍','Japan','日本');
   await chooseCountry('核發國','美國','美國');
-  if (concurrent) {
+  if (mode === 'changed before save') {
     const hidden=vi.spyOn(document,'hidden','get');
     try {
       hidden.mockReturnValue(true);
@@ -5266,6 +5347,17 @@ it.each([false, true])('saves a non-booking passport after the basic deadline on
     return;
   }
   fireEvent.click(screen.getByText('儲存'));
+  if (mode === 'changed during save') {
+    const labels=getMessages('zh-Hant').registrations;
+    await screen.findByText(labels.saveUnconfirmed);
+    fireEvent.click(region.getByRole('button',{name:labels.retry}));
+    await waitFor(()=>expect(region.getByText(labels.party.reconnect)).toBeVisible());
+    expect(region.queryByText(labels.originalEntry)).toBeNull();
+    expect(region.getByLabelText('護照號碼')).toHaveValue('SYNTH');
+    expect(region.getByText('儲存')).toBeDisabled();
+    expect(transport.mock.calls.filter(([body])=>body.action==='annual_event_passport')).toHaveLength(1);
+    return;
+  }
   expect(await screen.findByText('護照已提供')).toBeVisible();
   const calls=vi.mocked(annualRequest).mock.calls.map(([body])=>body);
   expect(calls.some(b=>String(b.action).startsWith('annual_ticket'))).toBe(false);
@@ -5406,6 +5498,110 @@ it('refreshes the directory and history once even when pageshow arrives after bo
     expect(api.history).toHaveBeenCalledTimes(1);
     expect(api.query.mock.calls.filter(([body]) => !body.annualSettlement)).toHaveLength(1);
   } finally { hidden.mockRestore(); }
+});
+
+it('offers a profile retry if the first review never returns', async () => {
+  const {submit} = start();
+  const open = await screen.findByText('報名');
+  vi.mocked(annualRequest).mockReturnValueOnce(new Promise(() => {}));
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(open);
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    const labels = getMessages('zh-Hant').registrations;
+    expect(screen.getByRole('alert')).toHaveTextContent(labels.profileFailed);
+    fireEvent.click(screen.getByText(labels.retry));
+  } finally { vi.useRealTimers(); }
+  expect(await screen.findByLabelText('是')).toBeVisible();
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('gives each family photo a separate wait budget before getting a single authorization', async () => {
+  const {submit} = start();
+  const request = vi.mocked(annualRequest);
+  const fallback = request.getMockImplementation()!;
+  const child = {subjectId:crypto.randomUUID(), kind:'child', registrationName:'合成孩子',
+    basicVersion:crypto.randomUUID(), additionalVersion:crypto.randomUUID()};
+  request.mockImplementation(async (body, auth, signal) => {
+    if (body.action === 'annual_review') return {...source, guestEnabled:true, dependents:[child], eventPhotoEnabled:true};
+    if (body.action === 'annual_photo_stage') {
+      await new Promise(resolve => setTimeout(resolve, 20_000));
+      return {attachmentVersion:crypto.randomUUID()};
+    }
+    return fallback(body, auth, signal);
+  });
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByLabelText('是'));
+  fireEvent.click(screen.getByText(/新增家屬/, {selector:'summary'}));
+  fireEvent.click(screen.getByRole('button',{name:'合成孩子'}));
+  fireEvent.click(screen.getAllByLabelText('否').at(-1)!);
+  screen.getAllByText('scan').forEach(button => fireEvent.click(button));
+  acknowledge();
+  const send = screen.getByRole('button', {name:'確認報名'});
+  expect(send).toBeEnabled();
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(send);
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    expect(submit).not.toHaveBeenCalled();
+    expect(request.mock.calls.filter(([q]) => q.action === 'annual_photo_stage')).toHaveLength(2);
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(request.mock.calls.filter(([q]) => q.action === 'annual_authorize')).toHaveLength(1);
+    expect(submit).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+});
+
+it('bounds both a stalled signup and its receipt check, retaining the lease and ignoring a late reply', async () => {
+  sessionStorage.clear();
+  const labels = getMessages('zh-Hant').registrations;
+  const {submit} = start();
+  const request = vi.mocked(annualRequest);
+  const fallback = request.getMockImplementation()!;
+  request.mockImplementation((body, auth, signal) => body.action === 'annual_review'
+    ? Promise.resolve({...source, confirmedContactEnabled: true})
+    : fallback(body, auth, signal));
+  const pending = Promise.withResolvers<Awaited<ReturnType<typeof submit>>>();
+  submit.mockReturnValueOnce(pending.promise);
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByLabelText('是'));
+  deferPassports();
+  acknowledge();
+  api.query.mockClear().mockReturnValue(new Promise(() => {}));
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(screen.getByText('確認報名'));
+    await act(() => vi.advanceTimersByTimeAsync(61_000));
+    expect(submit).toHaveBeenCalledOnce();
+    expect(api.query).toHaveBeenCalledOnce();
+    expect(api.query.mock.calls[0][1].aborted).toBe(true);
+    expect(screen.getByRole('alert')).toHaveTextContent(labels.checkRecords);
+    const key = ['annual-submission', event.eventId, event.eventVersion, id].join('/');
+    const lease = sessionStorage.getItem(key);
+    expect(lease).toContain(submit.mock.calls[0][0].operationId);
+    await act(async () => pending.resolve({entryId:crypto.randomUUID(), mode:'live', state:'pending'}));
+    expect(sessionStorage.getItem(key)).toBe(lease);
+    expect(screen.getByRole('alert')).toHaveTextContent(labels.checkRecords);
+  } finally { vi.useRealTimers(); sessionStorage.clear(); }
+});
+
+it('checks the original order once when an append stalls, without replaying it', async () => {
+  const {submit} = addFamilyFixture();
+  const panel = await openFamilyPanel();
+  fireEvent.click((await panel.findAllByRole('button', {name:/同姓名.*帶入/}))[0]);
+  await screen.findByLabelText('姓名');
+  fireEvent.click(screen.getByLabelText('否'));
+  deferPassports();
+  acknowledge();
+  submit.mockReturnValueOnce(new Promise(() => {}));
+  api.query.mockClear();
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(screen.getByRole('button', {name:'新增家人'}));
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    expect(submit).toHaveBeenCalledOnce();
+    expect(api.query).toHaveBeenCalledTimes(2); // preflight, then receipt lookup
+    expect(screen.getByText(getMessages('zh-Hant').registrations.checkParty)).toBeVisible();
+  } finally { vi.useRealTimers(); }
 });
 
 it('shows the retry time for a rejected authorized signup and retains the chosen photo until a safe retry', async () => {

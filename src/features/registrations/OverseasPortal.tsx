@@ -2,7 +2,7 @@
 
 import {useReleaseHold} from '@/lib/use-release-hold';
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {Button, Field, SearchInput, type PhoneDraft} from '@hallelujahhomechurch/ui';
+import {Button, SearchInput, type PhoneDraft} from '@hallelujahhomechurch/ui';
 import {BedDouble, IdCard, Loader2, Lock, Phone, Plane, PlaneLanding, PlaneTakeoff, UserRound} from 'lucide-react';
 import {MemberMark} from './AnnualVisuals';
 import type {Locale} from '@/i18n/locales';
@@ -10,6 +10,7 @@ import type {GroupLeg} from './overseas';
 import {validId} from './registrationId';
 import {AnnualTransportError, overseasRequest} from './annualTransport';
 import {Choices, RegistrationDate} from './RegistrationControls';
+import {EmergencyFields, emergencyValue, type EmergencyContact} from './EmergencyFields';
 import {RegistrationPhone} from './RegistrationPhone';
 import {useStayDeadline} from './stayDeadline';
 import {SectionDeadline} from './SectionDeadline';
@@ -725,9 +726,9 @@ function Editor({
   const [b, update] = useState(
     p?.Basic ?? {registrationName: '', gender: '', mobile: '', birthDate: '', needs: ''},
   );
-  const [emergency, contact] = useState(p?.Emergency ?? {name: '', phone: ''});
+  const [emergency, contact] = useState<EmergencyContact>(p?.Emergency ?? {name: '', phone: ''});
   const [mobile, phone] = useState<PhoneDraft>();
-  const [other, change] = useState<PhoneDraft>();
+  const normalizedContact = emergencyValue(emergency, p?.Emergency.phone);
   const [first, setFirst] = useState(p ? String(p.First) : '');
   const [guardian, care] = useState(p?.Guardian ?? '');
   const until = p?.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil;
@@ -747,7 +748,7 @@ function Editor({
   const activityClosed = useStayDeadline(page.ActivityUntil);
   const locked = busy || (!!p && (!page.EditBasic || basicClosed));
   const activity = busy || (!!p && (!page.EditActivity || activityClosed));
-  const changedBasic = p && (emergency.name !== p.Emergency.name || emergency.phone !== p.Emergency.phone ||
+  const changedBasic = p && (normalizedContact?.name !== p.Emergency.name || normalizedContact.phone !== p.Emergency.phone ||
     b.registrationName !== p.Basic.registrationName || b.mobile !== p.Basic.mobile ||
     b.gender !== p.Basic.gender || b.birthDate !== p.Basic.birthDate);
   const changedActivity = p && (first !== String(p.First) || b.needs !== p.Basic.needs);
@@ -772,8 +773,7 @@ function Editor({
     b.mobile &&
     b.gender &&
     first &&
-    emergency.name.trim() &&
-    emergency.phone &&
+    normalizedContact &&
     (!child || validId(guardian)) &&
     (!provide || complete(doc)) &&
     (!imageRequired || !!image) && !picking && !scanning &&
@@ -784,7 +784,7 @@ function Editor({
     const data = {
       Entry: p?.Entry,
       Basic: b,
-      Emergency: emergency,
+      Emergency: normalizedContact,
       Consent: consent,
       First: first === 'true',
       Guardian: child ? guardian : undefined,
@@ -878,7 +878,7 @@ function Editor({
         <span className="reg-sec-icon"><Phone size={16} aria-hidden="true" /></span>
         <span>{t.emergency.title}</span>
       </h3>
-      {!p && !emergency.name && !emergency.phone && !other?.raw && page.People.length > 0 && (
+      {!p && !emergency.name && !emergency.phone && !emergency.draft?.raw && page.People.length > 0 && (
         <label>
           {c.copy}
           <select
@@ -887,10 +887,7 @@ function Editor({
             value=""
             onChange={(e) => {
               const from = page.People.find((x) => x.Entry === e.target.value);
-              if (from) {
-                change(undefined);
-                contact({...from.Emergency});
-              }
+              if (from) contact({...from.Emergency});
             }}
           >
             <option value="">{c.choose}</option>
@@ -902,24 +899,7 @@ function Editor({
           </select>
         </label>
       )}
-      <Field
-        isRequired
-        isDisabled={locked}
-        label={t.emergency.name}
-        value={emergency.name}
-        onChange={(name) => contact({...emergency, name})}
-      />
-      <RegistrationPhone
-        emergency
-        labels={t}
-        draft={other}
-        disabled={locked}
-        value={emergency.phone}
-        change={(d, phone) => {
-          change(d);
-          contact({...emergency, phone});
-        }}
-      />
+      <EmergencyFields labels={t} disabled={locked} value={emergency} change={contact} />
       <label>
         {c.first}
         <select

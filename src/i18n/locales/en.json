@@ -417,6 +417,7 @@
     "savedRefreshing": "Saved. Updating your registration…",
     "saveNotSent": "Nothing was submitted. Please try again.",
     "requestSubmitted": "Request submitted",
+    "saveConflict": "We couldn’t confirm your changes were saved. Check what you entered, then choose Cancel and confirm discarding your edits to see the latest registration.",
     "saveUnconfirmed": "Result unconfirmed. Refresh to check before submitting again.",
     "saveChanges": "Save changes",
     "cancelEdit": "Cancel editing",

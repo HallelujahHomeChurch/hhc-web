@@ -503,9 +503,8 @@ export function ParticipantCard({
         );
       }
       if (key === 'ticket') {
-        if (eventOnly) {
-          return person.eventPassportVersion !== draft.source.eventPassportVersion && !!person.eventPassportVersion;
-        }
+        // Event-only reads contain no document to compare. Another device can rotate the version.
+        if (eventOnly || draft.source.passportMode === 'event') return false;
         if (peer) {
           return (
             JSON.stringify(person.peerTicket) !== JSON.stringify(draft.source.peerTicket) &&
@@ -865,6 +864,8 @@ export function ParticipantCard({
   ];
   const saving = section === 'flight' || stayEdit ? t.submittingRequest : t.savingChanges;
   const unconfirmed = submittedSections.length === 1 && progress[submittedSections[0][0]] === false;
+  const reviewConflict = stale && saveError !== t.partialSave &&
+    ((passportEdit && eventOnly) || (stayEdit && draft.room?.choice === 'friends'));
   const controls = editing && (
     <div className="space-y-2.5 pt-2">
       <p role="status" aria-atomic="true" className={busy && slowSave ? 'reg-callout reg-callout--info flex items-center gap-2 font-semibold text-ink' : 'sr-only'}>
@@ -892,7 +893,7 @@ export function ParticipantCard({
               ))}
             </ul>
           )}
-          {(stale || saveError === t.partialSave || saveError === t.party.reconnect) && (
+          {reviewConflict ? <p>{t.saveConflict}</p> : (stale || saveError === t.partialSave || saveError === t.party.reconnect) && (
             <button
               type="button"
               disabled={!!reconciling}

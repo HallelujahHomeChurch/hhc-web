@@ -4,6 +4,7 @@ import {Button, Checkbox} from '@hallelujahhomechurch/ui';
 import {PassportPhotoPreview} from '@hallelujahhomechurch/ui/passport';
 import type {Locale} from '@/i18n/locales';
 import {annualRequest} from './annualTransport';
+import {annualStep} from './annualStep';
 import {validId, type Auth} from './annual';
 import {PassportScan} from './PassportScan';
 import {RegistrationMasked} from './RegistrationControls';
@@ -91,7 +92,7 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,subject
   const [saving,setSaving]=useState(false);
   const [slowSave,setSlowSave]=useState(false);
   const [picking,pick]=useState(false);
-  const [failed,fail]=useState(false);
+  const [failed,fail]=useState<boolean | 'unconfirmed'>(false);
   const operation=useRef(crypto.randomUUID());
   const active=useRef<AbortController | undefined>(undefined);
   const addWrap=useRef<HTMLSpanElement>(null);
@@ -125,15 +126,19 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,subject
     const slow = window.setTimeout(() => setSlowSave(true), 5000);
     controller.signal.addEventListener('abort', () => window.clearTimeout(slow), {once: true});
     try{
-      const result=await annualRequest({action:'annual_photo_supplement',eventId,entryId,subjectId,passportVersion,operationId:operation.current,
+      const result=await annualStep(controller.signal, step => annualRequest({action:'annual_photo_supplement',eventId,entryId,subjectId,passportVersion,operationId:operation.current,
         ...(scopeId ? {scopeId,eventVersion} : {}),
         ...(reuse==='pending'?{pendingPhotoVersion}:reuse==='source'?{sourcePhotoVersion}:{imageBase64:image}),
-        dataUseConsent:true,samePassport:true},auth,controller.signal) as {attachmentVersion?:string};
+        dataUseConsent:true,samePassport:true},auth,step)) as {attachmentVersion?:string};
       if(!validId(result.attachmentVersion))throw Error();
       if(!controller.signal.aborted){close();refresh(true)}
     }catch(error){
       if(controller.signal.aborted)return;
-      if(error && typeof error==='object' && 'status' in error && error.status===412){
+      if (error instanceof DOMException && error.name === 'TimeoutError') {
+        agree(false);
+        fail('unconfirmed');
+        refresh(false);
+      } else if(error && typeof error==='object' && 'status' in error && error.status===412){
         close();
         setStale('focus');
         refresh(false);
@@ -182,7 +187,9 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,subject
         {t.saveWaiting}
       </p>
     )}
-    {failed && <p role="alert" className="reg-callout reg-callout--danger">{t.party.reconnect} · {t.checkWithOffice}</p>}
+    {failed && <p role="alert" className="reg-callout reg-callout--danger">
+      {failed === 'unconfirmed' ? t.saveUnconfirmed : t.party.reconnect + ' · ' + t.checkWithOffice}
+    </p>}
     <div className="grid grid-cols-2 gap-3 border-t border-line pt-3 sm:ms-auto sm:max-w-64">
       <Button variant="outline" isDisabled={locked} onPress={close}>{t.cancelEdit}</Button>
       <Button isDisabled={!canSave} onPress={()=>void save()}>
