@@ -14,7 +14,7 @@ import {AnnualPeople, nameScope, type ParticipantRead} from './AnnualPeople';
 import {canJoinStay, StayRecord, StayInvitationDraft, type StayJoin} from './Stay';
 import {FamilyGroup} from './FamilyGroup';
 import {AnnualRegistration} from './AnnualRegistration';
-import type {Snapshot} from './participantChanges';
+import {ticketProgress, ticketProgressLabel, type Snapshot} from './participantChanges';
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {annualForm, isAnnualWindow, currentWindow, canApply, receiptLabel, validId, type AnnualOwnerRow} from './annual';
 import {GeneralRegistration} from './GeneralRegistration';
@@ -198,7 +198,7 @@ export function EventRegistration({
           'directPartyCancellation' in row && row.directPartyCancellation,
           row.stayLocked,stayStatus?.locked,
           scope,
-          affected.map((p) => [p.revision, p.bookingState, p.ticketChange,bySubject?.get(p.subjectId)]),
+          affected.map((p) => [p.revision, ticketProgress(p), p.ticketChange,bySubject?.get(p.subjectId)]),
         ])
       : undefined;
   const confirm = !!cancellation && cancellation === cancelVersion;
@@ -665,7 +665,7 @@ export function EventRegistration({
                               {p.state === 'append_pending' && ' · ' + t.pending}
                               {(p.state === 'cancel_pending' || p.state === 'reapply_pending') &&
                                 ' · ' + t.party[p.state]}
-                              {p.bookingState && ' · ' + t.party[p.bookingState]}
+                              {ticketProgressLabel(p, t) && ' · ' + ticketProgressLabel(p, t)}
                             </li>
                           ))}
                         </ul>

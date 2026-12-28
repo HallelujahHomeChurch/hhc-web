@@ -14,6 +14,10 @@ export type GroupLeg = {
 };
 export type Person = PassportWindow & {
   Revision?: string;
+  TicketProgress?: import('./participantChanges').TicketProgress;
+  CanEditEmergency?: boolean;
+  CanEditActivity?: boolean;
+  IdentityLockReason?: string;
   Journey?: {Entry: string; Revision: string; Legs: GroupLeg[]; OneWay: boolean};
   PhotoProvided?:boolean;
   CanSupplementPhoto?: boolean;

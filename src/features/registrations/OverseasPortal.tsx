@@ -8,6 +8,7 @@ import {MemberMark} from './AnnualVisuals';
 import type {Locale} from '@/i18n/locales';
 import type {GroupLeg} from './overseas';
 import {validId} from './registrationId';
+import {ticketProgressLabel} from './participantChanges';
 import {annualStep} from './annualStep';
 import {AnnualTransportError, overseasRequest} from './annualTransport';
 import {Choices, RegistrationDate} from './RegistrationControls';
@@ -56,9 +57,10 @@ function PersonEdit({person, page, busy, open, labels}: {
   const basicClosed = useStayDeadline(page.BasicUntil);
   const activityClosed = useStayDeadline(page.ActivityUntil);
   const passportClosed = useStayDeadline(person.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil);
-  const allowed = (page.EditBasic && !basicClosed) || (page.EditActivity && !activityClosed) ||
-    (person.EditPassport && !passportClosed);
-  if (!allowed || person.IdentityLocked) return null;
+  const canActivity = (person.TicketProgress ? person.CanEditActivity === true : page.EditActivity) && !activityClosed;
+  const allowed = !person.IdentityLocked && ((page.EditBasic && !basicClosed) || (person.EditPassport && !passportClosed)) ||
+    canActivity && (!person.IdentityLocked || !!person.TicketProgress);
+  if (!allowed) return null;
   return <Button variant="ghost" isDisabled={busy} onPress={open}>{labels.editPerson}</Button>;
 }
 
@@ -76,7 +78,7 @@ function PhotoAction({person, page, busy, open, labels: t, locale}: {
 
 type Review = {kind: 'conflict' | 'uncertain'; state: 'pending' | 'blocked' | 'retry'} |
   {kind: 'renew'; state: 'blocked'};
-type EditMode = 'details' | 'photo' | 'care';
+type EditMode = 'details' | 'photo' | 'care' | 'emergency';
 const nilEntry = '00000000-0000-0000-0000-000000000000';
 
 function careCandidates(person: Person, page: Page) {
@@ -108,6 +110,12 @@ function canRetry(before: Page, next: Page, person: Person | null, kind: Review[
     return kind === 'renew' && !rotated && matches.length === 1 && canConfirmCare(matches[0], next) &&
       JSON.stringify(matches[0]) === JSON.stringify(person);
   }
+  if (mode === 'emergency' && person) {
+    const matches = next.People.filter(row => row.Entry === person.Entry);
+    return matches.length === 1 && matches[0].CanEditEmergency === true &&
+      JSON.stringify(matches[0].Emergency) === JSON.stringify(person.Emergency) &&
+      before.BasicUntil === next.BasicUntil && !deadlinePassed(Date.parse(next.BasicUntil));
+  }
   if (mode === 'photo' && person) {
     const matches = next.People.filter(row => row.Entry === person.Entry);
     const until = person.PassportUntil ?? before.PassportUntil ?? before.ActivityUntil;
@@ -138,7 +146,7 @@ function canRetry(before: Page, next: Page, person: Person | null, kind: Review[
     before.People.every((row, i) => samePerson(row, next.People[i]));
   const matches = next.People.filter(row => row.Entry === person.Entry);
   // The per-person revision covers passport and photo changes that aren't visible in the roster.
-  return matches.length === 1 && !matches[0].IdentityLocked &&
+  return matches.length === 1 && (!matches[0].IdentityLocked || !!matches[0].TicketProgress) &&
     (!rotated || validId(person.Revision)) && samePerson(person, matches[0]);
 }
 
@@ -149,6 +157,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const [editMode, setEditMode] = useState<EditMode>('details');
   const photoOnly = editMode === 'photo';
   const careOnly = editMode === 'care';
+  const emergencyOnly = editMode === 'emergency';
   const [rooms, setRooms] = useState(false);
   const [flights, setFlights] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -605,6 +614,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
                                 : flightExtraCopy[locale].unregistered}
                             </span>
                           )}
+                          {p.TicketProgress && <span className={'reg-pill ' + (p.TicketProgress === 'purchased' ? 'reg-pill--success' : 'reg-pill--muted')}>{ticketProgressLabel({ticketProgress:p.TicketProgress}, t)}</span>}
                           {p.Locked && <span className="reg-pill reg-pill--muted">{c.locked}</span>}
                         </div>
                         {p.IdentityLocked && <p className="text-sm text-muted">{c.identityLocked}</p>}
@@ -627,6 +637,11 @@ export function OverseasPortal({locale, labels: t}: Props) {
                       setEditMode('care');
                       setEdit(p);
                     }}>{careActionLabel(p, c)}</Button>}
+                    {p.CanEditEmergency && <EmergencyAction person={p} page={page} labels={t} busy={busy} open={() => {
+                      tell('');
+                      setEditMode('emergency');
+                      setEdit(p);
+                    }} />}
                     <PersonEdit person={p} page={page} busy={busy} labels={t} open={() => {
                       tell('');
                       setEdit(p);
@@ -655,6 +670,9 @@ export function OverseasPortal({locale, labels: t}: Props) {
           {edit && careOnly && <CareEditor page={page} person={edit} locale={locale} labels={t}
             busy={busy} cancel={dismiss} review={review} reload={() => void run('list')}
             save={(data, again, image, writeUntil) => void run('care', data, again, image, writeUntil)} />}
+          {edit && emergencyOnly && <EmergencyEditor page={page} person={edit} locale={locale} labels={t}
+            busy={busy} cancel={dismiss} review={review} reload={() => void run('list')}
+            save={(data, again, image, writeUntil) => void run('edit', data, again, image, writeUntil)} />}
           {edit !== undefined && editMode === 'details' && (
             <Editor
               page={page}
@@ -1020,6 +1038,51 @@ function CareEditor({page, person, locale, labels: t, busy, cancel, save, review
   </section>;
 }
 
+function EmergencyAction({person, page, labels: t, busy, open}: {person: Person; page: Page; labels: Labels; busy: boolean; open: () => void}) {
+  const closed = useStayDeadline(page.BasicUntil);
+  if (closed || !person.CanEditEmergency) return null;
+  return <Button variant="secondary" isDisabled={busy} aria-label={`${t.party.edit} · ${fullName(person)} · ${t.emergency.title}`} onPress={open}>{t.emergency.title}</Button>;
+}
+
+function EmergencyEditor({page, person, locale, labels: t, busy, cancel, save, review, reload}:
+  FormProps & {person: Person; review?: Review; reload: () => void}) {
+  const c = overseasCopy(locale);
+  const [contact, setContact] = useState<EmergencyContact>(person.Emergency);
+  const [consent, setConsent] = useState(false);
+  const [confirmed, confirm] = useState(false);
+  const operation = useRef(crypto.randomUUID());
+  const closed = useStayDeadline(page.BasicUntil);
+  const value = emergencyValue(contact, person.Emergency.phone);
+  const changed = !!value && (value.name !== person.Emergency.name || value.phone !== person.Emergency.phone);
+  const disabled = busy || closed || !person.CanEditEmergency || !!review;
+  const valid = !busy && !closed && person.CanEditEmergency && changed && consent && (!review || (review.state === 'retry' && confirmed));
+  function submit() {
+    if (!valid || !value) return;
+    if (review?.kind === 'conflict') operation.current = crypto.randomUUID();
+    confirm(false);
+    save({Entry: person.Entry, Operation: operation.current, Consent: true, Emergency: value}, false, undefined, Date.parse(page.BasicUntil));
+  }
+  return <section className={card}>
+    <h2 className="text-xl font-bold">{fullName(person)} · {t.emergency.title}</h2>
+    <SectionDeadline labels={t} locale={locale} until={page.BasicUntil} label={t.due} />
+    <EmergencyFields labels={t} value={contact} disabled={disabled} change={next => {
+      setContact(next); setConsent(false); operation.current = crypto.randomUUID();
+    }} />
+    <label className="flex min-h-11 items-center gap-2">
+      <input type="checkbox" disabled={disabled} checked={consent} onChange={e => setConsent(e.target.checked)} />{c.consent}
+    </label>
+    {review && <div role="status" className="reg-callout reg-callout--warning grid gap-2">
+      <p>{review.kind === 'renew' ? c.renewBlocked : <>{c[review.kind]} {review.state === 'blocked' && c.blocked}</>}</p>
+      {review.state === 'pending' && <Button isDisabled={busy} onPress={reload}>{c.refresh}</Button>}
+      {review.state === 'retry' && <label><input type="checkbox" checked={confirmed} disabled={busy || closed} onChange={e => confirm(e.target.checked)} /> {c.confirmRetry}</label>}
+    </div>}
+    <div className="flex flex-wrap justify-end gap-2">
+      <Button variant="ghost" isDisabled={busy} onPress={() => {if (!changed || window.confirm(t.party.discard)) cancel();}}>{t.cancelEdit}</Button>
+      <Button isDisabled={!valid} onPress={submit}>{busy ? t.savingChanges : t.saveChanges}</Button>
+    </div>
+  </section>;
+}
+
 function PhotoEditor({page, person, locale, labels: t, busy, cancel, save, review, reload}:
   FormProps & {person: Person; review?: Review; reload: () => void}) {
   const c = overseasCopy(locale);
@@ -1096,12 +1159,12 @@ function Editor({
   );
   const [emergency, contact] = useState<EmergencyContact>(p?.Emergency ?? {name: '', phone: ''});
   const [mobile, phone] = useState<PhoneDraft>();
-  const normalizedContact = emergencyValue(emergency, p?.Emergency.phone);
+  const normalizedContact = p?.TicketProgress ? p.Emergency : emergencyValue(emergency, p?.Emergency.phone);
   const [first, setFirst] = useState(p ? String(p.First) : '');
   const [guardian, care] = useState(p?.Guardian ?? '');
   const until = p?.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil;
   const closed = useStayDeadline(until);
-  const canEditPassport = !closed && (p?.EditPassport ?? page.EditPassport ?? page.EditActivity);
+  const canEditPassport = !p?.IdentityLocked && !closed && (p?.EditPassport ?? page.EditPassport ?? page.EditActivity);
   const [optionalPassport, toggle] = useState(!p);
   const expiredEdit = !!p && optionalPassport && !canEditPassport;
   const provide = optionalPassport || (!p && !canEditPassport);
@@ -1117,12 +1180,13 @@ function Editor({
   const operation = useRef<{key: string; id: string} | null>(null);
   const basicClosed = useStayDeadline(page.BasicUntil);
   const activityClosed = useStayDeadline(page.ActivityUntil);
-  const locked = busy || (!!p && (!page.EditBasic || basicClosed));
-  const activity = busy || (!!p && (!page.EditActivity || activityClosed));
+  const locked = busy || (!!p && (p.IdentityLocked || !page.EditBasic || basicClosed));
+  const activity = busy || (!!p && (!(p.TicketProgress ? p.CanEditActivity === true : page.EditActivity) || activityClosed));
   const changedBasic = p && (normalizedContact?.name !== p.Emergency.name || normalizedContact.phone !== p.Emergency.phone ||
     b.registrationName !== p.Basic.registrationName || b.mobile !== p.Basic.mobile ||
     b.gender !== p.Basic.gender || b.birthDate !== p.Basic.birthDate);
   const changedActivity = p && (first !== String(p.First) || b.needs !== p.Basic.needs);
+  const activityOnly = !!p?.TicketProgress && changedActivity && !changedBasic && !provide;
   const staleBasic = basicClosed && changedBasic;
   const staleActivity = activityClosed && changedActivity;
   const child = p ? requiresCare(p) || validId(p.Guardian) : minor(b.birthDate);
@@ -1162,14 +1226,10 @@ function Editor({
     (!review || (review.state === 'retry' && confirmed)) &&
     (!p || changedBasic || changedActivity || provide) &&
     !staleBasic && !staleActivity && !expiredEdit &&
-    (!same || distinct === same.Entry) &&
-    validRegistrationName(b.registrationName, p?.Basic.registrationName) &&
-    validBirthday(b.birthDate) &&
-    b.mobile &&
-    b.gender &&
+    (activityOnly || ((!same || distinct === same.Entry) &&
+      validRegistrationName(b.registrationName, p?.Basic.registrationName) && validBirthday(b.birthDate) &&
+      b.mobile && b.gender && normalizedContact && (p || !child || validId(guardian)))) &&
     first &&
-    normalizedContact &&
-    (p || !child || validId(guardian)) &&
     (!provide || complete(doc)) && !shortExpiry &&
     (!imageRequired || !!image) && !picking && !scanning &&
     consent;
@@ -1181,6 +1241,7 @@ function Editor({
     if (picking || scanning) return {label:copy.scan};
     if (p && !changedBasic && !changedActivity && !provide)
       return {label:locked && activity && !canEditPassport ? c.locked : copy.unchanged};
+    if (activityOnly) return !consent ? {label:c.consent, field:'[data-consent]'} : undefined;
     if (same && distinct !== same.Entry) return {label:c.distinct, field:'[data-distinct]'};
     if (!validRegistrationName(b.registrationName, p?.Basic.registrationName)) return {label:t.profileFields.name, field:'[data-name]'};
     if (!validBirthday(b.birthDate)) return {label:t.profileFields.birthday, field:'[data-birthday]'};
@@ -1199,7 +1260,7 @@ function Editor({
   function submit(again: boolean) {
     if (!valid) return;
     const travel = provide ? passportWire(doc) : undefined;
-    const data = {
+    const data = activityOnly ? {Entry:p?.Entry, Consent:consent, First:first === 'true', Needs:b.needs} : {
       Entry: p?.Entry,
       Basic: b,
       Emergency: normalizedContact,
@@ -1354,7 +1415,7 @@ function Editor({
           </select>
         </label>
       )}
-      <EmergencyFields labels={t} disabled={locked} value={emergency} change={contact} />
+      <EmergencyFields labels={t} disabled={locked || !!p?.TicketProgress} value={emergency} change={contact} />
       <label data-first>
         {c.first}
         <select
