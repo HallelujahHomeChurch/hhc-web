@@ -148,7 +148,7 @@ export function RoomCode({api,eventId,entryId,member,labels,primary,refresh}:{
   }
   if(hidden)return null;
   const current=updated ?? primary ?? (result && {...result,locked:false,choice:'friends' as const});
-  if(failed)return <p role="alert">{labels.failed} <button type="button" className="min-h-11 underline" onClick={refresh}>{labels.retry}</button></p>;
+  if(failed)return <p role="alert">{labels.failed} <button type="button" className="min-h-11 underline" onClick={()=>{refresh(); if(!primary)void run('status')}}>{labels.retry}</button></p>;
   if(!current)return <button type="button" className="min-h-11 text-primary underline" disabled={busy}
     onClick={()=>void run('status')}>{busy?labels.loading:labels.room.manage}</button>;
   if(result&&!result.canInvite&&!result.canRevoke)return <p>{labels.room.following}</p>;

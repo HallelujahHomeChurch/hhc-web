@@ -30,6 +30,7 @@ export type Person = PassportWindow & {
   Emergency: {name: string; phone: string};
 };
 export type Page = PassportWindow & {
+  MinimumPassportExpiry?: string;
   PhotoEnabled?: boolean;
   PhotoRequired?: boolean;
   Label: string;

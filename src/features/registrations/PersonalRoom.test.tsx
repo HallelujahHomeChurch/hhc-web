@@ -57,13 +57,33 @@ it('requests an individual code only on demand and confirms a rotation against t
   expect(query.mock.calls.map(([q])=>q)).toEqual(['stayStatus','stayInvite'].map(action=>({eventId,entryId,person:{subjectId,revision,action}})));
   expect(screen.queryByText(status.code)).toBeNull();
 });
-it('does not show a mismatched invitation or retry a write on a failed read',async()=>{
+it('never shows a mismatched invitation when rereading status',async()=>{
   const query=vi.fn().mockResolvedValue({revision,people:1,groupId:crypto.randomUUID(),code:'ABCDEFGHIJKLMNOP',canInvite:true,canRevoke:false});
   const {refresh}=setup(query);
   fireEvent.click(await screen.findByText(labels.retry));
   expect(refresh).toHaveBeenCalledOnce();
   expect(screen.queryByText('ABCDEFGHIJKLMNOP')).toBeNull();
-  expect(query).toHaveBeenCalledOnce();
+  await screen.findByText(labels.retry);
+  expect(query.mock.calls.map(([q])=>q.person.action)).toEqual(['stayStatus','stayStatus']);
+  expect(screen.queryByText('ABCDEFGHIJKLMNOP')).toBeNull();
+});
+it('recovers an individual invitation on retry without a roster change',async()=>{
+  const status={groupId,revision,people:2,canInvite:true,canRevoke:true,code:'ABCDEFGHIJKLMNOP'};
+  const query=vi.fn().mockRejectedValueOnce(Error()).mockResolvedValueOnce(status);
+  setup(query);
+  fireEvent.click(await screen.findByText(labels.retry));
+  expect(await screen.findByText(status.code)).toBeVisible();
+  expect(query.mock.calls.map(([q])=>q.person.action)).toEqual(['stayStatus','stayStatus']);
+});
+it('reads status instead of replaying a failed invitation change',async()=>{
+  const status={groupId,revision,people:2,canInvite:true,canRevoke:true,code:'ABCDEFGHIJKLMNOP'};
+  const query=vi.fn().mockResolvedValueOnce(status).mockRejectedValueOnce(Error()).mockResolvedValueOnce(status);
+  setup(query);
+  fireEvent.click(await screen.findByText(labels.party.invite));
+  fireEvent.click(screen.getByText(labels.party.confirmInvite));
+  fireEvent.click(await screen.findByText(labels.retry));
+  expect(await screen.findByText(status.code)).toBeVisible();
+  expect(query.mock.calls.map(([q])=>q.person.action)).toEqual(['stayStatus','stayInvite','stayStatus']);
 });
 it('keeps inherited and withdrawn permissions read only',async()=>{
   setup(vi.fn().mockResolvedValue({revision,people:2,groupId,canInvite:false,canRevoke:false}));
