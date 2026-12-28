@@ -20,6 +20,7 @@ import {PhotoPreview} from './AnnualPhotoControls';
 import {memberPhotoCopy, photoCopy} from './annualPhotoCopy';
 import {onlyPassportPhotoMissing, passportReasons, photoSupplementReason} from './passportIssues';
 import {PassportFields, type Labels} from './PassportFields';
+import {OverseasSaveHint, saveCopy} from './OverseasSaveHint';
 import {NameFields} from './NameFields';
 import {validRegistrationName} from './registrationName';
 import {complete, passportWire, validBirthday, type Passport} from './annual';
@@ -407,6 +408,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const carePending = page?.People.some(person => person.CarePending);
   const roomsBlocked = page?.People.some(person => person.CarePending && !person.Locked && validId(person.Room));
   const idle = edit === undefined && !rooms && !flights;
+  const editorNotice = edit !== undefined && (notice === c.saved || notice === c.error || notice === c.shortExpiry)
+    ? notice : '';
   return (
     <main
       data-registration-page
@@ -415,7 +418,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
       aria-busy={busy}
     >
       <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{c.title}</h1>
-      {notice && (
+      {notice && !editorNotice && (
         <p role="status" className="reg-callout reg-callout--primary font-semibold">
           {notice}
         </p>
@@ -660,7 +663,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
               labels={t}
               busy={busy}
               savingAgain={savingAgain}
-              cancel={dismiss}
+              notice={editorNotice}
+              cancel={() => { tell(''); dismiss(); }}
               key={editorKey}
               review={review}
               reload={() => void run('list')}
@@ -1075,9 +1079,10 @@ function Editor({
   review,
   reload,
   savingAgain = false,
+  notice,
   cancel,
   save,
-}: FormProps & {person: Person | null; savingAgain?: boolean; review?: Review; reload: () => void}) {
+}: FormProps & {person: Person | null; notice: string; savingAgain?: boolean; review?: Review; reload: () => void}) {
   const busy = submitting || (!!review && (review.state !== 'retry' || review.kind === 'uncertain'));
   const [confirmed, confirm] = useState(false);
   const c = overseasCopy(locale);
@@ -1163,6 +1168,29 @@ function Editor({
     (!provide || complete(doc)) && !shortExpiry &&
     (!imageRequired || !!image) && !picking && !scanning &&
     consent;
+  function firstIssue() {
+    const copy = saveCopy[locale];
+    if (staleBasic) return {label:c.discardBasic, field:'[data-discard-basic]'};
+    if (staleActivity) return {label:c.discardActivity, field:'[data-discard-activity]'};
+    if (expiredEdit) return {label:c.discardPassport, field:'[data-discard-passport]'};
+    if (picking || scanning) return {label:copy.scan};
+    if (p && !changedBasic && !changedActivity && !provide)
+      return {label:locked && activity && !canEditPassport ? c.locked : copy.unchanged};
+    if (same && distinct !== same.Entry) return {label:c.distinct, field:'[data-distinct]'};
+    if (!validRegistrationName(b.registrationName, p?.Basic.registrationName)) return {label:t.profileFields.name, field:'[data-name]'};
+    if (!validBirthday(b.birthDate) || changedAgeGroup) return {label:t.profileFields.birthday, field:'[data-birthday]'};
+    if (!b.gender) return {label:t.profileFields.gender, field:'[data-gender]'};
+    if (!b.mobile) return {label:t.profileFields.phone, field:'[data-mobile] input[type=tel]'};
+    if (child && !validId(guardian)) return {label:c.guardian, field:'[data-guardian]'};
+    if (!normalizedContact) return {label:t.emergency.title, field:'[data-emergency]'};
+    if (!first) return {label:c.first, field:'[data-first]'};
+    if (provide && !complete(doc)) return {label:t.passportTitle, field:'[data-document]'};
+    if (shortExpiry) return {label:t.passportExpiry, field:'[data-document] [role=spinbutton]'};
+    if (imageRequired && !image) return page.PhotoEnabled
+      ? {label:photoCopy[locale][3], field:'[data-photo]'} : {label:t.photoUnavailable};
+    if (!consent) return {label:c.consent, field:'[data-consent]'};
+  }
+  const issue = valid || (review && (review.state !== 'retry' || !confirmed)) ? undefined : firstIssue();
   function submit(again: boolean) {
     if (!valid) return;
     const travel = provide ? passportWire(doc) : undefined;
@@ -1196,32 +1224,53 @@ function Editor({
     );
     save({...data, Operation: operation.current.id}, again, provide ? image : undefined, writeUntil);
   }
+  const heading = useRef<HTMLHeadingElement>(null);
+  const nextPerson = !p && notice === c.saved;
+  useEffect(() => {
+    if (!nextPerson) return;
+    heading.current?.focus({preventScroll: true});
+    heading.current?.scrollIntoView?.({block: 'start'});
+  }, [nextPerson]);
+  function cancelEdit() {
+    const changed = p ? changedBasic || changedActivity || guardian !== (p.Guardian ?? '')
+      : Object.values(b).some(Boolean) || first || guardian || emergency.name || emergency.phone;
+    const unsaved = changed || consent || picking || scanning || image || Object.values(doc).some(Boolean) ||
+      optionalPassport !== !p || (!p && (mobile?.raw || emergency.draft?.raw));
+    if (!unsaved || window.confirm(t.party.discard)) cancel();
+  }
   return (
-    <section className={card}>
+    <section className={card} onMouseDown={e => {
+      // WebKit can move the next control between press and click when the international phone hint collapses.
+      if (e.button !== 0 || !document.activeElement?.matches('[data-international="true"] input[type="tel"]')) return;
+      const target = e.target as Element;
+      if (target.closest('button') || target.closest('label')?.querySelector('input[type=radio], input[type=checkbox]'))
+        e.preventDefault();
+    }}>
       <div className="flex items-center gap-2.5 border-b border-line pb-3">
         <span className="reg-sec-icon"><UserRound size={16} aria-hidden="true" /></span>
-        <h2 className="text-xl font-bold">{p ? fullName(p) : c.add}</h2>
+        <h2 ref={heading} tabIndex={-1} className="scroll-mt-24 text-xl font-bold">{p ? fullName(p) : c.add}</h2>
+        {nextPerson && <span role="status" className="reg-pill reg-pill--primary">{notice}</span>}
       </div>
       {!p && (basicClosed || activityClosed || !page.EditBasic || !page.EditActivity || !canEditPassport) && <p className="reg-callout reg-callout--warning">{c.late}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="contents" onFocus={() => { enteringName.current = !b.registrationName.trim(); }}
+        <div data-name className="contents" onFocus={() => { enteringName.current = !b.registrationName.trim(); }}
           onBlur={() => { enteringName.current = false; }}>
           <NameFields labels={t} disabled={locked} original={p?.Basic.registrationName}
             value={b.registrationName} change={name => identity('registrationName', name)} />
         </div>
-        <RegistrationDate
+        <div className="contents" data-birthday><RegistrationDate
           labels={t}
           label={t.profileFields.birthday}
           value={b.birthDate}
           invalid={!validBirthday(b.birthDate)}
           disabled={locked}
           onChange={date => identity('birthDate', date)}
-        />
+        /></div>
         {b.birthDate && !validBirthday(b.birthDate) && <p role="alert">{t.invalidBirthday}</p>}
         {(changedAgeGroup || p?.CareReview) && <p role="status" className="text-sm text-muted">{t.careReview}</p>}
         <label className="text-sm font-semibold text-muted">
           {t.profileFields.gender}
-          <select
+          <select data-gender
             className={select}
             value={b.gender}
             disabled={locked}
@@ -1234,7 +1283,7 @@ function Editor({
             <option value="other">{t.otherGender}</option>
           </select>
         </label>
-        <div className="sm:col-span-2">
+        <div data-mobile className="sm:col-span-2">
           <RegistrationPhone
             labels={t}
             draft={mobile}
@@ -1247,9 +1296,9 @@ function Editor({
           />
         </div>
         {child && !p && !guardians.length ? (
-          <p role="alert" className="reg-callout reg-callout--warning sm:col-span-2">{c.cancelGuardian}</p>
+          <p data-guardian tabIndex={-1} role="alert" className="reg-callout reg-callout--warning sm:col-span-2">{c.cancelGuardian}</p>
         ) : child && (
-          <label className="reg-inset p-3.5 text-sm font-semibold text-muted sm:col-span-2">
+          <label data-guardian className="reg-inset p-3.5 text-sm font-semibold text-muted sm:col-span-2">
             {c.guardian}
             <select
               className={select}
@@ -1293,7 +1342,7 @@ function Editor({
         </label>
       )}
       <EmergencyFields labels={t} disabled={locked} value={emergency} change={contact} />
-      <label>
+      <label data-first>
         {c.first}
         <select
           className={select}
@@ -1321,7 +1370,7 @@ function Editor({
         <PassportStatus person={p} until={until} labels={t} />
       </h3>
       {canEditPassport && <SectionDeadline labels={t} locale={locale} until={until} label={t.due} />}
-      {p && staleBasic && <div role="alert">
+      {p && staleBasic && <div data-discard-basic role="alert">
         <p>{t.expiredBasic}</p>
         <Button variant="outline" isDisabled={busy} onPress={() => {
           update({...p.Basic, needs: b.needs});
@@ -1331,7 +1380,7 @@ function Editor({
           confirm(false);
         }}>{c.discardBasic}</Button>
       </div>}
-      {p && staleActivity && <div role="alert">
+      {p && staleActivity && <div data-discard-activity role="alert">
         <p>{t.annualDates.survey} · {t.closed}</p>
         <Button variant="outline" isDisabled={busy} onPress={() => {
           update({...b, needs: p.Basic.needs});
@@ -1339,7 +1388,7 @@ function Editor({
           confirm(false);
         }}>{c.discardActivity}</Button>
       </div>}
-      {expiredEdit && <div role="alert">
+      {expiredEdit && <div data-discard-passport role="alert">
         <p>{t.passportClosed}</p>
         <Button variant="outline" isDisabled={busy} onPress={() => {
           if (!window.confirm(t.discardPassport)) return;
@@ -1377,12 +1426,12 @@ function Editor({
           {c.passport}
         </label>
       )}
-      {provide && <PassportFields labels={t} locale={locale} value={doc} change={passport} disabled={busy || expiredEdit} />}
+      {provide && <div className="contents" data-document><PassportFields labels={t} locale={locale} value={doc} change={passport} disabled={busy || expiredEdit} /></div>}
       {shortExpiry && <p role="alert">{c.minExpiry.replace('{date}', minExpiry)}</p>}
       {!provide && !p && page.PhotoRequired && !image && <p role="status">{memberPhotoCopy[locale].deferred}</p>}
       {imageRequired && !page.PhotoEnabled && <p role="alert">{!p && canEditPassport ? t.photoUnavailable : t.profileFailed}</p>}
       {page.PhotoEnabled && provide && (
-        <div>
+        <div data-photo>
           {imageRequired && !image && <p role="status">{photoCopy[locale][3]}</p>}
           <PassportScan key={scanKey} locale={locale} eventPhoto value={doc}
             photoActions={image && !busy && !picking && !expiredEdit ?
@@ -1396,12 +1445,12 @@ function Editor({
         </div>
       )}
       <p>{t.eventPassportConsent}</p>
-      <label>
+      <label data-consent>
         <input type="checkbox" disabled={busy} checked={consent} onChange={(e) => agree(e.target.checked)} />{' '}
         {c.consent}
       </label>
       {same && (
-        <label>
+        <label data-distinct>
           {c.duplicate}
           <input
             type="checkbox"
@@ -1428,8 +1477,10 @@ function Editor({
           )}
         </div>
       )}
+      {notice && !nextPerson && <p role="alert" className="reg-callout reg-callout--warning">{notice}</p>}
+      {!submitting && issue && <OverseasSaveHint locale={locale} issue={issue} />}
       <div className="reg-card-footer -mx-5 -mb-5 mt-2 sm:-mx-7 sm:-mb-7">
-        <Button variant="ghost" isDisabled={submitting} onPress={cancel}>
+        <Button variant="ghost" isDisabled={submitting} onPress={cancelEdit}>
           {t.cancelEdit}
         </Button>
         <div className="flex flex-wrap gap-2">

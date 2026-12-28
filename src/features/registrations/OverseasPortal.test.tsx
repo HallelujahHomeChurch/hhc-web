@@ -402,6 +402,30 @@ async function addWithoutPassport(roster: Person[] = []) {
   return {save, mock, page};
 }
 
+it('locates the first missing field and leaves saving disabled until corrected', async () => {
+  const {save, mock} = await addWithoutPassport();
+  const mobile = screen.getByLabelText('手機');
+  const name = screen.getByLabelText('姓名');
+  fireEvent.change(mobile, {target:{value:''}});
+  fireEvent.change(name, {target:{value:''}});
+  fireEvent.click(screen.getByText('請核對 · 姓名'));
+  expect(name).toHaveFocus();
+  fireEvent.change(name, {target:{value:'合成團員'}});
+  fireEvent.click(screen.getByText('請核對 · 手機'));
+  expect(mobile).toHaveFocus();
+  fireEvent.change(mobile, {target:{value:'+886912345678'}});
+  const emergency = screen.getByLabelText('聯絡人電話');
+  fireEvent.change(emergency, {target:{value:'+886912345678'}});
+  act(() => emergency.focus());
+  expect(fireEvent.mouseDown(screen.getByLabelText('稍後補件'))).toBe(false);
+  expect(fireEvent.mouseDown(name)).toBe(true);
+  fireEvent.change(emergency, {target:{value:''}});
+  fireEvent.click(screen.getByText('請核對 · ' + labels.emergency.title));
+  expect(emergency).toHaveFocus();
+  expect(save).toBeDisabled();
+  expect(mock).toHaveBeenCalledTimes(2);
+}, 15000);
+
 it('creates an overseas registration with no attachment or document on a required-photo event', async () => {
   const {save, mock, page} = await addWithoutPassport();
   mock.mockResolvedValueOnce({saved:true}).mockResolvedValueOnce(page);
@@ -570,7 +594,7 @@ it.each([
   expect(screen.getByDisplayValue('新的聯絡人')).toBeVisible();
   expect(screen.getByDisplayValue('TEST1')).toBeVisible();
   expect(screen.getByText(labels.saveChanges)).toBeDisabled();
-  fireEvent.click(screen.getByText(labels.cancelEdit));
+  discardEditor();
   expect(screen.getByLabelText('搜尋姓名')).toBeVisible();
   expect(mock).toHaveBeenCalledTimes(4);
 });
@@ -613,6 +637,51 @@ it.each(['photo', 'edit'])('times out %s and the lookup separately, ignores late
     Operation: (mock.mock.calls[2][0] as {Operation:string}).Operation, Expected: page.Revision, AttachmentVersion: attachmentVersion,
   });
   expect(mock.mock.calls.filter(([, , photo]) => photo)).toHaveLength(stage === 'photo' ? 2 : 1);
+});
+
+function discardEditor() {
+  const prompt = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  try {
+    fireEvent.click(screen.getByText(labels.cancelEdit));
+    expect(prompt).toHaveBeenCalledWith(labels.party.discard);
+  } finally { prompt.mockRestore(); }
+}
+
+it('keeps contact and photo when cancel is declined and skips confirmation for a clean edit', async () => {
+  const {mock} = await prepareEdit();
+  const prompt = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  try {
+    fireEvent.click(screen.getByText(labels.cancelEdit));
+    expect(screen.getByDisplayValue('新的聯絡人')).toBeVisible();
+    expect(screen.getByRole('button', {name: '預覽剛選的照片'})).toBeEnabled();
+    fireEvent.click(screen.getByText(labels.cancelEdit));
+    fireEvent.click(screen.getByText('編輯'));
+    expect(screen.queryByDisplayValue('新的聯絡人')).toBeNull();
+    fireEvent.click(screen.getByText(labels.cancelEdit));
+    expect(screen.getByLabelText('搜尋姓名')).toBeVisible();
+    expect(prompt).toHaveBeenCalledTimes(2);
+    expect(mock).toHaveBeenCalledTimes(2);
+  } finally { prompt.mockRestore(); }
+});
+
+it.each([true,false])('opens and focuses the next blank form only after roster confirmation (%s)', async loaded => {
+  const {mock,page} = await addWithoutPassport();
+  mock.mockResolvedValueOnce({saved:true});
+  if (loaded) mock.mockResolvedValueOnce({...page, Revision:crypto.randomUUID(), People:[people[2]]});
+  else mock.mockRejectedValueOnce(Error('offline'));
+  fireEvent.click(screen.getByText('儲存並新增下一位'));
+  if (loaded) {
+    const saved = await screen.findByText('已儲存');
+    const heading = screen.getByRole('heading', {name:/新增報名人/});
+    expect(heading).toHaveFocus();
+    expect(heading.closest('section')).toContainElement(saved);
+    expect(screen.getByLabelText('姓名')).toHaveValue('');
+    expect(screen.getByLabelText(/已取得本人或監護人/)).not.toBeChecked();
+  } else {
+    expect(await screen.findByText('已儲存 · 重新載入')).toBeVisible();
+    expect(screen.queryByLabelText('姓名')).toBeNull();
+  }
+  expect(mock.mock.calls.map(([q])=>q)).toMatchObject([{Action:'login'}, {Action:'list'}, {Action:'add'}, {Action:'list'}]);
 });
 
 it('does not repeat an uncertain addition after the roster changes', async () => {
@@ -782,7 +851,7 @@ it.each([{roster: []}, {roster: [people[0], people[1], people[3]]}])(
     expect(screen.getByText(/目前沒有可選的照顧人/)).toBeVisible();
     expect(screen.queryByRole('combobox', {name: /照顧人/})).toBeNull();
     expect(save).toBeDisabled();
-    fireEvent.click(screen.getByText(labels.cancelEdit));
+    discardEditor();
     expect(screen.getByText(/新增未成年團員前/)).toBeVisible();
     expect(mock).toHaveBeenCalledTimes(2);
   }, 15000,

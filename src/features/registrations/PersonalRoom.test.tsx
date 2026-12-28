@@ -1,4 +1,4 @@
-import {fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {act,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {expect,it,vi} from 'vitest';
 import type {createRegistrationWindowsClient} from '@hallelujahhomechurch/operations-client';
 import {getMessages} from '@/i18n/messages';
@@ -103,4 +103,51 @@ it.each(['invite','revoke'] as const)('never offers the old primary code while r
   expect(screen.queryByText(primary.code)).toBeNull();
   if(next.code)expect(screen.getByText(next.code)).toBeVisible();
   else expect(screen.queryByText(labels.party.copyCode)).toBeNull();
+});
+
+const primary={choice:'friends' as const,locked:false,revision,groupId,people:2,code:'ABCDEFGHIJKLMNOP'};
+function changePrimary(stay:ReturnType<typeof vi.fn>,action:'invite'|'revoke'){
+  const api={stay} as unknown as ReturnType<typeof createRegistrationWindowsClient>['me'];
+  render(<RoomCode {...{api,eventId,entryId,member,labels,refresh:vi.fn(),primary}}/>);
+  fireEvent.click(screen.getByText(labels.party[action]));
+  fireEvent.click(screen.getByText(action==='invite'?labels.party.confirmInvite:labels.party.confirmRevoke));
+}
+it('keeps the previous code hidden through failed, mismatched and locked status retries',async()=>{
+  const stay=vi.fn().mockRejectedValueOnce(Error()).mockRejectedValueOnce(Error())
+    .mockResolvedValueOnce({...primary,groupId:crypto.randomUUID()})
+    .mockResolvedValueOnce({...primary,locked:true}).mockResolvedValueOnce(primary);
+  changePrimary(stay,'invite');
+  for(let i=0;i<4;i++){
+    const retry=await screen.findByText(labels.retry);
+    expect(screen.queryByText(primary.code)).toBeNull();
+    fireEvent.click(retry);
+  }
+  expect(await screen.findByText(primary.code)).toBeVisible();
+  expect(stay.mock.calls.slice(1).map(([q])=>q.stay)).toEqual(Array(4).fill({action:'status'}));
+});
+it.each(['invite','revoke'] as const)('checks status once after a lost %s response',async action=>{
+  vi.useFakeTimers();
+  try{
+    const code=action==='invite'?'PONMLKJIHGFEDCBA':undefined;
+    const stay=vi.fn().mockReturnValueOnce(new Promise(()=>{}))
+      .mockResolvedValueOnce({...primary,revision:crypto.randomUUID(),code});
+    changePrimary(stay,action);
+    await act(()=>vi.advanceTimersByTimeAsync(30000));
+    expect(stay.mock.calls.map(([q])=>q.stay)).toEqual([{action,revision},{action:'status'}]);
+    expect(stay.mock.calls[0][1].aborted).toBe(true);
+    expect(screen.queryByText(primary.code)).toBeNull();
+    expect(screen.getByText(code??labels.party.invite)).toBeVisible();
+  }finally{vi.useRealTimers()}
+});
+it('allows retry when individual status hangs',async()=>{
+  vi.useFakeTimers();
+  try{
+    const query=vi.fn().mockReturnValueOnce(new Promise(()=>{}))
+      .mockResolvedValueOnce({revision,people:2,groupId,canInvite:false,canRevoke:false});
+    setup(query);
+    await act(()=>vi.advanceTimersByTimeAsync(30000));
+    await act(async()=>{fireEvent.click(screen.getByText(labels.retry))});
+    expect(screen.getByText(labels.room.following)).toBeVisible();
+    expect(query.mock.calls.map(([q])=>q.person.action)).toEqual(['stayStatus','stayStatus']);
+  }finally{vi.useRealTimers()}
 });
