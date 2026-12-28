@@ -16,6 +16,10 @@ export type Person = PassportWindow & {
   Revision?: string;
   Journey?: {Entry: string; Revision: string; Legs: GroupLeg[]; OneWay: boolean};
   PhotoProvided?:boolean;
+  CanSupplementPhoto?: boolean;
+  SupplementPassportVersion?: string;
+  PhotoSupplementBlockedReason?: string;
+  CareReview?: boolean;
   Entry: string;
   Room: string;
   Guardian: string;

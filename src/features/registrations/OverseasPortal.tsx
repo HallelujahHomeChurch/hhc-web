@@ -18,7 +18,7 @@ import {SectionDeadline} from './SectionDeadline';
 import {PassportScan} from './PassportScan';
 import {PhotoPreview} from './AnnualPhotoControls';
 import {memberPhotoCopy, photoCopy} from './annualPhotoCopy';
-import {passportReasons} from './passportIssues';
+import {onlyPassportPhotoMissing, passportReasons, photoSupplementReason} from './passportIssues';
 import {PassportFields, type Labels} from './PassportFields';
 import {NameFields} from './NameFields';
 import {validRegistrationName} from './registrationName';
@@ -41,6 +41,7 @@ function PassportStatus({person, until, labels: t}: {person?: Person | null; unt
   const closed = useStayDeadline(until);
   if (person?.PassportStatus === 'unverified') return t.passportUnavailable;
   if (person?.PassportStatus) return needsPassport(person) ?
+    onlyPassportPhotoMissing(person.PassportMissing) && !closed && person.PassportStatus !== 'overdue' ? t.passportPhotoPending :
     [person.PassportStatus === 'overdue' ? t.passportOverdue : t.passportPending, ...passportReasons(t, person.PassportMissing)].join(' · ') : t.passportProvided;
   return person && !needsPassport(person) ? t.passportProvided : closed && person ? t.passportOverdue : t.passportPending;
 }
@@ -60,12 +61,33 @@ function PersonEdit({person, page, busy, open, labels}: {
   return <Button variant="ghost" isDisabled={busy} onPress={open}>{labels.editPerson}</Button>;
 }
 
+function PhotoAction({person, page, busy, open, labels: t, locale}: {
+  person: Person; page: Page; busy: boolean; open: () => void; labels: Labels; locale: Locale;
+}) {
+  const until = person.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil;
+  const closed = useStayDeadline(until);
+  if (person.CanSupplementPhoto && validId(person.SupplementPassportVersion) && !closed)
+    return <Button variant="secondary" isDisabled={busy} onPress={open}>{photoCopy[locale][1]}</Button>;
+  if (person.PassportMissing?.includes('passportPhoto'))
+    return <p className="text-sm text-muted">{photoSupplementReason(t, person.PhotoSupplementBlockedReason, closed)}</p>;
+  return null;
+}
+
 type Review = {kind: 'conflict' | 'uncertain'; state: 'pending' | 'blocked' | 'retry'};
 
-function canRetry(before: Page, next: Page, person: Person | null, kind: Review['kind'] | 'renew') {
+function canRetry(before: Page, next: Page, person: Person | null, kind: Review['kind'] | 'renew', photoOnly = false) {
   const rotated = before.Revision !== next.Revision;
   // An uncertain add/edit may already have committed. Only replay its exact request.
   if (rotated && kind === 'uncertain') return false;
+  if (photoOnly && person) {
+    const matches = next.People.filter(row => row.Entry === person.Entry);
+    const until = person.PassportUntil ?? before.PassportUntil ?? before.ActivityUntil;
+    return matches.length === 1 && matches[0].CanSupplementPhoto === true &&
+      validId(person.SupplementPassportVersion) && matches[0].SupplementPassportVersion === person.SupplementPassportVersion &&
+      matches[0].Revision === person.Revision &&
+      (matches[0].PassportUntil ?? next.PassportUntil ?? next.ActivityUntil) === until &&
+      !deadlinePassed(Date.parse(until));
+  }
   // On renewal only, a scheduled cutoff can close a section without changing its data.
   const closed = (until: string) => kind === 'renew' && !rotated && Date.now() >= Date.parse(until);
   const sameAccess = (was: boolean | undefined, now: boolean | undefined, until: string) =>
@@ -95,6 +117,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const c = overseasCopy(locale);
   const [page, setPage] = useState<Page>();
   const [edit, setEdit] = useState<Person | null>();
+  const [photoOnly, setPhotoOnly] = useState(false);
   const [rooms, setRooms] = useState(false);
   const [flights, setFlights] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -118,6 +141,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
     setReview(undefined);
     staged.current.clear();
     setEdit(undefined);
+    setPhotoOnly(false);
     setRooms(false);
     setFlights(false);
   }, []);
@@ -192,15 +216,16 @@ export function OverseasPortal({locale, labels: t}: Props) {
     let check = Action === 'list' ? review : undefined;
     try {
       if (!validId(Group)) throw new AnnualTransportError(403);
-      if (Action === 'add' || Action === 'edit') {
-        const data = details as {Operation: string; Entry?: string; Passport?: object; Consent: boolean};
+      if (Action === 'add' || Action === 'edit' || Action === 'photoSupplement') {
+        const data = details as {Operation: string; Entry?: string; Passport?: object; Consent: boolean; PassportVersion?: string};
         try {
           if (deadlinePassed(writeUntil)) return;
           let attachment = staged.current.get(data.Operation);
           if (image && !attachment) {
             const result = await call<{attachmentVersion: string}>(Action, {
               Expected: page?.Revision, Operation: data.Operation, Entry: data.Entry,
-              Passport: data.Passport, Consent: data.Consent, ImageBase64: image,
+              ...(Action === 'photoSupplement' ? {PassportVersion: data.PassportVersion} : {Passport: data.Passport}),
+              Consent: data.Consent, ImageBase64: image,
             }, true);
             if (request.signal.aborted) return;
             if (!validId(result.attachmentVersion)) throw new AnnualTransportError();
@@ -223,9 +248,9 @@ export function OverseasPortal({locale, labels: t}: Props) {
           const status = error instanceof AnnualTransportError ? error.status : 0;
           if (status && status < 500 && status !== 408) {
             outcome.current = null;
-            if (status !== 409) throw error;
+            if (status !== 409 && !(Action === 'photoSupplement' && status === 412)) throw error;
           }
-          const conflict = status === 409;
+          const conflict = status === 409 || (Action === 'photoSupplement' && status === 412);
           if (conflict) staged.current.delete(data.Operation);
           check = {kind: conflict ? 'conflict' : 'uncertain', state: 'pending'};
           setReview(check);
@@ -268,14 +293,26 @@ export function OverseasPortal({locale, labels: t}: Props) {
       if (renewing && edit !== undefined) {
         if (renewalDenied) tell(c.denied);
         // A fresh login must not silently rebase edits onto a changed participant.
-        if (!canRetry(page, next, edit, 'renew')) setReview({kind: 'conflict', state: 'blocked'});
+        if (!canRetry(page, next, edit, 'renew', photoOnly)) setReview({kind: 'conflict', state: 'blocked'});
         else if (edit) setEdit(next.People.find(row => row.Entry === edit.Entry));
         return;
       }
       if (Action === 'login' && outcome.current === 'pending') tell(c.checkRoster);
       if (!check) outcome.current = null;
       if (check && page && edit !== undefined) {
-        const retry = canRetry(page, next, edit, check.kind);
+        if (photoOnly && edit) {
+          const matches = next.People.filter(person => person.Entry === edit.Entry);
+          if (matches.length === 1 && matches[0].PhotoProvided && !matches[0].PassportMissing?.includes('passportPhoto')) {
+            // A fresh roster establishes the current attachment, regardless of which device supplied it.
+            outcome.current = null;
+            dismiss();
+            filter(false);
+            query('');
+            tell(t.currentPhotoProvided);
+            return;
+          }
+        }
+        const retry = canRetry(page, next, edit, check.kind, photoOnly);
         setReview({...check, state: retry ? 'retry' : 'blocked'});
         return;
       }
@@ -517,11 +554,17 @@ export function OverseasPortal({locale, labels: t}: Props) {
                           )}
                           {p.Locked && <span className="reg-pill reg-pill--muted">{c.locked}</span>}
                         </div>
+                        {p.CareReview && <p role="status" className="text-sm text-muted">{t.careReview}</p>}
                         {p.PassportUntil && p.PassportUntil !== page.PassportUntil && (
                           <SectionDeadline labels={t} locale={locale} until={p.PassportUntil} label={t.due} closedLabel={t.passportClosed} />
                         )}
                       </div>
                     </div>
+                    <PhotoAction person={p} page={page} busy={busy} labels={t} locale={locale} open={() => {
+                      tell('');
+                      setPhotoOnly(true);
+                      setEdit(p);
+                    }} />
                     <PersonEdit person={p} page={page} busy={busy} labels={t} open={() => {
                       tell('');
                       setEdit(p);
@@ -544,7 +587,10 @@ export function OverseasPortal({locale, labels: t}: Props) {
               save={(Rooms) => void run('rooms', {Rooms})}
             />
           )}
-          {edit !== undefined && (
+          {edit && photoOnly && <PhotoEditor page={page} person={edit} locale={locale} labels={t}
+            busy={busy} cancel={dismiss} review={review} reload={() => void run('list')}
+            save={(data, again, image, writeUntil) => void run('photoSupplement', data, again, image, writeUntil)} />}
+          {edit !== undefined && !photoOnly && (
             <Editor
               page={page}
               person={edit}
@@ -857,6 +903,61 @@ function Rooms({page, locale, labels: t, busy, cancel, save}: FormProps) {
     </section>
   );
 }
+function PhotoEditor({page, person, locale, labels: t, busy, cancel, save, review, reload}:
+  FormProps & {person: Person; review?: Review; reload: () => void}) {
+  const c = overseasCopy(locale);
+  const [image, select] = useState<string>();
+  const [picking, pick] = useState(false);
+  const [scanning, scan] = useState(false);
+  const [consent, agree] = useState(false);
+  const [confirmed, confirm] = useState(false);
+  const operation = useRef(crypto.randomUUID());
+  const until = person.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil;
+  const closed = useStayDeadline(until);
+  const disabled = busy || closed || !!review;
+  const valid = !busy && !closed && !picking && !scanning && consent && image &&
+    person.CanSupplementPhoto && validId(person.SupplementPassportVersion) &&
+    (!review || (review.state === 'retry' && confirmed));
+  function submit() {
+    if (!valid) return;
+    if (review?.kind === 'conflict') operation.current = crypto.randomUUID();
+    confirm(false);
+    save({Entry: person.Entry, Operation: operation.current, PassportVersion: person.SupplementPassportVersion,
+      Consent: true}, false, image, Date.parse(until));
+  }
+  return <section className={card}>
+    <h2 className="text-xl font-bold">{fullName(person)} · {photoCopy[locale][1]}</h2>
+    <SectionDeadline labels={t} locale={locale} until={until} label={t.due} closedLabel={t.passportClosed} />
+    <p>{photoCopy[locale][2]}</p>
+    <PassportScan locale={locale} eventPhoto photoOnly disabled={disabled}
+      photoActions={image && !busy && !picking ? <PhotoPreview locale={locale} subjectLabel={fullName(person)} imageBase64={image} origin="local" /> : undefined}
+      onSelected={() => {
+        if (disabled) return false;
+        agree(false);
+        confirm(false);
+        return true;
+      }} onPicking={pick} onBusy={scan} onPhoto={data => {
+        select(data); agree(false); operation.current = crypto.randomUUID();
+      }} />
+    <p>{t.eventPassportConsent}</p>
+    <label className="flex min-h-11 items-center gap-2">
+      <input type="checkbox" disabled={disabled || !image} checked={consent} onChange={e => agree(e.target.checked)} />
+      {c.consent} {photoCopy[locale][5]}
+    </label>
+    {review && <div role="status" className="reg-callout reg-callout--warning grid gap-2">
+      <p>{c[review.kind]} {review.state === 'blocked' && c.blocked}</p>
+      {review.state === 'pending' && <Button isDisabled={busy} onPress={reload}>{busy ? t.loading : c.refresh}</Button>}
+      {review.state === 'retry' && <label>
+        <input type="checkbox" checked={confirmed} disabled={busy || closed} onChange={e => confirm(e.target.checked)} />{' '}{c.confirmRetry}
+      </label>}
+    </div>}
+    <div className="flex flex-wrap justify-end gap-2">
+      <Button variant="ghost" isDisabled={busy} onPress={cancel}>{t.cancelEdit}</Button>
+      <Button isDisabled={!valid} onPress={submit}>{busy ? t.savingChanges : t.saveChanges}</Button>
+    </div>
+  </section>;
+}
+
 function Editor({
   page,
   person: p,
@@ -944,12 +1045,12 @@ function Editor({
     !staleBasic && !staleActivity && !expiredEdit &&
     (!same || distinct === same.Entry) &&
     validRegistrationName(b.registrationName, p?.Basic.registrationName) &&
-    validBirthday(b.birthDate) && !changedAgeGroup &&
+    validBirthday(b.birthDate) &&
     b.mobile &&
     b.gender &&
     first &&
     normalizedContact &&
-    (!child || validId(guardian)) &&
+    (p || !child || validId(guardian)) &&
     (!provide || complete(doc)) && !shortExpiry &&
     (!imageRequired || !!image) && !picking && !scanning &&
     consent;
@@ -962,7 +1063,7 @@ function Editor({
       Emergency: normalizedContact,
       Consent: consent,
       First: first === 'true',
-      Guardian: child ? guardian : undefined,
+      Guardian: p ? p.Guardian || undefined : child ? guardian : undefined,
       Passport: travel
         ? {
             ...(travel.passportNameBlank ? {NameBlank: travel.passportNameBlank} : {}),
@@ -1003,12 +1104,12 @@ function Editor({
           labels={t}
           label={t.profileFields.birthday}
           value={b.birthDate}
-          invalid={!validBirthday(b.birthDate) || !!changedAgeGroup}
+          invalid={!validBirthday(b.birthDate)}
           disabled={locked}
           onChange={date => identity('birthDate', date)}
         />
         {b.birthDate && !validBirthday(b.birthDate) && <p role="alert">{t.invalidBirthday}</p>}
-        {changedAgeGroup && <p role="alert">{c.ageGroup}</p>}
+        {(changedAgeGroup || p?.CareReview) && <p role="status" className="text-sm text-muted">{t.careReview}</p>}
         <label className="text-sm font-semibold text-muted">
           {t.profileFields.gender}
           <select

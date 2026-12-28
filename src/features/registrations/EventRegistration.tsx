@@ -9,6 +9,7 @@ import {EditScope, useEditor, useEditScope} from './RegistrationField';
 import type {Locale} from '@/i18n/locales';
 import {memberClient} from './memberClient';
 import {LegacyBasic} from './LegacyBasic';
+import {LegacyPhotoSupplement} from './LegacyPhotoSupplement';
 import {AnnualPeople, nameScope, type ParticipantRead} from './AnnualPeople';
 import {canJoinStay, StayRecord, StayInvitationDraft, type StayJoin} from './Stay';
 import {FamilyGroup} from './FamilyGroup';
@@ -562,6 +563,12 @@ export function EventRegistration({
             (saved.state === 'confirmed' || saved.state === 'pending') &&
             (row.form?.ID === annualForm || row.ticketFollowUp || !!row.dependentTicketSubjects?.length || 'annualConsent' in row && row.annualConsent === true) && (
               <LegacyBasic locale={locale} key={saved.entryId} auth={auth} eventId={row.eventId} entryId={saved.entryId} labels={t}/>
+          )}
+          {!fromInvitation && saved.mode === 'live' && !participants?.length &&
+            (saved.state === 'confirmed' || saved.state === 'pending') &&
+            'passportUntil' in row && !!row.passportUntil && (
+              <LegacyPhotoSupplement key={[resume, saved.entryId, saved.entryVersion].join('/')} locale={locale}
+                labels={t} auth={auth} eventId={row.eventId} entryId={saved.entryId} dependents={row.dependentTicketSubjects ?? []} />
           )}
           {!fromInvitation && saved.mode === 'live' && !participants?.length && row.ticketFollowUp && (
             <PassportFollowUp minimumExpiry={minimumPassportExpiry(row)}

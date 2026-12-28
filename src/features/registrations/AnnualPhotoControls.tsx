@@ -138,7 +138,7 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,subject
         agree(false);
         fail('unconfirmed');
         refresh(false);
-      } else if(error && typeof error==='object' && 'status' in error && error.status===412){
+      } else if(error && typeof error==='object' && 'status' in error && (error.status===412 || error.status===409)){
         close();
         setStale('focus');
         refresh(false);

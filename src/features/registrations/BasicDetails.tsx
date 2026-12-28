@@ -2,7 +2,8 @@ import {Button} from '@hallelujahhomechurch/ui';
 import {ApplicantFields} from './ApplicantFields';
 import {NeedsField} from './ParticipantForm';
 import type {Labels} from './PassportFields';
-import type {Editable} from './annual';
+import {validBirthday, type Editable} from './annual';
+import {adult} from './GuestPolicy';
 import type {Snapshot} from './participantChanges';
 
 type Props = {
@@ -42,6 +43,9 @@ export function BasicDetails({
         verifiedEmail={!!basic.email} value={basic} disabled={readOnly}
         identityLocked={person.identityLocked} change={(basic) => change({basic})}
       />
+      {(person.careReview || (editing && validBirthday(basic.birthDate) && validBirthday(person.basic?.birthDate) &&
+        basic.birthDate !== person.basic.birthDate && adult(basic.birthDate) !== adult(person.basic.birthDate))) &&
+        <p role="status" className="text-sm text-muted">{t.careReview}</p>}
       {!basic.email && <p className="text-sm text-muted">{t.noContactEmail}</p>}
       {person.registrationContactSource && (
         <p className="text-sm text-muted">

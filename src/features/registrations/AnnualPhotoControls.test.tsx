@@ -5,6 +5,8 @@ import {preparePassportPhoto} from '@hallelujahhomechurch/passport-scanner';
 import {getMessages} from '@/i18n/messages';
 import {AnnualPeople, type AnnualPeopleProps} from './AnnualPeople';
 import {PhotoPreview} from './AnnualPhotoControls';
+import {LegacyPhotoSupplement} from './LegacyPhotoSupplement';
+import {RegistrationMasked} from './RegistrationControls';
 import {annualRequest} from './annualTransport';
 import {scanPassport} from './ocr/passport-scan';
 
@@ -54,7 +56,9 @@ async function open() {
 
 it('routes a missing photo to the photo action without showing empty passport fields', async () => {
   render(<AnnualPeople {...props} resume={0} />);
-  expect(await screen.findByText(labels.passportPhotoPending)).toBeVisible();
+  await screen.findByRole('button', {name: 'Add photo'});
+  await waitFor(() => expect(screen.queryByText(labels.loading)).toBeNull());
+  expect(screen.getByText(labels.passportPhotoPending)).toBeVisible();
   expect(screen.getByRole('button', {name:'Add photo'})).toBeEnabled();
   expect(screen.getByRole('button', {name:'Sample · '+labels.passportPhotoPending})).toBeVisible();
   expect(screen.queryByText(labels.passportPhotoRequired)).toBeNull();
@@ -318,4 +322,104 @@ it('revokes consent when the picker rejects a multi-file replacement before prep
   expect(preparePassportPhoto).toHaveBeenCalledTimes(1);
   expect(consent()).not.toBeChecked();
   expect(save()).toBeDisabled();
+});
+
+
+it('shows an independent photo action when the ticket is already issued', async () => {
+  render(<AnnualPeople {...props} members={[{...props.members[0], bookingState: 'issued'}]} resume={0} />);
+  expect(await screen.findByRole('button', {name:'Add photo'})).toBeEnabled();
+  expect(screen.queryByRole('button', {name: /Change passport|Complete passport/})).toBeNull();
+  expect(screen.getByText(labels.passportPhotoPending)).toBeVisible();
+});
+
+it('explains missing photo without an authorized version', async () => {
+  vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId};
+    if (body.action === 'annual_people') return {people: [{...person, canSupplementPhoto: false, supplementPassportVersion: undefined,
+      photoSupplementBlockedReason: 'issuedVersionUnverified'}]};
+    if (body.action === 'annual_ticket_status') return {entryId, revision, state: 'ready'};
+    throw Error();
+  });
+  render(<AnnualPeople {...props} members={[{...props.members[0], bookingState: 'issued'}]} resume={0} />);
+  await waitFor(() => expect(screen.getAllByText(new RegExp(labels.photoVersionUnverified.split('.')[0])).length).toBeGreaterThan(0));
+  expect(screen.queryByRole('button', {name: 'Add photo'})).toBeNull();
+});
+
+it('uses the authorized dependent version for a legacy photo and re-reads the exact receipt after saving', async () => {
+  const dependent = crypto.randomUUID();
+  const version = crypto.randomUUID();
+  let saved = false;
+  vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId};
+    if (body.action === 'annual_people') return {people: [{...person, canSupplementPhoto:false, passportMissing: []},
+      {...person, subjectId: dependent, name: 'Dependent', kind: 'child', supplementPassportVersion: version,
+        canSupplementPhoto: !saved, passportMissing: saved ? [] : ['passportPhoto']}]};
+    if (body.action === 'annual_photo_supplement') {saved = true; return {attachmentVersion: crypto.randomUUID()};}
+    throw Error();
+  });
+  render(<LegacyPhotoSupplement locale="en" labels={labels} auth={props.auth} eventId={props.row.eventId} entryId={entryId} dependents={[dependent]} />);
+  await userEvent.click(await screen.findByRole('button', {name:'Add photo'}));
+  upload(); await screen.findByText('Photo selected');
+  fireEvent.click(consent());
+  await userEvent.click(save());
+  await waitFor(() => expect(screen.queryByRole('button', {name:'Add photo'})).toBeNull());
+  expect(vi.mocked(annualRequest).mock.calls.filter(([b])=>b.action==='annual_people').map(([b])=>b)).toEqual([
+    {action:'annual_people', subjectId, eventId:props.row.eventId, entryId, subjects:[subjectId,dependent]},
+    {action:'annual_people', subjectId, eventId:props.row.eventId, entryId, subjects:[subjectId,dependent]},
+  ]);
+  expect(vi.mocked(annualRequest).mock.calls.find(([b])=>b.action==='annual_photo_supplement')?.[0]).toMatchObject({subjectId:dependent, entryId,
+    eventId:props.row.eventId, passportVersion:version, samePassport:true, dataUseConsent:true, imageBase64:'_9j_2Q'});
+});
+
+
+it('masks legacy details and cannot reuse a prior authorization across changed receipt scope', async () => {
+  const nextAuth = {...props.auth};
+  const nextSubject = crypto.randomUUID();
+  const pending = Promise.withResolvers<{people: typeof person[]}>();
+  vi.mocked(annualRequest).mockImplementation(async (body, auth) => {
+    if (body.action === 'annual_self') return {subjectId: auth === props.auth ? subjectId : nextSubject};
+    if (body.action === 'annual_people') return auth === props.auth ? {people:[person]} : pending.promise;
+    throw Error();
+  });
+  const view = (auth = props.auth, masked = false) => <RegistrationMasked.Provider value={masked}>
+    <LegacyPhotoSupplement locale="en" labels={labels} auth={auth} eventId={props.row.eventId} entryId={entryId} dependents={[]} />
+  </RegistrationMasked.Provider>;
+  const {rerender} = render(view());
+  const originalName = await screen.findByText(`Sample · ${labels.passportPhotoPending}`);
+  expect(screen.getByRole('button', {name:'Add photo'})).toBeVisible();
+  rerender(view(props.auth, true));
+  expect(originalName).not.toBeVisible();
+  expect(screen.queryByRole('button', {name:'Add photo'})).toBeNull();
+  rerender(view(nextAuth));
+  expect(originalName).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', {name:'Add photo'})).toBeNull();
+  await act(async () => pending.resolve({people:[{...person, subjectId:nextSubject, name:'New authorized person'}]}));
+  expect(await screen.findByText(`New authorized person · ${labels.passportPhotoPending}`)).toBeVisible();
+  expect(screen.getByRole('button', {name:'Add photo'})).toBeVisible();
+});
+
+
+it('rechecks a masked legacy receipt even when the original authorization scope is unchanged', async () => {
+  const pending = Promise.withResolvers<{people: typeof person[]}>();
+  let rechecking = false;
+  vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId};
+    if (body.action === 'annual_people') return rechecking ? pending.promise : {people:[person]};
+    throw Error();
+  });
+  const view = (masked = false) => <RegistrationMasked.Provider value={masked}>
+    <LegacyPhotoSupplement locale="en" labels={labels} auth={props.auth} eventId={props.row.eventId} entryId={entryId} dependents={[]} />
+  </RegistrationMasked.Provider>;
+  const {rerender} = render(view());
+  const name = await screen.findByText(`Sample · ${labels.passportPhotoPending}`);
+  expect(screen.getByRole('button', {name:'Add photo'})).toBeVisible();
+  rerender(view(true));
+  rechecking = true;
+  rerender(view());
+  expect(name).not.toBeVisible();
+  expect(screen.queryByRole('button', {name:'Add photo'})).toBeNull();
+  const next = {...person, canSupplementPhoto:false, photoSupplementBlockedReason:'issuedVersionUnverified'};
+  await act(async () => pending.resolve({people:[next]}));
+  expect(await screen.findByText(labels.photoVersionUnverified)).toBeVisible();
+  expect(screen.queryByRole('button', {name:'Add photo'})).toBeNull();
 });

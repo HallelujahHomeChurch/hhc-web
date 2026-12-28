@@ -1,7 +1,8 @@
 import {ApplicantFields} from './ApplicantFields';
 import {RegistrationPhone} from './RegistrationPhone';
 import type {Snapshot} from './participantChanges';
-import type {Editable} from './annual';
+import {validBirthday, type Editable} from './annual';
+import {adult} from './GuestPolicy';
 import type {Labels} from './PassportFields';
 
 export function Value({label, value}: {label: string; value?: string}) {
@@ -62,6 +63,9 @@ export function ReceiptBasic({
           {email && <Value label={t.party.contact} value={email} />}
         </>
       )}
+      {(person.careReview || (editing && validBirthday(value.birthDate) && validBirthday(person.basic?.birthDate) &&
+        value.birthDate !== person.basic.birthDate && adult(value.birthDate) !== adult(person.basic.birthDate))) &&
+        <p role="status" className="text-sm text-muted">{t.careReview}</p>}
       {!email && <p className="text-sm text-muted">{t.noContactEmail}</p>}
       {!editing && person.registrationContactSource && (
         <p className="text-sm text-muted">

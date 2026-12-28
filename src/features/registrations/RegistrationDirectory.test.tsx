@@ -6392,3 +6392,33 @@ it('preserves manual passport input when toggling reuse and submits only the cho
     ]);
   } finally { confirm.mockRestore(); sessionStorage.clear(); }
 }, 10000);
+
+
+it('saves a corrected birthday across the age boundary and displays the returned care review', async () => {
+  const {participants, entryId} = participantFixture(['active']);
+  const subjectId = participants[0].subjectId;
+  const basicVersion = crypto.randomUUID();
+  const basic = {registrationName:'合成會員', mobile:'+886912345678', gender:'male', birthDate:'1990-01-01', needs:''};
+  let saved = false;
+  const request = vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId: id};
+    if (body.action === 'annual_basic_update') {
+      basic.birthDate = '2020-01-01'; saved = true; return {saved: true};
+    }
+    if (body.action === 'annual_people') return {people: [{subjectId, kind:'self', name:'合成會員', basic:{...basic}, basicVersion,
+      basicUntil:'2099-01-01T00:00:00Z', careReview:saved}]};
+    throw Error();
+  });
+  const t = getMessages('zh-Hant').registrations;
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByRole('button', {name:'修改 · 合成會員 · 基本資料'}));
+  await userEvent.type(dateSegments('生日').find(segment => segment.dataset.type === 'year')!, '2020');
+  expect(screen.getByText(t.careReview)).toBeVisible();
+  expect(screen.getByRole('button', {name:'儲存'})).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', {name:'儲存'}));
+  await screen.findByText(t.originalEntry, {}, {timeout: 10_000});
+  expect(screen.getByText(t.careReview)).toBeVisible();
+  expect(request.mock.calls.find(([body])=>body.action==='annual_basic_update')?.[0]).toMatchObject({
+    entryId, subjectId, participantId:subjectId, basicVersion, basic:{birthDate:'2020-01-01'},
+  });
+}, 30_000);

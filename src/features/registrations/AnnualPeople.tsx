@@ -1,4 +1,4 @@
-import {onlyPassportPhotoMissing} from './passportIssues';
+import {onlyPassportPhotoMissing, photoSupplementReason} from './passportIssues';
 import {ArrowRight} from 'lucide-react';
 import {LoadingBlock} from '@/components/ui/ContentLoading';
 import {useReportCounts} from './FamilyProgress';
@@ -127,7 +127,10 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       const label = state === 'overdue' ? t.passportOverdue : state === 'returned' ? t.party.returned :
         onlyPassportPhotoMissing(person.passportMissing) ? t.passportPhotoPending :
           t.passportTitle + ' · ' + t.party.missingDocument;
-      actions.push({target: 'ticket', label,
+      const photoOnly = onlyPassportPhotoMissing(person.passportMissing);
+      const actionablePhoto = person.canSupplementPhoto && validId(person.supplementPassportVersion);
+      actions.push({target: 'ticket', label: photoOnly && !actionablePhoto ?
+        label + ' · ' + photoSupplementReason(t, person.photoSupplementBlockedReason, state === 'overdue') : label,
         until: person.passportUntil ?? ticketEnds[p.subjectId] ?? props.row.basicUntil});
     }
     if (activities[p.subjectId]) actions.push({target: 'activity', label: t.party.first, until: activities[p.subjectId]});

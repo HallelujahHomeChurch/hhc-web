@@ -1,7 +1,7 @@
 import {minimumPassportExpiry} from './deadlineDate';
 import {BedDouble, CalendarDays, Check, ChevronDown, Loader2, Phone, Plane, UserRound} from 'lucide-react';
 import {MemberMark} from './AnnualVisuals';
-import {onlyPassportPhotoMissing, passportReasons} from './passportIssues';
+import {onlyPassportPhotoMissing, passportReasons, photoSupplementReason} from './passportIssues';
 import {RoomCode,RoomNavigation,type RoomInfo} from './PersonalRoom';
 import {SectionDeadline} from './SectionDeadline';
 import {familyIssue} from './household';
@@ -370,6 +370,8 @@ export function ParticipantCard({
       refresh={(saved = false)=>{reloadBasic(saved, saved ? 'passport' : undefined);refresh();}}
       scopeId={peer?.scopeId} eventVersion={row.eventVersion} passportVersion={person.supplementPassportVersion}
       pendingPhotoVersion={person.pendingPhotoVersion} sourcePhotoVersion={person.sourcePhotoVersion}/>;
+  const photoIssue = !masked && active && !general && person.passportMissing?.includes('passportPhoto') && !photoSupplement &&
+    <p className="text-sm text-muted">{photoSupplementReason(t, person.photoSupplementBlockedReason, eventClosed)}</p>;
   const showPassport = (eventOnly && active && member.ticketChange !== 'pending') ||
     active &&
     officeBooking(member) &&
@@ -1281,7 +1283,7 @@ export function ParticipantCard({
                     {photoSupplement}
                   </div>
                 </div>
-                {passportIssues}
+                {passportIssues}{photoIssue}
                 {(eventEditable || photoSupplement || eventClosed) && <SectionDeadline until={person.passportUntil}
                   locale={locale} labels={t} closedLabel={t.passportClosed}
                   label={!eventProvided || passportLabel === t.passportPhotoPending ? t.due : undefined} />}
@@ -1300,12 +1302,14 @@ export function ParticipantCard({
                 {photoPreview}
                 {photoSupplement}
               </div>
-              {passportIssues}
+              {passportIssues}{photoIssue}
+              {photoSupplement && <SectionDeadline until={person.passportUntil} locale={locale} labels={t} label={t.due} />}
             </> : <PassportFollowUp minimumExpiry={minimumPassportExpiry(row)}
               passportLabel={passportLabel}
               statusFeedback={sectionBadge('passport')}
               photoPreview={photoPreview}
-              photoSupplement={photoSupplement || passportIssues.length ? <>{passportIssues}{photoSupplement}</> : undefined}
+              photoSupplement={photoSupplement || photoIssue || passportIssues.length ? <>{passportIssues}{photoIssue}{photoSupplement}</> : undefined}
+              photoUntil={photoSupplement ? person.passportUntil : undefined}
               card={{
                 editing: passportEdit,
                 open: () => open('passport'),

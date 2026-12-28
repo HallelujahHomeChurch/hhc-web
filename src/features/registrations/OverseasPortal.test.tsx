@@ -468,16 +468,20 @@ it('discards only closed changes while preserving a passport update and its phot
   }
 });
 
-it.each([false, true])('warns before a birthday correction would change the registered minor status (%s)', async registeredMinor => {
-  const {mock} = await prepareEdit({minor: registeredMinor});
+it.each([false, true])('allows a birthday correction while preserving registered caregiver status (%s)', async registeredMinor => {
+  const {page, mock} = await prepareEdit({minor: registeredMinor});
+  fireEvent.click(screen.getByLabelText('填寫或更新護照'));
   const year = within(screen.getByRole('group', {name: '生日'})).getAllByRole('spinbutton').find(s => s.dataset.type === 'year')!;
   await userEvent.type(year, registeredMinor ? '1992' : '2020');
-  expect(screen.getByText(/生日更正.*照顧人/)).toBeVisible();
-  expect(screen.getByText(labels.saveChanges)).toBeDisabled();
-  expect(mock).toHaveBeenCalledTimes(2);
-  await userEvent.type(year, '1990');
-  expect(screen.queryByText(/生日更正.*照顧人/)).toBeNull();
+  expect(screen.getByText(labels.careReview)).toBeVisible();
   expect(screen.getByText(labels.saveChanges)).toBeEnabled();
+  const original = page.People[0];
+  mock.mockResolvedValueOnce({saved: true}).mockResolvedValueOnce({...page, People: [{...original, CareReview: true}]});
+  fireEvent.click(screen.getByText(labels.saveChanges));
+  await screen.findByText('已儲存');
+  expect(screen.getByText(labels.careReview)).toBeVisible();
+  expect(mock.mock.calls[2][0]).toMatchObject({Action: 'edit', Entry: original.Entry,
+    Guardian: original.Guardian || undefined, Basic: {birthDate: registeredMinor ? '1992-01-01' : '2020-01-01'}});
 });
 
 it.each(['photo', 'edit'])('checks the same participant after a %s conflict before restaging on confirmation', async stage => {
@@ -851,3 +855,81 @@ it.each([{EditPassport: false}, {Revision: crypto.randomUUID()}, {IdentityLocked
     } finally { clock.mockRestore(); }
   },
 );
+
+async function photoOnlyPortal(blocked?: string) {
+  const Group = crypto.randomUUID();
+  history.replaceState(null, '', '#' + Group);
+  const until = new Date(Date.now() + 3600000).toISOString();
+  const missing = {...people[0], Revision: crypto.randomUUID(), IdentityLocked: true, Locked: true,
+    Provided: true, PassportStatus: 'missing' as const, PassportMissing: ['passportPhoto'],
+    CanSupplementPhoto: !blocked, SupplementPassportVersion: crypto.randomUUID(), PhotoSupplementBlockedReason: blocked};
+  const page = {Revision: crypto.randomUUID(), Label: 'Demo', Expires: until, BasicUntil: until,
+    ActivityUntil: until, PassportUntil: until, EditPassport: false, People: [missing]};
+  const mock = vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={labels}/>);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  await screen.findByText(labels.passportPhotoPending);
+  expect(screen.queryByRole('button', {name: '編輯'})).toBeNull();
+  if (!blocked) {
+    fireEvent.click(screen.getByRole('button', {name: '補照片'}));
+    const file = new File([Uint8Array.of(255,216,255,217)], 'test.jpg', {type:'image/jpeg'});
+    fireEvent.change(screen.getByLabelText('選擇護照照片'), {target: {files: [file]}});
+    await screen.findByText('照片已選好');
+    fireEvent.click(screen.getByLabelText(/我確認是本次報名使用/));
+    expect(screen.queryByLabelText('護照號碼')).toBeNull();
+  }
+  return {Group, page, missing, mock};
+}
+
+it('allows the issued passport photo to be supplied separately, using only exact group and document versions', async () => {
+  const {Group, page, missing, mock} = await photoOnlyPortal();
+  const AttachmentVersion = crypto.randomUUID();
+  mock.mockResolvedValueOnce({attachmentVersion: AttachmentVersion}).mockResolvedValueOnce({saved: true}).mockResolvedValueOnce({
+    ...page, Revision: crypto.randomUUID(), People: [{...missing, CanSupplementPhoto: false, PhotoProvided: true,
+      PassportStatus: 'provided', PassportMissing: []}],
+  });
+  fireEvent.click(screen.getByRole('button', {name: labels.saveChanges}));
+  await screen.findByText(labels.passportProvided);
+  expect(screen.queryByRole('button', {name: '補照片'})).toBeNull();
+  const stage = mock.mock.calls[2][0] as {Operation: string};
+  const expected = {Action: 'photoSupplement', Group, Entry: missing.Entry, Expected: page.Revision,
+    Operation: stage.Operation, PassportVersion: missing.SupplementPassportVersion, Consent: true};
+  expect(mock.mock.calls[2][0]).toEqual({...expected, ImageBase64: '_9j_2Q'});
+  expect(mock.mock.calls[3][0]).toEqual({...expected, AttachmentVersion});
+  expect(mock.mock.calls[2][2]).toBe(true);
+  expect(mock.mock.calls[4][0]).toEqual({Action:'list', Group});
+});
+
+it('explains why an issued document cannot be supplemented without a verified version', async () => {
+  await photoOnlyPortal('issuedVersionUnverified');
+  expect(screen.getByText(labels.photoVersionUnverified)).toBeVisible();
+  expect(screen.queryByRole('button', {name:'補照片'})).toBeNull();
+});
+
+it.each([conflict, new DOMException('Timed out', 'TimeoutError')])('rechecks the document before any photo retry after a version conflict or timeout', async error => {
+  const {page, missing, mock} = await photoOnlyPortal();
+  mock.mockResolvedValueOnce({attachmentVersion: crypto.randomUUID()}).mockRejectedValueOnce(error).mockResolvedValueOnce({
+    ...page, Revision: crypto.randomUUID(), People: [{...missing, SupplementPassportVersion: crypto.randomUUID()}],
+  });
+  fireEvent.click(screen.getByRole('button', {name:labels.saveChanges}));
+  expect(await screen.findByText(/無法安全重試/)).toBeVisible();
+  expect(screen.getByRole('button', {name:labels.saveChanges})).toBeDisabled();
+  expect(mock.mock.calls).toHaveLength(5);
+});
+
+
+it('returns to the roster with current photo status after an uncertain commit that is now provided', async () => {
+  const {page, missing, mock} = await photoOnlyPortal();
+  mock.mockResolvedValueOnce({attachmentVersion: crypto.randomUUID()})
+    .mockRejectedValueOnce(new DOMException('Timed out', 'TimeoutError')).mockResolvedValueOnce({...page,
+      Revision:crypto.randomUUID(),People:[{...missing, PhotoProvided:true, PassportStatus:'provided', PassportMissing:[],
+        CanSupplementPhoto:false, SupplementPassportVersion:undefined}],
+    });
+  fireEvent.click(screen.getByRole('button', {name:labels.saveChanges}));
+  expect(await screen.findByText(labels.currentPhotoProvided)).toBeVisible();
+  expect(screen.getByText(labels.passportProvided)).toBeVisible();
+  expect(screen.queryByRole('button', {name:'補照片'})).toBeNull();
+  expect(screen.queryByText('已儲存')).toBeNull();
+  expect(screen.queryByText(/無法安全重試/)).toBeNull();
+  expect(mock.mock.calls).toHaveLength(5);
+});

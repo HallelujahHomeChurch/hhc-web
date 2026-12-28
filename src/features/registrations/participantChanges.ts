@@ -60,6 +60,8 @@ export type Snapshot = {
   sourcePhotoVersion?:string;
   eventPassportFields?:Passport;
   canSupplementPhoto?:boolean;
+  photoSupplementBlockedReason?: string;
+  careReview?: boolean;
   supplementPassportVersion?:string;
   passportMode?: 'booking' | 'event';
   passportUntil?: string;
@@ -98,7 +100,8 @@ export function eventSnapshot(person: Snapshot): Snapshot {
     ...(person.kind === 'self' && person.profileSyncStatus && {profileSyncStatus: person.profileSyncStatus}),
     passportStatus: person.passportStatus, passportMissing: person.passportMissing,
     supplementPassportVersion: person.supplementPassportVersion,
-    canSupplementPhoto: person.canSupplementPhoto, pendingPhotoVersion: person.pendingPhotoVersion,
+    canSupplementPhoto: person.canSupplementPhoto, photoSupplementBlockedReason: person.photoSupplementBlockedReason,
+    careReview: person.careReview, pendingPhotoVersion: person.pendingPhotoVersion,
     sourcePhotoVersion: person.sourcePhotoVersion,
     photoVersion, passportMode, passportUntil, eventPassportVersion, eventPassportProvided, eventPassportUnverified, canEditEventPassport, peerTicket, registrationEmail, registrationContactSource, activityVersion, activityUntil,
     basicVersion, basicUntil, basicUpdated, identityLocked, identityLockReason, subjectId, name, kind,
