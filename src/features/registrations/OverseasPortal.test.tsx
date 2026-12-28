@@ -4,7 +4,8 @@ import {it, vi, expect} from 'vitest';
 import {getMessages} from '@/i18n/messages';
 import {OverseasPortal} from './OverseasPortal';
 import {AnnualTransportError, overseasRequest} from './annualTransport';
-import {minor, roomNumbers, partition, type Person} from './overseas';
+import {overseasCopy} from './overseasCopy';
+import {availableNewGuardian, minor, independentRoomMember, roomNumbers, partition, type Person} from './overseas';
 vi.mock('./annualTransport', () => ({
   overseasRequest: vi.fn(),
   AnnualTransportError: class extends Error {
@@ -300,7 +301,7 @@ it('closes an open room editor at the lodging cutoff without closing intake', as
 vi.mock('@hallelujahhomechurch/passport-scanner', () => ({preparePassportPhoto: async (file: File) => file}));
 vi.mock('./ocr/passport-scan', () => ({scanPassport: vi.fn(async () => ({number:'TEST1', expiry:'2032-10-24'}))}));
 
-async function editWithPhoto(existing: boolean, options: {filtered?: boolean; cutoff?: string; minor?: boolean; passportUntil?: string; groupPassportUntil?: string} = {}) {
+async function editWithPhoto(existing: boolean, options: {filtered?: boolean; cutoff?: string; minor?: boolean; pendingCare?: boolean; passportUntil?: string; groupPassportUntil?: string} = {}) {
   history.replaceState(null, '', '#' + crypto.randomUUID());
   const later = new Date(Date.now() + 86400000).toISOString();
   const page = {
@@ -308,10 +309,11 @@ async function editWithPhoto(existing: boolean, options: {filtered?: boolean; cu
     EditBasic: true, EditActivity: true, EditPassport: true, PhotoEnabled: true, PhotoRequired: true,
     BasicUntil: options.cutoff ?? later, ActivityUntil: options.cutoff ?? later, PassportUntil: options.groupPassportUntil ?? later,
     People: existing ? [{
-      ...people[options.minor ? 1 : 0], Revision: crypto.randomUUID(), PhotoProvided: true,
+      ...people[options.minor ? 1 : 0], ...(options.pendingCare && {Guardian: '', CareRequired: true, CarePending: true}),
+      Revision: crypto.randomUUID(), PhotoProvided: true,
       EditPassport: true, PassportUntil: options.passportUntil, PassportStatus: 'missing',
       Emergency: {name: 'Demo', phone: '+886912345678'},
-      Basic: {...people[0].Basic, birthDate: '1990-01-01', gender: 'female', mobile: '+886912345679'},
+      Basic: {...people[0].Basic, birthDate: options.pendingCare ? '2020-01-01' : '1990-01-01', gender: 'female', mobile: '+886912345679'},
     }] : [],
   };
   vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
@@ -540,16 +542,25 @@ it('discards only closed changes while preserving a passport update and its phot
   }
 });
 
-it.each([false, true])('warns before a birthday correction would change the registered minor status (%s)', async registeredMinor => {
-  const {mock} = await prepareEdit({minor: registeredMinor});
+it.each([{registeredMinor: false}, {registeredMinor: true}, {registeredMinor: true, pendingCare: true}])(
+  'allows a birthday correction while preserving registered caregiver status (%j)', async ({registeredMinor, pendingCare}) => {
+  const {page, mock} = await prepareEdit({minor: registeredMinor, pendingCare});
+  fireEvent.click(screen.getByLabelText('填寫或更新護照'));
   const year = within(screen.getByRole('group', {name: '生日'})).getAllByRole('spinbutton').find(s => s.dataset.type === 'year')!;
   await userEvent.type(year, registeredMinor ? '1992' : '2020');
-  expect(screen.getByText(/生日更正.*照顧人/)).toBeVisible();
-  expect(screen.getByText(labels.saveChanges)).toBeDisabled();
-  expect(mock).toHaveBeenCalledTimes(2);
-  await userEvent.type(year, '1990');
-  expect(screen.queryByText(/生日更正.*照顧人/)).toBeNull();
+  expect(screen.getByText(labels.careReview)).toBeVisible();
+  const consent = screen.getByLabelText(/我已取得/);
+  fireEvent.click(consent);
+  expect(screen.getByRole('button', {name: '請核對 · ' + overseasCopy('zh-Hant').consent})).toBeVisible();
+  fireEvent.click(consent);
   expect(screen.getByText(labels.saveChanges)).toBeEnabled();
+  const original = page.People[0];
+  mock.mockResolvedValueOnce({saved: true}).mockResolvedValueOnce({...page, People: [{...original, CareReview: true}]});
+  fireEvent.click(screen.getByText(labels.saveChanges));
+  await screen.findByText('已儲存');
+  expect(screen.getByText(pendingCare ? overseasCopy('zh-Hant').carePending : labels.careReview)).toBeVisible();
+  expect(mock.mock.calls[2][0]).toMatchObject({Action: 'edit', Entry: original.Entry,
+    Guardian: original.Guardian || undefined, Basic: {birthDate: registeredMinor ? '1992-01-01' : '2020-01-01'}});
 });
 
 it.each(['photo', 'edit'])('checks the same participant after a %s conflict before restaging on confirmation', async stage => {
@@ -990,3 +1001,223 @@ it.each([{EditPassport: false}, {Revision: crypto.randomUUID()}, {IdentityLocked
     } finally { clock.mockRestore(); }
   },
 );
+
+async function photoOnlyPortal(blocked?: string) {
+  const Group = crypto.randomUUID();
+  history.replaceState(null, '', '#' + Group);
+  const until = new Date(Date.now() + 3600000).toISOString();
+  const missing = {...people[0], Revision: crypto.randomUUID(), IdentityLocked: true, Locked: true,
+    Provided: true, PassportStatus: 'missing' as const, PassportMissing: ['passportPhoto'],
+    CanSupplementPhoto: !blocked, SupplementPassportVersion: crypto.randomUUID(), PhotoSupplementBlockedReason: blocked};
+  const page = {Revision: crypto.randomUUID(), Label: 'Demo', Expires: until, BasicUntil: until,
+    ActivityUntil: until, PassportUntil: until, EditPassport: false, People: [missing]};
+  const mock = vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={labels}/>);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  await screen.findByText(labels.passportPhotoPending);
+  expect(screen.queryByRole('button', {name: '編輯'})).toBeNull();
+  if (!blocked) {
+    fireEvent.click(screen.getByRole('button', {name: '補照片'}));
+    const file = new File([Uint8Array.of(255,216,255,217)], 'test.jpg', {type:'image/jpeg'});
+    fireEvent.change(screen.getByLabelText('選擇護照照片'), {target: {files: [file]}});
+    await screen.findByText('照片已選好');
+    fireEvent.click(screen.getByLabelText(/我確認是本次報名使用/));
+    expect(screen.queryByLabelText('護照號碼')).toBeNull();
+  }
+  return {Group, page, missing, mock};
+}
+
+it('allows the issued passport photo to be supplied separately, using only exact group and document versions', async () => {
+  const {Group, page, missing, mock} = await photoOnlyPortal();
+  const AttachmentVersion = crypto.randomUUID();
+  mock.mockResolvedValueOnce({attachmentVersion: AttachmentVersion}).mockResolvedValueOnce({saved: true}).mockResolvedValueOnce({
+    ...page, Revision: crypto.randomUUID(), People: [{...missing, CanSupplementPhoto: false, PhotoProvided: true,
+      PassportStatus: 'provided', PassportMissing: []}],
+  });
+  fireEvent.click(screen.getByRole('button', {name: labels.saveChanges}));
+  await screen.findByText(labels.passportProvided);
+  expect(screen.queryByRole('button', {name: '補照片'})).toBeNull();
+  const stage = mock.mock.calls[2][0] as {Operation: string};
+  const expected = {Action: 'photoSupplement', Group, Entry: missing.Entry, Expected: page.Revision,
+    Operation: stage.Operation, PassportVersion: missing.SupplementPassportVersion, Consent: true};
+  expect(mock.mock.calls[2][0]).toEqual({...expected, ImageBase64: '_9j_2Q'});
+  expect(mock.mock.calls[3][0]).toEqual({...expected, AttachmentVersion});
+  expect(mock.mock.calls[2][2]).toBe(true);
+  expect(mock.mock.calls[4][0]).toEqual({Action:'list', Group});
+});
+
+it('retains the supplied photo and displays a rejected upload without hiding the error in the roster editor', async () => {
+  const {mock} = await photoOnlyPortal();
+  mock.mockRejectedValueOnce(Object.assign(new AnnualTransportError(), {status: 422}));
+  fireEvent.click(screen.getByRole('button', {name: labels.saveChanges}));
+  expect(await screen.findByText(overseasCopy('zh-Hant').error)).toBeVisible();
+  expect(screen.getByRole('button', {name: '預覽剛選的照片'})).toBeVisible();
+  expect(mock.mock.calls).toHaveLength(3);
+});
+
+it('explains why an issued document cannot be supplemented without a verified version', async () => {
+  await photoOnlyPortal('issuedVersionUnverified');
+  expect(screen.getByText(labels.photoVersionUnverified)).toBeVisible();
+  expect(screen.queryByRole('button', {name:'補照片'})).toBeNull();
+});
+
+it.each([conflict, new DOMException('Timed out', 'TimeoutError')])('rechecks the document before any photo retry after a version conflict or timeout', async error => {
+  const {page, missing, mock} = await photoOnlyPortal();
+  mock.mockResolvedValueOnce({attachmentVersion: crypto.randomUUID()}).mockRejectedValueOnce(error).mockResolvedValueOnce({
+    ...page, Revision: crypto.randomUUID(), People: [{...missing, SupplementPassportVersion: crypto.randomUUID()}],
+  });
+  fireEvent.click(screen.getByRole('button', {name:labels.saveChanges}));
+  expect(await screen.findByText(/無法安全重試/)).toBeVisible();
+  expect(screen.getByRole('button', {name:labels.saveChanges})).toBeDisabled();
+  expect(mock.mock.calls).toHaveLength(5);
+});
+
+
+it('returns to the roster with current photo status after an uncertain commit that is now provided', async () => {
+  const {page, missing, mock} = await photoOnlyPortal();
+  mock.mockResolvedValueOnce({attachmentVersion: crypto.randomUUID()})
+    .mockRejectedValueOnce(new DOMException('Timed out', 'TimeoutError')).mockResolvedValueOnce({...page,
+      Revision:crypto.randomUUID(),People:[{...missing, PhotoProvided:true, PassportStatus:'provided', PassportMissing:[],
+        CanSupplementPhoto:false, SupplementPassportVersion:undefined}],
+    });
+  fireEvent.click(screen.getByRole('button', {name:labels.saveChanges}));
+  expect(await screen.findByText(labels.currentPhotoProvided)).toBeVisible();
+  expect(screen.getByText(labels.passportProvided)).toBeVisible();
+  expect(screen.queryByRole('button', {name:'補照片'})).toBeNull();
+  expect(screen.queryByText('已儲存')).toBeNull();
+  expect(screen.queryByText(/無法安全重試/)).toBeNull();
+  expect(mock.mock.calls).toHaveLength(5);
+});
+
+
+const careCopy = overseasCopy('zh-Hant');
+async function carePortal(options: {release?: 'guardian' | 'pending'; noCandidates?:boolean; office?:boolean; closed?:boolean} = {}) {
+  const Group = crypto.randomUUID();
+  history.replaceState(null, '', '#' + Group);
+  const until = new Date(Date.now() + 3600000).toISOString();
+  const past = '2020-01-01T00:00:00Z';
+  const target = {...people[0], Entry:crypto.randomUUID(), Revision:crypto.randomUUID(),
+    Room:options.office ? '' : room, Guardian: options.release === 'guardian' ? adult : '', Adult: !options.release,
+    CareRequired: !options.release, CarePending: options.release !== 'guardian', CareReview:true, CanConfirmCare:!options.noCandidates,
+    CaregiverEntries:!options.noCandidates && !options.release ? [adult] : [], Locked:false,
+    Basic:{...people[0].Basic,registrationName:'待確認團員',birthDate:options.release ? '1990-01-01' : '2020-01-01'}};
+  const chosen = {...people[0], Entry:adult, Room:target.Room, Locked:!!options.closed, CareRequired:false,
+    Basic:{...people[0].Basic,registrationName:'同名成人',birthDate:'1990-03-12'}};
+  const other = {...chosen, Entry:single, Basic:{...chosen.Basic,birthDate:'1985-04-12'}};
+  const page = {Revision:crypto.randomUUID(), Label:'Demo', Expires:until, BasicUntil:past, ActivityUntil:options.closed ? past : until,
+    PassportUntil:until, EditStay:!options.closed, EditActivity:false, EditBasic:false, People:[target, chosen, other]};
+  const mock = vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={labels} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  await screen.findByText('待確認團員');
+  return {Group, page, target, chosen, other, mock};
+}
+
+it('confirms an eligible same-room caregiver after the stay window closes and reads back the exact guardian', async () => {
+  const {Group, page, target, chosen, mock} = await carePortal({closed:true});
+  expect(screen.getByText(careCopy.carePending)).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:careCopy.careAssign}));
+  const box = screen.getByRole('combobox',{name:careCopy.careAssign});
+  expect(within(box).getAllByRole('option')).toHaveLength(2);
+  expect(within(box).getByRole('option',{name:'#2 · 同名成人 · 1990'})).toHaveValue(chosen.Entry);
+  expect(screen.queryByRole('option',{name:/1985/})).toBeNull();
+  fireEvent.change(box,{target:{value:chosen.Entry}});
+  const save = screen.getByRole('button',{name:labels.saveChanges});
+  expect(save).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(careCopy.careConsent));
+  mock.mockResolvedValueOnce({saved:true,revision:crypto.randomUUID()}).mockResolvedValueOnce({...page,Revision:crypto.randomUUID(),
+    People:[{...target, Guardian:chosen.Entry, CarePending:false, CareReview:false, CanConfirmCare:false}, ...page.People.slice(1)]});
+  fireEvent.click(save);
+  await screen.findByText('已儲存',{}, {timeout:10000});
+  expect(screen.getByText('照顧人 · #2 · 同名成人 · 1990')).toBeVisible();
+  expect(screen.queryByText(careCopy.carePending)).toBeNull();
+  expect(screen.queryByRole('button',{name:careCopy.careAssign})).toBeNull();
+  const Operation = (mock.mock.calls[2][0] as {Operation:string}).Operation;
+  expect(Operation).toMatch(/^[0-9a-f-]{36}$/);
+  expect(mock.mock.calls[2][0]).toEqual({Action:'care',Group,Expected:page.Revision,Entry:target.Entry,
+    Guardian:chosen.Entry,Consent:true,Operation});
+  expect(mock.mock.calls[3][0]).toEqual({Action:'list',Group});
+},30000);
+
+it('explains incompatible care or room and prevents a pending assigned participant from changing room groups', async () => {
+  await carePortal({noCandidates:true});
+  expect(screen.getByText(careCopy.carePending)).toBeVisible();
+  expect(screen.getByText(careCopy.careOffice)).toBeVisible();
+  expect(screen.getByText(careCopy.careRoomsBlocked)).toBeVisible();
+  expect(screen.queryByRole('button',{name:careCopy.careAssign})).toBeNull();
+  expect(screen.queryByRole('button',{name:careCopy.rooms})).toBeNull();
+});
+
+it('leaves an unassigned pending minor with the office while allowing other eligible room members to group', async () => {
+  const {page, target, chosen, other, mock} = await carePortal({office:true});
+  fireEvent.click(screen.getByRole('button',{name:careCopy.rooms}));
+  const boxes = screen.getAllByRole('combobox');
+  expect(boxes).toHaveLength(2);
+  for (const box of boxes) fireEvent.change(box,{target:{value:'1'}});
+  expect(screen.getByText(/辦公室安排 · 待確認團員 \(1\)/)).toBeVisible();
+  fireEvent.click(screen.getByRole('checkbox'));
+  mock.mockResolvedValueOnce({saved:true}).mockResolvedValueOnce(page);
+  fireEvent.click(screen.getByRole('button',{name:labels.saveChanges}));
+  await screen.findByText('已儲存',{}, {timeout:10000});
+  expect(mock.mock.calls[2][0]).toMatchObject({Action:'rooms',Rooms:[[target.Entry],[chosen.Entry,other.Entry]]});
+},30000);
+
+it.each(['guardian','pending'] as const)('ends an old or pending adult care arrangement only on explicit confirmation (%s)', async release => {
+  const {Group, page, target, mock} = await carePortal({release,closed:true});
+  fireEvent.click(screen.getByRole('button',{name: release === 'guardian' ? careCopy.careRelease : careCopy.careResolveAdult}));
+  const save = screen.getByRole('button',{name:labels.saveChanges});
+  expect(save).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(release === 'guardian' ? careCopy.careConsent : careCopy.careResolveConsent));
+  const cleared = {...target, Guardian:'', CarePending:false, CareReview:false, CanConfirmCare:false};
+  mock.mockResolvedValueOnce({saved:true}).mockResolvedValueOnce({...page, Revision:crypto.randomUUID(), People:[cleared,...page.People.slice(1)]});
+  fireEvent.click(save);
+  await screen.findByText('已儲存',{}, {timeout:10000});
+  expect(screen.queryByRole('button',{name:careCopy.careRelease})).toBeNull();
+  expect(screen.queryByRole('button',{name:careCopy.careResolveAdult})).toBeNull();
+  expect(independentRoomMember(cleared)).toBe(true);
+  expect(mock.mock.calls[2][0]).toMatchObject({Action:'care',Group,Expected:page.Revision,Entry:target.Entry,
+    Guardian:'00000000-0000-0000-0000-000000000000',Consent:true,Operation:expect.any(String)});
+},30000);
+
+it.each([403,409,0])('reads current care authority after relationship, room, version or uncertain write failure (%s)', async status => {
+  const {Group, page, target, chosen, mock} = await carePortal({office:true});
+  fireEvent.click(screen.getByRole('button',{name:careCopy.careAssign}));
+  fireEvent.change(screen.getByRole('combobox',{name:careCopy.careAssign}),{target:{value:chosen.Entry}});
+  fireEvent.click(screen.getByLabelText(careCopy.careConsent));
+  const result = status===0 ? {...target,Guardian:chosen.Entry,CarePending:false,CanConfirmCare:false} :
+    {...target,CarePending:true,CanConfirmCare:false,CaregiverEntries:[]};
+  mock.mockRejectedValueOnce(status===0 ? new DOMException('Timed out','TimeoutError') : Object.assign(new AnnualTransportError(),{status}))
+    .mockResolvedValueOnce({...page,Revision:crypto.randomUUID(),People:[result,...page.People.slice(1)]});
+  fireEvent.click(screen.getByRole('button',{name:labels.saveChanges}));
+  const notice = status===403 ? careCopy.careInvalid : status===409 ? careCopy.careRefresh : careCopy.careCurrent;
+  expect(await screen.findByText(notice,{}, {timeout:10000})).toBeVisible();
+  expect(screen.queryByRole('button',{name:careCopy.careAssign})).toBeNull();
+  expect(screen.queryByText('已儲存')).toBeNull();
+  expect(mock.mock.calls).toHaveLength(4);
+  expect(mock.mock.calls[3][0]).toEqual({Action:'list',Group});
+},30000);
+
+
+it('offers a newly adult person as a caregiver only after explicit care confirmation', () => {
+  const unresolved = {...people[2], Adult:false, CareRequired:false, CarePending:true, Guardian:'', Room:''};
+  expect(availableNewGuardian(unresolved)).toBe(false);
+  expect(availableNewGuardian({...unresolved, CarePending:false})).toBe(true);
+});
+
+
+it('explains how to correct locked identity details even without a room lock or missing passport', async () => {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const until = new Date(Date.now() + 3600000).toISOString();
+  const person = {...people[0], Locked:false, IdentityLocked:true, CarePending:false, CareReview:false,
+    PassportStatus:'provided', PassportMissing:[], Basic:{...people[0].Basic,registrationName:'鎖定團員'}};
+  vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce({
+    Revision:crypto.randomUUID(), Label:'Demo', Expires:until, BasicUntil:until, ActivityUntil:until, PassportUntil:until,
+    EditBasic:true, EditActivity:true, EditStay:true, People:[person],
+  });
+  render(<OverseasPortal locale="zh-Hant" labels={labels} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  expect(await screen.findByText(careCopy.identityLocked)).toBeVisible();
+  expect(screen.getByText(labels.passportProvided)).toBeVisible();
+  expect(screen.queryByRole('button',{name:'編輯'})).toBeNull();
+  expect(screen.queryByText(careCopy.locked,{exact:true})).toBeNull();
+});

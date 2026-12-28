@@ -8,6 +8,7 @@ import type {EmergencyContact} from './EmergencyFields';
 import type {TicketDraft, TicketSave} from './PassportFields';
 import {independentFlights, office, splitFlights, self, validId, type Editable, type Auth, type Passport} from './annual';
 import {annualRequest} from './annualTransport';
+import {deadlinePassed} from './stayDeadline';
 import {stayRequest, type Selection} from './Stay';
 
 type MemberApi = ReturnType<typeof createRegistrationWindowsClient>['me'];
@@ -60,6 +61,8 @@ export type Snapshot = {
   sourcePhotoVersion?:string;
   eventPassportFields?:Passport;
   canSupplementPhoto?:boolean;
+  photoSupplementBlockedReason?: string;
+  careReview?: boolean;
   supplementPassportVersion?:string;
   passportMode?: 'booking' | 'event';
   passportUntil?: string;
@@ -98,7 +101,8 @@ export function eventSnapshot(person: Snapshot): Snapshot {
     ...(person.kind === 'self' && person.profileSyncStatus && {profileSyncStatus: person.profileSyncStatus}),
     passportStatus: person.passportStatus, passportMissing: person.passportMissing,
     supplementPassportVersion: person.supplementPassportVersion,
-    canSupplementPhoto: person.canSupplementPhoto, pendingPhotoVersion: person.pendingPhotoVersion,
+    canSupplementPhoto: person.canSupplementPhoto, photoSupplementBlockedReason: person.photoSupplementBlockedReason,
+    careReview: person.careReview, pendingPhotoVersion: person.pendingPhotoVersion,
     sourcePhotoVersion: person.sourcePhotoVersion,
     photoVersion, passportMode, passportUntil, eventPassportVersion, eventPassportProvided, eventPassportUnverified, canEditEventPassport, peerTicket, registrationEmail, registrationContactSource, activityVersion, activityUntil,
     basicVersion, basicUntil, basicUpdated, identityLocked, identityLockReason, subjectId, name, kind,
@@ -142,6 +146,7 @@ export async function saveParticipant({
   signal,
   basicChanged,
   contact,
+  emergencyUntil,
   ticket,
   firstChanged,
   flightChanged,
@@ -161,6 +166,7 @@ export async function saveParticipant({
   signal: AbortSignal;
   basicChanged: boolean;
   contact?: EmergencyContact;
+  emergencyUntil?: string;
   ticket?: TicketSave;
   firstChanged: boolean;
   flightChanged: boolean;
@@ -210,6 +216,7 @@ export async function saveParticipant({
   }
   if (contact) {
     requireActive();
+    if (emergencyUntil !== undefined && deadlinePassed(Date.parse(emergencyUntil))) return 'expiredEmergency';
     report?.('emergency', false);
     const result = peer ? await peer.update('emergency',subjectId,{previous:draft.source.emergencyVersion,contact},signal) : (await annualRequest(
       {

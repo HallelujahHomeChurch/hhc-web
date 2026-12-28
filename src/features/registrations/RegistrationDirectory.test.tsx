@@ -60,6 +60,7 @@ import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {beforeEach, expect, it, vi} from 'vitest';
 import {getMessages} from '@/i18n/messages';
 import {RegistrationDirectory} from './RegistrationDirectory';
+import {ReceiptBasic} from './ReceiptFields';
 
 const api = vi.hoisted(() => ({
   owner: 'a',
@@ -6469,6 +6470,52 @@ it('preserves manual passport input when toggling reuse and submits only the cho
     ]);
   } finally { confirm.mockRestore(); sessionStorage.clear(); }
 }, 10000);
+
+
+it('saves and reads back a self birthday correction across the age boundary without a care task', async () => {
+  const {participants, entryId} = participantFixture(['active']);
+  const subjectId = participants[0].subjectId;
+  const basicVersion = crypto.randomUUID();
+  const basic = {registrationName:'合成會員', mobile:'+886912345678', gender:'male', birthDate:'1990-01-01', needs:''};
+  const request = vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId: id};
+    if (body.action === 'annual_basic_update') {
+      basic.birthDate = '2020-01-01'; return {saved: true};
+    }
+    if (body.action === 'annual_people') return {people: [{subjectId, kind:'self', name:'合成會員', basic:{...basic}, basicVersion,
+      basicUntil:'2099-01-01T00:00:00Z'}]};
+    throw Error();
+  });
+  const t = getMessages('zh-Hant').registrations;
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByRole('button', {name:'修改 · 合成會員 · 基本資料'}));
+  await userEvent.type(dateSegments('生日').find(segment => segment.dataset.type === 'year')!, '2020');
+  expect(screen.queryByText(t.careReview)).toBeNull();
+  expect(screen.getByRole('button', {name:'儲存'})).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', {name:'儲存'}));
+  await screen.findByText(t.originalEntry, {}, {timeout: 10_000});
+  expect(screen.getByText('2020-01-01')).toBeVisible();
+  expect(screen.queryByText(t.careReview)).toBeNull();
+  expect(request.mock.calls.find(([body])=>body.action==='annual_basic_update')?.[0]).toMatchObject({
+    entryId, subjectId, participantId:subjectId, basicVersion, basic:{birthDate:'2020-01-01'},
+  });
+}, 30_000);
+
+
+it.each([['child','2020-01-01','1990-01-01'], ['elder','1990-01-01','2020-01-01']] as const)(
+  'shows a care review preview when a registered %s changes age classification', (kind, birthDate, corrected) => {
+    const t = getMessages('zh-Hant').registrations;
+    const basic = {registrationName:'合成家屬', mobile:'+886912345678', gender:'male', birthDate, needs:''};
+    const person = {subjectId:crypto.randomUUID(), kind, name:basic.registrationName, basic};
+    const {rerender} = render(<ReceiptBasic labels={t} person={person} value={{...basic,email:''}} editing change={vi.fn()} />);
+    expect(screen.queryByText(t.careReview)).toBeNull();
+    rerender(<ReceiptBasic labels={t} person={person} value={{...basic,email:'',birthDate:corrected}} editing change={vi.fn()} />);
+    expect(screen.getByText(t.careReview)).toBeVisible();
+    rerender(<ReceiptBasic labels={t} person={{...person,careReview:true,basic:{...basic,birthDate:corrected}}}
+      value={{...basic,email:'',birthDate:corrected}} editing={false} change={vi.fn()} />);
+    expect(screen.getByText(t.careReview)).toBeVisible();
+  },
+);
 
 it.each(['missing','match','other','offline','reconnected'])('checks a delayed receipt in place and never resends the photo (%s)', async mode => {
   sessionStorage.clear();

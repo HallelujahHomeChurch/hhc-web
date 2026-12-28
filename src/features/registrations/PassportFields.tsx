@@ -238,6 +238,7 @@ export type TicketViewSnapshot = {
 type Props = {
   photoPreview?:ReactNode;
   photoSupplement?:ReactNode;
+  photoUntil?: string;
   statusFeedback?:ReactNode;
   card?: {
     editing: boolean;
@@ -282,7 +283,7 @@ function Ticket({
   minimumExpiry,
   passportLabel,
   card,
-  photoPreview,photoSupplement,statusFeedback,
+  photoPreview,photoSupplement,statusFeedback,photoUntil,
   locale,
   resume = 0,
   onTicket,
@@ -576,9 +577,10 @@ function Ticket({
     }
   }
   const isolatedPhoto = (photoPreview || photoSupplement || statusFeedback) && <div className="flex flex-wrap items-center justify-between gap-2">
-    <PassportHeading labels={t} feedback={statusFeedback} />
+    <PassportHeading labels={t} status={passportLabel} locked={readOnly} feedback={statusFeedback} />
     {photoPreview}
     {photoSupplement}
+    {photoUntil && <SectionDeadline labels={t} locale={locale} until={photoUntil} label={t.due} />}
   </div>;
   if (failed)
     return (
@@ -664,7 +666,8 @@ function Ticket({
           </div>
         </div>
       )}
-      {card && (missing || (existing && !readOnly) || passportLabel === t.passportPhotoPending) && !expired && (
+      {card && photoUntil && <SectionDeadline labels={t} locale={locale} until={photoUntil} label={t.due} />}
+      {card && !photoUntil && (missing || (existing && !readOnly) || passportLabel === t.passportPhotoPending) && !expired && (
         <SectionDeadline labels={t} locale={locale} until={current.until}
           label={missing || passportLabel === t.passportPhotoPending ? t.due : undefined} />
       )}

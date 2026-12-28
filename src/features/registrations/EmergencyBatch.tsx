@@ -23,15 +23,21 @@ export function EmergencyBatch({source,targets,labels:t,apply,refresh,disabled}:
   const [busy,setBusy]=useState(false);
   const [failed,setFailed]=useState(false);
   const [status,report]=useState<Record<string,boolean>>({});
+  const [submitted,setSubmitted]=useState<Recipient[]>([]);
   const request=useRef<AbortController|null>(null);
   useEffect(()=>()=>request.current?.abort(),[]);
   const {trigger,start}=useEditor(open&&!!refresh,busy,t.party.discard,()=>{toggle(false);setChosen([]);});
   const selected=targets.filter(p=>chosen.includes(p.id));
+  if (refresh && open && !busy && !failed) {
+    if (!targets.length) toggle(false);
+    if (selected.length !== chosen.length) setChosen(selected.map(p => p.id));
+  }
   async function save(){
-    if(!selected.length || request.current||document.hidden)return;
+    if(disabled||!selected.length||request.current||document.hidden)return;
     const task=new AbortController();
     request.current=task;
     setBusy(true);
+    setSubmitted(selected);
     report({});
     try {
       await apply(selected.map(p=>p.id),task.signal,(id,saved)=>report(previous=>({...previous,[id]:saved})));
@@ -48,8 +54,8 @@ export function EmergencyBatch({source,targets,labels:t,apply,refresh,disabled}:
     }
   }
   if(failed)return <div role="alert" className="reg-callout reg-callout--danger space-y-2">{t.partialSave}
-    <ul className="list-disc ps-5">{selected.map(p=><li key={p.id}>{p.name} · {status[p.id]===true?t.savedSections:status[p.id]===false?t.unknownSections:t.unsentSections}</li>)}</ul> <button type="button" className="reg-btn-outline min-h-9 text-xs" onClick={()=>{setFailed(false);toggle(false);setChosen([]);refresh?.();}}>{t.retry}</button></div>;
-  if(!targets.length)return null;
+    <ul className="list-disc ps-5">{submitted.map(p=><li key={p.id}>{p.name} · {status[p.id]===true?t.savedSections:status[p.id]===false?t.unknownSections:t.unsentSections}</li>)}</ul> <button type="button" className="reg-btn-outline min-h-9 text-xs" onClick={()=>{setFailed(false);toggle(false);setChosen([]);refresh?.();}}>{t.retry}</button></div>;
+  if(!targets.length)return busy ? <p role="status">{t.savingChanges}</p> : null;
   return <div className="space-y-2">
     <button ref={trigger} type="button" disabled={disabled||busy} className="reg-btn-soft" aria-expanded={open}
       onClick={()=>{if(open){toggle(false);setChosen([]);}else if(!refresh||start())toggle(true);}}>{t.annualDates.applyEmergency}</button>
@@ -59,7 +65,7 @@ export function EmergencyBatch({source,targets,labels:t,apply,refresh,disabled}:
         <Checkbox checked={chosen.includes(p.id)} onChange={e=>setChosen(e.target.checked?[...chosen,p.id]:chosen.filter(id=>id!==p.id))}/>
         {p.position} · {p.name}
       </label>)}
-      <Button isDisabled={!selected.length||busy} onPress={()=>void save()}>
+      <Button isDisabled={disabled||!selected.length||busy} onPress={()=>void save()}>
         {busy ? (
           <>
             <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />

@@ -12,3 +12,11 @@ export function passportReasons(t: Labels, missing?: string[]) {
   };
   return Array.isArray(missing) ? missing.filter(key=>Object.hasOwn(reasons,key)).map(key=>reasons[key]) : [];
 }
+
+export function photoSupplementReason(t: Labels, reason?: string, expired?: boolean) {
+  if (expired || reason === 'deadline') return t.passportClosed;
+  if (reason === 'issuedVersionUnverified') return t.photoVersionUnverified;
+  if (reason === 'attachmentNeedsReview') return t.photoAttachmentNeedsReview;
+  if (reason === 'documentUnverified') return t.photoNeedsDocument;
+  return t.photoSupplementRestricted;
+}
