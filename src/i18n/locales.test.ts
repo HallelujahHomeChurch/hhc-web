@@ -41,7 +41,6 @@ describe('locales', () => {
       '@hallelujahhomechurch/hhc-web-client': '1.1.62',
       '@hallelujahhomechurch/operations-client': '1.1.90',
       '@hallelujahhomechurch/preferences': '1.0.47',
-      '@hallelujahhomechurch/passport-scanner': '1.1.96',
       '@hallelujahhomechurch/ui': '1.1.95'
     });
   });

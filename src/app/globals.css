@@ -731,6 +731,11 @@ html:has(.site-top-chrome) {
 [data-registration-page] :is(.hhc-field__input, .hhc-field input, .hhc-textarea):enabled[aria-invalid="true"] {
   border-color: var(--hhc-danger);
 }
+/* Keep validation and focus targets intact while this person's photo is being read. */
+[data-registration-page] :is(fieldset, section):has(> [data-passport-reading], > [data-photo] > [data-passport-reading])
+  [data-passport-fields] input[aria-invalid="true"][value=""]:not(:focus) {
+  border-color: var(--hhc-control-border);
+}
 @media (forced-colors: active) {
   [data-registration-page] :is(.hhc-field__input, .hhc-field input, .hhc-textarea):focus {
     outline-color: Highlight;

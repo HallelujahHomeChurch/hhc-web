@@ -47,7 +47,7 @@ export function PassportFields({
   const confirmBlank = blank && !invalidName;
   const showError = !!(value.passportFamilyName || value.passportGivenName) && invalidName;
   return (
-    <div className="grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 sm:gap-4">
+    <div data-passport-fields="" className="grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 sm:gap-4">
       {(['passportFamilyName', 'passportGivenName'] as const).map(key =>
         <Field key={key} label={t[key]} autoComplete="off"
           value={value[key] ?? ''}
@@ -604,6 +604,8 @@ function Ticket({
       </div></>
     );
   if (!current || !scopeReady) return <>{isolatedPhoto}<p role="status">{t.loading}</p></>;
+  const scanScope = {auth, subjectId: current.subjectId,
+    request: peer ? {eventId, entryId, scopeId: peer.scopeId, eventVersion: peer.eventVersion} : {eventId, entryId}};
   const missing = current.state === 'missing' || current.state === 'returned';
   const returned = current.state === 'returned' && !awaitingPassport;
   const action = card ? (missing ? t.passportSupplement : t.passportChange) :
@@ -741,7 +743,7 @@ function Ticket({
                       change={changeDocument}
                     />
                   )}
-                  <PassportScan
+                  <PassportScan scope={scanScope} onBehalf={!!dependent}
                     key={version}
                     locale={locale}
                     value={correction ?? passport}
@@ -784,7 +786,7 @@ function Ticket({
               {subject && subject + ' · '}
               {editing ? t.amendPassport : returned ? t.party.returned : t.updatePassport}
             </legend>
-            <PassportScan
+            <PassportScan scope={scanScope} onBehalf={!!dependent}
               key={[current.revision, current.agentVersion, current.returnId, current.travelVersion].join(
                 '/',
               )}

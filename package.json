@@ -30,8 +30,8 @@
     }
   },
   "scripts": {
-    "dev": "node scripts/prepare-passport-ocr.mjs && next dev",
-    "build": "node scripts/prepare-passport-ocr.mjs && next build",
+    "dev": "next dev",
+    "build": "next build",
     "start": "next start",
     "lint": "eslint",
     "perf:static": "node scripts/check-static-budgets.mjs",
@@ -42,7 +42,6 @@
     "@hallelujahhomechurch/account-client": "1.1.85",
     "@hallelujahhomechurch/hhc-web-client": "1.1.62",
     "@hallelujahhomechurch/operations-client": "1.1.90",
-    "@hallelujahhomechurch/passport-scanner": "1.1.96",
     "@hallelujahhomechurch/preferences": "1.0.47",
     "@hallelujahhomechurch/ui": "1.1.95",
     "@sentry/nextjs": "10.75.2",
@@ -54,10 +53,7 @@
     "next-intl": "^4.13.0",
     "qrcode.react": "4.2.0",
     "react": "19.2.7",
-    "react-dom": "19.2.7",
-    "tesseract.js": "7.0.0",
-    "tesseract.js-core": "7.0.0",
-    "web-mrz-reader": "2.0.6"
+    "react-dom": "19.2.7"
   },
   "devDependencies": {
     "@sentry/cli": "3.6.2",

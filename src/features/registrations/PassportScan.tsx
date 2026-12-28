@@ -3,12 +3,13 @@
 import {flushSync} from 'react-dom';
 import {base64url} from 'jose';
 import {PassportPhotoField, PassportScanReview} from '@hallelujahhomechurch/ui/passport';
-import {useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
+import {useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import type {ProductLocale} from '@/i18n/locales';
 import {keepScannedName, passportInputKeys, passportNameKeys, samePassport, type Passport} from './annual';
 import type {Labels} from './PassportFields';
-import {preparePassportPhoto, type PassportLighting} from '@hallelujahhomechurch/passport-scanner';
-import {copy, lightingCopy, partialCopy, retainedCopy} from './ocr/copy';
+import {preparePassportPhoto} from './ocr/prepare-passport-photo';
+import type {PassportLighting, ScanScope} from './ocr/passport-scan';
+import {copy, lightingCopy, partialCopy, retainedCopy, scanCopy} from './ocr/copy';
 import {memberPhotoCopy, photoCopy} from './annualPhotoCopy';
 
 type Props = {
@@ -18,7 +19,8 @@ type Props = {
   hidden?: boolean;
   disabled?: boolean;
   eventPhoto?: boolean;
-  photoOnly?: boolean;
+  scanConsent?: boolean;
+  onBehalf?: boolean;
   photoActions?: ReactNode;
   memberUpload?: {
     required: boolean;
@@ -30,7 +32,7 @@ type Props = {
   labels?: Labels;
   onBusy: (busy: boolean) => void;
   onPicking: (picking: boolean) => void;
-} & (
+} & ({photoOnly: true; scope?: ScanScope} | {scope: ScanScope; photoOnly?: boolean}) & (
   | {
       local?: never;
       onPhoto: (photo: string | undefined, fields?: Passport) => void;
@@ -40,14 +42,15 @@ type Props = {
     }
   | {local: Labels['party']; onFields: (fields: Passport) => void}
 );
-type Job = {controller: AbortController; edited: Set<keyof Passport>; restoring: boolean; reading: boolean};
+type Job = {controller: AbortController; edited: Set<keyof Passport>; restoring: boolean; reading: boolean; start?: () => void; automatic?: boolean};
 
-async function recognize(file: File, controller: AbortController, onUnreadable: (issue: PassportLighting) => void) {
+async function recognize(file: File, controller: AbortController, onUnreadable: (issue: PassportLighting) => void,
+  scope: ScanScope, image?: string) {
   const {signal} = controller;
-  const timer = window.setTimeout(() => controller.abort(), 30000);
+  const timer = window.setTimeout(() => controller.abort(), 8000);
   try {
-    const scan = import('./ocr/passport-scan').then(({scanPassport}) => scanPassport(file, signal, onUnreadable));
-    // Worker termination does not settle an outstanding recognize() promise.
+    const scan = import('./ocr/passport-scan').then(({scanPassport}) => scanPassport(file, signal, onUnreadable, scope, image));
+    // A token refresh may still be pending when the scan deadline expires.
     const stopped = new Promise<undefined>((resolve) => {
       signal.addEventListener('abort', () => resolve(undefined), {once: true});
     });
@@ -62,13 +65,19 @@ async function recognize(file: File, controller: AbortController, onUnreadable: 
 export function PassportScan(props: Props) {
   const [choose, hint, working, ready, manual, invalid, remove] = copy[props.locale];
   const member = props.memberUpload;
+  const scan = scanCopy[props.locale];
+  const permission = useId();
+  // Only the overseas checkbox explicitly covers acting for another person.
+  const automatic = !props.local && props.scanConsent === true &&
+    (!props.onBehalf || !!props.scope && 'Group' in props.scope);
   const memberCopy = memberPhotoCopy[props.locale];
-  const [status, setStatus] = useState<PassportLighting | 'idle' | 'busy' | 'reading' | 'ready' | 'selected' | 'partial' | 'manual' | 'invalid' | 'retained' | 'unchanged'>('idle');
+  const [status, setStatus] = useState<PassportLighting | 'idle' | 'busy' | 'offer' | 'reading' | 'ready' | 'selected' | 'partial' | 'manual' | 'invalid' | 'retained' | 'unchanged'>('idle');
   if (props.photoOnly && (status === 'glare' || status === 'shadow' || status === 'manual' || status === 'partial' || status === 'ready')) {
     setStatus('selected');
   }
   const stopReading = props.photoOnly || props.hidden || props.disabled || member?.disabled;
-  if (status === 'reading' && stopReading) setStatus(props.local ? 'idle' : 'selected');
+  if ((status === 'reading' || status === 'offer') && stopReading) setStatus(props.local ? 'idle' : 'selected');
+  const showNotice = !props.photoOnly && status !== 'offer' && status !== 'reading' && status !== 'busy';
   const compact = !!member?.selected || status === 'busy';
   const [proposal, propose] = useState<{before: Passport; changes: Passport}>();
   const t = props.labels;
@@ -84,9 +93,14 @@ export function PassportScan(props: Props) {
     // Deferring passport entry discards the suggestions but keeps the photo.
     if (props.photoOnly && attached.current && !latest.current.photoOnly) attached.current = {};
     const job = active.current;
-    if (job?.reading && stopReading) {
+    const revoked = latest.current.scanConsent && !props.scanConsent;
+    if (job && revoked) job.automatic = false;
+    // The unpressed offer is still local. Cancel any request already started,
+    // including an explicit scan that was authorized separately.
+    if (job?.reading && (stopReading || (revoked && !job.start))) {
       active.current = undefined;
       job.controller.abort();
+      if (revoked) setStatus(props.local ? 'idle' : 'selected');
     } else if (job && !latest.current.hidden && !props.hidden) {
       // Remember typed values even if the applicant clears them before OCR ends.
       for (const key of Object.keys(after) as (keyof Passport)[]) {
@@ -97,7 +111,7 @@ export function PassportScan(props: Props) {
       job.restoring = false;
     }
     latest.current = props;
-  });
+  }, [props, stopReading]);
   useLayoutEffect(() => {
     return () => {
       if (active.current) {
@@ -153,7 +167,8 @@ export function PassportScan(props: Props) {
     if (!latest.current.local && !latest.current.onSelected()) return;
     active.current?.controller.abort();
     propose(undefined);
-    const job: Job = {controller: new AbortController(), edited: new Set(), restoring: false, reading: false};
+    const job: Job = {controller: new AbortController(), edited: new Set(), restoring: false, reading: false,
+      automatic: showNotice && automatic};
     active.current = job;
     latest.current.onBusy(true);
     setStatus('busy');
@@ -182,11 +197,26 @@ export function PassportScan(props: Props) {
           return;
         }
       }
+      const scope = latest.current.scope;
+      if (!scope || latest.current.hidden || latest.current.disabled || latest.current.memberUpload?.disabled) {
+        setStatus(latest.current.local ? 'idle' : 'selected');
+        return;
+      }
       job.reading = true;
       latest.current.onBusy(false);
+      // Consent must already have been visible at selection. A later checkbox
+      // change alone must never send a previously selected photo.
+      if (!job.automatic || !latest.current.scanConsent) {
+        setStatus('offer');
+        await new Promise<void>((resolve) => {
+          job.start = () => { job.start = undefined; resolve(); };
+          job.controller.signal.addEventListener('abort', () => resolve(), {once: true});
+        });
+        if (active.current !== job) return;
+      }
       setStatus('reading');
       let failure: PassportLighting | 'manual' = 'manual';
-      const result = await recognize(file, job.controller, issue => { failure = issue; });
+      const result = await recognize(file, job.controller, issue => { failure = issue; }, scope, image);
       if (active.current !== job) return;
       if (!result) {
         setStatus(failure);
@@ -262,11 +292,12 @@ export function PassportScan(props: Props) {
   }, [props.hidden]);
 
   const removable = member ? !!member.selected || status === 'busy'
-    : status === 'busy' || status === 'reading' || (!props.local && ['ready', 'selected', 'partial', 'manual', 'glare', 'shadow', 'retained'].includes(status));
+    : status === 'busy' || status === 'offer' || status === 'reading' || (!props.local && ['ready', 'selected', 'partial', 'manual', 'glare', 'shadow', 'retained'].includes(status));
   const message = {
     idle: '',
     busy: memberCopy.preparing,
-    reading: working,
+    offer: '',
+    reading: '',
     selected: member ? '' : photoCopy[props.locale][8],
     ready: member ? memberCopy.check : props.local?.checkScan ?? ready,
     unchanged: t?.scanUnchanged ?? props.local?.failedScan,
@@ -277,12 +308,31 @@ export function PassportScan(props: Props) {
     retained: '',
   }[status];
   return (
-    <div hidden={props.hidden} data-member-upload={member ? '' : undefined}
+    <div hidden={props.hidden} data-passport-reading={status === 'reading' && !props.hidden ? '' : undefined}
+      data-member-upload={member ? '' : undefined}
       data-registration-invalid={member?.required && !member.selected ? true : undefined} className="grid min-w-0 gap-2">
+      {!props.photoOnly && status === 'offer' && (
+        <div className="flex flex-wrap items-center gap-2">
+          {props.onBehalf && <span id={permission} className="text-sm">{scan.permission}</span>}
+          <button type="button" aria-describedby={props.onBehalf ? permission : undefined}
+            className="min-h-11 rounded-full bg-primary-solid px-4 font-semibold text-primary-foreground"
+            onClick={() => active.current?.start?.()}>{scan.send}</button>
+        </div>
+      )}
+      {showNotice && (automatic || (status === 'idle' && !member?.selected)) && (
+        <p className="text-sm text-muted">{props.local ? props.replaceable && t ? t.scanLocalHint : props.local.localScan
+          : automatic ? scan.auto : scan.optional}</p>
+      )}
+      {status === 'reading' && (
+        <p role="status" className="reg-callout reg-callout--info flex items-center gap-2 font-semibold">
+          <span aria-hidden="true" className="size-4 shrink-0 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin" />
+          {working}
+        </p>
+      )}
       <PassportPhotoField
         label={member ? memberCopy.title + (member.required ? ' · ' + memberCopy.required : '') : choose}
         description={member ? compact ? undefined : memberCopy.format
-          : props.local && props.replaceable && t ? t.scanLocalHint : props.local?.localScan ?? (props.eventPhoto ? photoCopy[props.locale][2] : hint)}
+          : props.local ? undefined : props.eventPhoto ? photoCopy[props.locale][2] : hint}
         labels={{add: member ? memberCopy.choose : props.photoActions ? memberCopy.replace : choose, replace: memberCopy.replace,
           drop: memberCopy.drop, tooManyFiles: memberCopy.one, remove}}
         compact={!member || compact}

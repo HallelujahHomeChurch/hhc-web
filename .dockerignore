@@ -10,3 +10,4 @@
 node_modules
 npm-debug.log*
 pnpm-debug.log*
+public/assets/passport-ocr-*
