@@ -11,8 +11,11 @@ import {annualRequest} from './annualTransport';
 import {deadlinePassed} from './stayDeadline';
 import {stayRequest, type Selection} from './Stay';
 
+export type TicketProgress = 'pending' | 'booking' | 'purchased';
+
 type MemberApi = ReturnType<typeof createRegistrationWindowsClient>['me'];
 export type Person = NonNullable<RegistrationWindowMember['participants']>[number] & {
+  ticketProgress?: TicketProgress;
   joint?: boolean;
   pendingFlightOptionId?: string;
   rebook?: boolean;
@@ -50,10 +53,24 @@ type ChangeFlight = (
   signal: AbortSignal,
 ) => ReturnType<MemberApi['person']>;
 
+export function ticketProgress(member: Pick<Person, 'ticketProgress' | 'bookingState'>) {
+  return member.ticketProgress ?? member.bookingState;
+}
+
+export function ticketProgressLabel(member: Pick<Person, 'ticketProgress' | 'bookingState'>, t: import('./PassportFields').Labels) {
+  const progress = ticketProgress(member);
+  if (progress === 'pending') return t.party.ticketPending;
+  if (progress === 'booking') return t.party.ticketBooking;
+  if (progress === 'purchased') return t.party.ticketPurchased;
+  return progress ? t.party[progress] : undefined;
+}
+
 export function officeBooking(member: Person) {
   return member.choice === 'office' || member.choice === 'pending';
 }
 export type Snapshot = {
+  ticketProgress?: TicketProgress;
+  canEditRegistrationPassport?: boolean;
   passportStatus?: 'missing' | 'provided' | 'overdue' | 'unverified';
   passportMissing?: string[];
   photoVersion?:string;
@@ -95,7 +112,7 @@ export type Snapshot = {
 // attributes. Keep only event fields in memory on both original and peer reads.
 export function eventSnapshot(person: Snapshot): Snapshot {
   const {photoVersion, passportMode, passportUntil, eventPassportVersion, eventPassportProvided, eventPassportUnverified, canEditEventPassport, peerTicket, registrationEmail, registrationContactSource, activityVersion, activityUntil,
-    basicVersion, basicUntil, basicUpdated, identityLocked, identityLockReason, subjectId, name, kind,
+    basicVersion, basicUntil, basicUpdated, identityLocked, identityLockReason, ticketProgress, canEditRegistrationPassport, subjectId, name, kind,
     needs, canSave, canEditEmergency, emergencyContact, emergencyVersion, basic} = person;
   return {
     ...(person.kind === 'self' && person.profileSyncStatus && {profileSyncStatus: person.profileSyncStatus}),
@@ -105,7 +122,7 @@ export function eventSnapshot(person: Snapshot): Snapshot {
     careReview: person.careReview, pendingPhotoVersion: person.pendingPhotoVersion,
     sourcePhotoVersion: person.sourcePhotoVersion,
     photoVersion, passportMode, passportUntil, eventPassportVersion, eventPassportProvided, eventPassportUnverified, canEditEventPassport, peerTicket, registrationEmail, registrationContactSource, activityVersion, activityUntil,
-    basicVersion, basicUntil, basicUpdated, identityLocked, identityLockReason, subjectId, name, kind,
+    basicVersion, basicUntil, basicUpdated, identityLocked, identityLockReason, ticketProgress, canEditRegistrationPassport, subjectId, name, kind,
     needs, canSave, canEditEmergency, emergencyContact, emergencyVersion,
     ...(typeof basic?.registrationName === 'string' && {basic: {
       registrationName: basic.registrationName, mobile: basic.mobile, gender: basic.gender,
@@ -271,7 +288,7 @@ export async function saveParticipant({
       next.agentVersion !== agentVersion ||
       next.state !== state ||
       next.firstTime !== (afterTicket ? member.firstTime : draft.firstTime) ||
-      (afterTicket && (next.returned || next.bookingState !== member.bookingState)) ||
+      (afterTicket && (next.returned || ticketProgress(next as Person) !== ticketProgress(member))) ||
       !validId(next.revision) ||
       (!afterTicket && next.revision === previous) ||
       next.pendingStay ||

@@ -1814,7 +1814,7 @@ it.each(['assigned', 'issued'])(
 
 function participantFixture(
   states: string[],
-  options: {care?: boolean; canceled?: boolean; partial?: boolean; waiting?: boolean; direct?: boolean; closedSurveyFixture?: {basicUntil:string; activityUntil:string}} = {},
+  options: {care?: boolean; canceled?: boolean; partial?: boolean; waiting?: boolean; direct?: boolean; ticketProgress?: 'pending' | 'booking' | 'purchased'; closedSurveyFixture?: {basicUntil:string; activityUntil:string}} = {},
 ) {
   const entryId = crypto.randomUUID();
   const entryVersion = crypto.randomUUID();
@@ -1827,7 +1827,8 @@ function participantFixture(
     state,
     directCancellation: options.direct,
     requiresCare: options.care && i === 1,
-    bookingState: i === 2 ? 'issued' : undefined,
+    bookingState: i === 2 || options.ticketProgress === 'purchased' ? 'issued' : undefined,
+    ticketProgress: options.ticketProgress,
   }));
   const receipt = {
     entryId,
@@ -6653,4 +6654,48 @@ it('keeps signup positions for same-name emergency targets and copies the latest
   expect(screen.queryByRole('region', {name: '送出前核對'})).toBeNull();
   expect(review).not.toHaveBeenCalled();
   expect(submit).not.toHaveBeenCalled();
+});
+
+
+it.each([false, true])('uses Account passport completeness instead of legacy issuance on purchased registration (locked=%s)', async locked => {
+  const {participants} = participantFixture(['active'], {ticketProgress:'purchased'});
+  const person = {subjectId:participants[0].subjectId, kind:'self', name:'合成姓名', ticketProgress:'purchased', identityLocked:locked,
+    canEditRegistrationPassport:!locked, passportMode:'event', canEditEventPassport:!locked,
+    passportUntil:'2099-01-01T00:00:00Z', passportStatus:locked?'provided':'missing', basicVersion:crypto.randomUUID(),
+    basic:{registrationName:'合成姓名', gender:'other', birthDate:'1991-01-02', mobile:'+886912345678', needs:''},
+    canEditEmergency:true, emergencyVersion:crypto.randomUUID(), emergencyContact:{name:'範例', phone:'+886911111111'}};
+  vi.mocked(annualRequest).mockImplementation(async b => b.action === 'annual_self' ? {subjectId:id} : {people:[person]});
+  fireEvent.click(await screen.findByText('管理'));
+  expect(await screen.findByText('機票已完成登記')).toBeVisible();
+  await screen.findByRole('region', {name:'合成姓名 · 基本資料'});
+  expect(!!screen.queryByRole('button', {name:'修改 · 合成姓名 · 基本資料'})).toBe(!locked);
+  expect(screen.queryByText('已出票')).toBeNull();
+  expect(screen.getByRole('button', {name:'更正 · 合成姓名 · 緊急聯絡人'})).toBeEnabled();
+});
+
+
+it('reloads Account permissions when the ticket registration progress changes while open', async () => {
+  const {AnnualPeople} = await import('./AnnualPeople');
+  const props = {
+    auth: {getAccessToken: vi.fn(), refreshAfterUnauthorized: vi.fn()},
+    locale: 'zh-Hant' as const,
+    labels: getMessages('zh-Hant').registrations,
+    row: event as unknown as React.ComponentProps<typeof AnnualPeople>['row'],
+    entryId: crypto.randomUUID(), api: {} as React.ComponentProps<typeof AnnualPeople>['api'], refresh: vi.fn(),
+  };
+  const member = {subjectId:id, state:'active' as const, choice:'independent' as const, firstTime:true};
+  const basic = {registrationName:'合成會員', mobile:'+886912345678', gender:'male', birthDate:'1990-01-01', needs:''};
+  let purchased = false;
+  vi.mocked(annualRequest).mockImplementation(async b => b.action === 'annual_self' ? {subjectId:id} : {
+    people:[{subjectId:id,name:'合成會員',basicVersion:crypto.randomUUID(),basic,
+      ticketProgress:purchased?'purchased':'pending',identityLocked:purchased,canEditRegistrationPassport:!purchased,canEditEmergency:true}],
+  });
+  const {rerender} = render(<AnnualPeople {...props} members={[{...member,ticketProgress:'pending'}]} resume={0}/>);
+  await screen.findByRole('button',{name:'修改 · 合成會員 · 基本資料'});
+  purchased = true;
+  rerender(<AnnualPeople {...props} members={[{...member,ticketProgress:'purchased'}]} resume={0}/>);
+  await waitFor(()=>expect(vi.mocked(annualRequest).mock.calls.filter(([b])=>b.action==='annual_people')).toHaveLength(2));
+  expect(await screen.findByText('機票已完成登記')).toBeVisible();
+  expect(screen.queryByRole('button',{name:'修改 · 合成會員 · 基本資料'})).toBeNull();
+  expect(screen.getByRole('button',{name:'補填 · 合成會員 · 緊急聯絡人'})).toBeEnabled();
 });

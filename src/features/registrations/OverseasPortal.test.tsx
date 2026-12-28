@@ -1221,3 +1221,46 @@ it('explains how to correct locked identity details even without a room lock or 
   expect(screen.queryByRole('button',{name:'編輯'})).toBeNull();
   expect(screen.queryByText(careCopy.locked,{exact:true})).toBeNull();
 });
+
+
+it('lets an organizer correct only the emergency contact on a locked completed ticket', async () => {
+  const Group = crypto.randomUUID();
+  history.replaceState(null, '', '#' + Group);
+  const until = new Date(Date.now()+3600000).toISOString();
+  const person = {...people[0], IdentityLocked:true, TicketProgress:'purchased', CanEditEmergency:true,
+    Emergency:{name:'原聯絡人', phone:'+886912345678'}};
+  const page = {Revision:crypto.randomUUID(), Label:'Demo', Expires:until, BasicUntil:until, ActivityUntil:until,
+    EditBasic:true, EditActivity:false, People:[person]};
+  const mock = vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page)
+    .mockResolvedValueOnce({saved:true}).mockResolvedValueOnce({...page, Revision:crypto.randomUUID(), People:[{...person, Emergency:{name:'新聯絡人', phone:person.Emergency.phone}}]});
+  render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations}/>);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  expect(await screen.findByText('機票已完成登記')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', {name:'更正 · Test Person · 緊急聯絡人'}));
+  fireEvent.change(screen.getByLabelText('聯絡人姓名'), {target:{value:'新聯絡人'}});
+  fireEvent.click(screen.getByLabelText(/我已取得本人或監護人的同意/));
+  fireEvent.click(screen.getByText('儲存變更'));
+  await screen.findByText('已儲存');
+  expect(mock.mock.calls[2][0]).toEqual({Action:'edit', Group, Expected:page.Revision, Entry:person.Entry,
+    Operation:expect.any(String), Consent:true, Emergency:{name:'新聯絡人', phone:person.Emergency.phone}});
+});
+
+it('saves only activity answers on a locked member whose historical basic data cannot be edited', async () => {
+  const Group=crypto.randomUUID(); history.replaceState(null,'','#'+Group);
+  const until=new Date(Date.now()+3600000).toISOString();
+  const person={...people[0], IdentityLocked:true, TicketProgress:'purchased', CanEditActivity:true, CanEditEmergency:true,
+    Emergency:{name:'舊資料',phone:''}, Basic:{...people[0].Basic, needs:''}};
+  const page={Revision:crypto.randomUUID(), Label:'Demo', Expires:until, BasicUntil:until, ActivityUntil:until,
+    EditBasic:true, EditActivity:true, People:[person]};
+  const mock=vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page)
+    .mockResolvedValueOnce({saved:true}).mockResolvedValueOnce({...page,Revision:crypto.randomUUID()});
+  render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations}/>);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.click(await screen.findByRole('button',{name:'編輯'}));
+  fireEvent.change(screen.getByLabelText('特殊需求（選填）'),{target:{value:'活動座位'}});
+  fireEvent.click(screen.getByLabelText(/我已取得本人或監護人的同意/));
+  fireEvent.click(screen.getByText('儲存變更'));
+  await screen.findByText('已儲存');
+  expect(mock.mock.calls[2][0]).toEqual({Action:'edit',Group,Expected:page.Revision,Entry:person.Entry,
+    Operation:expect.any(String),Consent:true,First:false,Needs:'活動座位'});
+});

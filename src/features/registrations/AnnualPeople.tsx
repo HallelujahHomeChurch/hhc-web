@@ -26,7 +26,7 @@ export type ParticipantRead =
   | {scope: string; status: 'loading' | 'failed'}
   | {scope: string; status: 'ready'; bySubject: Map<string, string>};
 export function nameScope(entryId: string, members: Person[], resume: number) {
-  return JSON.stringify([entryId, resume, members.map((p) => [p.subjectId, p.agentVersion, p.state])]);
+  return JSON.stringify([entryId, resume, members.map((p) => [p.subjectId, p.agentVersion, p.state, p.ticketProgress])]);
 }
 export type AnnualPeopleProps = {
   locale: import('@/i18n/locales').Locale;
@@ -391,7 +391,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
               member.agentVersion,
               member.returnId,
               member.state,
-              member.bookingState,
+              member.ticketProgress ? undefined : member.bookingState,
               member.canDelegateFlight,
             ].join('/')}
             {...props}

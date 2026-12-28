@@ -30,6 +30,8 @@ import {
   saveParticipant,
   currentFlight,
   officeBooking,
+  ticketProgress,
+  ticketProgressLabel,
   flightOptions,
   options,
   type Flight,
@@ -336,15 +338,20 @@ export function ParticipantCard({
     validId(revision) &&
     canCancel &&
     member.canChangeFlight &&
-    !member.bookingState &&
+    (member.ticketProgress ? member.ticketProgress === 'pending' : !member.bookingState) &&
     !flightClosed &&
     member.ticketChange !== 'pending';
   const emergencyUntil = person.basicUntil ?? row.basicUntil;
   const emergencyClosed = useStayDeadline(emergencyUntil);
   const canContact = active && !general && person.canEditEmergency && !emergencyClosed;
-  const eventOnly = person.passportMode === 'event' && !officeBooking(member);
+  const progressChanged = !!member.ticketProgress && !!person.ticketProgress && member.ticketProgress !== person.ticketProgress;
+  const identityLocked = person.identityLocked || progressChanged || (!person.ticketProgress &&
+    (member.bookingState === 'issued' || member.ticketProgress === 'purchased'));
+  const passportLocked = identityLocked || (!!person.ticketProgress && person.canEditRegistrationPassport === false);
+  const eventOnly = person.passportMode === 'event' && !officeBooking(member) ||
+    person.passportMode === 'booking' && person.ticketProgress === 'purchased';
   const eventClosed = useStayDeadline(person.passportUntil);
-  const eventEditable = eventOnly && person.canEditEventPassport && !eventClosed;
+  const eventEditable = eventOnly && person.canEditEventPassport && !passportLocked && !eventClosed;
   const eventProvided = !!person.eventPassportVersion || !!person.eventPassportProvided;
   const passportLabel = person.passportStatus === 'provided' ? t.passportProvided :
     person.passportStatus === 'unverified' ? t.passportUnavailable :
@@ -356,8 +363,8 @@ export function ParticipantCard({
     ? passportReasons(t, person.passportMissing).map(reason => <p className="text-sm" key={reason}>{reason}</p>)
     : [];
   useEffect(() => {
-    if (eventOnly) onTicket(subjectId, person.eventPassportUnverified ? 'failed' : eventProvided ? 'ready' : eventClosed ? 'closed' : eventEditable ? 'missing' : 'failed', person.passportUntil);
-  }, [eventOnly, person.eventPassportUnverified, eventProvided, eventEditable, eventClosed, subjectId, person.passportUntil, onTicket]);
+    if (eventOnly) onTicket(subjectId, person.eventPassportUnverified ? 'failed' : person.passportStatus === 'missing' || person.passportStatus === 'overdue' ? eventClosed ? 'closed' : 'missing' : eventProvided ? 'ready' : eventClosed ? 'closed' : eventEditable ? 'missing' : 'failed', person.passportUntil);
+  }, [eventOnly, person.eventPassportUnverified, person.passportStatus, eventProvided, eventEditable, eventClosed, subjectId, person.passportUntil, onTicket]);
   const previewSubject = members.length > 1 || compactFamily ? person.name : undefined;
   const photoPreview = !masked && active && !peer && !delegated && person.kind==='self' && validId(person.photoVersion) &&
     <PhotoPreview key={person.photoVersion} locale={locale} subjectLabel={previewSubject} auth={auth} version={person.photoVersion} request={{action:'annual_photo_preview',subjectId,eventId,entryId,version:person.photoVersion}}/>;
@@ -384,7 +391,7 @@ export function ParticipantCard({
       row.dependentTicketSubjects?.includes(subjectId));
   const basicClosed = useStayDeadline(person.basicUntil);
   const hasBasic = active && !delegated && typeof person.basic?.registrationName==='string' && validId(person.basicVersion) && !basicClosed;
-  const canBasic = hasBasic && !person.identityLocked && member.bookingState !== 'issued';
+  const canBasic = hasBasic && !identityLocked;
   const canNeeds=active&&!delegated&&!!person.basic&&!surveyClosed&&
     (surveyUntil?validId(person.activityVersion):hasBasic);
   const basicSection = useRef<HTMLDivElement>(null);
@@ -421,7 +428,9 @@ export function ParticipantCard({
       (activityEdit ? draft.source.activityVersion !== person.activityVersion :
         draft.source.basicVersion !== person.basicVersion) ||
       draft.source.emergencyVersion !== person.emergencyVersion ||
-      draft.source.identityLocked !== person.identityLocked ||
+      (section !== 'emergency' && (draft.source.identityLocked !== person.identityLocked ||
+        draft.source.ticketProgress !== person.ticketProgress ||
+        (passportEdit && draft.source.canEditRegistrationPassport !== person.canEditRegistrationPassport))) ||
       (section === 'emergency' && (!canContact || draft.source.canEditEmergency !== person.canEditEmergency)) ||
       (stayChanged &&
         ((shared && draft.roomVersion !== stayStatus?.revision) ||
@@ -598,7 +607,7 @@ export function ParticipantCard({
     paused:masked||busy||scanBusy||stale||saveError===t.partialSave,
     restoreWhen:expanded&&!editorTouched&&!dirty&&!confirmation&&
       (section!=='passport'||passportVersion)&&(section!=='stay'||!familyUI.loading)?section:undefined,
-    version:[row.receipt?.entryVersion,revision,state,member.returnId,member.bookingState,member.ticketChange,
+    version:[row.receipt?.entryVersion,revision,state,member.returnId,ticketProgress(member),member.ticketChange,
       person.basicVersion,person.activityVersion,person.emergencyVersion,person.identityLocked,person.canEditEmergency,
       person.eventPassportVersion, person.passportMode, person.peerTicket?.revision,person.peerTicket?.returnId,stayStatus?.revision,row.stayLocked],
     values:dirty&&draft&&(!passportEdit||draft.ticket.passport)&&(!stayEdit||room?.choice!=='friends')?{section:draft.section,values:{
@@ -735,8 +744,7 @@ export function ParticipantCard({
         if (scope?.release() === false) return;
         expand(true);
         focusSection('contact');
-      } else if (task === 'ticket' && passportLabel && (!showPassport || eventClosed || person.identityLocked ||
-        member.bookingState === 'issued' || person.passportMissing?.includes('passportPhoto'))) {
+      } else if (task === 'ticket' && passportLabel && (!showPassport || eventClosed || passportLocked || person.passportMissing?.includes('passportPhoto'))) {
         if (scope?.release() === false) return;
         expand(true);
         focusSection('passport');
@@ -1253,7 +1261,7 @@ export function ParticipantCard({
                     <p className="text-sm text-muted">{t.checkWithOffice}</p>
                   )}
                 {heldRoom && active && <p className="text-sm text-muted">{t.stayReviewHold}</p>}
-                {member.bookingState && <p>{t.party[member.bookingState]}</p>}
+                {ticketProgressLabel(member, t) && <p>{ticketProgressLabel(member, t)}</p>}
                 {member.ticketChange === 'pending' && (
                   <p role="status">
                     {t.party.changePending}
@@ -1342,7 +1350,7 @@ export function ParticipantCard({
               personId={subjectId}
               name={person.name}
               summary={!expanded}
-              readOnly={member.bookingState === 'issued' || person.identityLocked}
+              readOnly={passportLocked}
               blocked={masked}
               scopeVersion={[row.eventVersion, row.receipt?.entryVersion, revision].join('/')}
               onVersion={setPassportVersion}
@@ -1573,7 +1581,7 @@ export function ParticipantCard({
               {row.title} · {person.name}
             </strong>
             <p>
-              {member.bookingState && t.party[member.bookingState] + ' · '}
+              {ticketProgressLabel(member, t) && ticketProgressLabel(member, t) + ' · '}
               {t.party.follow}
             </p>
             {isFirst && row.stayEnabled && !row.stayLocked && !stayStatus?.locked && <p>{t.stayImpact}</p>}
