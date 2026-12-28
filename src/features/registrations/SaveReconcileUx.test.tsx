@@ -399,7 +399,8 @@ it.each(['saved', 'unchanged', 'pending flight', 'shared stay', 'failed stay', '
   const flight = mode === 'pending flight';
   request.mockImplementation(async body => body.action === 'annual_self'
     ? {subjectId} : {people: [{subjectId, kind: 'self', name: '測試'}]});
-  const change = vi.fn().mockRejectedValue(new TypeError('response lost'));
+  const lostResponse = Promise.withResolvers<never>();
+  const change = vi.fn(() => lostResponse.promise);
   const props: AnnualPeopleProps = {
     auth, locale: 'zh-Hant', labels: t, entryId, resume: 0,
     row: {...baseRow(), ticketFollowUp: false, stayEnabled: shared},
@@ -430,8 +431,10 @@ it.each(['saved', 'unchanged', 'pending flight', 'shared stay', 'failed stay', '
   const submit = screen.getByRole('button', {name: shared || flight ? t.sendRequest : t.emergency.save});
   await waitFor(() => expect(submit).toBeEnabled());
   fireEvent.click(submit);
-  const alert = await screen.findByRole('alert');
-  expect(alert).toHaveTextContent(t.saveChecking);
+  await waitFor(() => expect(change).toHaveBeenCalledTimes(1));
+  // Flush the rejected write and its reconnect effect before simulating reconnect.
+  await act(async () => { lostResponse.reject(new TypeError('response lost')); });
+  expect(screen.getByRole('alert')).toHaveTextContent(t.saveChecking);
   await act(async () => { window.dispatchEvent(new Event('online')); });
   await waitFor(() => expect(request.mock.calls.filter(([body]) => body.action === 'annual_people')).toHaveLength(2));
   expect(props.refresh).toHaveBeenCalledTimes(1);
