@@ -82,6 +82,15 @@ export function EventRegistration({
   const [reports, report] = useFamilyReports();
   const [appendMode,setAppendMode]=useState<AppendChoice>();
   const [append, setAppend] = useState(false);
+  const beforeReturn = useRef<() => Promise<boolean>>(null);
+  const [leaving, setLeaving] = useState(false);
+  async function returnToManagement() {
+    if (leaving) return;
+    setLeaving(true);
+    try {
+      if (!beforeReturn.current || await beforeReturn.current()) setAppend(false);
+    } finally { setLeaving(false); }
+  }
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [datesOpen, setDatesOpen] = useState(false);
   useEffect(() => {
@@ -114,7 +123,7 @@ export function EventRegistration({
   }
   useImperativeHandle(invitationGuard, () => ({
     returnHash: fromInvitation ? inviteHash : eventHash,
-    release: () => !busy && (append || (!saved && !fromInvitation) ? window.confirm(t.party.discard) : editor.release()),
+    release: () => !busy && !leaving && (append || (!saved && !fromInvitation) ? window.confirm(t.party.discard) : editor.release()),
   }));
   const compact = !append && (!!row.delegations?.length ||
     (!!saved && (row.form?.ID === annualForm || !!participants?.length)));
@@ -305,11 +314,11 @@ export function EventRegistration({
       <button
         className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary"
         aria-label={append ? undefined : t.party.back + ' · ' + (fromMine ? t.mine : t.list)}
-        disabled={busy}
-        onClick={append ? () => setAppend(false) : () => { if (editor.release()) back(); }}
+        disabled={busy || leaving}
+        onClick={append ? returnToManagement : () => { if (editor.release()) back(); }}
       >
         <ArrowLeft size={18} aria-hidden="true" />
-        {append ? t.party.back + ' · ' + t.manage : backLabel}
+        {leaving ? t.drafts.saving : append ? t.party.back + ' · ' + t.manage : backLabel}
       </button>
       {annualLayout&&!append&&!added&&<nav aria-label={row.title} className="grid grid-cols-3 border-b border-line sm:flex sm:justify-center sm:gap-4 lg:hidden">
         {tabs.map(({id,label,icon:Icon})=><button type="button" key={id} aria-current={panel===id?'location':undefined}
@@ -626,6 +635,8 @@ export function EventRegistration({
         </section>
       ) : canApply(row) && row.form?.ID === annualForm ? (
         <AnnualRegistration
+          beforeReturn={beforeReturn}
+          leaving={leaving}
           refresh={refresh}
           family={family} appendMode={appendMode} appendStay={append?stayStatus:undefined}
           returnToEntry={()=>setAppend(false)}

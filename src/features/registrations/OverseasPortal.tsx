@@ -8,6 +8,7 @@ import {MemberMark} from './AnnualVisuals';
 import type {Locale} from '@/i18n/locales';
 import type {GroupLeg} from './overseas';
 import {validId} from './registrationId';
+import {annualStep} from './annualStep';
 import {AnnualTransportError, overseasRequest} from './annualTransport';
 import {Choices, RegistrationDate} from './RegistrationControls';
 import {EmergencyFields, emergencyValue, type EmergencyContact} from './EmergencyFields';
@@ -32,7 +33,7 @@ function PassportStatus({person, until, labels: t}: {person?: Person | null; unt
   const closed = useStayDeadline(until);
   if (person?.PassportStatus === 'unverified') return t.passportUnavailable;
   if (person?.PassportStatus) return needsPassport(person) ?
-    [t.passportPending,...passportReasons(t,person.PassportMissing)].join(' · ') : t.passportProvided;
+    [person.PassportStatus === 'overdue' ? t.passportOverdue : t.passportPending, ...passportReasons(t, person.PassportMissing)].join(' · ') : t.passportProvided;
   return person && !needsPassport(person) ? t.passportProvided : closed && person ? t.passportOverdue : t.passportPending;
 }
 function needsPassport(p: Person) {
@@ -51,6 +52,23 @@ function PersonEdit({person, page, busy, open, labels}: {
   return <Button variant="ghost" isDisabled={busy} onPress={open}>{labels.editPerson}</Button>;
 }
 
+type Review = {kind: 'conflict' | 'uncertain'; state: 'pending' | 'blocked' | 'retry'};
+
+function canRetry(before: Page, next: Page, person: Person | null, kind: Review['kind']) {
+  const rotated = before.Revision !== next.Revision;
+  // An uncertain add/edit may already have committed. Only replay its exact request.
+  if (rotated && kind === 'uncertain') return false;
+  if (before.EditBasic !== next.EditBasic || before.EditActivity !== next.EditActivity ||
+      before.EditPassport !== next.EditPassport || before.PhotoEnabled !== next.PhotoEnabled ||
+      before.PhotoRequired !== next.PhotoRequired || before.BasicUntil !== next.BasicUntil ||
+      before.ActivityUntil !== next.ActivityUntil || before.PassportUntil !== next.PassportUntil) return false;
+  if (!person) return next.Create && JSON.stringify(before.People) === JSON.stringify(next.People);
+  const matches = next.People.filter(row => row.Entry === person.Entry);
+  // The per-person revision covers passport and photo changes that aren't visible in the roster.
+  return matches.length === 1 && !matches[0].IdentityLocked &&
+    (!rotated || validId(person.Revision)) && JSON.stringify(person) === JSON.stringify(matches[0]);
+}
+
 export function OverseasPortal({locale, labels: t}: Props) {
   const c = overseasCopy(locale);
   const [page, setPage] = useState<Page>();
@@ -60,7 +78,9 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const [busy, setBusy] = useState(false);
   const [busyAction, setBusyAction] = useState<string>();
   const [savingAgain, setSavingAgain] = useState(false);
-  useReleaseHold(busy || edit != null || rooms || flights);
+  const [review, setReview] = useState<Review>();
+  const [editorKey, setEditorKey] = useState(0);
+  useReleaseHold(busy || edit !== undefined || rooms || flights);
   useBeforeUnload(!busy && (edit !== undefined || rooms || flights));
   const [search, query] = useState('');
   const [missing, filter] = useState(false);
@@ -70,12 +90,13 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const until = useRef(0);
   const [refreshOnly, refresh] = useState(false);
   const dismiss = useCallback(() => {
+    setReview(undefined);
+    staged.current.clear();
     setEdit(undefined);
     setRooms(false);
     setFlights(false);
   }, []);
   const clear = useCallback(() => {
-    staged.current.clear();
     query('');
     filter(false);
     refresh(false);
@@ -119,48 +140,74 @@ export function OverseasPortal({locale, labels: t}: Props) {
     setSavingAgain(again);
     tell('');
     const Group = location.hash.slice(1);
-    const call = <T,>(action: string, data?: object) =>
-      overseasRequest<T>({Action: action, Group, ...data}, request.signal);
+    const call = <T,>(action: string, data?: object, photo = false) => {
+      const body = {Action: action, Group, ...data};
+      if (action === 'rooms' || action === 'journeys' || action === 'logout') return overseasRequest<T>(body, request.signal);
+      return annualStep(request.signal, signal => overseasRequest<T>(body, signal, photo));
+    };
+    let check = Action === 'list' ? review : undefined;
     try {
       if (!validId(Group)) throw new AnnualTransportError(403);
-      let attachment: string | undefined;
-      if (image && (Action === 'add' || Action === 'edit')) {
+      if (Action === 'add' || Action === 'edit') {
         const data = details as {Operation: string; Entry?: string; Passport?: object; Consent: boolean};
-        attachment = staged.current.get(data.Operation);
-        if (!attachment) {
-          const result = await overseasRequest<{attachmentVersion: string}>({
-            Action, Group, Expected: page?.Revision, Operation: data.Operation, Entry: data.Entry,
-            Passport: data.Passport, Consent: data.Consent, ImageBase64: image,
-          }, request.signal, true);
-          if (!validId(result.attachmentVersion)) throw new AnnualTransportError();
-          attachment = result.attachmentVersion;
-          staged.current.set(data.Operation, attachment);
+        try {
+          let attachment = staged.current.get(data.Operation);
+          if (image && !attachment) {
+            const result = await call<{attachmentVersion: string}>(Action, {
+              Expected: page?.Revision, Operation: data.Operation, Entry: data.Entry,
+              Passport: data.Passport, Consent: data.Consent, ImageBase64: image,
+            }, true);
+            if (request.signal.aborted) return;
+            if (!validId(result.attachmentVersion)) throw new AnnualTransportError();
+            attachment = result.attachmentVersion;
+            staged.current.set(data.Operation, attachment);
+          }
+          const result = await call<{saved: boolean}>(Action, {
+            Expected: page?.Revision, ...data, ...(attachment ? {AttachmentVersion: attachment} : {}),
+          });
+          if (result?.saved !== true) throw new AnnualTransportError();
+        } catch (error) {
+          if (request.signal.aborted) return;
+          const status = error instanceof AnnualTransportError ? error.status : 0;
+          if (status && status < 500 && status !== 408 && status !== 409) throw error;
+          const conflict = status === 409;
+          if (conflict) staged.current.delete(data.Operation);
+          check = {kind: conflict ? 'conflict' : 'uncertain', state: 'pending'};
+          setReview(check);
         }
+      } else if (Action !== 'list') {
+        await call(Action, {Expected: page?.Revision, ...details});
       }
-      if (Action !== 'list') await call(Action, {
-        Expected: page?.Revision, ...details, ...(attachment ? {AttachmentVersion: attachment} : {}),
-      });
-      if (attachment) staged.current.clear();
       if (request.signal.aborted) return;
       if (Action === 'logout') {
         clear();
         return;
       }
       if (Action === 'login') until.current = Date.now() + 29 * 60000;
-      if (Action !== 'list') {
+      if (Action !== 'list' && !check) {
         dismiss();
         saved = Action !== 'login';
       }
       const next = await call<Page>('list');
       if (request.signal.aborted) return;
+      if (!(Date.parse(next.Expires) > Date.now())) throw new AnnualTransportError(403);
+      if (!validId(next.Revision) || !Array.isArray(next.People)) throw new AnnualTransportError();
       until.current = Math.min(until.current, Date.parse(next.Expires));
       refresh(false);
       setPage(next);
+      if (check && page && edit !== undefined) {
+        const retry = canRetry(page, next, edit, check.kind);
+        setReview({...check, state: retry ? 'retry' : 'blocked'});
+        return;
+      }
       dismiss();
       if (saved) {
         filter(false);
         query('');
-        if (again && next.Create) setEdit(null);
+        if (again && next.Create) {
+          setEditorKey(key => key + 1);
+          setEdit(null);
+        }
       }
       if (Action !== 'login' && Action !== 'list') tell(c.saved);
     } catch (e) {
@@ -179,8 +226,10 @@ export function OverseasPortal({locale, labels: t}: Props) {
         tell(c.saved + ' · ' + c.refresh);
         return;
       }
-      if(e instanceof AnnualTransportError && e.status===409 && image && details && "Operation" in details && typeof details.Operation==="string")
-        staged.current.delete(details.Operation);
+      if (check) {
+        refresh(true);
+        return;
+      }
       tell(c.error);
     } finally {
       if (active.current === request) {
@@ -284,7 +333,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
               ))}
             </div>
           </header>
-          {refreshOnly && (
+          {refreshOnly && !review && (
             <Button isDisabled={busy} onPress={() => void run('list')}>
               {busy && busyAction === 'list' ? (
                 <>
@@ -410,7 +459,9 @@ export function OverseasPortal({locale, labels: t}: Props) {
               busy={busy}
               savingAgain={savingAgain}
               cancel={dismiss}
-              key={page.Revision}
+              key={editorKey}
+              review={review}
+              reload={() => void run('list')}
               save={(data, again, image) => void run(edit ? 'edit' : 'add', data, again, image)}
             />
           )}
@@ -717,11 +768,15 @@ function Editor({
   person: p,
   locale,
   labels: t,
-  busy,
+  busy: submitting,
+  review,
+  reload,
   savingAgain = false,
   cancel,
   save,
-}: FormProps & {person: Person | null; savingAgain?: boolean}) {
+}: FormProps & {person: Person | null; savingAgain?: boolean; review?: Review; reload: () => void}) {
+  const busy = submitting || (!!review && (review.state !== 'retry' || review.kind === 'uncertain'));
+  const [confirmed, confirm] = useState(false);
   const c = overseasCopy(locale);
   const [b, update] = useState(
     p?.Basic ?? {registrationName: '', gender: '', mobile: '', birthDate: '', needs: ''},
@@ -765,6 +820,7 @@ function Editor({
         b.registrationName.trim().normalize('NFKC').toLowerCase(),
   );
   const valid =
+    (!review || (review.state === 'retry' && confirmed)) &&
     (!p || changedBasic || changedActivity || provide) &&
     !staleBasic && !staleActivity && !expiredEdit &&
     (!same || distinct === same.Entry) &&
@@ -801,7 +857,8 @@ function Editor({
         : undefined,
     };
     const key = JSON.stringify({data, image});
-    if (operation.current?.key !== key) operation.current = {key, id: crypto.randomUUID()};
+    confirm(false);
+    if (review?.kind === 'conflict' || operation.current?.key !== key) operation.current = {key, id: crypto.randomUUID()};
     save({...data, Operation: operation.current.id}, again, provide ? image : undefined);
   }
   return (
@@ -983,20 +1040,37 @@ function Editor({
           {c.duplicate}
           <input
             type="checkbox"
+            disabled={busy}
             checked={distinct === same.Entry}
             onChange={(e) => verify(e.target.checked ? same.Entry : '')}
           />{' '}
           {c.distinct}
         </label>
       )}
+      {review && (
+        <div role="status" className="reg-callout reg-callout--warning grid gap-2">
+          <p>{c[review.kind]} {review.state === 'blocked' && c.blocked}
+            {review.state === 'pending' && !submitting && c.reloadRoster}
+          </p>
+          {review.state === 'pending' && (
+            <Button isDisabled={submitting} onPress={reload}>{submitting ? t.loading : c.refresh}</Button>
+          )}
+          {review.state === 'retry' && (
+            <label>
+              <input type="checkbox" checked={confirmed} disabled={submitting} onChange={e => confirm(e.target.checked)} />{' '}
+              {c.confirmRetry}
+            </label>
+          )}
+        </div>
+      )}
       <div className="reg-card-footer -mx-5 -mb-5 mt-2 sm:-mx-7 sm:-mb-7">
-        <Button variant="ghost" isDisabled={busy} onPress={cancel}>
+        <Button variant="ghost" isDisabled={submitting} onPress={cancel}>
           {t.cancelEdit}
         </Button>
         <div className="flex flex-wrap gap-2">
           {!p && (
-            <Button variant="outline" isDisabled={busy || !valid} onPress={() => submit(true)}>
-              {busy && savingAgain ? (
+            <Button variant="outline" isDisabled={submitting || !valid} onPress={() => submit(true)}>
+              {submitting && savingAgain ? (
                 <>
                   <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
                   {t.savingChanges}
@@ -1006,8 +1080,8 @@ function Editor({
               )}
             </Button>
           )}
-          <Button isDisabled={busy || !valid} onPress={() => submit(false)}>
-            {busy && !savingAgain ? (
+          <Button isDisabled={submitting || !valid} onPress={() => submit(false)}>
+            {submitting && !savingAgain ? (
               <>
                 <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
                 {t.savingChanges}

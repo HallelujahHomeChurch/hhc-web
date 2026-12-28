@@ -484,6 +484,113 @@ it('allows a parent to attach only their own photo while the child defers both i
   expect(people[1]).not.toHaveProperty('attachmentVersion');
 },15000);
 
+it('confirms a category change before clearing a guest passport and never stages the old photo', async () => {
+  const {submit} = start();
+  const request = vi.mocked(annualRequest);
+  const fallback = request.getMockImplementation()!;
+  request.mockImplementation(async (body, auth, signal) => {
+    if (body.action === 'annual_review') return {...source, guestEnabled:true, eventPhotoEnabled:true, eventPhotoRequired:true};
+    if (body.action === 'annual_guests') return {subjects:[crypto.randomUUID()]};
+    return fallback(body, auth, signal);
+  });
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByLabelText('是'));
+  fireEvent.click(screen.getByRole('button',{name:/新增家屬/}));
+  fireEvent.change(screen.getAllByLabelText('姓名')[1], {target:{value:'合成孩子'}});
+  await enterDate('生日','2020-01-01',1);
+  fireEvent.click(screen.getAllByLabelText('男')[1]);
+  fireEvent.click(screen.getAllByLabelText('是')[1]);
+  const scanner = screen.getAllByText('scan')[1];
+  fireEvent.click(scanner);
+  const confirm = vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+  try {
+    fireEvent.click(screen.getByLabelText('長輩'));
+    expect(confirm).toHaveBeenCalledWith(getMessages('zh-Hant').registrations.discardPassport);
+    expect(screen.getByLabelText('孩子')).toBeChecked();
+    expect(scanner).toBeInTheDocument();
+    expect(screen.getAllByLabelText('護照號碼')[1]).toHaveValue('DOC9999');
+    expect(screen.getByRole('button',{name:'預覽'})).toBeVisible();
+    fireEvent.click(screen.getByLabelText('長輩'));
+    expect(screen.getByLabelText('長輩')).toBeChecked();
+    expect(scanner).not.toBeInTheDocument();
+    expect(screen.getAllByLabelText('護照號碼')[1]).toHaveValue('');
+    expect(screen.queryByRole('button',{name:'預覽'})).toBeNull();
+    fireEvent.click(screen.getAllByLabelText('稍後補填')[0]);
+    fireEvent.change(screen.getAllByLabelText('姓名')[1], {target:{value:'合成長輩'}});
+    await enterDate('生日','1950-02-01',1);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    for (const [label,value] of Object.entries({[surname]:'SMITH',[givenNames]:'TEST',護照號碼:'NEW12345'}))
+      fireEvent.change(screen.getByLabelText(label), {target:{value}});
+    await enterDate('護照效期','2032-01-01');
+    await chooseCountry('國籍','Japan','日本');
+    await chooseCountry('核發國','美國','美國');
+    acknowledge();
+    const send = screen.getByRole('button',{name:'確認報名'});
+    expect(send).toBeDisabled();
+    fireEvent.click(screen.getAllByLabelText('稍後補填')[1]);
+    fireEvent.click(send);
+    await waitFor(()=>expect(submit).toHaveBeenCalledOnce());
+    expect(request.mock.calls.some(([q])=>q.action==='annual_photo_stage')).toBe(false);
+    const participants = request.mock.calls.find(([q])=>q.action==='annual_authorize')![0].participants as Record<string,unknown>[];
+    expect(participants[1]).toMatchObject({kind:'elder',registrationName:'合成長輩',guest:{birthDate:'1950-02-01'}});
+    expect(participants[1]).not.toHaveProperty('attachmentVersion');
+  } finally {
+    confirm.mockRestore();
+  }
+}, 15000);
+
+it('keeps the guest passport when filling blank identity fields after scanning', async () => {
+  start();
+  vi.mocked(annualRequest).mockResolvedValueOnce({subjectId:id}).mockResolvedValueOnce({...source,guestEnabled:true,eventPhotoEnabled:true});
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByRole('button',{name:/新增家屬/}));
+  fireEvent.click(screen.getAllByText('scan')[1]);
+  const confirm = vi.spyOn(window,'confirm').mockReturnValue(false);
+  try {
+    const name = screen.getAllByLabelText('姓名')[1];
+    await userEvent.type(name,'合成孩子');
+    await enterDate('生日','2020-01-01',1);
+    fireEvent.click(screen.getAllByLabelText('男')[1]);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(name).toHaveValue('合成孩子');
+    fireEvent.change(name,{target:{value:'合成乙'}});
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(name).toHaveValue('合成孩子');
+    expect(screen.getByRole('button',{name:'預覽'})).toBeVisible();
+    expect(screen.getAllByLabelText('護照號碼')[1]).toHaveValue('DOC9999');
+  } finally {
+    confirm.mockRestore();
+  }
+});
+
+it('clears a held guest photo once when replacing a person in the same category', async () => {
+  start();
+  vi.mocked(annualRequest).mockResolvedValueOnce({subjectId:id}).mockResolvedValueOnce({...source,guestEnabled:true,eventPhotoEnabled:true});
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByRole('button',{name:/新增家屬/}));
+  const name = screen.getAllByLabelText('姓名')[1];
+  fireEvent.change(name,{target:{value:'合成甲'}});
+  await enterDate('生日','2020-01-01',1);
+  fireEvent.click(screen.getAllByText('photo without OCR')[1]);
+  fireEvent.click(screen.getAllByLabelText('稍後補填')[1]);
+  expect(screen.getByText(/這張照片不會隨報名送出/)).toBeVisible();
+  const confirm = vi.spyOn(window,'confirm').mockReturnValue(true);
+  try {
+    await userEvent.clear(name);
+    await userEvent.type(name, '乙乙');
+    expect(confirm).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getAllByLabelText('填寫')[1]);
+    expect(screen.queryByRole('button',{name:'預覽'})).toBeNull();
+    fireEvent.click(screen.getAllByText('scan')[1]);
+    await enterDate('生日','2019-01-01',1);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button',{name:'預覽'})).toBeNull();
+    expect(screen.getAllByLabelText('護照號碼')[1]).toHaveValue('');
+  } finally {
+    confirm.mockRestore();
+  }
+}, 15000);
+
 it.each(['child','elder'])('appends a %s without a passport or photo before the deadline', async kind => {
   const {lookup, submit, subjectId} = addFamilyFixture('empty');
   const fallback = lookup.getMockImplementation()!;
@@ -3104,6 +3211,25 @@ it.each([true,false])('requires a separate spouse mandate regardless of reminder
   expect(vi.mocked(annualRequest).mock.calls.some(([q])=>q.action==='annual_guests')).toBe(false);
 });
 
+it('resets the guest mandate on birthday and gender changes but keeps it for contact edits', async () => {
+  const types = [{typeId:crypto.randomUUID(),rule:'adultOnly',labels:{'zh-Hant':'家人'},enabled:true,sortOrder:0,maxPerEntry:1,remindMembership:false}];
+  start(undefined,undefined,undefined,event.form,{revision:crypto.randomUUID(),types});
+  vi.mocked(annualRequest).mockResolvedValueOnce({subjectId:id}).mockResolvedValueOnce({...source,guestEnabled:true});
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByRole('button',{name:/新增家屬/}));
+  await enterDate('生日','1988-05-01',1);
+  fireEvent.click(screen.getAllByLabelText('男')[1]);
+  const mandate = screen.getByRole('checkbox',{name:/我確認這位家屬/});
+  fireEvent.click(mandate);
+  fireEvent.click(screen.getByLabelText(getMessages('zh-Hant').registrations.party.own));
+  expect(mandate).toBeChecked();
+  await enterDate('生日','1987-05-01',1);
+  expect(mandate).not.toBeChecked();
+  fireEvent.click(mandate);
+  fireEvent.click(screen.getAllByLabelText('女')[1]);
+  expect(mandate).not.toBeChecked();
+}, 15000);
+
 it.each([true, false])('rechecks annual consent (%s) before registering an adult spouse and keeps the mandate out of Operations', async (annualConsent) => {
   const spouse=crypto.randomUUID();
   const types=[{typeId:'spouse',rule:'adultOnly',labels:{'zh-Hant':'配偶'},enabled:true,sortOrder:0,maxPerEntry:1,remindMembership:true}];
@@ -3127,7 +3253,12 @@ it.each([true, false])('rechecks annual consent (%s) before registering an adult
   deferPassports();
   acknowledge();
   expect(screen.queryByRole('button',{name:'確認報名'})).toBeDisabled();
-  fireEvent.click(screen.getByRole('checkbox',{name:/我確認配偶/}));
+  const mandate = screen.getByRole('checkbox',{name:/我確認配偶/});
+  fireEvent.click(mandate);
+  fireEvent.change(screen.getAllByLabelText('姓名')[1],{target:{value:'測試 配偶乙'}});
+  expect(mandate).not.toBeChecked();
+  expect(screen.getByRole('button',{name:'確認報名'})).toBeDisabled();
+  fireEvent.click(mandate);
   api.query.mockResolvedValue({rows:[{...event,annualConsent,guestPolicy:{revision,types}}]});
   fireEvent.click(screen.getByRole('button',{name:'確認報名'}));
   if (!annualConsent) {
@@ -3141,11 +3272,11 @@ it.each([true, false])('rechecks annual consent (%s) before registering an adult
   const requests=vi.mocked(annualRequest).mock.calls.map(([b])=>b);
   expect(requests.find(b=>b.action==='annual_guests')).toMatchObject({policyRevision:revision,typeIds:['spouse']});
   expect(requests.find(b=>b.action==='annual_authorize')?.participants).toMatchObject([
-    {kind:'self'}, {kind:'eventGuest',subjectId:spouse,proxyConfirmed:true,useApplicantContact:true},
+    {kind:'self'}, {kind:'eventGuest',subjectId:spouse,registrationName:'測試 配偶乙',proxyConfirmed:true,useApplicantContact:true},
   ]);
   for(const op of [review,submit]){
     expect(op.mock.calls[0][0].subjects).toEqual([id,spouse]);
-    expect(JSON.stringify(op.mock.calls[0][0])).not.toMatch(/proxyConfirmed|配偶甲|1988-05-01/);
+    expect(JSON.stringify(op.mock.calls[0][0])).not.toMatch(/proxyConfirmed|配偶[甲乙]|1988-05-01/);
   }
 },60000);
 
@@ -5887,3 +6018,43 @@ it('reconciles a lost submission after reopening the form when storage was full'
   expect(lookup.mock.calls.filter(([q]) => q.action === 'annual_authorize')).toHaveLength(1);
   expect(lookup.mock.calls.find(([q]) => q.action === 'annual_result')?.[0]).toMatchObject({subjectId, entryId});
 }, 15000);
+
+it('saves the latest contact before returning to management without waiting for autosave', async () => {
+  sessionStorage.clear();
+  addFamilyFixture();
+  const {requests} = protectedStore();
+  async function choose(panel: ReturnType<typeof within>) {
+    fireEvent.click((await panel.findAllByRole('button', {name: /同姓名.*帶入/}))[0]);
+    return screen.findByLabelText('聯絡人姓名');
+  }
+  fireEvent.change(await choose(await openFamilyPanel()), {target: {value: '暫存聯絡人'}});
+  fireEvent.click(screen.getByRole('button', {name: /返回.*管理我的報名/}));
+  fireEvent.click(await screen.findByRole('button', {name: '＋ 新增家人'}));
+  const field = await choose(within(await screen.findByRole('dialog')));
+  await waitFor(() => expect(field).toHaveValue('暫存聯絡人'));
+  expect(requests.filter(q => q.task === 'draftSave')).toHaveLength(1);
+  sessionStorage.clear();
+});
+
+it('keeps an unsaved append open unless the applicant agrees to leave', async () => {
+  sessionStorage.clear();
+  addFamilyFixture();
+  const panel = await openFamilyPanel();
+  fireEvent.click((await panel.findAllByRole('button', {name: /同姓名.*帶入/}))[0]);
+  const request = vi.mocked(annualRequest);
+  const fallback = request.getMockImplementation()!;
+  request.mockImplementation(async (q,...args) => {
+    if ((q.command as {task?: string})?.task === 'draftSave') throw {status: 400};
+    return fallback(q,...args);
+  });
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  try {
+    fireEvent.change(await screen.findByLabelText('聯絡人姓名'), {target: {value: '保留輸入'}});
+    const back = screen.getByRole('button', {name: /返回.*管理我的報名/});
+    fireEvent.click(back);
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(screen.getByLabelText('聯絡人姓名')).toHaveValue('保留輸入');
+    fireEvent.click(back);
+    expect(await screen.findByText('已報會員')).toBeVisible();
+  } finally { confirm.mockRestore(); sessionStorage.clear(); }
+});

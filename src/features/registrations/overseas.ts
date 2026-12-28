@@ -13,6 +13,7 @@ export type GroupLeg = {
   bookingCode?: string; ticketNumber?: string;
 };
 export type Person = PassportWindow & {
+  Revision?: string;
   Journey?: {Entry: string; Revision: string; Legs: GroupLeg[]; OneWay: boolean};
   PhotoProvided?:boolean;
   Entry: string;

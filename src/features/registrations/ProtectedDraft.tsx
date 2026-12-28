@@ -1,4 +1,5 @@
 import {useLayoutEffect,useContext,useEffect,useRef,useState} from 'react';
+import {annualStep} from './annualStep';
 import {useAccountIdentity} from '@/components/layout/AccountControl';
 import {familyRequest,type AnnualScope} from './household';
 import {RegistrationMasked} from './RegistrationControls';
@@ -61,6 +62,7 @@ export function useProtectedDraft<T extends object>({auth,target,partition,versi
   const restored=!!slot&&restoredSlot===slot.tag;
   const [retry,again]=useState(0);
   const reading=useRef<AbortController|null>(null);
+  const writeNow=useRef<(() => Promise<void>) | undefined>(undefined);
   const writing=useRef<AbortController|null>(null);
   const stored=useRef<Envelope|undefined>(undefined);
   const saving=useRef<Envelope|undefined>(undefined);
@@ -84,6 +86,7 @@ export function useProtectedDraft<T extends object>({auth,target,partition,versi
       reading.current?.abort();
       writing.current?.abort();
       writing.current=null;
+      writeNow.current=undefined;
     };
   },[source,tag,active]);
 
@@ -177,9 +180,9 @@ export function useProtectedDraft<T extends object>({auth,target,partition,versi
     }catch{return;}
     if(suspended||!content||content===stored.current?.content||writing.current)return;
     const epoch=generation.current;
-    const timer=setTimeout(async()=>{
+    const save=async()=>{
       if(document.hidden||latest.current.slot!==slot||latest.current.suspended||latest.current.content!==content||
-         generation.current!==epoch||writing.current)return;
+         generation.current!==epoch||writing.current||content===stored.current?.content)return;
       reading.current?.abort();
       const work=new AbortController();
       writing.current=work;
@@ -191,12 +194,13 @@ export function useProtectedDraft<T extends object>({auth,target,partition,versi
         keep(key,previous?[operationId,previous]:[operationId]);
         clean(auth,event,key,ids.filter(id=>id!==operationId&&id!==previous));
         const fields={scopeId,entryId,subjectId,stamp,operationId};
-        const {expiresAt}=await familyRequest<{expiresAt:string}>(auth,event,'draftSave',{...fields,data:JSON.parse(content)},work.signal)
+        const {expiresAt}=await annualStep(work.signal,signal=>
+          familyRequest<{expiresAt:string}>(auth,event,'draftSave',{...fields,data:JSON.parse(content)},signal)
           .catch(async(error)=>{
             // An earlier unacknowledged save may already own this ID.
-            if(work.signal.aborted||(error?.status<500&&error.status!==412))throw error;
-            return familyRequest<Loaded<T>>(auth,event,'draftLoad',fields,work.signal);
-          });
+            if(signal.aborted||(error?.status<500&&error.status!==412))throw error;
+            return familyRequest<Loaded<T>>(auth,event,'draftLoad',fields,signal);
+          }));
         if(work.signal.aborted||latest.current.slot!==slot||latest.current.content!==content||
            !(Date.parse(expiresAt)>Date.now())||pointers(key)[0]!==operationId)return;
         keep(key,[operationId]);
@@ -205,12 +209,29 @@ export function useProtectedDraft<T extends object>({auth,target,partition,versi
         if(previous)clean(auth,event,key,[previous]);
       }catch{/* Background recovery is best effort, never a submit prerequisite. */}
       finally{if(writing.current===work)writing.current=null;}
-    },1250);
-    return ()=>clearTimeout(timer);
+    };
+    // The return button and debounce must join the same in-flight request.
+    let pending: Promise<void> | undefined;
+    const start=()=>{
+      clearTimeout(timer);
+      return pending ??= save().finally(()=>{pending=undefined;});
+    };
+    writeNow.current=start;
+    const timer=setTimeout(start,1250);
+    return ()=>{
+      clearTimeout(timer);
+      if(!pending)writeNow.current=undefined;
+    };
   },[auth,content,slot,suspended,scopeId,entryId,subjectId,eventId,eventVersion,retry]);
 
   return {
     restored,
+    async flush(){
+      if(!content)return true;
+      if(!slot||suspended)return false;
+      if(content!==stored.current?.content)await writeNow.current?.();
+      return latest.current.slot===slot&&latest.current.content===content&&stored.current?.content===content;
+    },
     dismissRestored(){
       setRestoredSlot(undefined);
     },
