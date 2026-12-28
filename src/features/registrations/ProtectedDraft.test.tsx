@@ -169,3 +169,22 @@ it('joins a pending draft write when leaving and ignores the old timer',async()=
   expect(await flushed).toBe(true);
   expect(commands('draftSave')).toHaveLength(1);
 });
+
+it('checks the restored expiry on return and refuses to leave after a rejected renewal', async () => {
+  const {save} = await seed();
+  const expires = Date.now() + 60_000;
+  request.mockResolvedValueOnce({expiresAt:new Date(expires).toISOString(), values:save.data});
+  const page = renderHook(useFixture, {initialProps:{}});
+  await waitFor(() => expect(restore).toHaveBeenCalledOnce());
+  page.rerender({field:'prior'});
+  expect(await page.result.current.flush()).toBe(true);
+  expect(commands('draftSave')).toHaveLength(1);
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(expires);
+  try {
+    request.mockRejectedValueOnce({status:403});
+    expect(await page.result.current.flush()).toBe(false);
+    expect(commands('draftSave')).toHaveLength(2);
+    expect(commands('draftSave')[1].operationId).not.toBe(save.operationId);
+    expect(commands('draftLoad')).toHaveLength(1);
+  } finally { clock.mockRestore(); }
+});

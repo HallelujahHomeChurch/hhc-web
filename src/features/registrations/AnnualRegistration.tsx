@@ -16,6 +16,7 @@ import {awaitingChoice,canRefresh,guestPolicy,possibleGuests,category,adult,inva
 import type {Locale} from '@/i18n/locales';
 import {ApplicantFields, asInput, asProfile, changed, firstApplicantIssue} from './ApplicantFields';
 import {PassportScan} from './PassportScan';
+import {PassportScanReview} from '@hallelujahhomechurch/ui/passport';
 import {PhotoPreview} from './AnnualPhotoControls';
 import {memberPhotoCopy, photoCopy} from './annualPhotoCopy';
 import {ArrowRight, CalendarDays, ChevronDown, Loader2} from 'lucide-react';
@@ -57,6 +58,7 @@ import {
   person,
   passportEdit,
   passportKeys,
+  passportInputKeys,
   nameIssue,
   passportWire,
   passportNameKeys,
@@ -273,7 +275,7 @@ export function AnnualRegistration({
   const selectedPhoto = (index: number) => index === 0 ? photo :
     party[index].ticket === 'pending' ? undefined : guestPhotos[party[index].profile.subjectId];
   const needsPhotoCheck = (p: Person, index: number) => eventPhotos && !!selectedPhoto(index) &&
-    (p.ticket === 'saved' || (index === 0 && p.ticket === 'manual' && !!directory?.passport?.passportNumber &&
+    (p.ticket === 'saved' || !!p.photoReview || (index === 0 && p.ticket === 'manual' && !!directory?.passport?.passportNumber &&
       p.passport?.passportNumber === directory.passport.passportNumber));
   const [picking, onPicking] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -560,8 +562,9 @@ export function AnnualRegistration({
   });
   const photoAtRisk = localPhoto || picking || scanning || guestScans.length > 0;
   useImperativeHandle(photoAtRisk || (draftStarted && started) ? beforeReturn : null, () => async () => {
-    if (photoAtRisk && !window.confirm(t.drafts.leavePhoto)) return false;
-    return await recovery.flush() || window.confirm(t.drafts.leaveUnsaved);
+    const stored = !draftStarted || !started || await recovery.flush();
+    if (photoAtRisk) return window.confirm(stored ? t.drafts.leavePhoto : t.drafts.leaveBoth);
+    return stored || window.confirm(t.drafts.leaveUnsaved);
   });
   const stayBlocked = showStay && (needsSelection || (stay.code !== undefined && !stay.checked));
   function discardRestoredDraft() {
@@ -921,6 +924,18 @@ export function AnnualRegistration({
     } catch (cause) {
       if (signal.aborted) return;
       const failure = cause as {status?: number; code?: string; saved?: boolean};
+      // A whole-entry room request changes the stay revision, not the receipt.
+      // Only re-read it on rejection. Keep the normal append path unchanged.
+      if (append && row.stayEnabled && !sending && !saved && !failure?.saved &&
+          (failure?.status === 409 || failure?.status === 403)) {
+        const status = await annualStep(signal, step =>
+          api.stay({eventId, entryId: append, stay: {action: 'status'}}, step)).catch(() => undefined);
+        if (signal.aborted) return;
+        if (status?.pending) {
+          setNotice(t.familyAdd.stayPending);
+          return;
+        }
+      }
       if (staging !== undefined && !saved) {
         setNotice(nameOf(party[staging], staging) + ' · ' + t.photoStageFailed);
         focusPerson(staging);
@@ -1198,6 +1213,7 @@ export function AnnualRegistration({
         const update = (patch: Partial<Person>) => {
           beginFilling();
           if ('passport' in patch || 'ticket' in patch) patch = {...patch, photoConfirmed: false};
+          if ('ticket' in patch && patch.ticket !== 'manual') patch.photoReview = undefined;
           setParty((current) => current.map((v, i) => (i === index ? {...v, ...patch} : v)));
         };
         const updateGuest = (patch: Partial<Person>, replacingIdentity = false) => {
@@ -1207,7 +1223,7 @@ export function AnnualRegistration({
             if ((guestPhotos[subject] || Object.values(p.passport ?? {}).some(Boolean)) &&
                 !window.confirm(t.discardPassport)) return;
             clearGuestPhoto(subject);
-            patch = {...patch, passport: undefined};
+            patch = {...patch, passport: undefined, photoReview: undefined};
           }
           update(patch);
         };
@@ -1218,6 +1234,8 @@ export function AnnualRegistration({
         const documentFields = p.passport ?? original;
         const savedWithoutValues = index > 0 && p.ticket === 'saved' && !documentFields;
         const image = selectedPhoto(index);
+        const differences = passportInputKeys.filter(key => p.photoReview?.[key] &&
+          p.photoReview[key] !== documentFields?.[key]);
         const deferFamilyPhoto = index > 0 && p.ticket === 'pending' && !cutoffPassed(p);
         const sourceSelected = index === 0 && reusablePhoto;
         const memberPhotoVersion = index === 0 && p.ticket === 'saved' && validId(sync?.photoVersion) &&
@@ -1420,21 +1438,47 @@ export function AnnualRegistration({
                         onPicking={index === 0 ? onPicking : (busy) => guestBusy('pick-' + p.profile.subjectId, busy)}
                         onBusy={index === 0 ? setScanning : (busy) => guestBusy('scan-' + p.profile.subjectId, busy)}
                         onRemoveFields={index > 0 && p.ticket !== 'pending' ? passport => update({passport}) : undefined}
+                        onRead={index === 0 ? undefined : values => {
+                          keepScannedName(values);
+                          // A fast scan and the new file can arrive in the same React batch.
+                          setParty(current => current.map(person => {
+                            if (person.profile.subjectId !== p.profile.subjectId || !person.photoReview) return person;
+                            const differs = passportInputKeys.some(key => values[key] && person.passport?.[key] &&
+                              person.passport[key] !== values[key]);
+                            if (differs) return {...person, photoReview: values, photoConfirmed: false};
+                            return values.passportNumber ? {...person, photoReview: undefined} : person;
+                          }));
+                        }}
                         onPhoto={(image, recognized) => {
-                          update({photoConfirmed: false});
                           if (index === 0) {
+                            update({photoConfirmed: false});
                             setSourcePhoto(undefined);
                             if (p.ticket === 'pending') setPhoto(image);
                             else scanned(image, recognized);
                           } else {
                             setGuestPhotos(files => ({...files, [p.profile.subjectId]: image}));
-                            if (p.ticket !== 'pending' && recognized && Object.keys(recognized).length)
+                            // A restored draft has text but no evidence of which photo supplied it.
+                            if (!recognized) update({photoConfirmed: false, photoReview: image && p.ticket === 'manual' &&
+                              Object.values(documentFields ?? {}).some(Boolean) ? {} : undefined});
+                            else if (p.ticket !== 'pending' && Object.keys(recognized).length)
                               update({ticket: 'manual', passport: {...documentFields, ...recognized}});
                           }
                         }}
                       />
                     )}
-                    {needsPhotoCheck(p, index) && (
+                    {needsPhotoCheck(p, index) && differences.length > 0 && !p.photoConfirmed ? (
+                      <PassportScanReview title={t.scanCompare} applyLabel={t.applyScan} skipLabel={t.confirmKeepScan}
+                        isDisabled={busy}
+                        rows={differences.map(key => ({label: t[key], before: documentFields?.[key], value: p.photoReview?.[key]}))}
+                        onApply={() => {
+                          const passport = {...documentFields};
+                          for (const key of differences) passport[key] = p.photoReview?.[key];
+                          if (passport.passportFamilyName && passport.passportGivenName) delete passport.passportNameBlank;
+                          update({passport, photoReview: undefined});
+                        }}
+                        onSkip={() => update({photoReview: undefined})}
+                      />
+                    ) : needsPhotoCheck(p, index) && (
                       <label className="flex min-h-11 items-center gap-3 font-semibold">
                         <Checkbox required checked={!!p.photoConfirmed} disabled={busy}
                           className="size-5 shrink-0 accent-primary-solid"

@@ -22,6 +22,12 @@ import {StayInvitation} from './StayInvitation';
 
 type Props = {eventId: string; api: ReturnType<typeof createRegistrationWindowsClient>['me']; labels: Labels};
 type StayStatus = RegistrationStayResult;
+export type StayJoin = {entryId: string; subjectId: string; groupId: string};
+export function canJoinStay(p: Person) {
+  return p.revision && !p.requiresCare && !p.familyLocked &&
+    !p.pendingStay && p.ticketChange!=='pending' && (p.stay as RoomInfo)?.canInvite===true &&
+    (p.position!==1 || p.stay?.choice!=='family');
+}
 export function familyNotice(t: Labels['party'], name?: string, locked = false) {
   const host = name?.trim();
   if (!host) return locked ? t.locked : t.familyLocked;
@@ -166,6 +172,7 @@ export function StayFields({
   currentGroup,
   personal = false,
   codeOnly = false,
+  previewStatus,
   flexible = false,
   inline = false,
   confirmed = false,
@@ -178,6 +185,7 @@ export function StayFields({
   currentGroup?: string;
   personal?: boolean;
   codeOnly?: boolean;
+  previewStatus?: string;
   flexible?:boolean;
   inline?:boolean;
   confirmed?: boolean;
@@ -318,7 +326,7 @@ export function StayFields({
               </div>
               {error && <p role="alert" className="reg-callout reg-callout--danger">{t.invalid}</p>}
               {preview && value.checked ? (
-                <p role="status">{groupSummary(t, preview.people)} · {personal || confirmed ? t.requestHint : t.joinHint}</p>
+                <p role="status">{groupSummary(t, preview.people)} · <span>{previewStatus ?? (personal || confirmed ? t.requestHint : t.joinHint)}</span></p>
               ) : <p className="text-sm text-muted">{t.joinFirst}</p>}
             </>
           )}
@@ -359,17 +367,16 @@ export function StayRecord({
   people?:(Person & {name:string})[];
   personalPending?: boolean;
   onStatus: (s: StayStatus | undefined) => void;
-  refresh: () => void;
+  refresh: (joined?: StayJoin) => void;
 }) {
   const {api, eventId, labels} = props;
   const {entryId} = receipt;
   const t = labels.party;
   const invitation = useContext(StayInvitationDraft);
   const [joining,selectJoining]=useState('');
-  const picking=invitation!==undefined && multiple;
-  const candidates=people.filter(p=>p.name && p.revision && !p.requiresCare && !p.familyLocked &&
-    !p.pendingStay && p.ticketChange!=='pending' && (p.stay as RoomInfo)?.canInvite===true &&
-    (p.position!==1 || p.stay?.choice!=='family'));
+  // The shared stay requires an active primary applicant, even on a one-person receipt.
+  const picking = invitation !== undefined && (multiple || people.some(p => (p.position ?? 0) > 1));
+  const candidates = people.filter(p => p.name && canJoinStay(p));
   const target=candidates.length===1?candidates[0]:candidates.find(p=>p.subjectId+'/'+p.revision===joining);
   const selectionKey=target?target.subjectId+'/'+target.revision:'';
   const [previewFor,markPreview]=useState('');
@@ -423,9 +430,10 @@ export function StayRecord({
             const room = check.subjectId ? member?.pendingStay ?? member?.stay : result.pending ?? result;
             if (!validId(revision) || !room) throw Error();
             uncertain.current = undefined;
-            setStatus(revision === check.revision ? labels.saveNotSent :
-              sameStay(check.selection, room) ? labels.originalEntry : t.reconnect);
-            refreshReceipt();
+            const matched = revision !== check.revision && sameStay(check.selection, room);
+            setStatus(revision === check.revision ? labels.saveNotSent : matched ? labels.originalEntry : t.reconnect);
+            refreshReceipt(matched && check.subjectId && check.selection.previewGroupId
+              ? {entryId, subjectId: check.subjectId, groupId: check.selection.previewGroupId} : undefined);
           }
           setCurrent(result);
           onStatus(result);
@@ -443,7 +451,12 @@ export function StayRecord({
     return () => controller.abort();
   }, [api, eventId, entryId, receipt, attempt, labels.failed, labels.saveNotSent, labels.saveUnconfirmed,
     labels.originalEntry, t.reconnect, t.revoked, onStatus]);
-  const unchanged = picking ? !target || previewFor!==selectionKey || !selection.checked : sameStay(selection,current);
+  const room: RoomInfo | undefined = picking ? target?.stay : current;
+  const same = sameStay(selection, room);
+  const previewStatus = same && selection.checked
+    ? room?.awaitingHost ? t.awaitingHost : room?.effective === false || receipt.state === 'pending' ? t.stayPending : t.alreadyJoined
+    : undefined;
+  const unchanged = same || (picking && (!target || previewFor !== selectionKey || !selection.checked));
   const needsCode = selection.code !== undefined && !selection.checked;
   async function submit(action: 'invite' | 'revoke' | 'change') {
     if (
@@ -465,12 +478,16 @@ export function StayRecord({
     setStatus('');
     try {
       if(picking && action==='change'){
-        if(!target?.revision || selection.choice!=='friends' || !selection.code || !selection.checked)throw Error();
+        if(!target?.revision || selection.choice!=='friends' || !selection.code || !selection.checked || !selection.previewGroupId)throw Error();
         const {subjectId, revision} = target;
         await annualStep(controller.signal, step => api.person({
           eventId, entryId, person: {action:'stay', subjectId, revision, ...stayRequest(selection)},
         }, step));
-        if(!controller.signal.aborted){setEdit(false);setStatus(labels.originalEntry);refresh()}
+        if (!controller.signal.aborted) {
+          setEdit(false);
+          setStatus(labels.originalEntry);
+          refresh({entryId, subjectId, groupId: selection.previewGroupId});
+        }
         return;
       }
       const {revision} = current;
@@ -562,11 +579,11 @@ export function StayRecord({
   );
   return (
     <fieldset disabled={busy} onChangeCapture={editorChange} className="reg-card min-w-0 w-full space-y-3 p-4 sm:p-5">
-      {integrated && <h3 className="text-lg font-bold">{multiple ? t.sharedStay : t.stay}</h3>}
+      {(integrated || picking) && <h3 className="text-lg font-bold">{multiple && !picking ? t.sharedStay : t.stay}</h3>}
       {!current && !status && <p role="status">{labels.loading}</p>}
       {current && (
         <>
-          {integrated ? (
+          {picking ? deadline : integrated ? (
             <>{deadline}<p>{t[current.choice]}</p></>
           ) : (
             <RegistrationField label={multiple ? t.sharedStay : t.stay} name={ownerName}
@@ -577,8 +594,11 @@ export function StayRecord({
               {t[current.choice]}
             </RegistrationField>
           )}
-          {current.groupId && <p className="text-sm text-muted">{groupSummary(t, current.people)}</p>}
-          {current.awaitingHost && <p role="status">{invalid ? t.invitationInvalid : t.awaitingHost}</p>}
+          {!picking && current.groupId && <p className="text-sm text-muted">{groupSummary(t, current.people)}</p>}
+          {!picking && current.awaitingHost && <p role="status">{invalid ? t.invitationInvalid : t.awaitingHost}</p>}
+          {picking && personalPending && people.map(p => p.pendingStay && (
+            <p key={p.subjectId} role="status">{p.position} · {p.name} · {t.stayPending} · {t[p.pendingStay.choice]}</p>
+          ))}
           {current.pending && (
             <p role="status">
               {t.stayPending} · {t[current.pending.choice]}
@@ -612,6 +632,7 @@ export function StayRecord({
               </fieldset>}
               {(!picking || target) && <StayFields key={selectionKey} personal={picking} codeOnly={picking} currentGroup={!picking && current.choice === 'friends' ? current.groupId : undefined}
                 {...props}
+                previewStatus={previewStatus}
                 value={picking&&previewFor!==selectionKey?{...selection,checked:false}:selection}
                 change={value=>{if(picking)markPreview(value.checked?selectionKey:'');change(value);}}
                 names={[]}
@@ -629,7 +650,7 @@ export function StayRecord({
                   ))}</ul>
                 </div>
               )}
-              {current.groupId && current.choice === 'friends' && !unchanged && !invalid && (
+              {room?.groupId && room.choice === 'friends' && !unchanged && !room.invitationInvalid && (
                 <p className="text-sm text-muted">{t.moveWarning}</p>
               )}
               <div className="grid grid-cols-2 gap-3 border-t border-line pt-3 sm:ms-auto sm:max-w-72">
@@ -655,7 +676,7 @@ export function StayRecord({
             </>
           ) : (
             <>
-              {integrated&&invitation!==undefined&&(!picking||candidates.length>0)&&!current.pending&&!personalPending&&status!==labels.originalEntry&&
+              {(integrated||picking)&&invitation!==undefined&&(!picking||candidates.length>0)&&!current.pending&&!personalPending&&status!==labels.originalEntry&&
                 <button className={action} ref={editorTrigger} type="button" onClick={()=>open()}>{t.edit} · {t.stay}</button>}
               {!picking && !current.awaitingHost && current.choice === 'friends' && current.groupId && (
                 <StayInvitation

@@ -473,7 +473,7 @@ function Ticket({
     onTicketView({recheck: cardRecheck, ready, version, state: current?.state, passport});
   }, [onTicketView, hidden, checkedRecheck, cardRecheck, failed, current, viewSettled, version, passport]);
   const stale = !!card?.draft.version && card.draft.version !== version;
-  const correction = card?.draft.passport;
+  const correction = card?.draft.useSaved ? undefined : card?.draft.passport;
   useImperativeHandle(card?.saveRef, () => ({
     ready:
       !!current &&
@@ -487,8 +487,7 @@ function Ticket({
        (correction ? complete(correction) : !!card?.draft.useSaved && !!current.travelVersion),
     submit: (signal) => save(correction, signal),
   }));
-  async function save(manualValue = manual, parent?: AbortSignal) {
-    const manual = manualValue;
+  async function save(manual: Passport | undefined, parent?: AbortSignal) {
     if (
       document.hidden ||
       busy ||
@@ -721,7 +720,8 @@ function Ticket({
                 <label className="flex min-h-11 items-center gap-2">
                   <Checkbox
                     checked={!!card.draft.useSaved}
-                    onChange={(e) => card.change(e.target.checked ? {useSaved: true, version} : {})}
+                    onChange={(e) => card.change(e.target.checked || card.draft.passport
+                      ? {...card.draft, version, useSaved: e.target.checked} : {})}
                   />
                   {t.usePassport}
                 </label>
@@ -773,7 +773,7 @@ function Ticket({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void save();
+            void save(manual);
           }}
         >
           <fieldset disabled={busy} className="grid gap-4">

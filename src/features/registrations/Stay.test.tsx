@@ -318,20 +318,22 @@ it('opens a scoped stay editor and backs out without changing the booking',async
   expect(stay.mock.calls.every(([q])=>['status','family'].includes(q.stay.action))).toBe(true);
 });
 
-it.each(['multiple','sole','lost response','other person'])('binds an invitation preview to one eligible adult (%s)', async mode=>{
+it.each(['multiple','sole','lost response','other person','already joined','awaiting host'])('binds an invitation preview to one eligible adult (%s)', async mode=>{
   const sole=mode==='sole';
   const person=vi.fn().mockResolvedValue({});
   const stay=vi.fn(async({stay})=>stay.action==='preview'?{groupId,people:1}:sole?{...current,groupId:undefined,code:undefined}:current);
-  const query=vi.fn();
+  const query=vi.fn(), refresh=vi.fn();
   const api={stay,person,query} as unknown as ReturnType<typeof createRegistrationWindowsClient>['me'];
   const people=['甲','乙','孩子'].map((name,i)=>({
     name,subjectId:crypto.randomUUID(),position:i+1,revision:crypto.randomUUID(),state:'active',
-    requiresCare:i===2,stay:{choice:'office',canInvite:i!==2&&(!sole||i===1)},
+    requiresCare:i===2,stay:(mode==='already joined'||mode==='awaiting host') && i===1
+      ? {choice:'friends',groupId,effective:mode==='already joined',awaitingHost:mode==='awaiting host',canInvite:true}
+      : {choice:'office',canInvite:i!==2&&(!sole||i===1)},
   })) as unknown as (import('./participantChanges').Person & {name:string})[];
   const {StayInvitationDraft}=await import('./Stay');
   render(<StayInvitationDraft value={newCode}>
     <StayRecord locale="zh-Hant" {...{api,eventId,labels,people}} integrated multiple household={[]}
-      onStatus={vi.fn()} refresh={vi.fn()} blocked={false}
+      onStatus={vi.fn()} refresh={refresh} blocked={false}
       receipt={{entryId,entryVersion:crypto.randomUUID(),state:'confirmed',mode:'live',submittedAt:'2026-12-20'}}/>
   </StayInvitationDraft>);
   if(sole){
@@ -347,6 +349,15 @@ it.each(['multiple','sole','lost response','other person'])('binds an invitation
   }
   expect(action(labels.party.requestStay)).toBeDisabled();
   click(labels.party.join);
+  if(mode==='already joined'||mode==='awaiting host'){
+    expect(await screen.findByText(mode==='already joined'?labels.party.alreadyJoined:labels.party.awaitingHost)).toBeVisible();
+    expect(screen.queryByText(new RegExp(labels.party.requestHint))).toBeNull();
+    expect(action(labels.party.requestStay)).toBeDisabled();
+    click(labels.party.requestStay);
+    expect(person).not.toHaveBeenCalled();
+    expect(stay.mock.calls.every(([q])=>['status','preview'].includes(q.stay.action))).toBe(true);
+    return;
+  }
   await waitFor(()=>expect(action(labels.party.requestStay)).toBeEnabled());
   expect(screen.queryByLabelText(labels.party.office)).toBeNull();
   expect(screen.queryByLabelText(labels.party.friends)).toBeNull();
@@ -379,6 +390,7 @@ it.each(['multiple','sole','lost response','other person'])('binds an invitation
     expect(query).toHaveBeenCalledOnce();
     expect(person).toHaveBeenCalledOnce();
   }
+  expect(refresh).toHaveBeenCalledWith(mode==='other person' ? undefined : {entryId,subjectId:people[1].subjectId,groupId});
 });
 
 it('requires an explicit office fallback after a family suggestion failure',async()=>{
