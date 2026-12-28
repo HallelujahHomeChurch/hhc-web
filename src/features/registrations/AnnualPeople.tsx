@@ -318,7 +318,11 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       </div>
       {source && !props.delegated && pendingContacts.size>0 &&
         <EmergencyBatch labels={t} source={source} key={permissions+attempt}
-          targets={people.filter(p=>pendingContacts.has(p.subjectId)&&members.some(m=>m.subjectId===p.subjectId&&m.state==='active')).map(p=>({id:p.subjectId,name:p.name}))}
+          targets={members.flatMap((member, index) => {
+            if (member.state !== 'active' || !pendingContacts.has(member.subjectId)) return [];
+            const person = people.find(p => p.subjectId === member.subjectId);
+            return person ? [{id: person.subjectId, name: person.name, position: member.position ?? index + 1}] : [];
+          })}
           apply={async (ids,signal,report)=>{
             const subjectId=peer?undefined:await self(auth,signal);
             for(const participantId of ids){

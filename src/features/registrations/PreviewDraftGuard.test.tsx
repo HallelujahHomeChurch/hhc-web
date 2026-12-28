@@ -33,7 +33,7 @@ it('binds the participant label to the PhotoPreview dialog heading without expos
   expect(screen.getByRole('img', {name: '預覽剛選的照片'})).toBeVisible();
 });
 
-it('shows missing-field prompts and privacy-preserving passport/photo status tags in SignupReview', () => {
+it('shows deferred and privacy-preserving passport/photo status tags in SignupReview', () => {
   const revisit = vi.fn();
   render(
     <SignupReview
@@ -50,17 +50,16 @@ it('shows missing-field prompts and privacy-preserving passport/photo status tag
         },
         {
           name: '王小華',
-          ticket: 'unselected',
-          missing: t.emergency.title,
+          ticket: 'pending',
         },
       ]}
     />,
   );
 
   expect(screen.getByRole('button', {name: /1 · 王小明/})).toHaveTextContent('教會協助 · 護照已提供 · 照片已選好');
-  const incompleteRow = screen.getByRole('button', {name: /2 · 王小華/});
-  expect(incompleteRow).toHaveTextContent(`${t.missingAnswer} · ${t.emergency.title}`);
-  fireEvent.click(incompleteRow);
+  const deferredRow = screen.getByRole('button', {name: /2 · 王小華/});
+  expect(deferredRow).toHaveTextContent(t.signupReview.later);
+  fireEvent.click(deferredRow);
   expect(revisit).toHaveBeenCalledWith(1);
 });
 

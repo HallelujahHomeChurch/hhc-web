@@ -33,6 +33,7 @@ export function ParticipantForm({
   identity,
   identityOnly = false,
   emergency,
+  emergencyAction,
   flight,
   stay,
   passport,
@@ -42,6 +43,7 @@ export function ParticipantForm({
   identity: ReactNode;
   identityOnly?: boolean;
   emergency?: Omit<ComponentProps<typeof EmergencyFields>, 'labels'>;
+  emergencyAction?: ReactNode;
   flight: Question;
   stay?: ReactNode;
   passport?: ReactNode;
@@ -57,6 +59,7 @@ export function ParticipantForm({
             <span className="reg-sec-icon"><Phone size={16} aria-hidden="true" /></span>
             <span>{t.emergency.title}</span>
           </h4>
+          {emergencyAction}
           <EmergencyFields labels={t} {...emergency} />
         </section>
       )}

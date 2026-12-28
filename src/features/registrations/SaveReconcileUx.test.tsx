@@ -62,7 +62,7 @@ beforeEach(() => {
   vi.resetAllMocks();
 });
 
-it.each(['manual','automatic','failed read'])('keeps emergency edits during a %s check without replaying a write', async mode => {
+it.each(['reconnect','automatic','failed read'])('keeps emergency edits during the %s check without replaying a write', async mode => {
   let reads = 0;
   const emergencyVersion = crypto.randomUUID();
   const selfPerson = {
@@ -106,10 +106,12 @@ it.each(['manual','automatic','failed read'])('keeps emergency edits during a %s
     fireEvent.click(screen.getByRole('button', {name: t.emergency.save}));
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(t.saveUnconfirmed);
+    expect(alert).toHaveTextContent(t.saveChecking);
     expect(screen.getByRole('button', {name: t.emergency.save})).toBeDisabled();
 
-    if (mode !== 'automatic') fireEvent.click(within(alert).getByRole('button', {name: t.retry}));
+    expect(within(alert).queryByRole('button')).toBeNull();
+    expect(screen.getByRole('button', {name: t.discardEdit})).toBeEnabled();
+    if (mode !== 'automatic') fireEvent(window, new Event('online'));
     if (mode === 'failed read') {
       const failed = await screen.findByText(t.failed, {exact:false});
       fireEvent.click(within(failed).getByRole('button', {name: t.retry}));
@@ -185,7 +187,7 @@ it('auto-reconciles on reconnect when an uncertain write actually committed and 
     fireEvent.change(screen.getByLabelText(t.emergency.name), {target: {value: '林阿姨'}});
     fireEvent.click(screen.getByRole('button', {name: t.emergency.save}));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(t.saveUnconfirmed);
+    expect(await screen.findByRole('alert')).toHaveTextContent(t.saveChecking);
 
     holdReload = Promise.withResolvers();
     act(() => {
@@ -260,10 +262,10 @@ it('renders a single error alert when card-embedded passport save fails and pres
   fireEvent.click(screen.getByRole('button', {name: t.emergency.save}));
 
   await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
-  expect(screen.getByRole('alert')).toHaveTextContent(t.saveUnconfirmed);
+  expect(screen.getByRole('alert')).toHaveTextContent(t.saveChecking);
   expect(screen.queryByText(t.party.reconnect)).toBeNull();
 
-  fireEvent.click(within(screen.getByRole('alert')).getByRole('button', {name: t.retry}));
+  fireEvent(window, new Event('online'));
 
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(t.saveNotSent));
   expect(screen.getAllByRole('alert')).toHaveLength(1);
@@ -429,7 +431,8 @@ it.each(['saved', 'unchanged', 'pending flight', 'shared stay', 'failed stay', '
   await waitFor(() => expect(submit).toBeEnabled());
   fireEvent.click(submit);
   const alert = await screen.findByRole('alert');
-  fireEvent.click(within(alert).getByRole('button', {name: t.retry}));
+  expect(alert).toHaveTextContent(t.saveChecking);
+  await act(async () => { window.dispatchEvent(new Event('online')); });
   await waitFor(() => expect(request.mock.calls.filter(([body]) => body.action === 'annual_people')).toHaveLength(2));
   expect(props.refresh).toHaveBeenCalledTimes(1);
   expect(submit).toBeDisabled();
@@ -461,7 +464,15 @@ it.each(['saved', 'unchanged', 'pending flight', 'shared stay', 'failed stay', '
     expect(submit).toBeDisabled();
   } else if (mode === 'failed stay' || mode === 'different family stay') {
     expect(screen.getByRole('alert')).toBeVisible();
-    expect(screen.getByRole('button', {name: t.retry})).toBeEnabled();
+    if (mode === 'failed stay') {
+      expect(screen.getByRole('button', {name: t.checkSaveAgain})).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', {name: t.checkSaveAgain}));
+      expect(screen.getByRole('alert')).toHaveTextContent(t.saveChecking);
+      expect(props.refresh).toHaveBeenCalledTimes(2);
+    } else {
+      expect(screen.queryByRole('button', {name: t.checkSaveAgain})).toBeNull();
+      expect(screen.getByRole('button', {name: t.discardEdit})).toBeEnabled();
+    }
     expect(submit).toBeDisabled();
     expect(screen.queryByText(t.saveNotSent)).toBeNull();
   } else if (flight || mode === 'same family stay' || mode === 'join stay' || mode === 'create stay') {
