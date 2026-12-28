@@ -326,7 +326,7 @@ it('creates an overseas registration with no attachment or document on a require
   render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
   fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
   fireEvent.click(await screen.findByText(/新增報名人/));
-  for (const [label, value] of Object.entries({姓名:'合成團員',手機:'+886912345678',聯絡人姓名:'合成家人',聯絡人電話:'+886923456789'}))
+  for (const [label, value] of Object.entries({姓名:'合成團員',手機:'+886912345678',聯絡人姓名:'　合成 家人 ',聯絡人電話:'+886923456789'}))
     fireEvent.change(screen.getByLabelText(label),{target:{value}});
   const date = within(screen.getByRole('group',{name:'生日'})).getAllByRole('spinbutton');
   for (const [unit,value] of Object.entries({year:'1991',month:'03',day:'12'}))
@@ -341,6 +341,7 @@ it('creates an overseas registration with no attachment or document on a require
   fireEvent.click(save);
   await screen.findByText('已儲存');
   expect(mock.mock.calls.map(([q])=>q)).toMatchObject([{Action:'login'},{Action:'list'},{Action:'add'},{Action:'list'}]);
+  expect(mock.mock.calls[2][0]).toHaveProperty('Emergency', {name:'合成 家人',phone:'+886923456789'});
   expect(mock.mock.calls[2][0]).toHaveProperty('Passport', undefined);
   expect(mock.mock.calls[2][0]).not.toHaveProperty('AttachmentVersion');
 },15000);

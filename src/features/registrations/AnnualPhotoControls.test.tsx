@@ -91,6 +91,36 @@ it('keeps the camera input during revalidation and sends a photo once after cons
   expect(props.refresh).toHaveBeenCalledTimes(1);
 });
 
+it('rechecks a stalled upload without replaying it or accepting a late response', async () => {
+  await open();
+  upload();
+  await screen.findByText('Photo selected');
+  fireEvent.click(consent());
+  const pending = Promise.withResolvers<{attachmentVersion: string}>();
+  const request = vi.mocked(annualRequest).mockReturnValueOnce(pending.promise);
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(save());
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    const writes = request.mock.calls.filter(([q]) => q.action === 'annual_photo_supplement');
+    expect(writes).toHaveLength(1);
+    expect(writes[0][2].aborted).toBe(true);
+    expect(props.refresh).toHaveBeenCalledOnce();
+    expect(screen.getByRole('alert')).toHaveTextContent(labels.saveUnconfirmed);
+    expect(choose()).toBeEnabled();
+    expect(consent()).not.toBeChecked();
+    expect(save()).toBeDisabled();
+    await act(async () => pending.resolve({attachmentVersion:crypto.randomUUID()}));
+    expect(props.refresh).toHaveBeenCalledOnce();
+    expect(screen.getByText('Photo selected')).toBeVisible();
+    fireEvent.click(consent());
+    request.mockResolvedValueOnce({attachmentVersion:crypto.randomUUID()});
+    await act(async () => { fireEvent.click(save()); });
+    expect(request.mock.calls.filter(([q]) => q.action === 'annual_photo_supplement').map(([q]) => q.operationId))
+      .toEqual([writes[0][0].operationId, writes[0][0].operationId]);
+  } finally { vi.useRealTimers(); }
+});
+
 it('requires fresh consent for a retained photo and drops a stale preview during replacement', async () => {
   await open();
   upload();

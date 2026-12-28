@@ -137,6 +137,7 @@ export type Person = {
   needs?: string;
   firstTime?: string;
   emergencyContact?: EmergencyContact;
+  photoConfirmed?: boolean;
   ticket: 'saved' | 'manual' | 'pending' | 'unselected';
   independent?: IndependentFlight;
   passport?: Passport;

@@ -417,6 +417,7 @@
     "savedRefreshing": "已儲存，正在更新畫面…",
     "saveNotSent": "尚未送出，請再試一次。",
     "requestSubmitted": "申請已送出",
+    "saveConflict": "無法確認這次變更是否已儲存。請先核對輸入內容。按「取消」並確認放棄編輯後，即可查看最新報名資料。",
     "saveUnconfirmed": "尚未確認結果，請先重新整理核對，勿重複送出。",
     "saveChanges": "儲存變更",
     "cancelEdit": "取消編輯",
