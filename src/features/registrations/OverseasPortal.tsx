@@ -889,12 +889,17 @@ function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
 function Rooms({page, locale, labels: t, busy, cancel, save}: FormProps) {
   const c = overseasCopy(locale);
   const [choices, change] = useState(() => roomNumbers(page.People));
+  const before = roomNumbers(page.People);
   const groups = partition(page.People, choices);
+  function cancelRooms() {
+    // Shared groups follow roster order. Group numbers and the order of unassigned people are immaterial.
+    const unchanged = JSON.stringify(groups.slice(1)) === JSON.stringify(partition(page.People, before).slice(1));
+    if (unchanged || window.confirm(t.party.discard)) cancel();
+  }
   const names = (ids: string[]) =>
     page.People.filter((p) => ids.includes(p.Entry))
       .map(p => rosterName(p, page.People))
       .join('、');
-  const before = roomNumbers(page.People);
   const blocked = new Set(page.People.filter((p) => p.Locked && validId(p.Room)).map((p) => before[p.Entry]));
   const options = Array.from({length: page.People.length + 1}, (_, n) => n).filter((n) => !blocked.has(n));
   const [confirmed, confirm] = useState(false);
@@ -964,7 +969,7 @@ function Rooms({page, locale, labels: t, busy, cancel, save}: FormProps) {
           t.saveChanges
         )}
       </Button>
-      <Button variant="ghost" isDisabled={busy} onPress={cancel}>
+      <Button variant="ghost" isDisabled={busy} onPress={cancelRooms}>
         {t.cancelEdit}
       </Button>
     </section>
@@ -1226,11 +1231,19 @@ function Editor({
   }
   const heading = useRef<HTMLHeadingElement>(null);
   const nextPerson = !p && notice === c.saved;
+  const focusHeading = !!p || nextPerson;
   useEffect(() => {
-    if (!nextPerson) return;
+    if (!focusHeading) return;
     heading.current?.focus({preventScroll: true});
     heading.current?.scrollIntoView?.({block: 'start'});
-  }, [nextPerson]);
+  }, [focusHeading]);
+  function choosePassport(fill: boolean) {
+    if (fill === provide) return;
+    if (!fill && (image || Object.values(doc).some(Boolean)) && !window.confirm(t.discardPassport)) return;
+    toggle(fill);
+    photo(undefined);
+    passport({});
+  }
   function cancelEdit() {
     const changed = p ? changedBasic || changedActivity || guardian !== (p.Guardian ?? '')
       : Object.values(b).some(Boolean) || first || guardian || emergency.name || emergency.phone;
@@ -1404,12 +1417,7 @@ function Editor({
       {!p && canEditPassport && <Choices question={{
         title:t.passportTitle,disabled:busy || picking || scanning,value:provide?'fill':'later',
         items:[{id:'fill',label:t.fillPassport},{id:'later',label:t.deferPassport}],
-        change:id=>{
-          if (id === 'later' && (image || Object.keys(doc).length) && !window.confirm(t.discardPassport)) return;
-          photo(undefined);
-          toggle(id==='fill');
-          passport({});
-        },
+        change: id => choosePassport(id === 'fill'),
       }}/>}
       {p && canEditPassport && (
         <label>
@@ -1417,11 +1425,7 @@ function Editor({
             type="checkbox"
             disabled={busy || picking || scanning}
             checked={provide}
-            onChange={(e) => {
-              toggle(e.target.checked);
-              photo(undefined);
-              passport({});
-            }}
+            onChange={(e) => choosePassport(e.target.checked)}
           />{' '}
           {c.passport}
         </label>

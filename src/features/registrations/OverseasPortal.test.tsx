@@ -343,12 +343,92 @@ it('previews only the selected local attachment without requesting the stored pa
   expect(screen.queryByRole('button', {name})).toBeNull();
 });
 
-it('discards the attachment when an existing participant cancels the passport update', async () => {
+it('protects unsaved passport changes for existing members without prompting for an empty form', async () => {
   await editWithPhoto(true);
   const checkbox = screen.getByLabelText('填寫或更新護照');
-  fireEvent.click(checkbox);
-  fireEvent.click(checkbox);
-  expect(screen.getByText('請提供護照照片')).toBeVisible();
+  const prompt = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  try {
+    fireEvent.click(checkbox);
+    expect(prompt).toHaveBeenCalledWith(labels.discardPassport);
+    expect(checkbox).toBeChecked();
+    expect(screen.getByLabelText('護照號碼')).toHaveValue('TEST1');
+    expect(screen.getByRole('button', {name: '預覽剛選的照片'})).toBeVisible();
+    prompt.mockReturnValueOnce(true);
+    fireEvent.click(checkbox);
+    expect(checkbox).not.toBeChecked();
+    fireEvent.click(checkbox);
+    expect(screen.getByText('請提供護照照片')).toBeVisible();
+    const number = screen.getByLabelText('護照號碼');
+    expect(number).toHaveValue('');
+    fireEvent.change(number, {target: {value: 'ABC123'}});
+    fireEvent.click(checkbox);
+    expect(number).toHaveValue('ABC123');
+    fireEvent.change(number, {target: {value: ''}});
+    fireEvent.click(checkbox);
+    expect(checkbox).not.toBeChecked();
+    expect(prompt).toHaveBeenCalledTimes(3);
+    expect(overseasRequest).toHaveBeenCalledTimes(2);
+  } finally {
+    prompt.mockRestore();
+  }
+});
+
+it('only asks before abandoning changed room membership', async () => {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const until = new Date(Date.now() + 3600000).toISOString();
+  const page = {Revision: crypto.randomUUID(), Label: 'Demo', People: people, EditStay: true,
+    Expires: until, BasicUntil: until, ActivityUntil: until};
+  const mock = vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={labels} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  const open = () => fireEvent.click(screen.getByText('調整同住組'));
+  const cancel = () => fireEvent.click(screen.getByText(labels.cancelEdit));
+  await screen.findByText('調整同住組');
+  const prompt = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  try {
+    open();
+    cancel();
+    expect(prompt).not.toHaveBeenCalled();
+    open();
+    const person = screen.getByRole('combobox', {name: /#3 · Test Person/});
+    fireEvent.change(person, {target: {value: '1'}});
+    cancel();
+    expect(prompt).toHaveBeenCalledWith(labels.party.discard);
+    expect(person).toHaveValue('1');
+    fireEvent.change(person, {target: {value: '0'}});
+    cancel();
+    open();
+    fireEvent.change(screen.getByRole('combobox', {name: /#1 · Test Person/}), {target: {value: '2'}});
+    cancel();
+    expect(prompt).toHaveBeenCalledTimes(1);
+    open();
+    fireEvent.change(screen.getByRole('combobox', {name: /#3 · Test Person/}), {target: {value: '1'}});
+    prompt.mockReturnValueOnce(true);
+    cancel();
+    expect(screen.getByText('調整同住組')).toBeEnabled();
+    expect(prompt).toHaveBeenCalledTimes(2);
+    expect(mock).toHaveBeenCalledTimes(2);
+  } finally {
+    prompt.mockRestore();
+  }
+});
+
+it('moves focus to the selected participant on opening a long roster without stealing it on input', async () => {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const until = new Date(Date.now() + 3600000).toISOString();
+  const page = {Revision: crypto.randomUUID(), Label: 'Demo', EditBasic: true,
+    Expires: until, BasicUntil: until, ActivityUntil: until,
+    People: Array.from({length: 20}, (_, i) => ({...people[2], Entry: crypto.randomUUID(),
+      Basic: {...people[2].Basic, registrationName: 'Member ' + (i + 1)}}))};
+  vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={labels} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.click((await screen.findAllByText('編輯'))[19]);
+  expect(screen.getByRole('heading', {name: 'Member 20'})).toHaveFocus();
+  const name = screen.getByLabelText('姓名');
+  act(() => name.focus());
+  fireEvent.change(name, {target: {value: 'New name'}});
+  expect(name).toHaveFocus();
 });
 
 it('confirms deferring the whole document and restores the required photo check on return', async () => {
@@ -546,7 +626,13 @@ it('discards only closed changes while preserving a passport update and its phot
 it.each([{registeredMinor: false}, {registeredMinor: true}, {registeredMinor: true, pendingCare: true}])(
   'allows a birthday correction while preserving registered caregiver status (%j)', async ({registeredMinor, pendingCare}) => {
   const {page, mock} = await prepareEdit({minor: registeredMinor, pendingCare});
-  fireEvent.click(screen.getByLabelText('填寫或更新護照'));
+  const prompt = vi.spyOn(window, 'confirm').mockReturnValueOnce(true);
+  try {
+    fireEvent.click(screen.getByLabelText('填寫或更新護照'));
+    expect(prompt).toHaveBeenCalledWith(labels.discardPassport);
+  } finally {
+    prompt.mockRestore();
+  }
   const year = within(screen.getByRole('group', {name: '生日'})).getAllByRole('spinbutton').find(s => s.dataset.type === 'year')!;
   await userEvent.type(year, registeredMinor ? '1992' : '2020');
   expect(screen.getByText(labels.careReview)).toBeVisible();
