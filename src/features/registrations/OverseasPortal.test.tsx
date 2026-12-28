@@ -301,7 +301,7 @@ it('closes an open room editor at the lodging cutoff without closing intake', as
 vi.mock('@hallelujahhomechurch/passport-scanner', () => ({preparePassportPhoto: async (file: File) => file}));
 vi.mock('./ocr/passport-scan', () => ({scanPassport: vi.fn(async () => ({number:'TEST1', expiry:'2032-10-24'}))}));
 
-async function editWithPhoto(existing: boolean, options: {filtered?: boolean; cutoff?: string; minor?: boolean; passportUntil?: string; groupPassportUntil?: string} = {}) {
+async function editWithPhoto(existing: boolean, options: {filtered?: boolean; cutoff?: string; minor?: boolean; pendingCare?: boolean; passportUntil?: string; groupPassportUntil?: string} = {}) {
   history.replaceState(null, '', '#' + crypto.randomUUID());
   const later = new Date(Date.now() + 86400000).toISOString();
   const page = {
@@ -309,10 +309,11 @@ async function editWithPhoto(existing: boolean, options: {filtered?: boolean; cu
     EditBasic: true, EditActivity: true, EditPassport: true, PhotoEnabled: true, PhotoRequired: true,
     BasicUntil: options.cutoff ?? later, ActivityUntil: options.cutoff ?? later, PassportUntil: options.groupPassportUntil ?? later,
     People: existing ? [{
-      ...people[options.minor ? 1 : 0], Revision: crypto.randomUUID(), PhotoProvided: true,
+      ...people[options.minor ? 1 : 0], ...(options.pendingCare && {Guardian: '', CareRequired: true, CarePending: true}),
+      Revision: crypto.randomUUID(), PhotoProvided: true,
       EditPassport: true, PassportUntil: options.passportUntil, PassportStatus: 'missing',
       Emergency: {name: 'Demo', phone: '+886912345678'},
-      Basic: {...people[0].Basic, birthDate: '1990-01-01', gender: 'female', mobile: '+886912345679'},
+      Basic: {...people[0].Basic, birthDate: options.pendingCare ? '2020-01-01' : '1990-01-01', gender: 'female', mobile: '+886912345679'},
     }] : [],
   };
   vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
@@ -541,18 +542,23 @@ it('discards only closed changes while preserving a passport update and its phot
   }
 });
 
-it.each([false, true])('allows a birthday correction while preserving registered caregiver status (%s)', async registeredMinor => {
-  const {page, mock} = await prepareEdit({minor: registeredMinor});
+it.each([{registeredMinor: false}, {registeredMinor: true}, {registeredMinor: true, pendingCare: true}])(
+  'allows a birthday correction while preserving registered caregiver status (%j)', async ({registeredMinor, pendingCare}) => {
+  const {page, mock} = await prepareEdit({minor: registeredMinor, pendingCare});
   fireEvent.click(screen.getByLabelText('填寫或更新護照'));
   const year = within(screen.getByRole('group', {name: '生日'})).getAllByRole('spinbutton').find(s => s.dataset.type === 'year')!;
   await userEvent.type(year, registeredMinor ? '1992' : '2020');
   expect(screen.getByText(labels.careReview)).toBeVisible();
+  const consent = screen.getByLabelText(/我已取得/);
+  fireEvent.click(consent);
+  expect(screen.getByRole('button', {name: '請核對 · ' + overseasCopy('zh-Hant').consent})).toBeVisible();
+  fireEvent.click(consent);
   expect(screen.getByText(labels.saveChanges)).toBeEnabled();
   const original = page.People[0];
   mock.mockResolvedValueOnce({saved: true}).mockResolvedValueOnce({...page, People: [{...original, CareReview: true}]});
   fireEvent.click(screen.getByText(labels.saveChanges));
   await screen.findByText('已儲存');
-  expect(screen.getByText(labels.careReview)).toBeVisible();
+  expect(screen.getByText(pendingCare ? overseasCopy('zh-Hant').carePending : labels.careReview)).toBeVisible();
   expect(mock.mock.calls[2][0]).toMatchObject({Action: 'edit', Entry: original.Entry,
     Guardian: original.Guardian || undefined, Basic: {birthDate: registeredMinor ? '1992-01-01' : '2020-01-01'}});
 });
@@ -1038,6 +1044,15 @@ it('allows the issued passport photo to be supplied separately, using only exact
   expect(mock.mock.calls[3][0]).toEqual({...expected, AttachmentVersion});
   expect(mock.mock.calls[2][2]).toBe(true);
   expect(mock.mock.calls[4][0]).toEqual({Action:'list', Group});
+});
+
+it('retains the supplied photo and displays a rejected upload without hiding the error in the roster editor', async () => {
+  const {mock} = await photoOnlyPortal();
+  mock.mockRejectedValueOnce(Object.assign(new AnnualTransportError(), {status: 422}));
+  fireEvent.click(screen.getByRole('button', {name: labels.saveChanges}));
+  expect(await screen.findByText(overseasCopy('zh-Hant').error)).toBeVisible();
+  expect(screen.getByRole('button', {name: '預覽剛選的照片'})).toBeVisible();
+  expect(mock.mock.calls).toHaveLength(3);
 });
 
 it('explains why an issued document cannot be supplemented without a verified version', async () => {

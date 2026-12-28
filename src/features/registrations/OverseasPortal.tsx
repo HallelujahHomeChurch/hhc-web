@@ -408,7 +408,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const carePending = page?.People.some(person => person.CarePending);
   const roomsBlocked = page?.People.some(person => person.CarePending && !person.Locked && validId(person.Room));
   const idle = edit === undefined && !rooms && !flights;
-  const editorNotice = edit !== undefined && (notice === c.saved || notice === c.error || notice === c.shortExpiry)
+  const editorNotice = edit !== undefined && editMode === 'details' && (notice === c.saved || notice === c.error || notice === c.shortExpiry)
     ? notice : '';
   return (
     <main
@@ -1178,10 +1178,10 @@ function Editor({
       return {label:locked && activity && !canEditPassport ? c.locked : copy.unchanged};
     if (same && distinct !== same.Entry) return {label:c.distinct, field:'[data-distinct]'};
     if (!validRegistrationName(b.registrationName, p?.Basic.registrationName)) return {label:t.profileFields.name, field:'[data-name]'};
-    if (!validBirthday(b.birthDate) || changedAgeGroup) return {label:t.profileFields.birthday, field:'[data-birthday]'};
+    if (!validBirthday(b.birthDate)) return {label:t.profileFields.birthday, field:'[data-birthday]'};
     if (!b.gender) return {label:t.profileFields.gender, field:'[data-gender]'};
     if (!b.mobile) return {label:t.profileFields.phone, field:'[data-mobile] input[type=tel]'};
-    if (child && !validId(guardian)) return {label:c.guardian, field:'[data-guardian]'};
+    if (!p && child && !validId(guardian)) return {label:c.guardian, field:'[data-guardian]'};
     if (!normalizedContact) return {label:t.emergency.title, field:'[data-emergency]'};
     if (!first) return {label:c.first, field:'[data-first]'};
     if (provide && !complete(doc)) return {label:t.passportTitle, field:'[data-document]'};
