@@ -73,7 +73,8 @@ function PhotoAction({person, page, busy, open, labels: t, locale}: {
   return null;
 }
 
-type Review = {kind: 'conflict' | 'uncertain'; state: 'pending' | 'blocked' | 'retry'};
+type Review = {kind: 'conflict' | 'uncertain'; state: 'pending' | 'blocked' | 'retry'} |
+  {kind: 'renew'; state: 'blocked'};
 type EditMode = 'details' | 'photo' | 'care';
 const nilEntry = '00000000-0000-0000-0000-000000000000';
 
@@ -97,7 +98,7 @@ function canConfirmCare(person: Person, page: Page) {
     (canReleaseCare(person) || (requiresCare(person) && careCandidates(person, page).length > 0));
 }
 
-function canRetry(before: Page, next: Page, person: Person | null, kind: Review['kind'] | 'renew', mode: EditMode = 'details') {
+function canRetry(before: Page, next: Page, person: Person | null, kind: Review['kind'], mode: EditMode = 'details') {
   const rotated = before.Revision !== next.Revision;
   // An uncertain add/edit may already have committed. Only replay its exact request.
   if (rotated && kind === 'uncertain') return false;
@@ -243,7 +244,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
       if (action === 'rooms' || action === 'journeys' || action === 'logout') return overseasRequest<T>(body, request.signal);
       return annualStep(request.signal, signal => overseasRequest<T>(body, signal, photo));
     };
-    let check = Action === 'list' ? review : undefined;
+    let check = Action === 'list' && review?.kind !== 'renew' ? review : undefined;
     try {
       if (!validId(Group)) throw new AnnualTransportError(403);
       if (Action === 'add' || Action === 'edit' || Action === 'photoSupplement' || Action === 'care') {
@@ -324,7 +325,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
       if (renewing && edit !== undefined) {
         if (renewalDenied) tell(c.denied);
         // A fresh login must not silently rebase edits onto a changed participant.
-        if (!canRetry(page, next, edit, 'renew', editMode)) setReview({kind: 'conflict', state: 'blocked'});
+        if (!canRetry(page, next, edit, 'renew', editMode)) setReview({kind: 'renew', state: 'blocked'});
         else if (edit) setEdit(next.People.find(row => row.Entry === edit.Entry));
         return;
       }
@@ -357,13 +358,9 @@ export function OverseasPortal({locale, labels: t}: Props) {
         return;
       }
       dismiss();
-      if (saved) {
-        filter(false);
-        query('');
-        if (again && next.Create) {
-          setEditorKey(key => key + 1);
-          setEdit(null);
-        }
+      if (saved && again && next.Create) {
+        setEditorKey(key => key + 1);
+        setEdit(null);
       }
       if (Action !== 'login' && Action !== 'list') tell(c.saved);
     } catch (e) {
@@ -563,6 +560,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
               </div>
               {carePending && page.EditStay && !stayClosed &&
                 <p role="status" className="reg-callout reg-callout--warning text-sm">{roomsBlocked ? c.careRoomsBlocked : c.careRoomsPendingOffice}</p>}
+              {page.Create && !page.People.some(availableNewGuardian) && <p className="text-sm text-muted">{c.guardianHint}</p>}
               {page.People.length > 0 && (
                 <div className="reg-inset flex flex-wrap items-end gap-4 p-3.5">
                   <div className="min-w-[12rem] flex-1">
@@ -570,8 +568,14 @@ export function OverseasPortal({locale, labels: t}: Props) {
                   </div>
                   <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-line bg-paper px-3.5 text-sm font-semibold">
                     <input type="checkbox" className="size-4 accent-primary-solid" checked={missing} onChange={(e) => filter(e.target.checked)} />
-                    <span>{c.missing} · {shown.length}/{page.People.length}</span>
+                    <span>{c.missingOnly}</span>
                   </label>
+                  <span role="status" className="flex min-h-11 items-center text-sm text-muted">
+                    {c.shown.replace('{shown}', String(shown.length)).replace('{total}', String(page.People.length))}
+                  </span>
+                  {!shown.length && <Button variant="outline" onPress={() => {query(''); filter(false);}}>
+                    {c.clearFilters}
+                  </Button>}
                 </div>
               )}
               <div className="space-y-3">
@@ -997,7 +1001,7 @@ function CareEditor({page, person, locale, labels: t, busy, cancel, save, review
       {resolvesAdult ? c.careResolveConsent : c.careConsent}
     </label>
     {review && <div role="status" className="reg-callout reg-callout--warning grid gap-2">
-      <p>{c[review.kind]} {review.state === 'blocked' && c.blocked}</p>
+      <p>{review.kind === 'renew' ? c.renewBlocked : <>{c[review.kind]} {review.state === 'blocked' && c.blocked}</>}</p>
       {review.state === 'pending' && <Button isDisabled={busy} onPress={reload}>{busy ? t.loading : c.refresh}</Button>}
     </div>}
     <div className="flex flex-wrap justify-end gap-2">
@@ -1049,7 +1053,7 @@ function PhotoEditor({page, person, locale, labels: t, busy, cancel, save, revie
       {c.consent} {photoCopy[locale][5]}
     </label>
     {review && <div role="status" className="reg-callout reg-callout--warning grid gap-2">
-      <p>{c[review.kind]} {review.state === 'blocked' && c.blocked}</p>
+      <p>{review.kind === 'renew' ? c.renewBlocked : <>{c[review.kind]} {review.state === 'blocked' && c.blocked}</>}</p>
       {review.state === 'pending' && <Button isDisabled={busy} onPress={reload}>{busy ? t.loading : c.refresh}</Button>}
       {review.state === 'retry' && <label>
         <input type="checkbox" checked={confirmed} disabled={busy || closed} onChange={e => confirm(e.target.checked)} />{' '}{c.confirmRetry}
@@ -1112,6 +1116,7 @@ function Editor({
   const staleBasic = basicClosed && changedBasic;
   const staleActivity = activityClosed && changedActivity;
   const child = p ? requiresCare(p) || validId(p.Guardian) : minor(b.birthDate);
+  const guardians = child ? page.People.filter(x => availableNewGuardian(x) || (p && x.Entry === guardian)) : [];
   const changedAgeGroup = p && b.birthDate !== p.Basic.birthDate && validBirthday(b.birthDate) &&
     minor(b.birthDate) !== requiresCare(p);
   const [distinct, verify] = useState('');
@@ -1241,12 +1246,11 @@ function Editor({
             }}
           />
         </div>
-        {child && (
+        {child && !p && !guardians.length ? (
+          <p role="alert" className="reg-callout reg-callout--warning sm:col-span-2">{c.cancelGuardian}</p>
+        ) : child && (
           <label className="reg-inset p-3.5 text-sm font-semibold text-muted sm:col-span-2">
             {c.guardian}
-            {!p && !page.People.some(availableNewGuardian) && (
-              <strong className="mt-1 block text-danger">{c.cancelGuardian}</strong>
-            )}
             <select
               className={select}
               value={guardian}
@@ -1254,9 +1258,7 @@ function Editor({
               onChange={(e) => care(e.target.value)}
             >
               <option value="">{c.choose}</option>
-              {page.People.filter(
-                (x) => x.Entry === guardian || availableNewGuardian(x),
-              ).map((x) => (
+              {guardians.map((x) => (
                 <option key={x.Entry} value={x.Entry}>
                   {rosterName(x, page.People, x.Basic.birthDate.slice(0, 4))}
                 </option>
@@ -1337,7 +1339,19 @@ function Editor({
           confirm(false);
         }}>{c.discardActivity}</Button>
       </div>}
-      {expiredEdit && <p role="alert">{t.passportClosed}</p>}
+      {expiredEdit && <div role="alert">
+        <p>{t.passportClosed}</p>
+        <Button variant="outline" isDisabled={busy} onPress={() => {
+          if (!window.confirm(t.discardPassport)) return;
+          toggle(false);
+          photo(undefined);
+          passport({});
+          pick(false);
+          scan(false);
+          operation.current = null;
+          confirm(false);
+        }}>{c.discardPassport}</Button>
+      </div>}
       {!p && canEditPassport && <Choices question={{
         title:t.passportTitle,disabled:busy || picking || scanning,value:provide?'fill':'later',
         items:[{id:'fill',label:t.fillPassport},{id:'later',label:t.deferPassport}],
@@ -1348,7 +1362,7 @@ function Editor({
           passport({});
         },
       }}/>}
-      {p && (canEditPassport || expiredEdit) && (
+      {p && canEditPassport && (
         <label>
           <input
             type="checkbox"
@@ -1400,9 +1414,9 @@ function Editor({
       )}
       {review && (
         <div role="status" className="reg-callout reg-callout--warning grid gap-2">
-          <p>{c[review.kind]} {review.state === 'blocked' && c.blocked}
+          {review.kind === 'renew' ? <p>{c.renewBlocked}</p> : <p>{c[review.kind]} {review.state === 'blocked' && c.blocked}
             {review.state === 'pending' && !submitting && c.reloadRoster}
-          </p>
+          </p>}
           {review.state === 'pending' && (
             <Button isDisabled={submitting} onPress={reload}>{submitting ? t.loading : c.refresh}</Button>
           )}

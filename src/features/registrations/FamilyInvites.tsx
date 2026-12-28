@@ -128,8 +128,8 @@ function Search({family,labels:t,choose}:Props&{choose:(candidate:Candidate)=>vo
   </div>;
 }
 
-export function AddFamily({family,labels:t,blocked,children,disabled,closed}:Props&{
-  blocked?:string; children?:(close:()=>void)=>ReactNode; disabled?:boolean; closed:boolean;
+export function AddFamily({family,labels:t,blocked,pendingReason,children,disabled,closed}:Props&{
+  blocked?:string; pendingReason?: string; children?:(close:()=>void)=>ReactNode; disabled?:boolean; closed:boolean;
 }){
   const [open,show]=useState(false);
   const [candidate,choose]=useState<Candidate>();
@@ -146,6 +146,10 @@ export function AddFamily({family,labels:t,blocked,children,disabled,closed}:Pro
   const sent=data?.items.filter(item=>item.direction==='sent'&&item.state==='pending');
   const names=data?.linked.map(({displayName})=>displayName||t.party.familyMember)??[];
   const title=children?t.party.append:c.invite;
+  if (pendingReason) return <div className="space-y-1">
+    <button type="button" className="reg-btn-soft" disabled>＋ {title}</button>
+    <p role="status" className="text-sm text-muted">{pendingReason}</p>
+  </div>;
   return <div>
     <button type="button" aria-haspopup="dialog" aria-expanded={open} className="reg-btn-soft" disabled={disabled||family.pending}
       onClick={()=>show(true)}>＋ {title}</button>

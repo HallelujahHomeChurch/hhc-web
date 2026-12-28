@@ -123,6 +123,7 @@ export function ParticipantCard({
     sharedStay: boolean;
     person: Snapshot;
   }>();
+  const [checkFailed, setCheckFailed] = useState(false);
   const [committedReconcile, setCommittedReconcile] = useState<{section: ReceiptSection; discard: boolean}>();
   const announcedReconcile = useRef<object | undefined>(undefined);
   const [editorTouched, setEditorTouched] = useState(false);
@@ -435,6 +436,7 @@ export function ParticipantCard({
     if (nextTicket) setTicketRecheck(nextTicket);
     const needsMember = !peer && submittedSections.some(([key]) =>
       key === 'first' || key === 'flight' || key === 'stay');
+    setCheckFailed(false);
     setReconciling({
       previousMember: needsMember ? member : undefined,
       sharedStay: needsMember && stayEdit && !!shared,
@@ -461,16 +463,21 @@ export function ParticipantCard({
     const check = () => checkOnce();
     const timer = window.setTimeout(check, 1500);
     window.addEventListener('online', check);
+    document.addEventListener('visibilitychange', check);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener('online', check);
+      document.removeEventListener('visibilitychange', check);
     };
   }, [saveError, t.partialSave]);
 
   useEffect(() => {
     if (!reconciling) return;
     // A missing read permits another check, never another write.
-    const timer = window.setTimeout(() => setReconciling(undefined), 30_000);
+    const timer = window.setTimeout(() => {
+      setReconciling(undefined);
+      setCheckFailed(true);
+    }, 30_000);
     return () => window.clearTimeout(timer);
   }, [reconciling]);
 
@@ -541,7 +548,7 @@ export function ParticipantCard({
         (reconciling.previousMember && !validId(revision)) ||
         (reconciling.sharedStay && !validId(stayStatus?.revision))) {
       // An unreadable version is not evidence that the server rejected our change.
-      setSaveError(t.partialSave);
+      setCheckFailed(true);
     } else if (submittedSections.length > 0 && submittedSections.every(([key]) => sectionCommitted(key))) {
       setCommittedReconcile({section: draft.section, discard: dirty});
       setConfirm(undefined);
@@ -789,6 +796,7 @@ export function ParticipantCard({
     setBusy(true);
     setSaveError('');
     setSaveIssue(undefined);
+    setCheckFailed(false);
     let writeStarted = false;
     const slow = window.setTimeout(() => setSlowSave(true), 5000);
     const deadline = window.setTimeout(() => {
@@ -865,7 +873,7 @@ export function ParticipantCard({
     ['stay', t.party.stay, stayChanged],
   ];
   const saving = section === 'flight' || stayEdit ? t.submittingRequest : t.savingChanges;
-  const unconfirmed = submittedSections.length === 1 && progress[submittedSections[0][0]] === false;
+  const checkingSave = saveError === t.partialSave;
   const reviewConflict = stale && saveError !== t.partialSave &&
     ((passportEdit && eventOnly) || (stayEdit && draft.room?.choice === 'friends'));
   const controls = editing && (
@@ -876,9 +884,10 @@ export function ParticipantCard({
       </p>
       {(stale || saveError) && (
         <div role="alert" className={'reg-callout space-y-2 ' + (stale || saveError === t.partialSave || saveError === t.saveNotSent ? 'reg-callout--warning' : 'reg-callout--danger')}>
-          <span className="block font-semibold">{stale ? t.party.reconnect : saveError === t.partialSave && unconfirmed
-            ? t.saveUnconfirmed : saveError}</span>
-          {saveError===t.partialSave&&saveIssue&&saveIssue!=='unavailable'&&<p>{t.co[saveIssue]}</p>}
+          <span className="block font-semibold">{checkingSave
+            ? checkFailed ? t.saveCheckFailed : t.saveChecking
+            : stale ? t.party.reconnect : saveError}</span>
+          {checkingSave && checkFailed && saveIssue && saveIssue !== 'unavailable' && <p>{t.co[saveIssue]}</p>}
           {saveError === t.partialSave && (
             <ul className="max-h-[22dvh] space-y-1.5 overflow-auto py-0.5 text-sm">
               {submittedSections.map(([key, label]) => (
@@ -895,21 +904,10 @@ export function ParticipantCard({
               ))}
             </ul>
           )}
-          {reviewConflict ? <p>{t.saveConflict}</p> : (stale || saveError === t.partialSave || saveError === t.party.reconnect) && (
-            <button
-              type="button"
-              disabled={!!reconciling}
-              className={button + ' inline-flex items-center gap-1.5'}
-              onClick={stale && saveError !== t.partialSave ? editor.back : startReconcile}
-            >
-              {reconciling ? (
-                <>
-                  <Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
-                  {t.loading}
-                </>
-              ) : (
-                t.retry
-              )}
+          {reviewConflict && <p>{t.saveConflict}</p>}
+          {(checkingSave && checkFailed || !stale && saveError === t.party.reconnect) && (
+            <button type="button" disabled={!!reconciling} className={button} onClick={startReconcile}>
+              {t.checkSaveAgain}
             </button>
           )}
         </div>
@@ -927,7 +925,7 @@ export function ParticipantCard({
               );
           }}
         >
-          {t.cancelSection}
+          {(checkingSave || stale) && !reviewConflict ? t.discardEdit : t.cancelSection}
         </Button>
         <Button isDisabled={busy || invalid || !!reconciling} onPress={() => void save()}>
           {busy ? (

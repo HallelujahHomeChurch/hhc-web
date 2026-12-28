@@ -85,12 +85,13 @@ export function EventRegistration({
   const [append, setAppend] = useState(false);
   const beforeReturn = useRef<() => Promise<boolean>>(null);
   const [leaving, setLeaving] = useState(false);
-  async function returnFromForm() {
+  async function returnFromForm(destination?: () => void) {
     if (leaving || busy || (!append && !editor.release())) return;
     setLeaving(true);
     try {
       if (beforeReturn.current && !(await beforeReturn.current())) return;
-      if (append) setAppend(false);
+      if (destination) destination();
+      else if (append) setAppend(false);
       else back();
     } finally { setLeaving(false); }
   }
@@ -165,7 +166,7 @@ export function EventRegistration({
     row.stayEnabled && !split && !!participants?.length;
   const activeParticipants = participants?.filter((p) => p.state === 'active') ?? [];
   // The receipt version changes after a join. Retain only the target, never the invitation code.
-  const [joined, setJoined] = useState<StayJoin>();
+  const [joined, setJoined] = useState<StayJoin & {continuing?: boolean}>();
   const recipient = fromInvitation && joined && joined.entryId === saved?.entryId
     ? activeParticipants.find(p => p.subjectId === joined.subjectId) : undefined;
   const room: RoomInfo | undefined = recipient?.pendingStay ?? recipient?.stay;
@@ -173,6 +174,10 @@ export function EventRegistration({
     room.invitationInvalid ? t.party.pendingInvalid : room.awaitingHost ? t.party.awaitingHost :
     recipient?.pendingStay ? t.party.stayPending : room.effective && t.party.alreadyJoined
   );
+  const stayClosed = useStayDeadline(stayDeadlineOf(stayStatus) ?? stayDeadlineOf(row));
+  const remaining = recipient && room?.groupId === joined?.groupId && room?.effective && !room.invitationInvalid &&
+    !stayPending && !row.stayLocked && !stayClosed && !room.awaitingHost && activeParticipants.every(p => bySubject?.get(p.subjectId))
+    ? activeParticipants.filter(p => canJoinStay(p, joined)) : [];
   const household = activeParticipants
     .filter((p) => p.position !== 1)
     .map((p) => ({
@@ -299,10 +304,24 @@ export function EventRegistration({
   </div>;
   const intakeClosed=useStayDeadline(row.closesAt);
   const hasAppendPending=participants?.some(p=>p.state==='append_pending');
-  const appendBlocked=stayPending?t.familyAdd.stayPending:hasAppendPending?t.familyAdd.appendPending:
-    !completeList||!family.data?.supported?t.co.incomplete:
+  const appendPending = stayPending ? t.familyAdd.stayPending : hasAppendPending ? t.familyAdd.appendPending : undefined;
+  const appendBlocked=appendPending ?? (!completeList||!family.data?.supported?t.co.incomplete:
     !mayAppend(family.data)||!canApply(row)||row.form?.ID!==annualForm||
-      (saved?.state!=='confirmed'&&saved?.state!=='pending')?t.co.blocked:undefined;
+      (saved?.state!=='confirmed'&&saved?.state!=='pending')?t.co.blocked:undefined);
+  // Keep only a pointer to the last acknowledged draft. The form rechecks the
+  // subject and protected draft version against a fresh directory on entry.
+  const [storedAppend, setStoredAppend] = useState<{scope: string; expiresAt: string; position?: number}>();
+  const appendExpired = useStayDeadline(storedAppend?.expiresAt);
+  const appendScope = [row.eventId, row.eventVersion, saved?.entryId, saved?.entryVersion, family.data?.revision, resume].join('/');
+  function openAppend(mode: AppendChoice, close?: () => void) {
+    if (busy || masked || family.pending || appendBlocked || intakeClosed || !editor.release()) return;
+    close?.();
+    setStoredAppend(undefined);
+    setAppendMode(mode);
+    confirmCancellation(undefined);
+    setPeople(undefined);
+    setAppend(true);
+  }
   // A new device can show an outstanding addition, but only this tab's
   // acknowledged submission can display the one-time success notice.
   const addedMember = lastAdded ? participants?.find(p => p.subjectId === lastAdded) :
@@ -327,7 +346,7 @@ export function EventRegistration({
         className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary"
         aria-label={append ? undefined : t.party.back + ' · ' + (fromMine ? t.mine : t.list)}
         disabled={busy || leaving}
-        onClick={returnFromForm}
+        onClick={()=>void returnFromForm()}
       >
         <ArrowLeft size={18} aria-hidden="true" />
         {leaving ? t.drafts.saving : append ? t.party.back + ' · ' + t.manage : backLabel}
@@ -420,12 +439,17 @@ export function EventRegistration({
               )}
           </div>
           {family.enabled && !added && (
-            <AddFamily key={resume} family={family} labels={t} closed={intakeClosed} blocked={appendBlocked} disabled={busy||!family.data}>
-              {close => <AppendChoices auth={auth} labels={t} row={row} locale={locale} choose={mode => {
-                if (appendBlocked || intakeClosed || !editor.release()) return;
-                close(); setAppendMode(mode); confirmCancellation(undefined); setPeople(undefined); setAppend(true);
-              }}/>}
-            </AddFamily>
+            <div className="flex flex-wrap items-center gap-2">
+              {storedAppend?.scope === appendScope && !appendExpired && appendMode && !appendBlocked && !intakeClosed &&
+                <button type="button" className="reg-btn-soft" disabled={busy || family.pending}
+                  onClick={() => openAppend(appendMode)}>
+                  {storedAppend.position ? t.continueAppendFor.replace('{position}', String(storedAppend.position)) : t.continueAppend}
+                </button>}
+              <AddFamily key={resume} family={family} labels={t} closed={intakeClosed} blocked={appendBlocked}
+                pendingReason={appendPending} disabled={busy||!family.data}>
+                {close => <AppendChoices auth={auth} labels={t} row={row} locale={locale} choose={mode => openAppend(mode, close)}/>}
+              </AddFamily>
+            </div>
           )}
         </div>
       )}
@@ -519,15 +543,17 @@ export function EventRegistration({
                 {stayStatus?.pending&&<p className="reg-callout reg-callout--warning">{t.party.stayPending} · {t.party[stayStatus.pending.choice]}</p>}
                 <p className="text-xs text-muted">{t.room.preference}</p>
               </section>}
-              {recipient ? <>
+              {recipient && !joined?.continuing ? <>
                 <p role="status" className="reg-callout reg-callout--primary font-semibold">
                   {recipient.position} · {bySubject?.get(recipient.subjectId)} · <span>{t.originalEntry}</span>
                   {joinStatus && <> · <span>{joinStatus}</span></>}
                 </p>
-                {!stayPending && !row.stayLocked && activeParticipants.some(p =>
-                  canJoinStay(p) && p.subjectId !== recipient.subjectId && p.stay?.groupId !== joined?.groupId) &&
-                  <Button variant="outline" onPress={() => setJoined(undefined)}>{t.room.choose}</Button>}
+                {joined && remaining.length > 0 &&
+                  <Button variant="outline" onPress={() => setJoined({...joined, continuing: true})}>
+                    {remaining.length === 1 && remaining[0].position ? t.reviewStayFor.replace('{position}', String(remaining[0].position)) : t.room.choose}
+                  </Button>}
               </> : <StayRecord locale={locale}
+                previousJoin={joined?.continuing && joined.entryId === saved.entryId ? joined : undefined}
                 sharedPeople={Object.values(sharedRooms).flatMap(r=>family.data && family.data===r.generation?r.people:[])}
                 people={activeParticipants.map(p=>({...p,name:bySubject?.get(p.subjectId)??''}))} integrated={activeParticipants.some(p=>p.position===1 && !!p.stay)}
                 key={[resume, saved.entryId, saved.entryVersion, row.stayLocked].join('/')}
@@ -662,6 +688,10 @@ export function EventRegistration({
       ) : canApply(row) && row.form?.ID === annualForm ? (
         <AnnualRegistration
           beforeReturn={beforeReturn}
+          onAppendStored={(expiresAt, position) => {
+            if (saved?.entryVersion && appendMode && (appendMode === 'manual' || position))
+              setStoredAppend({scope: appendScope, expiresAt: new Date(expiresAt).toISOString(), position});
+          }}
           leaving={leaving}
           refresh={refresh}
           family={family} appendMode={appendMode} appendStay={append?stayStatus:undefined}
@@ -684,7 +714,7 @@ export function EventRegistration({
             setAppend(false);
             refresh();
           }}
-          records={records}
+          records={()=>void returnFromForm(records)}
           busy={busy}
           setBusy={setBusy}
         />

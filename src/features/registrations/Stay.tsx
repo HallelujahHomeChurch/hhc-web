@@ -23,8 +23,9 @@ import {StayInvitation} from './StayInvitation';
 type Props = {eventId: string; api: ReturnType<typeof createRegistrationWindowsClient>['me']; labels: Labels};
 type StayStatus = RegistrationStayResult;
 export type StayJoin = {entryId: string; subjectId: string; groupId: string};
-export function canJoinStay(p: Person) {
-  return p.revision && !p.requiresCare && !p.familyLocked &&
+export function canJoinStay(p: Person, previous?: StayJoin) {
+  return (!previous || (p.subjectId !== previous.subjectId && p.stay?.groupId !== previous.groupId)) &&
+    p.revision && !p.requiresCare && !p.familyLocked &&
     !p.pendingStay && p.ticketChange!=='pending' && (p.stay as RoomInfo)?.canInvite===true &&
     (p.position!==1 || p.stay?.choice!=='family');
 }
@@ -351,6 +352,7 @@ export function StayRecord({
   people=[],
   sharedPeople=[],
   personalPending = false,
+  previousJoin,
   onStatus,
   refresh,
   ...props
@@ -366,6 +368,7 @@ export function StayRecord({
   sharedPeople?:RoomPerson[];
   people?:(Person & {name:string})[];
   personalPending?: boolean;
+  previousJoin?: StayJoin;
   onStatus: (s: StayStatus | undefined) => void;
   refresh: (joined?: StayJoin) => void;
 }) {
@@ -375,8 +378,8 @@ export function StayRecord({
   const invitation = useContext(StayInvitationDraft);
   const [joining,selectJoining]=useState('');
   // The shared stay requires an active primary applicant, even on a one-person receipt.
-  const picking = invitation !== undefined && (multiple || people.some(p => (p.position ?? 0) > 1));
-  const candidates = people.filter(p => p.name && canJoinStay(p));
+  const picking = invitation !== undefined && (!!previousJoin || multiple || people.some(p => (p.position ?? 0) > 1));
+  const candidates = people.filter(p => p.name && canJoinStay(p, previousJoin));
   const target=candidates.length===1?candidates[0]:candidates.find(p=>p.subjectId+'/'+p.revision===joining);
   const selectionKey=target?target.subjectId+'/'+target.revision:'';
   const [previewFor,markPreview]=useState('');
@@ -453,10 +456,12 @@ export function StayRecord({
     labels.originalEntry, t.reconnect, t.revoked, onStatus]);
   const room: RoomInfo | undefined = picking ? target?.stay : current;
   const same = sameStay(selection, room);
-  const previewStatus = same && selection.checked
+  const changedInvite = previousJoin && selection.checked && previewFor === selectionKey &&
+    selection.previewGroupId !== previousJoin.groupId;
+  const previewStatus = changedInvite ? labels.stayInviteChanged : same && selection.checked
     ? room?.awaitingHost ? t.awaitingHost : room?.effective === false || receipt.state === 'pending' ? t.stayPending : t.alreadyJoined
     : undefined;
-  const unchanged = same || (picking && (!target || previewFor !== selectionKey || !selection.checked));
+  const unchanged = changedInvite || same || (picking && (!target || previewFor !== selectionKey || !selection.checked));
   const needsCode = selection.code !== undefined && !selection.checked;
   async function submit(action: 'invite' | 'revoke' | 'change') {
     if (

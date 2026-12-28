@@ -233,6 +233,7 @@ export function useProtectedDraft<T extends object>({auth,target,partition,versi
 
   return {
     restored,
+    storedUntil: () => content && saved(stored.current,content) ? stored.current?.expiresAt : undefined,
     async flush(){
       if(!content)return true;
       if(!slot||suspended)return false;

@@ -3,7 +3,7 @@ import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import type {createRegistrationWindowsClient, RegistrationStayResult} from '@hallelujahhomechurch/operations-client';
 import {getMessages} from '@/i18n/messages';
-import {StayRecord} from './Stay';
+import {StayInvitationDraft, StayRecord} from './Stay';
 
 const eventId = crypto.randomUUID();
 const entryId = crypto.randomUUID();
@@ -406,4 +406,34 @@ it('requires an explicit office fallback after a family suggestion failure',asyn
   fireEvent.click(office);
   expect(office).toBeChecked();
   expect(action('送出住宿申請')).toBeEnabled();
+});
+
+it('excludes joined adults from a follow-up and blocks a changed invitation even after preview', async () => {
+  const stay = vi.fn(async ({stay}) => stay.action === 'preview'
+    ? {groupId: crypto.randomUUID(), people: 1} : current);
+  const person = vi.fn();
+  const api = {stay, person} as unknown as ReturnType<typeof createRegistrationWindowsClient>['me'];
+  const people = [1, 2, 3, 4].map(position => ({
+    position, name: '成人' + position, subjectId: crypto.randomUUID(), revision: crypto.randomUUID(),
+    firstTime: false, choice: 'independent' as const, state: 'active' as const,
+    stay: {choice: 'friends' as const, canInvite: true, groupId: position === 2 ? groupId : crypto.randomUUID()},
+  }));
+  render(
+    <StayInvitationDraft value={code}>
+      <StayRecord api={api} labels={labels} locale="zh-Hant" eventId={eventId} multiple
+        people={people} household={[]} onStatus={vi.fn()} refresh={vi.fn()} blocked={false}
+        previousJoin={{entryId, subjectId: people[0].subjectId, groupId}}
+        receipt={{entryId, entryVersion: crypto.randomUUID(), state: 'confirmed', mode: 'live', submittedAt: '2026-12-20'}}/>
+    </StayInvitationDraft>,
+  );
+  const choices = await screen.findAllByRole('radio');
+  expect(choices).toHaveLength(2);
+  expect(choices[0]).toHaveAccessibleName(/3 · 成人3/);
+  expect(choices[1]).toHaveAccessibleName(/4 · 成人4/);
+  fireEvent.click(choices[0]);
+  expect(action(labels.party.requestStay)).toBeDisabled();
+  click(labels.party.join);
+  expect(await screen.findByText(labels.stayInviteChanged)).toBeVisible();
+  expect(action(labels.party.requestStay)).toBeDisabled();
+  expect(person).not.toHaveBeenCalled();
 });
