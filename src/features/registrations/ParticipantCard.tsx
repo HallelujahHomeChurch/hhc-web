@@ -20,7 +20,7 @@ import {EmergencyFields, emergencyValue} from './EmergencyFields';
 import {CancellationDialog, dangerButton} from './CancellationDialog';
 import {savedType, guestLabel} from './GuestPolicy';
 import {useEditor, EditScope} from './RegistrationField';
-import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
+import {deadlinePassed, stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {complete, passportWire, isPassportDraft, receiptLabel, samePassport, self, validId} from './annual';
 import {StayFields, useStaySelection, sameStay, familyNotice} from './Stay';
 import {annualRequest} from './annualTransport';
@@ -339,7 +339,9 @@ export function ParticipantCard({
     !member.bookingState &&
     !flightClosed &&
     member.ticketChange !== 'pending';
-  const canContact = active && person.canEditEmergency;
+  const emergencyUntil = person.basicUntil ?? row.basicUntil;
+  const emergencyClosed = useStayDeadline(emergencyUntil);
+  const canContact = active && !general && person.canEditEmergency && !emergencyClosed;
   const eventOnly = person.passportMode === 'event' && !officeBooking(member);
   const eventClosed = useStayDeadline(person.passportUntil);
   const eventEditable = eventOnly && person.canEditEventPassport && !eventClosed;
@@ -420,7 +422,7 @@ export function ParticipantCard({
         draft.source.basicVersion !== person.basicVersion) ||
       draft.source.emergencyVersion !== person.emergencyVersion ||
       draft.source.identityLocked !== person.identityLocked ||
-      draft.source.canEditEmergency !== person.canEditEmergency ||
+      (section === 'emergency' && (!canContact || draft.source.canEditEmergency !== person.canEditEmergency)) ||
       (stayChanged &&
         ((shared && draft.roomVersion !== stayStatus?.revision) ||
           !(shared ? sharedAllowed : personalAllowed))) ||
@@ -646,6 +648,13 @@ export function ParticipantCard({
     setSaveError('');
     reset();
   }
+  const closeExpiredEmergency = useEffectEvent(close);
+  useEffect(() => {
+    // A write already in flight or awaiting reconciliation must settle normally.
+    if (section === 'emergency' && emergencyClosed && !busy && !pending.current && !reconciling && saveError !== t.partialSave) {
+      closeExpiredEmergency();
+    }
+  }, [section, emergencyClosed, busy, reconciling, saveError, t.partialSave]);
   const editor = useEditor(
     !!confirm || editing,
     busy || scanBusy,
@@ -679,6 +688,7 @@ export function ParticipantCard({
   }
   function open(key: ReceiptSection, initialRoom?: import('./Stay').Selection) {
     if (busy || scanBusy || pending.current) return;
+    if (key === 'emergency' && (!canContact || (emergencyUntil !== undefined && deadlinePassed(Date.parse(emergencyUntil))))) return;
     if (section === key) return focusSection(key, true);
     if (stale || saveError === t.partialSave || !editor.start()) return;
     onEdit();
@@ -743,6 +753,7 @@ export function ParticipantCard({
   }
   async function save() {
     if (!draft || invalid || pending.current || document.hidden) return;
+    if (section === 'emergency' && emergencyUntil !== undefined && deadlinePassed(Date.parse(emergencyUntil))) return;
     if (correction && draft.basic) {
       const issue = basicIssue(correction, t, draft.source.basic?.registrationName);
       if (issue) {
@@ -830,6 +841,7 @@ export function ParticipantCard({
         signal,
         basicChanged,
         contact: contactChanged ? contact : undefined,
+        emergencyUntil,
         ticket: ticket ?? undefined,
         firstChanged,
         flightChanged,
@@ -837,6 +849,10 @@ export function ParticipantCard({
         shared,
         stayStatus,
       });
+      if (result === 'expiredEmergency') {
+        if (!signal.aborted) close();
+        return;
+      }
       if (result === 'invalidBasic') {
         if (!signal.aborted) setSaveError(t.invalidBasic);
         return;
@@ -957,6 +973,9 @@ export function ParticipantCard({
         </p>
       );
       return <SectionDeadline {...common} until={person.basicUntil} />;
+    }
+    if (key === 'emergency' && emergencyUntil) {
+      return <SectionDeadline {...common} until={emergencyUntil} label={editable ? undefined : t.deadline} closedLabel={t.expiredBasic} />;
     }
     if (key === 'activity' && (editable || (active && surveyClosed))) {
       return <SectionDeadline {...common} until={surveyUntil} />;
@@ -1132,7 +1151,8 @@ export function ParticipantCard({
             </div>,
           )}
         emergency={expanded &&
-          (canContact || person.emergencyContact) &&
+          (canContact || person.emergencyContact || section === 'emergency' ||
+            (active && !general && emergencyClosed && (person.canEditEmergency || !!person.basicUntil))) &&
           area(
             'emergency',
             t.emergency.title,
@@ -1149,7 +1169,7 @@ export function ParticipantCard({
                 <Value label={t.emergency.phone} value={person.emergencyContact.phone} />
               </>
             ) : (
-              <p>{t.emergency.waiting}</p>
+              <p>{emergencyClosed ? t.missingAnswer : t.emergency.waiting}</p>
             ),
           )}
         activity={expanded && !masked &&

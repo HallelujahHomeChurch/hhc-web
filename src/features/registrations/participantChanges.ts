@@ -8,6 +8,7 @@ import type {EmergencyContact} from './EmergencyFields';
 import type {TicketDraft, TicketSave} from './PassportFields';
 import {independentFlights, office, splitFlights, self, validId, type Editable, type Auth, type Passport} from './annual';
 import {annualRequest} from './annualTransport';
+import {deadlinePassed} from './stayDeadline';
 import {stayRequest, type Selection} from './Stay';
 
 type MemberApi = ReturnType<typeof createRegistrationWindowsClient>['me'];
@@ -145,6 +146,7 @@ export async function saveParticipant({
   signal,
   basicChanged,
   contact,
+  emergencyUntil,
   ticket,
   firstChanged,
   flightChanged,
@@ -164,6 +166,7 @@ export async function saveParticipant({
   signal: AbortSignal;
   basicChanged: boolean;
   contact?: EmergencyContact;
+  emergencyUntil?: string;
   ticket?: TicketSave;
   firstChanged: boolean;
   flightChanged: boolean;
@@ -213,6 +216,7 @@ export async function saveParticipant({
   }
   if (contact) {
     requireActive();
+    if (emergencyUntil !== undefined && deadlinePassed(Date.parse(emergencyUntil))) return 'expiredEmergency';
     report?.('emergency', false);
     const result = peer ? await peer.update('emergency',subjectId,{previous:draft.source.emergencyVersion,contact},signal) : (await annualRequest(
       {

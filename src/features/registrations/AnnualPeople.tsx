@@ -20,6 +20,7 @@ import type {Labels} from './PassportFields';
 import {ParticipantCard, type ReceiptSection, type Task} from './ParticipantCard';
 import {eventSnapshot, officeBooking, type Person, type Snapshot} from './participantChanges';
 import {formatDeadlineDate} from './deadlineDate';
+import {deadlinePassed, useDeadlineUpdates} from './stayDeadline';
 
 export type ParticipantRead =
   | {scope: string; status: 'loading' | 'failed'}
@@ -101,9 +102,15 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     [],
   );
   const scope = useContext(EditScope);
-  const pendingContacts = new Set(
-    people?.filter((p) => p.canEditEmergency && !p.emergencyContact).map((p) => p.subjectId),
-  );
+  const emergencyUntil = (p: Snapshot) => p.basicUntil ?? props.row.basicUntil;
+  const contactCandidates = (people ?? []).filter(p => p.canEditEmergency && !p.emergencyContact &&
+    members.some(member => member.subjectId === p.subjectId && member.state === 'active' && (!peer || member.joint)));
+  // Re-evaluate the group as each person's effective basic deadline is reached.
+  useDeadlineUpdates(contactCandidates.map(emergencyUntil));
+  const pendingContacts = new Set(contactCandidates.filter(p => {
+    const until = emergencyUntil(p);
+    return until === undefined || !deadlinePassed(Date.parse(until));
+  }).map(p => p.subjectId));
   // The card knows the individual's effective deadline and whether its editor can open.
   const [activities, setActivities] = useState<Record<string, string>>({});
   const onActivity = useCallback((id: string, until: string) => {
@@ -120,7 +127,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     const person = people?.find(item => item.subjectId === p.subjectId);
     if (p.state !== 'active' || !person) return [];
     const actions: {target: Task; label: string; until?: string}[] = [];
-    if (pendingContacts.has(p.subjectId)) actions.push({target: 'emergency', label: t.party.fill + ' · ' + t.emergency.title, until: props.row.endsAt});
+    if (pendingContacts.has(p.subjectId)) actions.push({target: 'emergency', label: t.party.fill + ' · ' + t.emergency.title, until: emergencyUntil(person)});
     if (canConfirm(p)) actions.push({target: 'contact', label: t.party.pendingContact});
     const state = person.passportStatus ?? ticketStates[p.subjectId];
     if ((!peer || p.joint) && (person.passportStatus || ((officeBooking(p) || person.passportMode === 'event') && p.ticketChange !== 'pending')) && (state === 'missing' || state === 'overdue' || state === 'returned')) {
@@ -319,7 +326,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
           </Button>
         )}
       </div>
-      {source && !props.delegated && pendingContacts.size>0 &&
+      {source && !props.delegated &&
         <EmergencyBatch labels={t} source={source} key={permissions+attempt}
           targets={members.flatMap((member, index) => {
             if (member.state !== 'active' || !pendingContacts.has(member.subjectId)) return [];
@@ -329,7 +336,9 @@ export function AnnualPeople(props: AnnualPeopleProps) {
           apply={async (ids,signal,report)=>{
             const subjectId=peer?undefined:await self(auth,signal);
             for(const participantId of ids){
-              if(document.hidden||signal.aborted)throw Error();
+              const recipient = contactCandidates.find(p => p.subjectId === participantId);
+              const until = recipient && emergencyUntil(recipient);
+              if(document.hidden||signal.aborted||!recipient||(until !== undefined && deadlinePassed(Date.parse(until))))throw Error();
               report(participantId,false);
               const result=peer?await peer.update('emergency',participantId,{previous:people.find(p=>p.subjectId===participantId)?.emergencyVersion,contact:source},signal):await annualRequest({action:'annual_emergency_update',subjectId,eventId,entryId,participantId,emergencyContact:source},auth,signal) as {saved:boolean};
               if(!result.saved)throw Error();
