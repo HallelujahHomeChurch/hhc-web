@@ -2639,7 +2639,14 @@ it('keeps special requests and family choices separate when a guest is added or 
   expect(selfNeeds).toHaveValue(long);
   fireEvent.click(screen.getByRole('button', {name:/合成 同行\s*·\s*尚未填寫 · 生日/}));
   expect(dateSegments('生日', 1)[0]).toHaveFocus();
-  fireEvent.click(screen.getByRole('button', {name:'移除'}));
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  try {
+    const remove = screen.getByRole('button', {name:'移除'});
+    fireEvent.click(remove);
+    expect(guest).toHaveValue('個人\n第二行');
+    fireEvent.click(remove);
+    expect(confirm).toHaveBeenCalledTimes(2);
+  } finally { confirm.mockRestore(); }
   expect(screen.queryByDisplayValue('個人\n第二行')).toBeNull();
   expect(screen.getByLabelText(peerB.name)).not.toBeChecked();
   expect(selfNeeds).toHaveValue(long);
@@ -4085,6 +4092,7 @@ it.each([false,true])('submits confirmed phone details independently (broken pre
 
 it.each([
   ['pending', '會員資料同步狀態待確認。'],
+  ['timeout', '會員資料同步狀態待確認。'],
   ['rejected', '報名成功，會員資料尚未更新。'],
 ])('displays the %s profile result after recovering a lost annual submit response', async (status, notice) => {
   const {submit} = start();
@@ -4094,7 +4102,11 @@ it.each([
     if (body.action === 'annual_review') return {...source, confirmedContactEnabled: true};
     if (body.action === 'annual_authorize')
       return {operationId: (body.submission as {operationId: string}).operationId, expiresAt: newExpiry()};
-    if (body.action === 'annual_result') return {profileSyncStatus: status};
+    if (body.action === 'annual_result') {
+      if (status === 'timeout' && send.mock.calls.filter(([q]) => q.action === 'annual_result').length === 1)
+        throw new DOMException('Timed out', 'TimeoutError');
+      return {profileSyncStatus: status === 'timeout' ? 'pending' : status};
+    }
     throw Error();
   });
   submit.mockImplementationOnce(async (body) => {
@@ -4113,6 +4125,21 @@ it.each([
   acknowledge();
   fireEvent.change(screen.getByLabelText('手機'), {target: {value: '0923456789'}});
   fireEvent.click(screen.getByText('更新會員資料並報名'));
+  if (status === 'timeout') {
+    expect(await screen.findByText(/已找到報名紀錄，請勿重複送出。 會員資料同步狀態待確認/)).toBeVisible();
+    expect(screen.queryByText('報名已送出')).toBeNull();
+    const key = ['annual-submission', event.eventId, event.eventVersion, id].join('/');
+    api.query.mockResolvedValueOnce({rows:[{...event, annualConsent:true}]});
+    fireEvent.click(screen.getByRole('button', {name:'查詢這次報名'}));
+    expect(await screen.findByText('暫時無法查詢，請稍後再查。')).toBeVisible();
+    expect(screen.queryByText('尚未查到這次報名，請保留此頁。')).toBeNull();
+    expect(sessionStorage.getItem(key)).toContain(submit.mock.calls[0][0].operationId);
+    fireEvent.click(screen.getByRole('button', {name:'查詢這次報名'}));
+    expect(await screen.findByText('報名已送出')).toBeVisible();
+    expect(sessionStorage.getItem(key)).toBeNull();
+    expect(send.mock.calls.filter(([q]) => q.action === 'annual_result')).toHaveLength(2);
+    expect(send.mock.calls.filter(([q]) => q.action === 'annual_authorize')).toHaveLength(1);
+  }
   expect(await screen.findByText(notice)).toBeVisible();
   expect(submit).toHaveBeenCalledOnce();
   expect(send.mock.calls.find(([body]) => body.action === 'annual_result')?.[0]).toMatchObject({
@@ -4619,6 +4646,29 @@ async function openFamilyPanel(){
   fireEvent.click(add);
   return within(await screen.findByRole('dialog'));
 }
+
+it.each([false, true])('only confirms removal when an append has a photo (photo=%s)', async withPhoto => {
+  const {submit, review} = addFamilyFixture('empty', true);
+  const panel = await openFamilyPanel();
+  fireEvent.click(await panel.findByText('＋ 手動新增'));
+  const remove = await screen.findByRole('button', {name:'移除'});
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  try {
+    if (withPhoto) {
+      fireEvent.click(screen.getByText('photo without OCR'));
+      fireEvent.click(remove);
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(screen.getByRole('button', {name:'預覽'})).toBeVisible();
+      confirm.mockReturnValue(true);
+    }
+    fireEvent.click(remove);
+    expect(confirm).toHaveBeenCalledTimes(withPhoto ? 2 : 0);
+    expect(await screen.findByText('已報會員')).toBeVisible();
+    expect(remove).not.toBeInTheDocument();
+    expect(submit).not.toHaveBeenCalled();
+    expect(review).not.toHaveBeenCalled();
+  } finally { confirm.mockRestore(); }
+});
 
 it.each(['child', 'elder'])('keeps the manual append for %s after a rejected review', async kind => {
   const {lookup, review, submit, subjectId} = addFamilyFixture('empty');
