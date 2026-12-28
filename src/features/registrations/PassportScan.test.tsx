@@ -497,6 +497,7 @@ it.each(['submit', 'defer', 'timeout'])('makes a prepared photo available before
   expect(props.onPhoto).toHaveBeenCalledExactlyOnceWith('_9j_2Q', undefined);
   expect(props.onBusy).toHaveBeenLastCalledWith(false);
   expect(screen.getByText('Preview selected')).toBeEnabled();
+  expect(screen.getByText(/keep filling/i)).toHaveAttribute('role', 'status');
   const signal = vi.mocked(scanPassport).mock.calls[0][1];
   if (action === 'timeout') {
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
@@ -509,6 +510,7 @@ it.each(['submit', 'defer', 'timeout'])('makes a prepared photo available before
   await act(async () => { pending.resolve(sample); });
   expect(props.onPhoto).toHaveBeenCalledExactlyOnceWith('_9j_2Q', undefined);
   expect(screen.queryByText(/Check your passport/)).toBeNull();
+  expect(screen.queryByText(/keep filling/i)).toBeNull();
 });
 
 it.each(['reading','review'])('retires local %s when the parent starts saving', async phase => {

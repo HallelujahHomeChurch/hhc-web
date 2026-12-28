@@ -266,7 +266,7 @@ export function PassportScan(props: Props) {
   const message = {
     idle: '',
     busy: memberCopy.preparing,
-    reading: working,
+    reading: '',
     selected: member ? '' : photoCopy[props.locale][8],
     ready: member ? memberCopy.check : props.local?.checkScan ?? ready,
     unchanged: t?.scanUnchanged ?? props.local?.failedScan,
@@ -277,8 +277,15 @@ export function PassportScan(props: Props) {
     retained: '',
   }[status];
   return (
-    <div hidden={props.hidden} data-member-upload={member ? '' : undefined}
+    <div hidden={props.hidden} data-passport-reading={status === 'reading' && !props.hidden ? '' : undefined}
+      data-member-upload={member ? '' : undefined}
       data-registration-invalid={member?.required && !member.selected ? true : undefined} className="grid min-w-0 gap-2">
+      {status === 'reading' && (
+        <p role="status" className="reg-callout reg-callout--info flex items-center gap-2 font-semibold">
+          <span aria-hidden="true" className="size-4 shrink-0 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin" />
+          {working}
+        </p>
+      )}
       <PassportPhotoField
         label={member ? memberCopy.title + (member.required ? ' · ' + memberCopy.required : '') : choose}
         description={member ? compact ? undefined : memberCopy.format

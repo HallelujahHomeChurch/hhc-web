@@ -47,7 +47,7 @@ export function PassportFields({
   const confirmBlank = blank && !invalidName;
   const showError = !!(value.passportFamilyName || value.passportGivenName) && invalidName;
   return (
-    <div className="grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 sm:gap-4">
+    <div data-passport-fields="" className="grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 sm:gap-4">
       {(['passportFamilyName', 'passportGivenName'] as const).map(key =>
         <Field key={key} label={t[key]} autoComplete="off"
           value={value[key] ?? ''}
