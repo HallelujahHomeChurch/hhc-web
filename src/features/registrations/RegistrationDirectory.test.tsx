@@ -5148,10 +5148,11 @@ it('unlocks an unchanged peer draft only after an explicit fresh check and never
   fireEvent.click(await screen.findByRole('button',{name:'更改 · 另一組1 · 機票如何安排'}));
   fireEvent.click(screen.getByLabelText('教會協助'));
   fireEvent.click(screen.getByLabelText(/我同意委託辦公室/));
-  fireEvent.click(screen.getByText('送出申請'));
+  // Flush the failed save and its online listener before simulating reconnect.
+  await act(async () => { fireEvent.click(screen.getByText('送出申請')); });
   await screen.findByText(getMessages('zh-Hant').registrations.saveChecking);
   expect(screen.getByText('送出申請')).toBeDisabled();
-    fireEvent(window,new Event('online'));
+  fireEvent(window,new Event('online'));
   await waitFor(()=>expect(screen.getByText('送出申請')).toBeEnabled());
   expect(screen.getByLabelText('教會協助')).toBeChecked();
   expect(calls.filter(q=>q.task==='change')).toHaveLength(1);
