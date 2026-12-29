@@ -61,7 +61,7 @@ def verify_serving(image, expected):
 
 
 def valid_asset(name):
-    return re.fullmatch(r"chunks/(?:turbopack-)?[a-z0-9_-]{13}\.(?:js|css)|media/[\w.-]+\.[a-z0-9_-]{13}\.(?:woff2?|png|jpe?g|webp|avif|ico|svg)", name)
+    return re.fullmatch(r"chunks/(?:turbopack-)?[a-z0-9_-]{13}\.(?:js|css)|media/[\w.-]+\.[a-z0-9_-]{13}\.(?:woff2?|png|jpe?g|webp|avif|ico|svg)", name, flags=re.ASCII)
 
 
 def verify_layer(layer, existing):
@@ -123,7 +123,10 @@ def main(base, image):
                 compressed = raw.read(2) == b"\x1f\x8b"
                 raw.seek(0)
                 with gzip.GzipFile(fileobj=raw) if compressed else raw as content:
-                    actual = "sha256:" + hashlib.file_digest(content, "sha256").hexdigest()
+                    digest_hash = hashlib.sha256()
+                    for chunk in iter(lambda: content.read(1024 * 1024), b""):
+                        digest_hash.update(chunk)
+                    actual = "sha256:" + digest_hash.hexdigest()
                 if actual != layers[-1]:
                     raise ValueError("History layer DiffID mismatch")
                 with tarfile.open(fileobj=archive.extractfile(entry["Layers"][-1]), mode="r|*") as layer:
