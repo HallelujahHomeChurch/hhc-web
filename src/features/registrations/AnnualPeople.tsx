@@ -41,6 +41,7 @@ export type AnnualPeopleProps = {
   masked?: boolean;
   peer?:import('./peer').Peer;
   originalApplicant?:string;
+  peerCheck?:number;
   peerOrder?:import('./peer').SharedOrder;
   reportCancel?:import('./household').FamilyAccess['report'];
   delegated?: boolean;
@@ -82,7 +83,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   } = props;
   const hidden = useContext(RegistrationMasked);
   const foregroundCheck = useContext(DirectoryCheck);
-  const check = peer || props.invitationOnly ? 0 : foregroundCheck;
+  const check = peer ? props.peerCheck : props.invitationOnly ? 0 : foregroundCheck;
   const keys = members.map((p) => p.subjectId).join(',');
   const activeKeys = members
     .filter((p) => p.state === 'active')

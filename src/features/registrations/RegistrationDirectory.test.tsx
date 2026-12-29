@@ -6810,3 +6810,46 @@ it('refreshes Account details on the open receipt even when Operations returns t
     expect(read.mock.calls.filter(([b])=>b.action==='annual_people')).toHaveLength(2);
   } finally { timers.mockRestore(); }
 });
+
+it('keeps the peer editor mounted through unchanged checks and a retryable order error', async () => {
+  const timers=vi.spyOn(window,'setTimeout');
+  try {
+    sharedFixture(1,2,true);
+    fireEvent.click(await screen.findByText('管理'));
+    fireEvent.click(await screen.findByText('另一組1',{selector:'[data-person-toggle] span'}));
+    fireEvent.click(await screen.findByText('補件'));
+    fireEvent.click(screen.getByText('local scan'));
+    const field=screen.getByLabelText('護照號碼');
+    await waitFor(()=>expect(field.closest('[data-section="passport"]')).toHaveFocus());
+    field.focus();
+    const read=vi.mocked(annualRequest);
+    const original=read.getMockImplementation()!;
+    const gate=Promise.withResolvers<void>();
+    let failing=false;
+    read.mockImplementation(async (...args)=>{
+      const cmd=args[0].command as {task?:string}|undefined;
+      if(cmd?.task==='read' && failing) throw {status:503};
+      if(cmd?.task==='person')await gate.promise;
+      return original(...args);
+    });
+    const tick=async()=>{
+      const timer=timers.mock.calls.findLast(([,ms])=>ms===60100)?.[0];
+      if(typeof timer!=='function')throw Error('missing directory timer');
+      await act(async ()=>timer());
+    };
+    await tick();
+    expect(field).toBeVisible();
+    expect(field).toHaveFocus();
+    await act(async()=>gate.resolve());
+    expect(field).toHaveValue('SYNTH');
+    const scan=screen.getByText('local scan');
+    failing=true;
+    await tick();
+    expect(scan.isConnected).toBe(true);
+    expect(scan).not.toBeVisible();
+    failing=false;
+    await tick();
+    expect(scan).toBeVisible();
+    expect(screen.getByLabelText('護照號碼')).toHaveValue('SYNTH');
+  } finally {timers.mockRestore();}
+});
