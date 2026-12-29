@@ -616,7 +616,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
               {page.Create && !page.People.some(p => availableNewGuardian(p, canGroup, frozen)) && <p className="text-sm text-muted">{c.guardianHint}</p>}
               {page.People.length > 0 && (
                 <div className="reg-inset flex flex-wrap items-end gap-4 p-3.5">
-                  <div className="min-w-[12rem] flex-1">
+                  <div className="min-w-0 grow basis-48">
                     <SearchInput label={c.search} clearLabel={c.clearSearch} value={search} onChange={query} />
                   </div>
                   <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-line bg-paper px-3.5 text-sm font-semibold">
