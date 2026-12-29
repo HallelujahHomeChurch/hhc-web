@@ -1,3 +1,4 @@
+import {FirstPassportPhoto, stageFirstPhoto, useFirstPhoto} from './FirstPassportPhoto';
 import {SectionDeadline} from './SectionDeadline';
 import {Check, IdCard, Loader2} from 'lucide-react';
 import {formatDeadlineDate} from './deadlineDate';
@@ -119,6 +120,7 @@ export function PassportFields({
 }
 
 export type Status = {
+  firstPhotoRequired?: boolean;
   canConfirmPassport?: boolean;
   agentVersion?: string;
   returnId?: string;
@@ -255,6 +257,7 @@ type Props = {
     open: () => void;
     draft: TicketDraft;
     change: (draft: TicketDraft) => void;
+    firstPhoto?: ReturnType<typeof useFirstPhoto>;
     saveRef: Ref<TicketSave>;
     busy: boolean;
     onBusy: (busy: boolean) => void;
@@ -316,6 +319,8 @@ function Ticket({
   const contextMasked = useContext(RegistrationMasked);
   const masked = contextMasked || !!blocked;
   const visible = useSyncExternalStore(subscribeVisibility, foreground, serverForeground);
+  const standalonePhoto = useFirstPhoto();
+  const photo = card?.firstPhoto ?? standalonePhoto;
   const [current, setCurrent] = useState<CurrentStatus>();
   const [verified, setVerified] = useState<{auth: Auth; scopeVersion?: string}>();
   const [retryDocument, setRetryDocument] = useState<CurrentStatus>();
@@ -356,6 +361,7 @@ function Ticket({
     busy || picking || scanning,
     t.party.discard,
     () => {
+      standalonePhoto.choose();
       setManual(undefined);
       setEditing(false);
       setFilling(false);
@@ -387,6 +393,7 @@ function Ticket({
   const accept = useEffectEvent((info: Status, subjectId: string) => {
     const changed = current &&
       (current.subjectId !== subjectId ||
+        current.firstPhotoRequired !== info.firstPhotoRequired ||
         current.revision !== info.revision ||
         current.state !== info.state ||
         current.canConfirmPassport !== info.canConfirmPassport ||
@@ -394,6 +401,7 @@ function Ticket({
         current.returnId !== info.returnId ||
         current.travelVersion !== info.travelVersion);
     if (changed) {
+      photo.choose();
       setManual(undefined);
       setEditing(false);
       setFilling(false);
@@ -487,7 +495,7 @@ function Ticket({
   const correction = card?.draft.useSaved ? undefined : card?.draft.passport;
   useImperativeHandle(card?.saveRef, () => ({
     ready:
-      !!current &&
+      !!current && (!current.firstPhotoRequired || photo.ready) &&
       canChange &&
       !busy &&
       !scanning &&
@@ -535,7 +543,9 @@ function Ticket({
     setStandaloneRetryError(false);
     try {
       if(peer&&(!manual||!dependent||travelVersion))throw Error();
-      const result = peer ? await peer.passport(subjectId,{revision,returnId:current.returnId,passport:passportWire(manual)},controller.signal) : (await annualRequest(
+      const pair = current.firstPhotoRequired ? await stageFirstPhoto({auth,subjectId,eventId,entryId,peer},photo,
+        manual ? {passport:passportWire(manual)} : {travelVersion},controller.signal) : {};
+      const result = peer ? await peer.passport(subjectId,{...pair,revision,returnId:current.returnId,passport:passportWire(manual)},controller.signal) : (await annualRequest(
         {
           eventId,
           entryId,
@@ -543,7 +553,7 @@ function Ticket({
           revision,
           ...(current.agentVersion ? {agentVersion: current.agentVersion} : {}),
           ...(current.returnId ? {returnId: current.returnId} : {}),
-          delegateToOffice: true,
+          ...pair, delegateToOffice: true,
           ...(confirmManual ? {passportConfirmed: true} : {}),
           ...(manual
             ? {action: 'annual_ticket_manual', passport: passportWire(manual)}
@@ -561,6 +571,7 @@ function Ticket({
         throw Error();
       if (!controller.signal.aborted) {
         setManual(undefined);
+        photo.choose();
         setCurrent({
           ...result,
           subjectId,
@@ -616,6 +627,12 @@ function Ticket({
   if (!current || !scopeReady) return <>{isolatedPhoto}<p role="status">{t.loading}</p></>;
   const scanScope = {auth, subjectId: current.subjectId,
     request: peer ? {eventId, entryId, scopeId: peer.scopeId, eventVersion: peer.eventVersion} : {eventId, entryId}};
+  const firstPicker = current.firstPhotoRequired && <FirstPassportPhoto key={version}
+    auth={auth} subjectId={current.subjectId} eventId={eventId} entryId={entryId} peer={peer}
+    locale={locale} photo={photo} onBehalf={!!dependent} hidden={!canChange || hidden}
+    disabled={!!card?.busy || busy || stale} onBusy={setScanning} onPicking={setPicking}
+    value={card ? correction : manual} onFields={card?.draft.useSaved ? undefined :
+      fields => changeDocument({...(card ? correction : manual), ...fields})} />;
   const missing = current.state === 'missing' || current.state === 'returned';
   const returned = current.state === 'returned' && !awaitingPassport;
   const action = card ? (missing ? t.passportSupplement : t.passportChange) :
@@ -637,6 +654,7 @@ function Ticket({
   function changeDocument(next: Passport) {
     if (hidden || !canChange || stale || expired || busy || card?.busy) return;
     setStandaloneRetryError(false);
+    if (current?.firstPhotoRequired) photo.confirm(false);
     const changed = !samePassport(next, passport);
     if (card) card.change(changed ? {version, passport: next} : {});
     else setManual(changed ? next : undefined);
@@ -741,6 +759,7 @@ function Ticket({
                   {t.usePassport}
                 </label>
               )}
+              {firstPicker}
               {!card.draft.useSaved && (
                 <>
                   {canChange && !hidden && (
@@ -753,7 +772,7 @@ function Ticket({
                       change={changeDocument}
                     />
                   )}
-                  <PassportScan scope={scanScope} onBehalf={!!dependent}
+                  {!current.firstPhotoRequired && <PassportScan scope={scanScope} onBehalf={!!dependent}
                     key={version}
                     locale={locale}
                     value={correction ?? passport}
@@ -765,7 +784,7 @@ function Ticket({
                     onPicking={setPicking}
                     onBusy={setScanning}
                     onFields={(fields) => changeDocument({...(correction ?? passport), ...fields})}
-                  />
+                  />}
                   {correction && <p className="text-sm text-muted">{t.passportSaveHint}</p>}
                   {correction && !complete(correction) && <p role="alert">{t.party.incomplete}</p>}
                 </>
@@ -796,7 +815,7 @@ function Ticket({
               {subject && subject + ' · '}
               {editing ? t.amendPassport : returned ? t.party.returned : t.updatePassport}
             </legend>
-            <PassportScan scope={scanScope} onBehalf={!!dependent}
+            {firstPicker || <PassportScan scope={scanScope} onBehalf={!!dependent}
               key={[current.revision, current.agentVersion, current.returnId, current.travelVersion].join(
                 '/',
               )}
@@ -810,7 +829,7 @@ function Ticket({
               onPicking={setPicking}
               onBusy={setScanning}
               onFields={(fields) => changeDocument({...(manual ?? passport), ...fields})}
-            />
+            />}
             {canChange && !hidden && (
               <PassportFields minimumExpiry={minimumExpiry}
                 disabled={busy}
@@ -825,7 +844,7 @@ function Ticket({
             {manual && <p className="w-full">{t.passportSaveHint}</p>}
             <button
               className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-full bg-primary-solid px-4 font-semibold text-primary-foreground disabled:opacity-50"
-              disabled={busy || !canChange || picking || scanning || (manual ? !complete(manual) : !missing || !current.travelVersion)}
+              disabled={busy || !canChange || picking || scanning || (current.firstPhotoRequired && !photo.ready) || (manual ? !complete(manual) : !missing || !current.travelVersion)}
             >
               {busy ? (
                 <>

@@ -8,8 +8,8 @@ import {PassportFields, PassportFollowUp} from './PassportFields';
 
 vi.mock('./annualTransport', () => ({annualRequest: vi.fn()}));
 vi.mock('./PassportScan', () => ({
-  PassportScan: ({onFields}: {onFields: (fields: typeof passport) => void}) =>
-    <button type="button" onClick={() => onFields(passport)}>scan</button>,
+  PassportScan: ({onFields,onPhoto}: {onFields?: (fields: typeof passport) => void; onPhoto: (image: string, fields?: typeof passport) => void}) =>
+    <><button type="button" onClick={() => onFields ? onFields(passport) : onPhoto('SyntheticImage',passport)}>scan</button>{!onFields && <button type="button" onClick={()=>onPhoto('SyntheticImage')}>pick</button>}</>,
 }));
 
 const passport = {
@@ -484,4 +484,25 @@ it('warns for short validity using the event date in Taipei, without preventing 
   expect(screen.getByText(/護照效期須至少.*2028-02-29/)).toBeVisible();
   rerender(form('2028-02-29'));
   expect(screen.queryByText(/護照效期須至少/)).toBeNull();
+});
+
+it.each([false,true])('stages the first photo before the booking write (saved=%s)', async saved => {
+  const attachmentVersion = crypto.randomUUID();
+  request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce({
+    entryId, revision, state:'missing', firstPhotoRequired:true, canConfirmPassport:true,
+    ...(saved ? {travelVersion} : {}),
+  }).mockResolvedValueOnce({attachmentVersion})
+    .mockResolvedValueOnce({entryId, revision:crypto.randomUUID(), state:saved?'review':'ready'});
+  render(<PassportFollowUp {...props} />);
+  fireEvent.click(await screen.findByText('補填'));
+  fireEvent.click(await screen.findByText(saved?'pick':'scan'));
+  const submit = screen.getByRole('button',{name:saved ? new RegExp(labels.usePassport) : labels.emergency.save});
+  expect(submit).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(/我確認.*同一本護照/));
+  fireEvent.click(submit);
+  await waitFor(()=>expect(request.mock.calls.length).toBeGreaterThanOrEqual(4));
+  const stage = request.mock.calls[2][0];
+  expect(stage).toMatchObject({...scope,action:'annual_photo_supplement',imageBase64:'SyntheticImage',...(saved ? {travelVersion} : {passport})});
+  expect(request.mock.calls[3][0]).toMatchObject({...scope,action:saved?'annual_ticket_amend':'annual_ticket_manual',
+    firstPhoto:{operationId:stage.operationId,attachmentVersion}});
 });
