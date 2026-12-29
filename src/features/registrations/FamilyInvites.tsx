@@ -3,12 +3,11 @@ import {Loader2} from 'lucide-react';
 import {useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {RegistrationMasked} from './RegistrationControls';
 import {FamilyChoice,sameNameSuffix} from './FamilyChoices';
-import {familyRequest,type FamilyAccess,type FamilyMatch,type FamilyInvite,type FamilyLink} from './household';
+import {relationships,familyRequest,type FamilyAccess,type FamilyMatch,type FamilyInvite,type FamilyLink} from './household';
 import {validId} from './annual';
 import type {Labels} from './PassportFields';
 import type {Locale} from '@/i18n/locales';
 
-const relationships=['spouse','father','mother','son','daughter','olderBrother','olderSister','youngerBrother','youngerSister','grandfather','grandmother','maternalGrandfather','maternalGrandmother','grandson','granddaughter','daughtersSon','daughtersDaughter'];
 const control='min-h-11 w-full min-w-0 rounded-xl border border-line bg-paper px-3 text-ink';
 const link='min-h-11 text-start font-semibold text-primary';
 type Props={family:FamilyAccess;labels:Labels};

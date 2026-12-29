@@ -37,7 +37,7 @@ function SharedEntry({scopeId,entryId,row,auth,family,reportRooms,labels:t,...pr
     });
     return ()=>controller.abort();
   },[peer,generation,masked,check]);
-  // Share only names from this exact read generation. Revocation, masking or
+  // Share only names and participant kinds from this exact read generation. Revocation, masking or
   // a failed refresh immediately removes the projection from the summary.
   useLayoutEffect(()=>{
     if(masked || !generation)return;
@@ -48,8 +48,8 @@ function SharedEntry({scopeId,entryId,row,auth,family,reportRooms,labels:t,...pr
     if(peopleRead?.status!=='ready' || !order || order.generation!==generation ||
       peopleRead.scope!==nameScope(entryId,order.participants,props.resume))return;
     const people=order.participants.flatMap(p=>{
-      const name=peopleRead.bySubject.get(p.subjectId);
-      return p.joint && p.position!==1 && p.state==='active' && p.stay && name ? [{name,stay:p.stay,entryId,subjectId:p.subjectId,position:p.position}] : [];
+      const person=peopleRead.bySubject.get(p.subjectId);
+      return p.joint && p.position!==1 && p.state==='active' && p.stay && person?.name ? [{...person,stay:p.stay,entryId,subjectId:p.subjectId,position:p.position}] : [];
     });
     reportRooms(old=>({...old,[entryId]:{generation,people}}));
     return ()=>reportRooms(old=>{

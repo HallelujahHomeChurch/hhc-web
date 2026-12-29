@@ -179,13 +179,13 @@ export function EventRegistration({
   );
   const stayClosed = useStayDeadline(stayDeadlineOf(stayStatus) ?? stayDeadlineOf(row));
   const remaining = recipient && room?.groupId === joined?.groupId && room?.effective && !room.invitationInvalid &&
-    !stayPending && !row.stayLocked && !stayClosed && !room.awaitingHost && activeParticipants.every(p => bySubject?.get(p.subjectId))
+    !stayPending && !row.stayLocked && !stayClosed && !room.awaitingHost && activeParticipants.every(p => bySubject?.get(p.subjectId)?.name)
     ? activeParticipants.filter(p => canJoinStay(p, joined)) : [];
   const household = activeParticipants
     .filter((p) => p.position !== 1)
     .map((p) => ({
       subjectId: p.subjectId,
-      name: bySubject?.get(p.subjectId) ?? '',
+      name: bySubject?.get(p.subjectId)?.name ?? '',
       required: !!p.requiresCare,
       stay: p.stay,
     }));
@@ -201,7 +201,7 @@ export function EventRegistration({
           'directPartyCancellation' in row && row.directPartyCancellation,
           row.stayLocked,stayStatus?.locked,
           scope,
-          affected.map((p) => [p.revision, ticketProgress(p), p.ticketChange,bySubject?.get(p.subjectId)]),
+          affected.map((p) => [p.revision, ticketProgress(p), p.ticketChange,bySubject?.get(p.subjectId)?.name]),
         ])
       : undefined;
   const confirm = !!cancellation && cancellation === cancelVersion;
@@ -440,7 +440,7 @@ export function EventRegistration({
       {family.enabled&&saved&&!append&&!added&&<>
         {addedMember&&bySubject?.has(addedMember.subjectId)&&
           (addedMember.state==='active'||addedMember.state==='append_pending')&&<p role="status">
-            {bySubject.get(addedMember.subjectId)} · {addedMember.state==='append_pending'?t.familyAdd.appendPending:t.familyAdd.added}{' '}
+            {bySubject.get(addedMember.subjectId)?.name} · {addedMember.state==='append_pending'?t.familyAdd.appendPending:t.familyAdd.added}{' '}
             <button type="button" className="min-h-11 text-primary underline" onClick={()=>{
               const card=document.getElementById('person-'+saved.entryId+'-'+addedMember.subjectId);
               card?.focus({preventScroll:true});
@@ -473,7 +473,7 @@ export function EventRegistration({
             row.form?.ID !== annualForm && 'studioEnabled' in row && row.studioEnabled === true &&
             <Supplement key={[row.eventId, saved.entryId, saved.entryVersion, resume].join('/')}
               api={api} locale={locale} labels={t} eventId={row.eventId} entryId={saved.entryId}
-              name={position => bySubject?.get(participants?.find(p => p.position === position)?.subjectId ?? '')} />}
+              name={position => bySubject?.get(participants?.find(p => p.position === position)?.subjectId ?? '')?.name} />}
           {!added && saved.mode === 'live' && !!participants?.length && (!fromInvitation || usesStay) && (
             <>
               <AnnualPeople
@@ -613,7 +613,7 @@ export function EventRegistration({
                         <ul>
                           {affected.map((p) => (
                             <li key={p.subjectId}>
-                              {bySubject?.get(p.subjectId)}{sharing&&' · '+p.position}
+                              {bySubject?.get(p.subjectId)?.name}{sharing&&' · '+p.position}
                               {p.state === 'append_pending' && ' · ' + t.pending}
                               {(p.state === 'cancel_pending' || p.state === 'reapply_pending') &&
                                 ' · ' + t.party[p.state]}
@@ -706,7 +706,7 @@ export function EventRegistration({
             <div id="annual-stay" tabIndex={-1} className="scroll-mt-24 space-y-3">
               {recipient && !joined?.continuing ? <>
                 <p role="status" className="reg-callout reg-callout--primary font-semibold">
-                  {recipient.position} · {bySubject?.get(recipient.subjectId)} · <span>{t.originalEntry}</span>
+                  {recipient.position} · {bySubject?.get(recipient.subjectId)?.name} · <span>{t.originalEntry}</span>
                   {joinStatus && <> · <span>{joinStatus}</span></>}
                 </p>
                 {joined && remaining.length > 0 &&
@@ -720,14 +720,14 @@ export function EventRegistration({
                 familyReading={family.enabled && !family.data && !family.issue}
                 sharedReady={sharedReady} sharedFailed={!!family.issue || sharedIds.some(id=>sharedRooms[id]?.failed)}
                 retryShared={family.refresh}
-                people={activeParticipants.map(p=>({...p,name:bySubject?.get(p.subjectId)??''}))} integrated={activeParticipants.some(p=>p.position===1 && !!p.stay)}
+                people={activeParticipants.map(p=>({...p,...(bySubject?.get(p.subjectId) ?? {name:''})}))} integrated={activeParticipants.some(p=>p.position===1 && !!p.stay)}
                 key={[resume, saved.entryId, saved.entryVersion, row.stayLocked].join('/')}
                 stayChangeUntil={stayDeadlineOf(row)}
                 onStatus={setStayStatus}
                 receipt={saved}
                 eventId={row.eventId}
                 multiple={activeParticipants.length > 1}
-                ownerName={bySubject?.get(activeParticipants.find(p => p.position === 1)?.subjectId ?? activeParticipants[0]?.subjectId)}
+                ownerName={bySubject?.get(activeParticipants.find(p => p.position === 1)?.subjectId ?? activeParticipants[0]?.subjectId)?.name}
                 household={household}
                 refresh={(result,wholeJoin) => {
                   setJoined(result);
@@ -735,7 +735,7 @@ export function EventRegistration({
                   refresh();
                 }}
                 personalPending={!!personalPending}
-                blocked={!!row.stayLocked || activeParticipants.some((p) => !bySubject?.get(p.subjectId))}
+                blocked={!!row.stayLocked || activeParticipants.some((p) => !bySubject?.get(p.subjectId)?.name)}
                 api={api}
                 labels={t}
               />}

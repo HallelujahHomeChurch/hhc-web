@@ -405,7 +405,7 @@ export function StayRecord({
   integrated?:boolean;
   familyGeneration?:object; familyReading?:boolean;
   sharedPeople?:RoomPerson[]; sharedReady?:boolean; sharedFailed?:boolean; retryShared?:()=>void;
-  people?:(Person & {name:string})[];
+  people?:(Person & Pick<RoomPerson,'name'|'kind'>)[];
   personalPending?: boolean;
   previousJoin?: StayJoin;
   onStatus: (s: RegistrationStayResult | undefined) => void;
@@ -634,7 +634,7 @@ export function StayRecord({
         <StayInvitation current={current} labels={labels} eventId={eventId}/>}
       {sharedFailed ? <p role="alert">{labels.failed} <button type="button" className={action} onClick={retryShared}>{labels.retry}</button></p> :
         !sharedReady ? <p role="status">{labels.loading}</p> :
-        <RoomGroups primary={current} retry={()=>{refresh();retryShared?.()}} people={[...people.map(({name,stay,subjectId,position}) => ({name,stay,entryId,subjectId,position})),...sharedPeople]} labels={labels}/>}
+        <RoomGroups primary={current} retry={()=>{refresh();retryShared?.()}} people={[...people.map(({name,kind,stay,subjectId,position}) => ({name,kind,stay,entryId,subjectId,position})),...sharedPeople]} labels={labels}/>}
     </>;
   }
   const invalid = current && 'invitationInvalid' in current && current.invitationInvalid === true;

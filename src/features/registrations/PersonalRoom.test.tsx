@@ -152,16 +152,28 @@ it('allows retry when individual status hangs',async()=>{
   }finally{vi.useRealTimers()}
 });
 
+it.each([['spouse','配偶'],['mother','母親'],['other:private','家人'],['unknown','家人']])(
+  'uses the viewer term %s only for a confirmed room peer and keeps avatar initials', (relationship,term)=>{
+    const room={...stay,choice:'family' as const};
+    const people=[{name:'林小明',kind:'self' as const,position:1,stay:room},{name:'林小華',kind:'child' as const,position:2,stay:room}];
+    const primary={...room,familyRoomPeers:[{name:'陳美惠',relationship}]};
+    render(<RoomGroups labels={labels} people={people} primary={primary}/>);
+    expect(screen.getByText('陳美惠（'+term+'）').parentElement).toHaveTextContent('林小明（本人）、林小華（孩子）、陳美惠（'+term+'）');
+    expect(screen.getByText('惠')).toBeVisible();
+    expect(screen.queryByText(/private|另筆報名/)).toBeNull();
+  },
+);
+
 it('counts distinct authorized subjects even when display names match and masks inconsistent peers',()=>{
   const self={name:'同名',stay:{...stay,choice:'family' as const},subjectId,entryId,position:1};
   const child={...self,subjectId:crypto.randomUUID(),position:2};
   const people=[self,child,{...child}];
   const {rerender}=render(<RoomGroups labels={labels} people={people}/>);
-  expect(screen.getByText('同名、同名')).toBeVisible();
+  expect(screen.getByText('同名').parentElement).toHaveTextContent('同名、同名');
   expect(screen.getByText(/另 1 人（姓名未顯示）/)).toBeVisible();
   const peers={choice:'family' as const,groupId,people:3,familyRoomPeers:[{name:'另一單'}]};
   rerender(<RoomGroups labels={labels} people={people} primary={peers}/>);
-  expect(screen.getByText('同名、同名、另一單（另筆報名）')).toBeVisible();
+  expect(screen.getByText('另一單（家人）').parentElement).toHaveTextContent('同名、同名、另一單（家人）');
   expect(screen.queryByText(/姓名未顯示/)).toBeNull();
   rerender(<RoomGroups labels={labels} people={people} primary={{...peers,choice:'friends'}}/>);
   expect(screen.queryByText(/另一單/)).toBeNull();

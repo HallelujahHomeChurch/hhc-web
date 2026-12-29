@@ -25,7 +25,7 @@ import {deadlinePassed, useDeadlineUpdates} from './stayDeadline';
 
 export type ParticipantRead =
   | {scope: string; status: 'loading' | 'failed'}
-  | {scope: string; status: 'ready'; bySubject: Map<string, string>};
+  | {scope: string; status: 'ready'; bySubject: Map<string, Pick<Snapshot, "name" | "kind">>};
 export function nameScope(entryId: string, members: Person[], resume: number) {
   return JSON.stringify([entryId, resume, members.map((p) => [p.subjectId, p.agentVersion, p.state, p.ticketProgress])]);
 }
@@ -258,7 +258,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         : {
             scope: permissions,
             status: 'ready',
-            bySubject: new Map(people.map((p) => [p.subjectId, p.name])),
+            bySubject: new Map(people.map(({subjectId, name, kind}) => [subjectId, {name, kind}])),
           },
     );
   }, [onPeople, people, permissions, scopeMasked, failed]);

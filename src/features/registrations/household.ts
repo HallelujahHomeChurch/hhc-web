@@ -5,6 +5,8 @@ import {annualRequest} from './annualTransport';
 import {validId,type Auth} from './annual';
 import type {AnnualWindow} from './AnnualDates';
 
+export const relationships=['spouse','father','mother','son','daughter','olderBrother','olderSister','youngerBrother','youngerSister','grandfather','grandmother','maternalGrandfather','maternalGrandmother','grandson','granddaughter','daughtersSon','daughtersDaughter'];
+
 type JointScope={
   canJoint?:boolean; confirmationId?:string;
   dependents?:{name:string;kind:'child'|'elder'}[];
