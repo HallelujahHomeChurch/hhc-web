@@ -16,7 +16,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type {getMessages} from '@/i18n/messages';
-import {complete, completePassportDetails, completeSplitPassport, nameIssue, passportBlankPart, passportInputKeys, passportIssue, passportWire, readPassport, type PassportDocument, samePassport, self, validId, type Auth, type Passport} from './annual';
+import {complete, completePassportDetails, completeSplitPassport, nameIssue, passportAliasIssue, passportBlankPart, passportDisplayKeys, passportIssue, passportWire, readPassport, type PassportDocument, samePassport, self, validId, type Auth, type Passport} from './annual';
 import {PassportCountrySelect} from './PassportCountrySelect';
 import {RegistrationDate, RegistrationMasked} from './RegistrationControls';
 import {PassportScan} from './PassportScan';
@@ -67,6 +67,15 @@ export function PassportFields({
           )}
         </div>
       )}
+      <Field
+        label={t.passportAlias}
+        maxLength={128}
+        autoComplete="off"
+        value={value.passportAlias ?? ''}
+        isDisabled={disabled}
+        isInvalid={passportAliasIssue(value.passportAlias)}
+        onChange={passportAlias => change({...value, passportAlias})}
+      />
       <Field
         label={t.passportNumber}
         autoComplete="off"
@@ -205,7 +214,7 @@ function PassportValues({value, labels: t, locale}: {value: Passport; labels: La
   const blank = value.passportNameBlank;
   return (
     <dl className="divide-y divide-line wrap-anywhere">
-      {passportInputKeys.map((key) => (
+      {passportDisplayKeys.map((key) => (
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 py-2" key={key}>
           <dt className="text-muted">
             {t[key]}

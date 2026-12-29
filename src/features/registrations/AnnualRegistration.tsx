@@ -59,6 +59,7 @@ import {
   type IndependentFlight,
   person,
   passportEdit,
+  samePassport,
   passportKeys,
   passportInputKeys,
   nameIssue,
@@ -324,8 +325,12 @@ export function AnnualRegistration({
   }
   const [scanKey, resetScan] = useState(0);
   const sync = directory?.passportSync;
-  const reusablePhoto = eventPhotos && !!sourcePhoto && sourcePhoto === sync?.photoVersion && party[0]?.ticket === "saved" && !!party[0]?.profile.travelVersion;
   const applicant = party[0];
+  // The optional event alias can change while retaining the same official document.
+  const sameSavedDocument = !!applicant?.passport && !!directory?.passport &&
+    samePassport({...applicant.passport, passportAlias: undefined}, {...directory.passport, passportAlias: undefined});
+  const savedPhotoDocument = applicant?.ticket === 'saved' || applicant?.ticket === 'manual' && sameSavedDocument;
+  const reusablePhoto = eventPhotos && !!sourcePhoto && sourcePhoto === sync?.photoVersion && savedPhotoDocument && !!applicant?.profile.travelVersion;
   // A saved version alone does not mean the person has seen the document.
   const confirmPassport = !append && !applicant?.independent && applicant?.profile.kind === 'self' && (
     (applicant.ticket === 'saved' && completeSplitPassport(directory?.passport)) ||
@@ -333,7 +338,7 @@ export function AnnualRegistration({
   );
   const syncableName = !sync?.version || (!!directory?.passport && !nameIssue(directory.passport));
   const syncTravel = !!sync && syncableName && !append && !applicant?.independent && applicant?.ticket === 'manual' &&
-    completeSplitPassport(applicant.passport);
+    completeSplitPassport(applicant.passport) && (!sameSavedDocument || !!photo);
   const clearPhoto = () => {
     recognized.current = {};
     setPhoto(undefined);
@@ -1383,7 +1388,7 @@ export function AnnualRegistration({
         const differences = photoChecks[index]?.differences ?? [];
         const deferFamilyPhoto = index > 0 && p.ticket === 'pending' && !cutoffPassed(p);
         const sourceSelected = index === 0 && reusablePhoto;
-        const memberPhotoVersion = index === 0 && p.ticket === 'saved' && validId(sync?.photoVersion) &&
+        const memberPhotoVersion = index === 0 && savedPhotoDocument && validId(sync?.photoVersion) &&
           validId(p.profile.travelVersion) ? sync.photoVersion : undefined;
         return (
           <fieldset

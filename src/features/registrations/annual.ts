@@ -92,11 +92,12 @@ const passportDetails = [
   'nationality',
   'issuingCountry',
 ] as const;
-export const passportKeys = [...passportNameKeys, ...passportDetails] as const;
+export const passportKeys = [...passportNameKeys, 'passportAlias', ...passportDetails] as const;
 export const passportInputKeys = [...passportNameParts, ...passportDetails] as const;
+export const passportDisplayKeys = [...passportNameParts, 'passportAlias', ...passportDetails] as const;
 export type Passport = Partial<Record<(typeof passportKeys)[number], string>>;
 export type PassportDocument = Required<Pick<Passport, (typeof passportInputKeys)[number]>> &
-  Pick<Passport, 'passportNameBlank'>;
+  Pick<Passport, 'passportNameBlank' | 'passportAlias'>;
 
 export function isPassportDraft(p: unknown): p is Passport {
   return !!p && typeof p === 'object' && !Array.isArray(p) &&
@@ -173,8 +174,12 @@ export function nameIssue(p: Passport) {
   if (!family || !given || [...family].length > 128 || [...given].length > 128) return true;
   return invalidPassportNameText.test(`${p.passportFamilyName} ${p.passportGivenName}`);
 }
+export function passportAliasIssue(value?: string) {
+  const alias = value?.trim() ?? '';
+  return [...alias].length > 128 || invalidPassportNameText.test(alias);
+}
 export function completePassportDetails(p: Passport) {
-  return passportDetails.every((k) => !passportIssue(k, p[k]));
+  return !passportAliasIssue(p.passportAlias) && passportDetails.every((k) => !passportIssue(k, p[k]));
 }
 export function complete(p?: Passport) {
   return !!p && !nameIssue(p) && completePassportDetails(p);
@@ -193,6 +198,7 @@ export function passportWire(p?: Passport): PassportDocument {
     ...(p.passportNameBlank && {passportNameBlank: p.passportNameBlank}),
     passportFamilyName: family,
     passportGivenName: given,
+    ...(p.passportAlias?.trim() && {passportAlias: p.passportAlias.trim()}),
     passportNumber: p.passportNumber!,
     passportExpiry: p.passportExpiry!,
     nationality: p.nationality!,
@@ -203,6 +209,7 @@ export const samePassport = (a?: Passport, b?: Passport) =>
   (a?.passportFamilyName?.trim() ?? '') === (b?.passportFamilyName?.trim() ?? '') &&
   (a?.passportGivenName?.trim() ?? '') === (b?.passportGivenName?.trim() ?? '') &&
   (a?.passportNameBlank ?? '') === (b?.passportNameBlank ?? '') &&
+  (a?.passportAlias?.trim() ?? '') === (b?.passportAlias?.trim() ?? '') &&
   nameIssue(a ?? {}) === nameIssue(b ?? {}) &&
   passportDetails.every((key) => (a?.[key] ?? '') === (b?.[key] ?? ''));
 

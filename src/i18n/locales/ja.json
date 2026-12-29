@@ -362,6 +362,7 @@
     "originalEntry": "元の申込を更新しました",
     "passportFamilyName": "旅券の姓（Surname）",
     "passportGivenName": "旅券の名（Given Names）",
+    "passportAlias": "旅券の別名（任意）",
     "passportBlankConfirm": "旅券の表記どおりに入力し、「{field}」を空欄にすることを確認しました。",
     "passportBlank": "空欄確認済み",
     "confirmPassportName": "表示された氏名が旅券の氏名のすべてであることを確認する",

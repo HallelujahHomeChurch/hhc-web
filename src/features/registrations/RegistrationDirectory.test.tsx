@@ -629,6 +629,37 @@ it.each(['child','elder'])('appends a %s without a passport or photo before the 
   ]);
 });
 
+it('adds an event alias to the same saved passport and reuses its confirmed photo', async () => {
+  const travelVersion = crypto.randomUUID();
+  const photoVersion = crypto.randomUUID();
+  const attachmentVersion = crypto.randomUUID();
+  const {submit} = start(travelVersion);
+  vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId: id};
+    if (body.action === 'annual_review') return {...source, travelVersion, passport: examplePassport,
+      passportSync: {version: travelVersion, photoVersion}, eventPhotoEnabled: true, eventPhotoRequired: true};
+    if (body.action === 'annual_photo_source_preview') return {version: photoVersion, imageBase64: '_9j_2Q'};
+    if (body.action === 'annual_photo_stage') return {attachmentVersion};
+    if (body.action === 'annual_authorize') return {operationId: (body.submission as {operationId: string}).operationId, expiresAt: newExpiry()};
+    throw Error('unexpected command');
+  });
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByLabelText('是'));
+  acknowledge();
+  fireEvent.click(screen.getByRole('button', {name: '預覽會員照片'}));
+  fireEvent.load(await screen.findByRole('img', {name: '預覽護照照片'}));
+  fireEvent.click(await screen.findByRole('button', {name: '確認沿用'}));
+  await waitFor(() => expect(screen.getByRole('button', {name: '預覽'})).toHaveFocus());
+  fireEvent.change(screen.getByLabelText('護照外文別名（選填）'), {target:{value:'EVENT ALIAS'}});
+  const confirm = screen.getByRole('button', {name: '確認報名'});
+  expect(confirm).toBeEnabled();
+  fireEvent.click(confirm);
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  const staged = vi.mocked(annualRequest).mock.calls.find(([body]) => body.action === 'annual_photo_stage')?.[0];
+  expect(staged).toMatchObject({sourcePhotoVersion:photoVersion, passport:{passportAlias:'EVENT ALIAS'}});
+  expect(staged).not.toHaveProperty('travelVersion');
+});
+
 it('confirms member photo reuse and keeps a new required photo when deferring or resuming passport text', async () => {
   const travelVersion = crypto.randomUUID();
   const photoVersion = crypto.randomUUID();
@@ -1109,6 +1140,7 @@ it.each([true, false])(
     for (const [label, value] of Object.entries({
       [surname]: 'DE LA CRUZ',
       [givenNames]: 'YI-EN',
+      '護照外文別名（選填）': 'SAMPLE ALIAS',
       護照號碼: 'TEST12345',
     }))
       fireEvent.change(screen.getByLabelText(label), {target: {value}});
@@ -1126,7 +1158,7 @@ it.each([true, false])(
     expect(write).toMatchObject({
       action: 'annual_authorize',
       dataUseConsent: true,
-      participants: [{kind: 'self', choice: 'office', passportConfirmed: true, passport: {passportFamilyName: 'DE LA CRUZ', passportGivenName: 'YI-EN', passportNumber: 'TEST12345', passportExpiry: '2032-01-01', nationality: 'JP', issuingCountry: 'US'}}],
+      participants: [{kind: 'self', choice: 'office', passportConfirmed: true, passport: {passportFamilyName: 'DE LA CRUZ', passportGivenName: 'YI-EN', passportAlias: 'SAMPLE ALIAS', passportNumber: 'TEST12345', passportExpiry: '2032-01-01', nationality: 'JP', issuingCountry: 'US'}}],
     });
     if (eligible)
       expect(write.participants).toMatchObject([{updatePassport: true, passportProfileVersion: null}]);

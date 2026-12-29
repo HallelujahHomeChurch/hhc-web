@@ -597,6 +597,7 @@ it('drops the previous photo and ignores late OCR when changing a new participan
 it('discards only closed changes while preserving a passport update and its photo', async () => {
   const cutoff = Date.now() + 60000;
   const {mock, page} = await prepareEdit({cutoff: new Date(cutoff).toISOString()});
+  fireEvent.change(screen.getByLabelText('護照外文別名（選填）'), {target: {value: 'SYNTHETIC ALIAS'}});
   fireEvent.change(screen.getByLabelText(/首次參加宣教年會/), {target: {value: 'true'}});
   fireEvent.change(screen.getByLabelText(/特殊需求/), {target: {value: '新需求'}});
   const save = screen.getByText(labels.saveChanges);
@@ -617,7 +618,7 @@ it('discards only closed changes while preserving a passport update and its phot
     await screen.findByText('已儲存');
     expect(mock.mock.calls[2][0]).toMatchObject({ImageBase64: expect.any(String)});
     expect(mock.mock.calls[3][0]).toMatchObject({First: false, Basic: page.People[0].Basic,
-      Emergency: page.People[0].Emergency, Passport: {Number: 'TEST1'}, AttachmentVersion: attachmentVersion});
+      Emergency: page.People[0].Emergency, Passport: {Number: 'TEST1', PassportAlias: 'SYNTHETIC ALIAS'}, AttachmentVersion: attachmentVersion});
   } finally {
     now.mockRestore();
   }

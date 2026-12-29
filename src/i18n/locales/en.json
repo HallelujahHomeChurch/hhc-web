@@ -362,6 +362,7 @@
     "originalEntry": "Original registration updated",
     "passportFamilyName": "Passport surname",
     "passportGivenName": "Passport given names",
+    "passportAlias": "Passport alias (optional)",
     "passportBlankConfirm": "I confirm that the name matches the passport and that “{field}” should be left blank.",
     "passportBlank": "Confirmed blank",
     "confirmPassportName": "Confirm this is the complete name on the passport",
