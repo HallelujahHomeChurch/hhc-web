@@ -17,7 +17,7 @@ it('counts each effective group once, including external guests without exposing
     {name:'家人丙',stay:{...stay,groupId:crypto.randomUUID(),people:2}},
   ]}/>);
   expect(screen.getAllByText(/同房組目前/)).toHaveLength(2);
-  expect(screen.getByText(/同房組目前有 3 人 · 另有 1 位/)).toBeVisible();
+  expect(screen.getByText(/同房組目前有 3 人 · 另 1 人（姓名未顯示）/)).toBeVisible();
   expect(screen.queryByText(/等待中/)).toBeNull();
   rerender(<RoomGroups labels={labels} people={[{name:'甲',stay:{...stay,people:1}},
     {name:'乙',stay:{...stay,effective:undefined}}]}/>);
@@ -34,11 +34,11 @@ it('does not invent an external guest count from different revisions of a shared
   ]}/>);
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.queryByText(/舊邀請/)).toBeNull();
-  expect(screen.getByText(/另有 1 位/)).toBeVisible();
+  expect(screen.getByText(/另 1 人（姓名未顯示）/)).toBeVisible();
 });
 
 function setup(query:ReturnType<typeof vi.fn>){
-  const api={query} as unknown as ReturnType<typeof createRegistrationWindowsClient>['me'];
+  const api={personStay:query} as unknown as ReturnType<typeof createRegistrationWindowsClient>['me'];
   const refresh=vi.fn();
   const ui=render(<RoomCode {...{api,eventId,entryId,member,labels,refresh}}/>);
   expect(query).not.toHaveBeenCalled();
@@ -150,4 +150,44 @@ it('allows retry when individual status hangs',async()=>{
     expect(screen.getByText(labels.room.following)).toBeVisible();
     expect(query.mock.calls.map(([q])=>q.person.action)).toEqual(['stayStatus','stayStatus']);
   }finally{vi.useRealTimers()}
+});
+
+it('counts distinct authorized subjects even when display names match and masks inconsistent peers',()=>{
+  const self={name:'同名',stay:{...stay,choice:'family' as const},subjectId,entryId,position:1};
+  const child={...self,subjectId:crypto.randomUUID(),position:2};
+  const people=[self,child,{...child}];
+  const {rerender}=render(<RoomGroups labels={labels} people={people}/>);
+  expect(screen.getByText('同名、同名')).toBeVisible();
+  expect(screen.getByText(/另 1 人（姓名未顯示）/)).toBeVisible();
+  const peers={choice:'family' as const,groupId,people:3,familyRoomPeers:[{name:'另一單'}]};
+  rerender(<RoomGroups labels={labels} people={people} primary={peers}/>);
+  expect(screen.getByText('同名、同名、另一單（另筆報名）')).toBeVisible();
+  expect(screen.queryByText(/姓名未顯示/)).toBeNull();
+  rerender(<RoomGroups labels={labels} people={people} primary={{...peers,choice:'friends'}}/>);
+  expect(screen.queryByText(/另一單/)).toBeNull();
+  rerender(<RoomGroups labels={labels} people={people} primary={{...peers,people:2}}/>);
+  expect(screen.queryByText(/另一單/)).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent(labels.room.refresh);
+  rerender(<RoomGroups labels={labels} people={people} primary={{...peers,groupId:crypto.randomUUID()}}/>);
+  expect(screen.queryByText(/另一單/)).toBeNull();
+});
+
+it('overrides stale effective counts only after a new, consistent status, even on an older response with no peer field',()=>{
+  const self={name:'合成會員',stay,subjectId,entryId,position:1};
+  const primary={choice:'friends' as const,groupId,people:2};
+  const retry=vi.fn();
+  const {rerender}=render(<RoomGroups labels={labels} people={[self]} primary={primary} retry={retry}/>);
+  expect(screen.queryByText(/另 2 人/)).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:labels.retry}));
+  expect(retry).toHaveBeenCalledOnce();
+  rerender(<RoomGroups labels={labels} people={[self]} primary={{...primary,people:3}} retry={retry}/>);
+  expect(screen.getByText(/另 2 人/)).toBeVisible();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+it('never uses the requested family group as evidence for an effective room',()=>{
+  const self={name:'合成會員',stay:{...stay,choice:'family' as const},subjectId,entryId,position:1};
+  const primary={choice:'family' as const,groupId:crypto.randomUUID(),people:3,familyRoomPeers:[{name:'合成家人'}]};
+  render(<RoomGroups labels={labels} people={[self]} primary={primary}/>);
+  expect(screen.queryByText(/合成家人|另 2 人|合成會員/)).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent(labels.room.refresh);
 });

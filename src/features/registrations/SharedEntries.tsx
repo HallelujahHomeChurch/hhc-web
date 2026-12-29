@@ -4,7 +4,7 @@ import {AnnualPeople,nameScope,type AnnualPeopleProps,type ParticipantRead} from
 import {peerClient,type SharedOrder} from './peer';
 import {familyIssue,type FamilyAccess} from './household';
 
-export type SharedRooms = Record<string,{generation:FamilyAccess['data']; people:import('./PersonalRoom').RoomPerson[]}>;
+export type SharedRooms = Record<string,{generation:FamilyAccess['data']; failed?:boolean; people:import('./PersonalRoom').RoomPerson[]}>;
 type Props=Pick<AnnualPeopleProps,'locale'|'api'|'labels'|'auth'|'row'|'resume'> & {family:FamilyAccess;reportRooms:React.Dispatch<React.SetStateAction<SharedRooms>>};
 
 function SharedEntry({scopeId,entryId,row,auth,family,reportRooms,labels:t,...props}:Props&{scopeId:string;entryId:string}){
@@ -26,11 +26,16 @@ function SharedEntry({scopeId,entryId,row,auth,family,reportRooms,labels:t,...pr
   // Share only names from this exact read generation. Revocation, masking or
   // a failed refresh immediately removes the projection from the summary.
   useLayoutEffect(()=>{
-    if(peopleRead?.status!=='ready' || failed || masked || !generation || !order || order.generation!==generation ||
+    if(masked || !generation)return;
+    if(failed || peopleRead?.status==='failed') {
+      reportRooms(old=>({...old,[entryId]:{generation,people:[],failed:true}}));
+      return;
+    }
+    if(peopleRead?.status!=='ready' || !order || order.generation!==generation ||
       peopleRead.scope!==nameScope(entryId,order.participants,props.resume))return;
     const people=order.participants.flatMap(p=>{
       const name=peopleRead.bySubject.get(p.subjectId);
-      return p.joint && p.state==='active' && name ? [{name,stay:p.stay,entryId,subjectId:p.subjectId,position:p.position}] : [];
+      return p.joint && p.position!==1 && p.state==='active' && p.stay && name ? [{name,stay:p.stay,entryId,subjectId:p.subjectId,position:p.position}] : [];
     });
     reportRooms(old=>({...old,[entryId]:{generation,people}}));
     return ()=>reportRooms(old=>{

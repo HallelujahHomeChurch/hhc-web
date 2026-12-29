@@ -20,6 +20,7 @@ import type {Labels} from './PassportFields';
 import {ParticipantCard, type ReceiptSection, type Task} from './ParticipantCard';
 import {eventSnapshot, officeBooking, type Person, type Snapshot} from './participantChanges';
 import {formatDeadlineDate} from './deadlineDate';
+import {roomSectionId} from './PersonalRoom';
 import {deadlinePassed, useDeadlineUpdates} from './stayDeadline';
 
 export type ParticipantRead =
@@ -234,10 +235,11 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     if (hideCards || reloading || !savedPerson || !announceUpdate.current || document.hidden) return;
     announceUpdate.current = false;
     const focused=document.activeElement;
-    if(focused&&focused!==document.body&&!document.getElementById('person-'+entryId+'-'+savedPerson)?.contains(focused))return;
-    const area = document.getElementById('person-' + entryId + '-' + savedPerson)
-      ?.querySelector<HTMLElement>(`[data-section="${savedSection}"]`);
-    if (!area) return;
+    const card = document.getElementById('person-' + entryId + '-' + savedPerson);
+    const area = savedSection === 'stay' ? document.getElementById(roomSectionId(entryId,savedPerson)) :
+      card?.querySelector<HTMLElement>(`[data-section="${savedSection}"]`);
+    if (!area || area.closest('[hidden]') ||
+        (focused && focused!==document.body && !card?.contains(focused) && !area.contains(focused))) return;
     area.focus({preventScroll: true});
     area.scrollIntoView?.({block: 'nearest'});
   }, [hideCards, reloading, savedPerson, savedSection, entryId]);
@@ -415,7 +417,8 @@ export function AnnualPeople(props: AnnualPeopleProps) {
               setReloading(true);
               const before=document.activeElement;
               announceUpdate.current = !!saved && (!before || before===document.body ||
-                !!document.getElementById('person-'+entryId+'-'+member.subjectId)?.contains(before));
+                !!document.getElementById('person-'+entryId+'-'+member.subjectId)?.contains(before) ||
+                (section === 'stay' && !!document.getElementById(roomSectionId(entryId,member.subjectId))?.contains(before)));
               showSaved(saved ? member.subjectId : undefined);
               retry((n) => n + 1);
             }}

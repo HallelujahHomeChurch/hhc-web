@@ -9,7 +9,7 @@ import type {TicketDraft, TicketSave} from './PassportFields';
 import {independentFlights, office, splitFlights, self, validId, type Editable, type Auth, type Passport} from './annual';
 import {annualRequest} from './annualTransport';
 import {deadlinePassed} from './stayDeadline';
-import {stayRequest, type Selection} from './Stay';
+import {mayLeaveFamily, stayRequest, type Selection} from './Stay';
 
 export type TicketProgress = 'pending' | 'booking' | 'purchased';
 
@@ -201,6 +201,9 @@ export async function saveParticipant({
   };
   requireActive();
   if (room) stayRequest(room);
+  if (room && shared && stayStatus?.choice==='family' && room.choice!=='family' && !room.leaveFamily) throw Error();
+  if (room?.leaveFamily && (!shared || peer || delegated || agentVersion || member.position!==1 ||
+      draft.source.kind!=='self' || member.requiresCare || !mayLeaveFamily(stayStatus))) throw Error();
   if (peer && (shared || agentVersion || delegated)) throw Error();
   if (peer && !member.joint && (!firstChanged || basicChanged || contact || ticket || flightChanged || room)) throw Error();
   const change = peer ? peer.change : api.person;

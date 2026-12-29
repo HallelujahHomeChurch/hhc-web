@@ -1,10 +1,13 @@
 import {accountSiteUrlForBrowser} from '@/lib/account-origin';
+import {AddFamily} from './FamilyInvites';
+import type {FamilyAccess} from './household';
 import type {Labels} from './PassportFields';
 import type {Person} from './annual';
 
-type Props = {labels:Labels; person: Person; proceed:()=>void; remove:()=>void; disabled?:boolean};
+type Props = {labels:Labels; family?: FamilyAccess; person: Person; proceed:()=>void; remove:()=>void; disabled?:boolean};
 const action='inline-flex min-h-11 items-center font-semibold text-primary underline';
-export function GuestMembershipHint({labels:{party:t},person:p,proceed,remove,disabled}:Props) {
+export function GuestMembershipHint({labels,family,person:p,proceed,remove,disabled}:Props) {
+  const t=labels.party;
   const spouse=p.typeId==='spouse';
   const origin=accountSiteUrlForBrowser();
   const entered=!!(p.proceed || p.registrationName.trim() || p.emergencyContact || p.guestPhone?.raw ||
@@ -25,6 +28,8 @@ export function GuestMembershipHint({labels:{party:t},person:p,proceed,remove,di
           }
           if(spouse) remove();
         }} className={action}>{t.linkFamily}</a>
+      {spouse && family && <AddFamily family={family} labels={labels} disabled={disabled}
+        closed={!family.data?.open} unsure/>}
       {spouse && !p.proceed && <button type="button" disabled={disabled} className="min-h-11 rounded-full bg-primary-solid px-4 font-semibold text-white" onClick={proceed}>{t.proceed}</button>}
     </div>
     <details>

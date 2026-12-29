@@ -1,7 +1,7 @@
 import {createContext, useContext, useEffect, useRef, useState} from 'react';
 import {ArrowRight, BedDouble} from 'lucide-react';
 import {MemberMark} from './AnnualVisuals';
-import type {RegistrationStayResult} from '@hallelujahhomechurch/operations-client';
+import type {RegistrationStayResult,RegistrationPersonStayQuery,RegistrationPersonStayStatus as Status} from '@hallelujahhomechurch/operations-client';
 import type {AnnualPeopleProps} from './AnnualPeople';
 import type {Person} from './participantChanges';
 import type {Labels} from './PassportFields';
@@ -13,19 +13,9 @@ export type RoomInfo = NonNullable<Person['stay']> & {
   effective?: boolean; people?: number; canInvite?: boolean;
   awaitingHost?: boolean; invitationInvalid?: boolean; create?: boolean;
 };
-type Status = Pick<RegistrationStayResult,'revision'|'groupId'|'people'|'code'> & {
-  canInvite:boolean; canRevoke:boolean; inviteUnavailable?:boolean;
-};
-type Query = {eventId:string;entryId:string;person:{
-  action:'stayStatus'|'stayInvite'|'stayRevoke';subjectId:string;revision:string;
-}};
-type Api = AnnualPeopleProps['api'] & {personStay?:(q:Query,s:AbortSignal)=>Promise<Status>};
-
-// During the SDK rollout the published client already supports the same
-// authenticated query transport. Only call it with explicit server capability.
-async function individual(api:Api, q:Query, signal:AbortSignal) {
-  const result = api.personStay ? await api.personStay(q,signal) :
-    await api.query(q as unknown as Parameters<Api['query']>[0],signal) as unknown as Status;
+type Api = AnnualPeopleProps['api'];
+async function individual(api:Api, q:RegistrationPersonStayQuery, signal:AbortSignal) {
+  const result = await api.personStay(q,signal);
   if(!validId(result.revision) || typeof result.canInvite!=='boolean' ||
     typeof result.canRevoke!=='boolean' || !Number.isInteger(result.people) ||
     (result.code!==undefined && !/^[A-Z2-7]{16}$/.test(result.code))) throw Error();
@@ -34,41 +24,70 @@ async function individual(api:Api, q:Query, signal:AbortSignal) {
 
 export type RoomPerson = {name:string; stay?:RoomInfo; entryId:string; subjectId:string; position?:number};
 
-// Owned by a single receipt page. A mounted card is the only authority for
-// navigating to its stay section; never resolve a person by display name.
-export function createRoomNavigation() {
-  const cards = new Map<string, () => void>();
-  return {
-    register(entry: string, subject: string, show: () => void) {
-      const key = `${entry}/${subject}`;
-      cards.set(key, show);
-      return () => { cards.delete(key); };
-    },
-    show(person: RoomPerson) {
-      cards.get(`${person.entryId}/${person.subjectId}`)?.();
-    },
-  };
-}
-export const RoomNavigation = createContext<ReturnType<typeof createRoomNavigation> | null>(null);
+// Stay editors remain owned by their original card, including the card's
+// version, save reconciliation, edit scope and visibility guards.
+export const RoomNavigation = createContext<HTMLDivElement | null>(null);
+export const roomSectionId = (entry: string, subject: string) => 'stay-' + entry + '-' + subject;
 
 type SummaryPerson = Pick<RoomPerson, 'name' | 'stay'> & Partial<Pick<RoomPerson,'entryId'|'subjectId'|'position'>>;
-export function RoomGroups({people,labels}:{people:SummaryPerson[];labels:Labels}) {
+export type PrimaryRoom = {choice:RoomInfo['choice'];groupId?: string; people: number; familyRoomPeers?: {name:string}[]};
+export function RoomGroups({people,labels,primary,retry}:{
+  people:SummaryPerson[];labels:Labels;primary?:PrimaryRoom;retry?:()=>void;
+}) {
   const navigation = useContext(RoomNavigation);
-  const targets = navigation ? people.filter((p): p is RoomPerson => !!p.name && !!p.stay &&
-    !!p.entryId && !!p.subjectId && !!p.position) : [];
-  const groups=new Map<string,{names:string[];size:number}>();
+  const seen = new Map<string, SummaryPerson>();
   const inconsistent = new Set<string>();
-  for(const {name,stay} of people){
-    if(!stay?.groupId || !stay.effective || stay.awaitingHost || stay.invitationInvalid || !stay.people || stay.people<1) continue;
+  const distinct = people.filter(person => {
+    if (!person.entryId || !person.subjectId) return true;
+    const key = person.entryId + '/' + person.subjectId;
+    const previous = seen.get(key);
+    if (!previous) {
+      seen.set(key,person);
+      return true;
+    }
+    if (previous.name !== person.name || previous.stay?.groupId !== person.stay?.groupId ||
+        previous.stay?.people !== person.stay?.people || previous.stay?.effective !== person.stay?.effective) {
+      inconsistent.add(previous.stay?.groupId ?? '');
+      inconsistent.add(person.stay?.groupId ?? '');
+    }
+    return false;
+  });
+  const groups=new Map<string,{names:string[];size:number}>();
+  for(const {name,stay} of distinct){
+    if(!stay?.groupId || !stay.effective || stay.awaitingHost || stay.invitationInvalid) continue;
+    if (!stay.people || !Number.isSafeInteger(stay.people) || stay.people < 1) {
+      inconsistent.add(stay.groupId);
+      continue;
+    }
     const row=groups.get(stay.groupId) ?? {names:[],size:stay.people};
     if(name) row.names.push(name);
     if (row.size !== stay.people || row.names.length > row.size) inconsistent.add(stay.groupId);
     groups.set(stay.groupId,row);
   }
+  const owner=distinct.find(person=>person.position===1);
+  if (primary?.groupId && owner?.stay?.groupId===primary.groupId && owner.stay.effective &&
+      !owner.stay.awaitingHost && !owner.stay.invitationInvalid && owner.stay.people!==primary.people) {
+    inconsistent.add(primary.groupId);
+  }
+  const peers=primary?.familyRoomPeers;
+  if (peers!==undefined && (!Array.isArray(peers) || peers.length>0)) {
+    const row = primary?.groupId && groups.get(primary.groupId);
+    if (primary?.choice!=='family' || owner?.stay?.choice!=='family' || owner.stay.groupId!==primary.groupId ||
+        !owner.stay.effective || owner.stay.awaitingHost || owner.stay.invitationInvalid ||
+        !row || row.size !== primary.people || !Array.isArray(peers) || row.names.length + peers.length > row.size ||
+        peers.some(p => typeof p?.name !== 'string' || !p.name.trim())) {
+      inconsistent.add(primary?.groupId ?? '');
+      if (owner?.stay?.groupId) inconsistent.add(owner.stay.groupId);
+    } else {
+      row.names.push(...peers.map(p=>p.name+labels.room.otherEntry));
+    }
+  }
+  const targets = navigation ? distinct.filter((p): p is RoomPerson => !!p.name && !!p.stay &&
+    !!p.entryId && !!p.subjectId && !!p.position && !inconsistent.has(p.stay.groupId ?? '')) : [];
   for (const [id, row] of groups) {
     if (inconsistent.has(id) || row.size < 2) groups.delete(id);
   }
-  if(!groups.size && targets.length < 2 && !inconsistent.size)return null;
+  if(!groups.size && !targets.length && !inconsistent.size)return null;
   return <section className="reg-card space-y-3 p-4 sm:p-5">
     <h3 className="flex items-center gap-2.5 border-b border-line pb-2.5 text-base font-bold">
       <span className="reg-sec-icon"><BedDouble aria-hidden="true" size={16} /></span>
@@ -76,17 +95,22 @@ export function RoomGroups({people,labels}:{people:SummaryPerson[];labels:Labels
     </h3>
     {[...groups].map(([id,{names,size}])=><div key={id} className="flex flex-wrap items-center gap-3 border-b border-line pb-3">
       <div className="flex -space-x-2 empty:hidden">{names.slice(0,3).map((name,index)=><MemberMark key={index} name={name} />)}</div>
-      <div className="min-w-0 flex-1 basis-36 wrap-anywhere"><p className={targets.length > 1 ? 'line-clamp-2 text-sm font-semibold' : 'text-sm font-semibold'}>{names.join('、')}</p>
+      <div className="min-w-0 flex-1 basis-36 wrap-anywhere"><p className="text-balance text-sm font-semibold">{names.join('、')}</p>
       <p className="text-xs text-muted">{labels.party.stayGroupSize.replace('{count}',String(size))}
         {size>names.length && ' · '+labels.room.others.replace('{count}',String(size-names.length))}</p></div>
     </div>)}
-    {inconsistent.size > 0 && <p role="alert" className="reg-callout reg-callout--warning">{labels.room.refresh}</p>}
-    {navigation && targets.length > 1 && <details className="reg-inset px-3.5 py-0.5">
+    {inconsistent.size > 0 && <p role="alert" className="reg-callout reg-callout--warning">{labels.room.refresh}{retry && <button type="button" className="min-h-11 underline" onClick={retry}>{labels.retry}</button>}</p>}
+    {navigation && targets.length > 1 && <details open className="reg-inset px-3.5 py-0.5">
       <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-primary">{labels.room.byPerson}</summary>
       <ul className="divide-y divide-line border-t border-line">
         {targets.map(person => <li key={`${person.entryId}/${person.subjectId}`}>
           <button type="button" className="flex min-h-12 w-full cursor-pointer items-center gap-2 py-2.5 text-start hover:underline"
-            onClick={() => navigation.show(person)}>
+            onClick={() => {
+              const area = document.getElementById(roomSectionId(person.entryId,person.subjectId));
+              if (!area || !navigation.contains(area)) return;
+              area.focus({preventScroll:true});
+              area.scrollIntoView?.({block:'start'});
+            }}>
             <span className="min-w-0 flex-1 wrap-anywhere">
               <strong className="text-sm">{person.name}</strong>
               <span className="block text-xs tabular-nums text-muted">{labels.number} · {person.entryId.slice(0,8).toUpperCase()} / {person.position}</span>

@@ -19,6 +19,8 @@
       "replace": "要用草稿替换目前输入的内容吗？"
     },
     "familyAdd": {
+      "unsure": "不确定是否有账号",
+      "privacy": "查不到不代表对方没有账号。你可以先完成自己的报名。",
       "failed": "暂时无法读取家庭名单，请重新查询。",
       "checkFamily": "我的家庭可能已有这位家人。这次没有新增，请核对家庭名单，原报名不变。",
       "member": "有会员账号",
@@ -119,7 +121,7 @@
       "respond": "确认共同管理",
       "owner": "原代报人"
     },
-    "room": {"title": "同房管理", "byPerson": "查看每人的住宿安排", "refresh": "同房人数有变动，请刷新后确认。", "others": "另有 {count} 位同住人", "preference": "这是同房意愿，实际房间由办公室安排。", "manage": "管理同房邀请", "following": "目前跟随原单。如要自行邀请，请先另建或加入群组。", "choose": "选择加入同房的人", "later": "稍后决定"},
+    "room": {"title": "同房管理", "byPerson": "查看可管理的住宿安排", "refresh": "同房人数有变动，请刷新后确认。", "others": "另 {count} 人（姓名未显示）", "preference": "这是同房意愿，实际房间由办公室安排。", "manage": "管理同房邀请", "following": "目前跟随原单。如要自行邀请，请先另建或加入群组。", "choose": "选择加入同房的人", "later": "稍后决定", "registrationTab": "报名", "stayTab": "住宿", "back": "回到报名", "view": "查看住宿", "leave": "变更生效后，本届不再自动加入家人的同房组。其他成人维持原安排。", "inherited": "目前跟随家人同住，可改选其他安排。", "stayWithFamily": "这组目前不能拆开。可调整家人名单，若需改组请联系办公室。", "groupCount": "同住意愿 {count} 人", "useInvite": "本人改用此邀请", "useInviteWithChildren": "本人与需照顾的孩子改用此邀请", "otherEntry": "（另笔报名）", "names": "家人也选择家庭同住且同组时，经授权的双方可看到彼此的姓名。", "waitSelf": "等待本人报名生效", "verifying": "正在确认同住资格"},
     "sectionDates": {"edit": "可修改至", "signup": "报名后可修改至", "soon": "即将截止", "delegate": "委托订票至", "delegateClosed": "委托订票已截止"},
     "annualDates": {"apply": "确认应用", "title": "截止日期（台湾时间）", "registration": "新增报名", "tickets": "基本资料、订票与代订者护照", "passport": "海外及特殊状况护照", "survey": "住宿、同房与活动", "applyEmergency": "将我的紧急联系人用于其他未填成员"},
     "internationalPhone": {"internationalHint": "完整号码会决定国家区号。要另选区号，请先移除 + 和国家区号。", "countryCode": "国家区号", "noCountries": "找不到符合的国家或地区", "hint": "选择国家区号后输入当地号码，或直接粘贴含 + 的完整号码。", "preview": "确认号码", "region": "请选择国家区号", "invalid": "请检查国家区号和电话号码", "extension": "请移除分机号码", "required": "请输入电话号码", "locale": "zh-Hans"},
@@ -188,7 +190,7 @@
       "dataUse": "本场资料用于报名、联系及住宿，活动结束后保留 30 天。选择「{assisted}」即委托办公室订票；标明同步的本人资料另存至会员档案。",
       "jointAppend": "家属共同代办（选填）　我已取得本人或法定代理人同意，由我和{peer}共同代办{guest}的本届报名。未勾选由我单独代报。",
       "dataConfirm": "我已阅读并同意以上资料使用方式（必填）",
-      "familyHint": "已有账号的家人请自行报名，系统会预选与家人同住。",
+      "familyHint": "已有账号的家人请自行报名。符合资格且没有其他安排时，系统会预选与家人同住。",
       "familyUnavailable": "无法取得家人住宿选择，请重试。",
       "personStay": "变更个人住宿",
       "requestStay": "提交住宿申请",
@@ -241,8 +243,8 @@
       "moveWarning": "变更生效后，将离开原同房群组。",
       "code": "同房邀请码",
       "join": "确认邀请码",
-      "create": "我来邀请同住人",
-      "later": "稍后再找",
+      "create": "我来邀请",
+      "later": "稍后决定",
       "invalid": "无法加入，请确认邀请码或稍后再找",
       "invite": "产生新邀请码",
       "revoke": "撤回我的邀请码",

@@ -1,4 +1,5 @@
 import type {Locale} from '@/i18n/locales';
+import type {FamilyAccess} from './household';
 import {GuestMembershipHint} from './GuestMembershipHint';
 import {awaitingChoice,invalidGuestAge,category,guestLabel,guestPolicy,selectType,type GuestType} from './GuestPolicy';
 import {Checkbox, Input} from '@hallelujahhomechurch/ui';
@@ -25,12 +26,13 @@ export const newGuest = (types = guestPolicy({}).types): Person => {
 export const guestName = (p: Person) => p.registrationName.trim();
 export function GuestFields({
   types = guestPolicy({}).types, locale = "zh-Hant", disabled,
-  value: p, remove,
+  value: p, remove, family,
   change,
   labels: t,
 }: {
   types?:GuestType[]; locale?:Locale; disabled?: boolean;
   value: Person;
+  family?:FamilyAccess;
   remove: ()=>void;
   change: (patch: Partial<Person>, replacingIdentity?: boolean) => void;
   labels: Labels;
@@ -60,7 +62,7 @@ export function GuestFields({
           }} />
         </div>
       )}
-      {!masked && selected?.remindMembership && <GuestMembershipHint labels={t} disabled={disabled} person={p} remove={remove} proceed={()=>change({proceed:true})} />}
+      {!masked && selected?.remindMembership && <GuestMembershipHint family={family} labels={t} disabled={disabled} person={p} remove={remove} proceed={()=>change({proceed:true})} />}
       {!selected && <p className="col-span-full" role="alert">{t.party.unavailable}</p>}
       {!awaitingChoice(p,types) && <>
       <div className="contents" onFocus={() => { enteringName.current = !guestName(p); }}
