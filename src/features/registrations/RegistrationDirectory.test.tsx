@@ -7042,3 +7042,52 @@ it('opens the deadline details on the visible lodging panel without moving to a 
   expect(within(dates.closest('header')!).getByText('2099/01/31')).toBeVisible();
   expect(screen.getByRole('tab',{name:'住宿',selected:true})).toBeVisible();
 });
+
+it('requires a fresh preview of the same code after a verified first signup conflict', async () => {
+  const code = 'ABCDEFGHIJKLMN24';
+  const groupId = crypto.randomUUID();
+  const nextRevision = crypto.randomUUID();
+  const preview = vi.fn().mockResolvedValueOnce({groupId,people:1,previewRevision})
+    .mockResolvedValue({groupId,people:2,previewRevision:nextRevision});
+  const stay = vi.fn(async ({stay}) => stay.action === 'family' ? familyData : preview(stay));
+  const {submit} = start(undefined,stay);
+  submit.mockRejectedValueOnce({status:409,code:'registration_conflict'});
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByLabelText('否'));
+  deferPassports();
+  acknowledge();
+  const confirm = screen.getByRole('button',{name:'確認報名'});
+  await stayTab();
+  fireEvent.click(await screen.findByLabelText('自行找同住人'));
+  fireEvent.click(screen.getByLabelText('我有邀請碼'));
+  fireEvent.change(screen.getByLabelText('同房邀請碼'),{target:{value:code}});
+  fireEvent.click(screen.getByText('確認邀請碼'));
+  await screen.findByText(/同房組目前有 1 人/);
+  registrationTab();
+  fireEvent.click(confirm);
+  await screen.findByText(getMessages('zh-Hant').registrations.submitConflict);
+  fireEvent.click(screen.getByRole('checkbox',{name:/我已閱讀並同意/}));
+  expect(confirm).toBeDisabled();
+  await stayTab();
+  expect(screen.getByLabelText('同房邀請碼')).toHaveValue(code);
+  expect(screen.queryByText(/同房組目前有 1 人/)).toBeNull();
+  fireEvent.click(screen.getByText('確認邀請碼'));
+  await screen.findByText(/同房組目前有 2 人/);
+  expect(preview).toHaveBeenLastCalledWith({action:'preview',code});
+  expect(submit).toHaveBeenCalledOnce();
+  registrationTab();
+  fireEvent.click(confirm);
+  expect(await screen.findByText('報名已送出')).toBeVisible();
+  expect(submit.mock.calls.map(([body])=>body.stay.previewRevision)).toEqual([previewRevision,nextRevision]);
+});
+
+it('hides the registration count when lodging status and roster disagree on the choice', async () => {
+  const {stay}=sharedFixture(1,2,false,false,false,true);
+  const read=stay.getMockImplementation()!;
+  stay.mockImplementation(async request=>({...await read(request),choice:'family'}));
+  fireEvent.click(await screen.findByText('管理'));
+  await stayTab();
+  expect(await screen.findByText(getMessages('zh-Hant').registrations.room.refresh)).toBeVisible();
+  registrationTab();
+  expect(screen.getByRole('button',{name:/查看住宿/})).not.toHaveTextContent('同住意願 3 人');
+});

@@ -284,7 +284,7 @@ export function EventRegistration({
   const inlineDates=!manageLayout || selected==='stay';
   const lodging=activeParticipants.find(p=>p.position===1)?.stay as RoomInfo | undefined;
   const effectiveCount=lodging?.effective && !lodging.awaitingHost && !lodging.invitationInvalid &&
-    lodging.groupId && lodging.groupId===stayStatus?.groupId && lodging.people===stayStatus.people &&
+    lodging.groupId && lodging.groupId===stayStatus?.groupId && lodging.choice===stayStatus.choice && lodging.people===stayStatus.people &&
     Number.isSafeInteger(lodging.people) && lodging.people;
   const sharedIds = family.data?.items.flatMap(i=>i.state==='active' ? (i.entries ?? []).filter(id=>id!==saved?.entryId) : []) ?? [];
   const sharedReady = !family.enabled || (!!family.data && sharedIds.every(id=>sharedRooms[id]?.generation===family.data));

@@ -191,3 +191,17 @@ it('never uses the requested family group as evidence for an effective room',()=
   expect(screen.queryByText(/合成家人|另 2 人|合成會員/)).toBeNull();
   expect(screen.getByRole('alert')).toHaveTextContent(labels.room.refresh);
 });
+
+it.each([
+  {choice:'friends' as const,groupId:crypto.randomUUID()},
+  {choice:'family' as const,groupId},
+  {choice:'office' as const,groupId:undefined},
+])('masks a stale group or choice without peer details (%j)',primary=>{
+  const self={name:'合成會員',stay,subjectId,entryId,position:1};
+  const retry=vi.fn();
+  render(<RoomGroups labels={labels} people={[self]} primary={{...primary,people:3}} retry={retry}/>);
+  expect(screen.queryAllByText(/合成會員|同房組目前|另 2 人/)).toHaveLength(0);
+  expect(screen.getByRole('alert')).toHaveTextContent(labels.room.refresh);
+  fireEvent.click(screen.getByRole('button',{name:labels.retry}));
+  expect(retry).toHaveBeenCalledOnce();
+});

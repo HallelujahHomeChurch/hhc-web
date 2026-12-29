@@ -726,6 +726,13 @@ export function AnnualRegistration({
     recovery.discard();
     done(receipt, added, syncStatus);
   }
+  function prepareRetry() {
+    consent(false);
+    setNotice(t.submitConflict);
+    if (showStay && stay.choice === 'friends' && stay.checked) {
+      changeStay({choice: 'friends', code: stay.code, leaveFamily: stay.leaveFamily});
+    }
+  }
   // An explicit lookup never calls submit, renews a lease or stages another photo.
   async function checkSubmission() {
     if (!lastAttempt || document.hidden || busy || pending.current || rechecking || leaving) return;
@@ -746,8 +753,7 @@ export function AnnualRegistration({
         if (error === 'submit' && retry && !append) {
           setError(undefined);
           setRetryAt(retry);
-          consent(false);
-          setNotice(t.submitConflict);
+          prepareRetry();
         }
         setLookupMessage(t.submissionNotFound);
       } else setLookupMessage(t.submissionLookupFailed);
@@ -1102,8 +1108,7 @@ export function AnnualRegistration({
           if (!append && !found && failure?.status === 409 && failure.code === 'registration_conflict' &&
               rows.some(r => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion && !r.receipt)) {
             if (authorizedUntil) setRetryAt(annualRetryAt(authorizedUntil));
-            setNotice(t.submitConflict);
-            consent(false);
+            prepareRetry();
             if (showStay) await annualStep(signal, step => familyUI.changedBeforeSubmit(step));
             return;
           }

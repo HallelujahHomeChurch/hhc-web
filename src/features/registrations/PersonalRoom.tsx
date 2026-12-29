@@ -46,6 +46,7 @@ export function RoomGroups({people,labels,primary,retry}:{
       return true;
     }
     if (previous.name !== person.name || previous.stay?.groupId !== person.stay?.groupId ||
+        previous.stay?.choice !== person.stay?.choice ||
         previous.stay?.people !== person.stay?.people || previous.stay?.effective !== person.stay?.effective) {
       inconsistent.add(previous.stay?.groupId ?? '');
       inconsistent.add(person.stay?.groupId ?? '');
@@ -65,9 +66,11 @@ export function RoomGroups({people,labels,primary,retry}:{
     groups.set(stay.groupId,row);
   }
   const owner=distinct.find(person=>person.position===1);
-  if (primary?.groupId && owner?.stay?.groupId===primary.groupId && owner.stay.effective &&
-      !owner.stay.awaitingHost && !owner.stay.invitationInvalid && owner.stay.people!==primary.people) {
-    inconsistent.add(primary.groupId);
+  if (primary && owner?.stay?.effective && !owner.stay.awaitingHost && !owner.stay.invitationInvalid &&
+      (owner.stay.groupId !== primary.groupId || owner.stay.choice !== primary.choice ||
+       (primary.groupId && owner.stay.people !== primary.people))) {
+    inconsistent.add(owner.stay.groupId ?? '');
+    if (primary.groupId) inconsistent.add(primary.groupId);
   }
   const peers=primary?.familyRoomPeers;
   if (peers!==undefined && (!Array.isArray(peers) || peers.length>0)) {
