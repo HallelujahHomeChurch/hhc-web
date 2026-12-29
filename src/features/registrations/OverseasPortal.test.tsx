@@ -1380,6 +1380,12 @@ it('keeps the 51st traveler in a partial outbound batch', async () => {
   expect(screen.getAllByLabelText(/Test Person/).filter(x=>(x as HTMLInputElement).checked)).toHaveLength(50)
   fireEvent.click(screen.getByLabelText('回程'));
   for (const [field,value] of Object.entries({'航班號碼':'CI721','航線':'TPE-KUL','當地日期':'2027-05-01','起飛時間':'12:00','起飛地時區':'Asia/Taipei'})) fireEvent.change(screen.getByLabelText(field),{target:{value}})
+  fireEvent.click(screen.getByRole('button',{name:'收合團員名單'}))
+  expect(box).not.toBeVisible()
+  expect(screen.getByLabelText('航班號碼')).toHaveValue('CI721')
+  fireEvent.click(screen.getByRole('button',{name:'展開團員名單'}))
+  expect(box).toBeVisible()
+  expect(box).toBeChecked()
   const discard = vi.spyOn(window,'confirm').mockReturnValue(false);
   fireEvent.click(screen.getByLabelText('去程'));
   expect(discard).toHaveBeenCalledOnce();
