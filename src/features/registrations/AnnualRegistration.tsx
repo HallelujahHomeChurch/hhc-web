@@ -726,9 +726,9 @@ export function AnnualRegistration({
     recovery.discard();
     done(receipt, added, syncStatus);
   }
-  function prepareRetry() {
+  function prepareRetry(message = t.submitConflict) {
     consent(false);
-    setNotice(t.submitConflict);
+    setNotice(message);
     if (showStay && stay.choice === 'friends' && stay.checked) {
       changeStay({choice: 'friends', code: stay.code, leaveFamily: stay.leaveFamily});
     }
@@ -789,6 +789,7 @@ export function AnnualRegistration({
     const slow = window.setTimeout(() => setSlowSubmit(true), 5000);
     signal.addEventListener('abort', () => window.clearTimeout(slow), {once: true});
     let added: string | undefined;
+    let reviewing = false;
     let sending = false;
     let staging: number | undefined;
     let authorizedUntil: number | undefined;
@@ -963,7 +964,9 @@ export function AnnualRegistration({
       // Account validates the confirmed applicant data with the current
       // Operations intent. The legacy preflight reads member profile fields.
       if (!confirmedContact) {
+        reviewing = true;
         const review = await annualStep(signal, step => api.review(request, step));
+        reviewing = false;
         signal.throwIfAborted();
         if (review.mode !== submission.mode || review.operationId !== operationId || review.state !== 'pending')
           throw Error();
@@ -1070,6 +1073,11 @@ export function AnnualRegistration({
     } catch (cause) {
       if (signal.aborted) return;
       const failure = cause as {status?: number; code?: string; saved?: boolean};
+      const conflict = failure?.status === 409 && failure.code === 'registration_conflict';
+      if (reviewing && conflict && showStay && stay.choice === 'friends' && stay.checked) {
+        prepareRetry((saved ? t.profileSaved + ' ' : '') + t.stayChanged);
+        return;
+      }
       // A whole-entry room request changes the stay revision, not the receipt.
       // Only re-read it on rejection. Keep the normal append path unchanged.
       if (append && row.stayEnabled && !sending && !saved && !failure?.saved &&
@@ -1105,7 +1113,7 @@ export function AnnualRegistration({
             (r) => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion && r.receipt?.mode === 'live',
           );
           if (signal.aborted) return;
-          if (!append && !found && failure?.status === 409 && failure.code === 'registration_conflict' &&
+          if (!append && !found && conflict &&
               rows.some(r => currentWindow(r) && r.eventId === eventId && r.eventVersion === eventVersion && !r.receipt)) {
             if (authorizedUntil) setRetryAt(annualRetryAt(authorizedUntil));
             prepareRetry();

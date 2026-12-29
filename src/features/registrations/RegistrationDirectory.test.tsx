@@ -7043,15 +7043,16 @@ it('opens the deadline details on the visible lodging panel without moving to a 
   expect(screen.getByRole('tab',{name:'住宿',selected:true})).toBeVisible();
 });
 
-it('requires a fresh preview of the same code after a verified first signup conflict', async () => {
+it.each(['review','submit'] as const)('requires a fresh preview of the same code after a first signup conflict at %s', async phase => {
   const code = 'ABCDEFGHIJKLMN24';
   const groupId = crypto.randomUUID();
   const nextRevision = crypto.randomUUID();
   const preview = vi.fn().mockResolvedValueOnce({groupId,people:1,previewRevision})
     .mockResolvedValue({groupId,people:2,previewRevision:nextRevision});
   const stay = vi.fn(async ({stay}) => stay.action === 'family' ? familyData : preview(stay));
-  const {submit} = start(undefined,stay);
-  submit.mockRejectedValueOnce({status:409,code:'registration_conflict'});
+  const {review,submit} = start(undefined,stay);
+  const rejected = phase === 'review' ? review : submit;
+  rejected.mockRejectedValueOnce({status:409,code:'registration_conflict'});
   fireEvent.click(await screen.findByText('報名'));
   fireEvent.click(await screen.findByLabelText('否'));
   deferPassports();
@@ -7065,7 +7066,8 @@ it('requires a fresh preview of the same code after a verified first signup conf
   await screen.findByText(/同房組目前有 1 人/);
   registrationTab();
   fireEvent.click(confirm);
-  await screen.findByText(getMessages('zh-Hant').registrations.submitConflict);
+  const messages = getMessages('zh-Hant').registrations;
+  await screen.findByText(phase === 'review' ? messages.stayChanged : messages.submitConflict);
   fireEvent.click(screen.getByRole('checkbox',{name:/我已閱讀並同意/}));
   expect(confirm).toBeDisabled();
   await stayTab();
@@ -7074,11 +7076,11 @@ it('requires a fresh preview of the same code after a verified first signup conf
   fireEvent.click(screen.getByText('確認邀請碼'));
   await screen.findByText(/同房組目前有 2 人/);
   expect(preview).toHaveBeenLastCalledWith({action:'preview',code});
-  expect(submit).toHaveBeenCalledOnce();
+  expect(submit).toHaveBeenCalledTimes(phase === 'review' ? 0 : 1);
   registrationTab();
   fireEvent.click(confirm);
   expect(await screen.findByText('報名已送出')).toBeVisible();
-  expect(submit.mock.calls.map(([body])=>body.stay.previewRevision)).toEqual([previewRevision,nextRevision]);
+  expect(rejected.mock.calls.map(([body])=>body.stay.previewRevision)).toEqual([previewRevision,nextRevision]);
 });
 
 it('hides the registration count when lodging status and roster disagree on the choice', async () => {
