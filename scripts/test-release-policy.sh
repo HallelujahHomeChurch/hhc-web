@@ -20,37 +20,25 @@ grep -q 'environment: production' "$workflow"
 grep -q 'id-token: write' "$workflow"
 grep -q 'packages: read' "$workflow"
 grep -q 'IMAGE_TAG=main-${GITHUB_SHA::7}' "$workflow"
-grep -Fq 'image_args=(--secret id=npmrc' "$workflow"
-grep -Fq 'docker build "${image_args[@]}" --target runtime' "$workflow"
+grep -Fq 'image_args=(--secret id=npmrc' "$ci_workflow"
+grep -Fq 'docker build "${image_args[@]}" --target runtime' "$ci_workflow"
 scanner='ghcr.io/aquasecurity/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969'
-test "$(grep -Fc "$scanner" "$ci_workflow")" -eq 2
-test "$(grep -Fc "$scanner" "$workflow")" -eq 3
+grep -Fq "$scanner" "$ci_workflow"
+grep -Fq "$scanner" scripts/scan-image.sh
 grep -Fq 'fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1' "$ci_workflow"
-grep -Fq 'image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 hhc-web:verify' "$ci_workflow"
-grep -Fq 'fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1' "$workflow"
+grep -Fq 'sh scripts/scan-image.sh hhc-web:verify' "$ci_workflow"
 node --test scripts/release-image.node-test.mjs
 node --test scripts/check-static-budgets.node-test.mjs
-for file in "$ci_workflow" "$workflow"; do
-  grep -Fq '/test-content-tracing.mjs /app/server.js' "$file"
-  grep -Fq -- '--network none --memory 512m --cpus 1' "$file"
-  grep -Fq '/check-static-budgets.mjs --require-build' "$file"
-  grep -Fq -- '-v "$PWD/src:/app/src:ro"' "$file"
-  if grep -Eq '^ +corepack pnpm (build|perf:static)$|run: corepack pnpm (build|perf:static)$' "$file"; then
-    echo 'Static budgets must inspect the built image without another host compilation' >&2
-    exit 1
-  fi
-done
-budget_line="$(grep -nF 'name: Check static budgets on the immutable production image' "$workflow" | cut -d: -f1)"
-export_line="$(grep -nF 'name: Export verified immutable image' "$workflow" | cut -d: -f1)"
-test "$budget_line" -lt "$export_line"
-grep -Fq 'needs: [verify, prepare_image]' "$workflow"
+python3 scripts/test-release-ci.py
+python3 scripts/test-verify-history-layer.py
+grep -Fq '/test-content-tracing.mjs /app/server.js' "$ci_workflow"
+grep -Fq -- '--network none --memory 512m --cpus 1' "$ci_workflow"
+grep -Fq '/check-static-budgets.mjs --require-build' "$ci_workflow"
+grep -Fq -- '-v "$PWD/src:/app/src:ro"' "$ci_workflow"
+! grep -Eq '^ +corepack pnpm (build|perf:static)$|run: corepack pnpm (build|perf:static)$' "$ci_workflow"
+grep -Fq 'needs: prepare_image' "$workflow"
 grep -Fq "cancel-in-progress: \${{ github.event_name == 'pull_request' }}" "$ci_workflow"
-grep -Fq 'docker pull "$IMAGE_REF"' "$workflow"
-test "$(grep -Fc 'sh scripts/scan-image.sh "$IMAGE_REF"' "$workflow")" -eq 1
 python3 scripts/test-trivy-report.py
-scan_line="$(grep -nF 'name: Scan immutable image' "$workflow" | cut -d: -f1)"
-what_if_line="$(grep -nF 'name: Preview infrastructure change' "$workflow" | cut -d: -f1)"
-test "$scan_line" -lt "$what_if_line"
 grep -q '^  set -eu;' Dockerfile
 grep -Fq 'FROM gcr.io/distroless/nodejs22-debian13@sha256:18cfb30cddc42315df630272b093422e18cc692168fc5c0d46b201a1735c250b AS runtime' Dockerfile
 grep -Fq 'CMD ["/nodejs/bin/node", "-e", "fetch(' Dockerfile
@@ -63,7 +51,7 @@ grep -q 'PREVIOUS_READY_REVISION' "$workflow"
 grep -q 'PREVIOUS_IMAGE_REF=' "$workflow"
 grep -Fq '"$PREVIOUS_IMAGE_REF"' "$workflow"
 grep -Fq "MEMBER_VIDEO_NAV_ENABLED: \${{ vars.MEMBER_VIDEO_NAV_ENABLED || 'false' }}" "$workflow"
-grep -Fq -- '--build-arg NEXT_PUBLIC_MEMBER_VIDEO_NAV_ENABLED="$MEMBER_VIDEO_NAV_ENABLED"' "$workflow"
+grep -Fq -- '--build-arg NEXT_PUBLIC_MEMBER_VIDEO_NAV_ENABLED="$MEMBER_VIDEO_NAV_ENABLED"' "$ci_workflow"
 grep -Fq 'ARG NEXT_PUBLIC_MEMBER_VIDEO_NAV_ENABLED=false' Dockerfile
 grep -Fq 'ENV NEXT_PUBLIC_MEMBER_VIDEO_NAV_ENABLED=$NEXT_PUBLIC_MEMBER_VIDEO_NAV_ENABLED' Dockerfile
 
