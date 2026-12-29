@@ -4,6 +4,7 @@ import {useReleaseHold} from '@/lib/use-release-hold';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Button, SearchInput, type PhoneDraft} from '@hallelujahhomechurch/ui';
 import {BedDouble, IdCard, Loader2, Lock, Phone, Plane, PlaneLanding, PlaneTakeoff, UserRound} from 'lucide-react';
+import {AnnualTabs, panelProps, type AnnualPanel} from './AnnualTabs';
 import {MemberMark} from './AnnualVisuals';
 import type {Locale} from '@/i18n/locales';
 import type {GroupLeg} from './overseas';
@@ -26,7 +27,7 @@ import {NameFields} from './NameFields';
 import {validRegistrationName} from './registrationName';
 import {complete, passportWire, validBirthday, type Passport} from './annual';
 import {overseasCopy} from './overseasCopy';
-import {availableNewGuardian, fullName, independentRoomMember, minor, partition, requiresCare, roomNumbers, type Page, type Person} from './overseas';
+import {availableNewGuardian, frozenRooms, fullName, independentRoomMember, minor, partition, requiresCare, roomNumbers, type Page, type Person} from './overseas';
 import {useBeforeUnload} from './useBeforeUnload';
 type Props = {locale: Locale; labels: Labels};
 const card = 'reg-card grid min-w-0 gap-4 p-5 sm:p-7';
@@ -181,6 +182,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const photoOnly = editMode === 'photo';
   const careOnly = editMode === 'care';
   const emergencyOnly = editMode === 'emergency';
+  const [panel, setPanel] = useState<AnnualPanel>('mine');
   const [rooms, setRooms] = useState(false);
   const [flights, setFlights] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -220,6 +222,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
     setBusyAction(undefined);
     setSavingAgain(false);
     setPage(undefined);
+    setPanel('mine');
     dismiss();
     tell('');
   }, [dismiss]);
@@ -328,6 +331,11 @@ export function OverseasPortal({locale, labels: t}: Props) {
           if (!(e instanceof AnnualTransportError) || e.status !== 403) throw e;
           renewalDenied = true;
         }
+      } else if (Action === 'rooms') {
+        if (!page?.EditStay || deadlinePassed(Date.parse(page.ActivityUntil))) return;
+        outcome.current = 'pending';
+        const result = await call<{saved: boolean}>(Action, {Expected: page.Revision, ...details});
+        if (result?.saved !== true) throw new AnnualTransportError();
       } else if (Action !== 'list') {
         await call(Action, {Expected: page?.Revision, ...details});
       }
@@ -412,7 +420,14 @@ export function OverseasPortal({locale, labels: t}: Props) {
         tell(c.saved + ' · ' + c.refresh);
         return;
       }
+      if (Action === 'rooms') {
+        dismiss();
+        refresh(true);
+        tell(c.checkRoster);
+        return;
+      }
       if (check) {
+        setPanel('mine');
         refresh(true);
         return;
       }
@@ -435,17 +450,28 @@ export function OverseasPortal({locale, labels: t}: Props) {
     page?.People.filter(
       (p) => (!missing || needsPassport(p)) && normalize(fullName(p)).includes(normalize(search)),
     ) ?? [];
-  const numbers = roomNumbers(page?.People ?? []);
+  const roommates = new Map<string,string[]>();
+  if (page) for (const person of page.People) {
+    if (!validId(person.Room)) continue;
+    if (!roommates.has(person.Room)) roommates.set(person.Room, []);
+    roommates.get(person.Room)!.push(rosterName(person, page.People));
+  }
   const stayClosed = useStayDeadline(page?.ActivityUntil);
   const carePending = page?.People.some(person => person.CarePending);
-  const roomsBlocked = page?.People.some(person => person.CarePending && !person.Locked && validId(person.Room));
-  const idle = edit === undefined && !rooms && !flights;
+  const frozen = frozenRooms(page?.People ?? []);
+  const roomsBlocked = page?.People.some(person => person.CarePending && validId(person.Room));
+  const idle = edit === undefined && !flights;
+  const canGroup = page?.EditStay && !stayClosed;
+  const canChangeRooms = canGroup && page.People.some(p => availableNewGuardian(p, true, frozen)) &&
+    page.People.every(p => p.Locked || p.CarePending || frozen.has(p.Room) || independentRoomMember(p) ||
+      page.People.some(x => x.Entry === p.Guardian && x.Room === p.Room && availableNewGuardian(x, true, frozen)));
   const editorNotice = edit !== undefined && editMode === 'details' && (notice === c.saved || notice === c.error || notice === c.shortExpiry)
     ? notice : '';
   return (
     <main
       data-registration-page
-      className="sentry-block mx-auto grid w-full max-w-4xl gap-5 px-4 py-8 sm:py-10 [overflow-wrap:anywhere]"
+      className={'sentry-block mx-auto grid w-full gap-5 px-4 py-8 sm:py-10 [overflow-wrap:anywhere] ' +
+        (panel === 'stay' ? 'max-w-6xl' : 'max-w-4xl')}
       data-sentry-block=""
       aria-busy={busy}
     >
@@ -550,12 +576,16 @@ export function OverseasPortal({locale, labels: t}: Props) {
               )}
             </Button>
           )}
+          {!refreshOnly && <AnnualTabs title={page.Label} labels={t} selected={panel} select={setPanel}
+            minePending={!!carePending || !idle} stayPending={rooms} />}
+          <div {...panelProps('mine', panel)} className="min-w-0 space-y-4">
+          {rooms && <p role="status">{c.returnEditor}</p>}
           {idle && !refreshOnly && (
             <>
               <div className="flex flex-wrap items-center gap-2.5">
                 {page.Create && (
                   <Button
-                    isDisabled={busy}
+                    isDisabled={busy || rooms}
                     onPress={() => {
                       tell('');
                       setEdit(null);
@@ -565,24 +595,12 @@ export function OverseasPortal({locale, labels: t}: Props) {
                   </Button>
                 )}
                 {page.People.some(p => p.Journey) && (
-                  <Button variant="secondary" isDisabled={busy} onPress={() => { tell(''); setFlights(true); }}>
+                  <Button variant="secondary" isDisabled={busy || rooms} onPress={() => { tell(''); setFlights(true); }}>
                     <Plane size={16} aria-hidden="true" />
                     {flightCopy[locale][0]}
                   </Button>
                 )}
-                {page.EditStay && !stayClosed && !roomsBlocked && page.People.some(p => !p.Locked && !p.CarePending && independentRoomMember(p)) && (
-                  <Button
-                    variant="outline"
-                    isDisabled={busy}
-                    onPress={() => {
-                      tell('');
-                      setRooms(true);
-                    }}
-                  >
-                    {c.rooms}
-                  </Button>
-                )}
-                <Button variant="ghost" isDisabled={busy} onPress={() => void run('list')}>
+                <Button variant="ghost" isDisabled={busy || rooms} onPress={() => void run('list')}>
                   {busy && busyAction === 'list' ? (
                     <>
                       <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
@@ -593,9 +611,9 @@ export function OverseasPortal({locale, labels: t}: Props) {
                   )}
                 </Button>
               </div>
-              {carePending && page.EditStay && !stayClosed &&
+              {panel === 'mine' && carePending && page.EditStay && !stayClosed &&
                 <p role="status" className="reg-callout reg-callout--warning text-sm">{roomsBlocked ? c.careRoomsBlocked : c.careRoomsPendingOffice}</p>}
-              {page.Create && !page.People.some(availableNewGuardian) && <p className="text-sm text-muted">{c.guardianHint}</p>}
+              {page.Create && !page.People.some(p => availableNewGuardian(p, canGroup, frozen)) && <p className="text-sm text-muted">{c.guardianHint}</p>}
               {page.People.length > 0 && (
                 <div className="reg-inset flex flex-wrap items-end gap-4 p-3.5">
                   <div className="min-w-[12rem] flex-1">
@@ -625,7 +643,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
                           <h2 className="text-base font-bold sm:text-lg">{rosterName(p, page.People)}</h2>
                           <PassportStatus badge person={p} until={p.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil} labels={t} />
                           <span className="reg-pill reg-pill--muted">
-                            {numbers[p.Entry] ? c.group + ' ' + numbers[p.Entry] : c.office}
+                            {validId(p.Room) ? c.group + ' · ' + roommates.get(p.Room)?.join('、') : c.office}
                           </span>
                           {p.Journey && (
                             <span className={'reg-pill ' + (p.Journey.Legs.length ? 'reg-pill--success' : 'reg-pill--muted')}>
@@ -648,22 +666,22 @@ export function OverseasPortal({locale, labels: t}: Props) {
                         )}
                       </div>
                     </div>
-                    <PhotoAction person={p} page={page} busy={busy} labels={t} locale={locale} open={() => {
+                    <PhotoAction person={p} page={page} busy={busy || rooms} labels={t} locale={locale} open={() => {
                       tell('');
                       setEditMode('photo');
                       setEdit(p);
                     }} />
-                    {canCare && <Button variant="secondary" isDisabled={busy} onPress={() => {
+                    {canCare && <Button variant="secondary" isDisabled={busy || rooms} onPress={() => {
                       tell('');
                       setEditMode('care');
                       setEdit(p);
                     }}>{careActionLabel(p, c)}</Button>}
-                    {p.CanEditEmergency && <EmergencyAction person={p} page={page} labels={t} busy={busy} open={() => {
+                    {p.CanEditEmergency && <EmergencyAction person={p} page={page} labels={t} busy={busy || rooms} open={() => {
                       tell('');
                       setEditMode('emergency');
                       setEdit(p);
                     }} />}
-                    <PersonEdit person={p} page={page} busy={busy} labels={t} open={() => {
+                    <PersonEdit person={p} page={page} busy={busy || rooms} labels={t} open={() => {
                       tell('');
                       setEdit(p);
                     }} />
@@ -674,17 +692,6 @@ export function OverseasPortal({locale, labels: t}: Props) {
           )}
           {flights && <Flights page={page} locale={locale} labels={t} busy={busy} cancel={dismiss}
             save={Journeys => void run('journeys', {Journeys, Operation: crypto.randomUUID()})} />}
-          {rooms && stayClosed && <div role="status">{t.stayClosed} <Button onPress={dismiss}>{t.cancelEdit}</Button></div>}
-          {rooms && !stayClosed && (
-            <Rooms
-              page={page}
-              locale={locale}
-              labels={t}
-              busy={busy}
-              cancel={dismiss}
-              save={(Rooms) => void run('rooms', {Rooms})}
-            />
-          )}
           {edit && photoOnly && <PhotoEditor page={page} person={edit} locale={locale} labels={t}
             busy={busy} cancel={dismiss} review={review} reload={() => void run('list')}
             save={(data, again, image, writeUntil) => void run('photoSupplement', data, again, image, writeUntil)} />}
@@ -710,6 +717,18 @@ export function OverseasPortal({locale, labels: t}: Props) {
               save={(data, again, image, writeUntil) => void run(edit ? 'edit' : 'add', data, again, image, writeUntil)}
             />
           )}
+          </div>
+          {!refreshOnly && <div {...panelProps('stay',panel)} className="min-w-0 space-y-4">
+            <SectionDeadline label={c.stayUntil} closedLabel={t.stayClosed} until={page.ActivityUntil} labels={t} locale={locale} />
+            {!idle && <p role="status">{c.returnEditor}</p>}
+            {panel === 'stay' && carePending && <p role="status" className="reg-callout reg-callout--warning text-sm">{roomsBlocked ? c.careRoomsBlocked : c.careRoomsPendingOffice}</p>}
+            {rooms && stayClosed && <Button onPress={dismiss}>{t.cancelEdit}</Button>}
+            {!rooms && canChangeRooms && <Button variant="outline" isDisabled={busy || !idle}
+              onPress={() => {tell('');setRooms(true);}}>{c.rooms}</Button>}
+            {!canChangeRooms && !stayClosed && <p role="status">{c.stayUnavailable}</p>}
+            {(panel === 'stay' || rooms) && <Rooms key={String(rooms)} editing={rooms && !stayClosed} page={page} locale={locale} labels={t}
+              busy={busy} cancel={dismiss} save={Rooms => void run('rooms', {Rooms})} />}
+          </div>}
         </>
       )}
     </main>
@@ -925,95 +944,106 @@ function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
   );
 }
 
-function Rooms({page, locale, labels: t, busy, cancel, save}: FormProps) {
+function Rooms({page: {People: people}, locale, labels: t, busy, cancel, save, editing}: FormProps & {editing: boolean}) {
   const c = overseasCopy(locale);
-  const [choices, change] = useState(() => roomNumbers(page.People));
-  const before = roomNumbers(page.People);
-  const groups = partition(page.People, choices);
-  function cancelRooms() {
-    // Shared groups follow roster order. Group numbers and the order of unassigned people are immaterial.
-    const unchanged = JSON.stringify(groups.slice(1)) === JSON.stringify(partition(page.People, before).slice(1));
-    if (unchanged || window.confirm(t.party.discard)) cancel();
+  const before = roomNumbers(people);
+  const [choices, change] = useState(before);
+  const [remaining, markRemaining] = useState<string[]>([]);
+  const [selected, selectMembers] = useState<string[]>([]);
+  const [search, query] = useState('');
+  const frozen = frozenRooms(people);
+  const names = new Map(people.map(p => [p.Entry, rosterName(p, people)]));
+  const list = (ids: string[]) => ids.map(id => names.get(id)).join('、');
+  const current = new Map<number, string[]>();
+  for (const p of people) {
+    const n = before[p.Entry];
+    if (!current.has(n)) current.set(n, []);
+    current.get(n)!.push(p.Entry);
   }
-  const names = (ids: string[]) =>
-    page.People.filter((p) => ids.includes(p.Entry))
-      .map(p => rosterName(p, page.People))
-      .join('、');
-  const blocked = new Set(page.People.filter((p) => p.Locked && validId(p.Room)).map((p) => before[p.Entry]));
-  const options = Array.from({length: page.People.length + 1}, (_, n) => n).filter((n) => !blocked.has(n));
-  const [confirmed, confirm] = useState(false);
-  return (
+  function summary(ids: string[], office: boolean, locked = false) {
+    return ids.length ? <p key={ids[0]} className="reg-inset p-3 text-sm">
+      {office ? c.office : c.group} · {list(ids)} ({ids.length}){locked && ' · ' + c.locked}
+    </p> : null;
+  }
+  const held = new Set(people.filter(p => p.Locked || frozen.has(p.Room)).map(p => p.Entry));
+  const fixed = [...current].map(([n,ids]) => summary(ids.filter(id => held.has(id)),n===0,true));
+  if (!editing) return <section className={card}>
+    <h2 className="text-lg font-bold">{c.group}</h2>
+    <p className="text-sm text-muted">{t.room.preference}</p>
+    {[...current].map(([n,ids]) => summary(ids.filter(id => !held.has(id)),n===0))}
+    {fixed}
+  </section>;
+
+  const groups = partition(people, choices);
+  // Partition follows roster order even when the user selects a group in reverse.
+  const original = partition(people, before);
+  const changed = JSON.stringify(groups.slice(1)) !== JSON.stringify(original.slice(1));
+  function cancelRooms() {
+    if (!changed || window.confirm(t.party.discard)) cancel();
+  }
+  const units = people.filter(p => availableNewGuardian(p,true,frozen)).map(p => ({
+    person: p, ids: [p.Entry, ...people.filter(x => !x.CarePending && !x.Locked && x.Guardian === p.Entry).map(x => x.Entry)],
+  }));
+  const moving = units.filter(u => selected.includes(u.person.Entry)).flatMap(u => u.ids);
+  function move(n: number) {
+    if (busy || !selected.length) return;
+    const next = {...choices};
+    for (const id of moving) next[id] = n;
+    // Commit singletons to office in the local draft too. A later move must
+    // not accidentally reunite them with a newly created group.
+    const office = partition(people,next)[0];
+    markRemaining(office.filter(id => !!next[id] || remaining.includes(id)));
+    for (const id of office) next[id] = 0;
+    change(next);
+    selectMembers([]);
+  }
+  return <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2">
     <section className={card}>
-      <div className="flex items-center gap-2.5 border-b border-line pb-3">
-        <span className="reg-sec-icon"><BedDouble size={16} aria-hidden="true" /></span>
-        <h2 className="text-lg font-bold">{c.rooms}</h2>
-      </div>
+      <h2 className="flex items-center gap-2 text-lg font-bold"><BedDouble size={16} aria-hidden="true" />{c.rooms}</h2>
       <p className="text-sm text-muted">{c.hint}</p>
-      {page.People.some(p => p.CarePending) && <p role="status" className="text-sm text-muted">{c.careRoomsPendingOffice}</p>}
-      <div className="space-y-2.5">
-        {page.People.filter((p) => !p.Locked && !p.CarePending && independentRoomMember(p)).map((p) => (
-          <label key={p.Entry} className="reg-inset grid gap-2 p-3.5 text-sm sm:flex sm:items-center sm:justify-between">
-            <span className="font-semibold">
-              {names([p.Entry, ...page.People.filter((x) => !x.CarePending && x.Guardian === p.Entry).map((x) => x.Entry)])} ·{' '}
-              <span className="font-normal text-muted">{before[p.Entry] ? c.group + ' ' + before[p.Entry] : c.office}</span>
+      <button type="button" className="min-h-11 text-sm font-semibold underline lg:hidden" onClick={() =>
+        document.getElementById('overseas-preview')?.focus()}>{c.preview}</button>
+      <SearchInput label={c.search} clearLabel={c.clearSearch} value={search} onChange={query} />
+      <div className="space-y-2 lg:max-h-[45vh] lg:overflow-y-auto">
+        {units.filter(u => normalize(list(u.ids)).includes(normalize(search))).map(({person,ids}) =>
+          <label key={person.Entry} className="reg-inset flex min-h-11 cursor-pointer items-start gap-3 p-3">
+            <input className="mt-1 size-4 shrink-0 accent-primary-solid" type="checkbox" disabled={busy}
+              checked={selected.includes(person.Entry)}
+              onChange={e => selectMembers(e.target.checked ? [...selected,person.Entry] : selected.filter(id => id !== person.Entry))} />
+            <span className="min-w-0 font-semibold">{list(ids)}
+              <span className="block text-sm font-normal text-muted">{c.before} · {before[person.Entry] ? list(current.get(before[person.Entry])!) : c.office}</span>
             </span>
-            <select
-              className={select + ' mt-0 sm:w-48'}
-              disabled={busy}
-              value={choices[p.Entry]}
-              onChange={(e) => {
-                confirm(false);
-                change({...choices, [p.Entry]: Number(e.target.value)});
-              }}
-            >
-              {options.map((n) => (
-                <option value={n} key={n}>
-                  {n ? c.group + ' ' + n : c.office}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
+          </label>)}
       </div>
-      <h3 className="border-t border-line pt-3 text-base font-bold">{c.preview}</h3>
-      {groups.map(
-        (ids, n) =>
-          ids.length > 0 && (
-            <p key={ids[0]}>
-              {n
-                ? c.group +
-                  ' ' +
-                  choices[ids.find((id) => page.People.some((p) => p.Entry === id && independentRoomMember(p))) ?? ids[0]]
-                : c.office}{' '}
-              · {names(ids)} ({ids.length})
-            </p>
-          ),
-      )}
-      <label>
-        <input
-          type="checkbox"
-          checked={confirmed}
-          disabled={busy}
-          onChange={(e) => confirm(e.target.checked)}
-        />{' '}
-        {c.preview} · {c.hint}
-      </label>
-      <Button isDisabled={busy || !confirmed} onPress={() => save(groups)}>
-        {busy ? (
-          <>
-            <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
-            {t.savingChanges}
-          </>
-        ) : (
-          t.saveChanges
-        )}
-      </Button>
-      <Button variant="ghost" isDisabled={busy} onPress={cancelRooms}>
-        {t.cancelEdit}
-      </Button>
+      {moving.length > 0 && <p role="status">{flightExtraCopy[locale].selectedCount} · {list(moving)}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" isDisabled={busy || moving.length < 2}
+          onPress={() => move(Math.max(...Object.values(choices),0)+1)}>{c.newGroup}</Button>
+        <Button variant="outline" isDisabled={busy || !moving.length} onPress={() => move(0)}>{c.office}</Button>
+      </div>
+      {groups.length > 1 && <label className="font-semibold">{c.moveGroup}
+        <select className={select} disabled={busy || !moving.length} value="" onChange={e => move(Number(e.target.value))}>
+          <option value="" disabled>{c.choose}</option>
+          {groups.slice(1).map(ids => <option key={ids[0]} value={choices[ids[0]]}>{list(ids)}</option>)}
+        </select>
+      </label>}
     </section>
-  );
+    <section className={card}>
+      <h2 tabIndex={-1} id="overseas-preview" className="scroll-mt-24 text-lg font-bold">{c.preview} · {people.length}</h2>
+      <p className="text-sm text-muted">{t.room.preference}</p>
+      {groups.map((ids,n) => summary(ids,n===0))}
+      {fixed}
+      {changed && remaining.length > 0 && <p role="status">{c.singleton} · {list(remaining)}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button isDisabled={busy || !changed || !!selected.length} onPress={() => save(groups)}>
+          {busy ? t.savingChanges : t.saveChanges}
+        </Button>
+        <Button variant="ghost" isDisabled={busy} onPress={cancelRooms}>{t.cancelEdit}</Button>
+      </div>
+    </section>
+  </div>;
 }
+
 function CareEditor({page, person, locale, labels: t, busy, cancel, save, review, reload}:
   FormProps & {person: Person; review?: Review; reload: () => void}) {
   const c = overseasCopy(locale);
@@ -1211,7 +1241,9 @@ function Editor({
   const staleBasic = basicClosed && changedBasic;
   const staleActivity = activityClosed && changedActivity;
   const child = p ? requiresCare(p) || validId(p.Guardian) : minor(b.birthDate);
-  const guardians = child ? page.People.filter(x => availableNewGuardian(x) || (p && x.Entry === guardian)) : [];
+  const frozen = frozenRooms(page.People);
+  const guardians = child ? page.People.filter(x => availableNewGuardian(x, page.EditStay && !activityClosed, frozen) || (p && x.Entry === guardian)) : [];
+  const selectedGuardian = guardians.find(x => x.Entry === guardian);
   const changedAgeGroup = p && b.birthDate !== p.Basic.birthDate && validBirthday(b.birthDate) &&
     minor(b.birthDate) !== requiresCare(p);
   const [distinct, verify] = useState('');
@@ -1249,7 +1281,7 @@ function Editor({
     !staleBasic && !staleActivity && !expiredEdit &&
     (activityOnly || ((!same || distinct === same.Entry) &&
       validRegistrationName(b.registrationName, p?.Basic.registrationName) && validBirthday(b.birthDate) &&
-      b.mobile && b.gender && normalizedContact && (p || !child || validId(guardian)))) &&
+      b.mobile && b.gender && normalizedContact && (p || !child || !!selectedGuardian))) &&
     first &&
     (!provide || complete(doc)) && !shortExpiry &&
     (!imageRequired || !!image) && !picking && !scanning &&
@@ -1268,7 +1300,7 @@ function Editor({
     if (!validBirthday(b.birthDate)) return {label:t.profileFields.birthday, field:'[data-birthday]'};
     if (!b.gender) return {label:t.profileFields.gender, field:'[data-gender]'};
     if (!b.mobile) return {label:t.profileFields.phone, field:'[data-mobile] input[type=tel]'};
-    if (!p && child && !validId(guardian)) return {label:c.guardian, field:'[data-guardian]'};
+    if (!p && child && !selectedGuardian) return {label:c.guardian, field:'[data-guardian]'};
     if (!normalizedContact) return {label:t.emergency.title, field:'[data-emergency]'};
     if (!first) return {label:c.first, field:'[data-first]'};
     if (provide && !complete(doc)) return {label:t.passportTitle, field:'[data-document]'};
@@ -1307,7 +1339,7 @@ function Editor({
     const needsOpenPassport = p ? provide : !provide || belowMinimum;
     const writeUntil = Math.min(
       changedBasic ? Date.parse(page.BasicUntil) : Infinity,
-      changedActivity ? Date.parse(page.ActivityUntil) : Infinity,
+      changedActivity || (!p && validId(selectedGuardian?.Room)) ? Date.parse(page.ActivityUntil) : Infinity,
       needsOpenPassport ? Date.parse(until) : Infinity,
     );
     save({...data, Operation: operation.current.id}, again, provide ? image : undefined, writeUntil);
@@ -1405,7 +1437,9 @@ function Editor({
               <option value="">{c.choose}</option>
               {guardians.map((x) => (
                 <option key={x.Entry} value={x.Entry}>
-                  {rosterName(x, page.People, x.Basic.birthDate.slice(0, 4))}
+                  {rosterName(x, page.People, x.Basic.birthDate.slice(0, 4))} · {validId(x.Room)
+                    ? page.People.filter(y => y.Room === x.Room).map(y => rosterName(y,page.People)).join('、')
+                    : c.office}
                 </option>
               ))}
             </select>
