@@ -1,4 +1,4 @@
-import {RegistrationMasked} from './RegistrationControls';
+import {DirectoryCheck, RegistrationMasked} from './RegistrationControls';
 import {useContext,useEffect,useMemo,useState,useLayoutEffect} from 'react';
 import {AnnualPeople,nameScope,type AnnualPeopleProps,type ParticipantRead} from './AnnualPeople';
 import {peerClient,type SharedOrder} from './peer';
@@ -13,16 +13,17 @@ function SharedEntry({scopeId,entryId,row,auth,family,reportRooms,labels:t,...pr
   const [order,setOrder]=useState<SharedOrder & {generation:FamilyAccess['data']}>();
   const masked=useContext(RegistrationMasked);
   const generation=family.data;
+  const check=useContext(DirectoryCheck);
   const [failed,setFailed]=useState<ReturnType<typeof familyIssue>>();
   const [peopleRead,setPeopleRead]=useState<ParticipantRead>();
   useEffect(()=>{
-    if(!generation||masked)return;
+    if(!generation||masked||document.hidden)return;
     const controller=new AbortController();
     peer.read(controller.signal).then(v=>{
       if(!controller.signal.aborted){setPeopleRead(undefined);setFailed(undefined);setOrder({...v,generation});}
     }).catch(error=>{if(!controller.signal.aborted){setPeopleRead(undefined);setFailed(familyIssue(error));}});
     return ()=>controller.abort();
-  },[peer,generation,masked]);
+  },[peer,generation,masked,check]);
   // Share only names from this exact read generation. Revocation, masking or
   // a failed refresh immediately removes the projection from the summary.
   useLayoutEffect(()=>{

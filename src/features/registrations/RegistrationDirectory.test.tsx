@@ -6783,3 +6783,30 @@ it('reloads Account permissions when the ticket registration progress changes wh
   expect(screen.queryByRole('button',{name:'修改 · 合成會員 · 基本資料'})).toBeNull();
   expect(screen.getByRole('button',{name:'補填 · 合成會員 · 緊急聯絡人'})).toBeEnabled();
 });
+
+it('refreshes Account details on the open receipt even when Operations returns the same version', async () => {
+  const timers = vi.spyOn(window, 'setTimeout');
+  const receipt = {entryId:crypto.randomUUID(),mode:'live',entryVersion:crypto.randomUUID(),state:'confirmed'};
+  const participant = {subjectId:id,revision:crypto.randomUUID(),position:1,state:'active',choice:'independent'};
+  api.query.mockResolvedValue({rows:[{...event,mode:'live',phase:'open',receipt,participants:[participant]}]});
+  api.client.mockReturnValue({me:{query:api.query}});
+  api.group.mockResolvedValue({joined:false});
+  let name = '合成原名';
+  const read = vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId:id};
+    if (body.action === 'annual_people') return {people:[{subjectId:id,kind:'self',name}]};
+    throw Error();
+  });
+  try {
+    render(directory());
+    fireEvent.click(await screen.findByText('管理'));
+    const heading = await screen.findByText(name,{selector:'h3'});
+    const timer = timers.mock.calls.find(([,ms])=>ms===60100)?.[0];
+    if (typeof timer !== 'function') throw Error('missing foreground check');
+    name = '合成更正';
+    await act(async () => timer());
+    expect(heading).toHaveTextContent(name);
+    expect(heading.isConnected).toBe(true);
+    expect(read.mock.calls.filter(([b])=>b.action==='annual_people')).toHaveLength(2);
+  } finally { timers.mockRestore(); }
+});

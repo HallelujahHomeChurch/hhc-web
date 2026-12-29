@@ -1389,3 +1389,93 @@ it('keeps the 51st traveler in a partial outbound batch', async () => {
   await waitFor(()=>expect(mock.mock.calls.length).toBeGreaterThan(2))
   expect(mock.mock.calls[2][0]).toMatchObject({Journeys:[page.People[50],...page.People.slice(0,49)].map(p=>({Entry:p.Entry,OneWay:false}))})
 })
+
+async function syncedRoster(capable = true) {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const end = new Date(Date.now() + 3600000).toISOString();
+  const page = {
+    Revision: crypto.randomUUID(), ReadRevision: capable ? 'read1' : undefined, Label:'Group',
+    Expires:end, BasicUntil:end, ActivityUntil:end,
+    People:people.map(p => ({...p, Journey:{Entry:p.Entry,Revision:crypto.randomUUID(),Legs:[],OneWay:false}})),
+  };
+  const next = {...page,ReadRevision:'read2',People:page.People.map((p,i)=>i?p:{...p,Journey:{
+    ...p.Journey, Revision:crypto.randomUUID(), Legs:[{direction:'out',flight:'AB999',date:'2027-03-01'}],
+  }})};
+  const mock = vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
+  await act(async () => { fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!); });
+  return {mock,next};
+}
+
+it('uses progress, retries lost list updates and applies an independent trip revision without replacing search', async () => {
+  vi.useFakeTimers();
+  try {
+    const {mock,next} = await syncedRoster();
+    const field = screen.getByLabelText(overseasCopy('zh-Hant').search);
+    fireEvent.change(field,{target:{value:'Test'}});
+    const change = {ReadRevision:next.ReadRevision};
+    mock.mockResolvedValueOnce({ReadRevision:'read1'}).mockResolvedValueOnce(change)
+      .mockRejectedValueOnce(Error()).mockResolvedValueOnce(change).mockResolvedValueOnce(next);
+    await act(() => vi.advanceTimersByTimeAsync(60000));
+    expect(mock.mock.calls.map(([q])=>(q as {Action:string}).Action)).toEqual(['login','list','progress']);
+    await act(() => vi.advanceTimersByTimeAsync(180000));
+    expect(screen.getByText(/AB999/)).toBeVisible();
+    expect(field).toHaveValue('Test');
+    expect(field.isConnected).toBe(true);
+    expect(mock.mock.calls.map(([q])=>(q as {Action:string}).Action).slice(-4)).toEqual(['progress','list','progress','list']);
+  } finally { vi.useRealTimers(); }
+});
+
+it('keeps the original selected journey and draft, blocks stale submit and clears on lost access', async () => {
+  vi.useFakeTimers();
+  try {
+    const {mock,next} = await syncedRoster();
+    fireEvent.click(screen.getByText('登記或編輯機票'));
+    const choice = screen.getAllByLabelText(/Test Person/)[0];
+    fireEvent.click(choice);
+    const field = screen.getAllByLabelText('航班號碼')[0];
+    fireEvent.change(field,{target:{value:'DRAFT'}});
+    mock.mockResolvedValueOnce({ReadRevision:next.ReadRevision}).mockResolvedValueOnce(next)
+      .mockRejectedValueOnce(new AnnualTransportError(403));
+    await act(() => vi.advanceTimersByTimeAsync(60000));
+    expect(field).toHaveValue('DRAFT');
+    expect(choice).toBeChecked();
+    expect(screen.getByText(overseasCopy('zh-Hant').renewBlocked)).toBeVisible();
+    expect(screen.getByText(/儲存變更 · 1/).closest('button')).toBeDisabled();
+    await act(() => vi.advanceTimersByTimeAsync(60000));
+    expect(field.isConnected).toBe(false);
+    expect(screen.getByLabelText('負責人密碼')).toBeVisible();
+  } finally { vi.useRealTimers(); }
+});
+
+it('does not probe an older server', async () => {
+  vi.useFakeTimers();
+  try {
+    const {mock}=await syncedRoster(false);
+    await act(() => vi.advanceTimersByTimeAsync(121000));
+    expect(mock).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
+});
+
+it('suspends overseas checks while hidden and ignores a late response after a manual read', async () => {
+  vi.useFakeTimers();
+  const hidden = vi.spyOn(document,'hidden','get').mockReturnValue(false);
+  try {
+    const {mock,next} = await syncedRoster();
+    const delayed = Promise.withResolvers<unknown>();
+    mock.mockReturnValueOnce(delayed.promise).mockResolvedValueOnce(next);
+    hidden.mockReturnValue(true);
+    fireEvent(document,new Event('visibilitychange'));
+    await act(() => vi.advanceTimersByTimeAsync(121000));
+    expect(mock).toHaveBeenCalledTimes(2);
+    hidden.mockReturnValue(false);
+    fireEvent(document,new Event('visibilitychange'));
+    fireEvent(window,new Event('pageshow'));
+    expect(mock).toHaveBeenCalledTimes(3);
+    await act(async () => {fireEvent.click(screen.getByText(overseasCopy('zh-Hant').refresh));});
+    expect(mock.mock.calls[2][1].aborted).toBe(true);
+    await act(async () => delayed.resolve({ReadRevision:'stale'}));
+    expect(mock).toHaveBeenCalledTimes(4);
+    expect(screen.getByText(/AB999/)).toBeVisible();
+  } finally { hidden.mockRestore(); vi.useRealTimers(); }
+});

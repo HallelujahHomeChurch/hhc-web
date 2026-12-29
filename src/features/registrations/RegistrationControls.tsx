@@ -46,6 +46,7 @@ export function Choices({question}: {question: Question}) {
 }
 
 // Popovers render outside the hidden registration form. Unmount them while revalidating.
+export const DirectoryCheck = createContext(0);
 export const RegistrationMasked = createContext(false);
 
 type FieldProps = {
