@@ -102,6 +102,7 @@ it('submits only selected group members with their flight revisions', async () =
   fireEvent.click(await screen.findByText('登記或編輯機票'));
   for (const box of screen.getAllByLabelText(/Test Person/).slice(0, 2)) fireEvent.click(box);
   fireEvent.click(screen.getByLabelText('回程'));
+  fireEvent.click(screen.getByLabelText('確定只需要單程'));
   for (const [field,value] of Object.entries({'航班號碼':'CI721','航線':'TPE-KUL','當地日期':'2027-05-01','起飛時間':'12:00','起飛地時區':'Asia/Taipei'})) {
     fireEvent.change(screen.getByLabelText(field), {target:{value}});
   }
@@ -1428,3 +1429,37 @@ it('saves only activity answers on a locked member whose historical basic data c
   expect(mock.mock.calls[2][0]).toEqual({Action:'edit',Group,Expected:page.Revision,Entry:person.Entry,
     Operation:expect.any(String),Consent:true,First:false,Needs:'活動座位'});
 });
+
+it('keeps the 51st traveler in a partial outbound batch', async () => {
+  history.replaceState(null, '', '#' + crypto.randomUUID());
+  const until = new Date(Date.now() + 3600000).toISOString();
+  const page = {
+    Revision: crypto.randomUUID(), Label: 'Demo', Expires: until, BasicUntil: until, ActivityUntil: until,
+    People: Array.from({length:51}, (_,i) => {
+     const Entry = crypto.randomUUID()
+     return {...people[2],Entry,Basic:{...people[2].Basic,registrationName:'Test Person '+(i+1)}, Journey: {Entry, Revision: crypto.randomUUID(), Legs: [], OneWay: false}}
+    }),
+  };
+  const mock = vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page)
+    .mockResolvedValueOnce({saved: true}).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.click(await screen.findByText('登記或編輯機票'));
+  const box=screen.getAllByLabelText(/Test Person/)[50]
+  fireEvent.click(box)
+  expect(box).toBeChecked()
+  fireEvent.click(screen.getByText(/再選 49/))
+  expect(await screen.findByText('尚未選取 1')).toBeVisible()
+  await waitFor(()=>expect(box).toBeChecked())
+  expect(screen.getAllByLabelText(/Test Person/).filter(x=>(x as HTMLInputElement).checked)).toHaveLength(50)
+  fireEvent.click(screen.getByLabelText('回程'));
+  for (const [field,value] of Object.entries({'航班號碼':'CI721','航線':'TPE-KUL','當地日期':'2027-05-01','起飛時間':'12:00','起飛地時區':'Asia/Taipei'})) fireEvent.change(screen.getByLabelText(field),{target:{value}})
+  const discard = vi.spyOn(window,'confirm').mockReturnValue(false);
+  fireEvent.click(screen.getByLabelText('去程'));
+  expect(discard).toHaveBeenCalledOnce();
+  discard.mockRestore();
+  expect(screen.getByLabelText('航班號碼')).toHaveValue('CI721');
+  fireEvent.submit(screen.getByLabelText('去程').closest('form')!);
+  await waitFor(()=>expect(mock.mock.calls.length).toBeGreaterThan(2))
+  expect(mock.mock.calls[2][0]).toMatchObject({Journeys:[page.People[50],...page.People.slice(0,49)].map(p=>({Entry:p.Entry,OneWay:false}))})
+})

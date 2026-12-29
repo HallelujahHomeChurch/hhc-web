@@ -646,11 +646,9 @@ export function OverseasPortal({locale, labels: t}: Props) {
                             {validId(p.Room) ? c.group + ' · ' + roommates.get(p.Room)?.join('、') : c.office}
                           </span>
                           {p.Journey && (
-                            <span className={'reg-pill ' + (p.Journey.Legs.length ? 'reg-pill--success' : 'reg-pill--muted')}>
+                            <span className={'reg-pill ' + (p.Journey.Legs.length === 1 && !p.Journey.OneWay ? 'reg-pill--warning' : p.Journey.Legs.length ? 'reg-pill--success' : 'reg-pill--muted')}>
                               <Plane size={13} aria-hidden="true" />
-                              {p.Journey.Legs.length
-                                ? p.Journey.Legs.map((l) => `${l.flight} ${l.date}`).join(' / ')
-                                : flightExtraCopy[locale].unregistered}
+                              {tripLabel(p.Journey, locale)}
                             </span>
                           )}
                           {p.TicketProgress && <span className={'reg-pill ' + (p.TicketProgress === 'purchased' ? 'reg-pill--success' : 'reg-pill--muted')}>{ticketProgressLabel({ticketProgress:p.TicketProgress}, t)}</span>}
@@ -756,25 +754,56 @@ const flightExtraCopy = {
   ko: {unregistered: '항공권 미등록', selectUnregistered: '미등록 전체 선택', clear: '선택 해제', members: '일행 선택', selectedCount: '선택됨'},
 };
 
+const tripCopy = {
+  'zh-Hant': ['確定只需要單程', '登記中，待補', '再選', '尚未選取'],
+  'zh-Hans': ['确定只需要单程', '登记中，待补', '再选', '尚未选取'],
+  en: ['One-way trip only', 'Pending segment:', 'Add', 'Unselected'],
+  ja: ['片道のみ', '登録中・未入力', '追加選択', '未選択'],
+  ko: ['편도만 필요', '등록 중 · 미입력', '추가 선택', '미선택'],
+};
+
+function tripLabel(trip: NonNullable<Person['Journey']>, locale: Locale) {
+  const summary = trip.Legs.map(l => l.flight + ' ' + l.date).join(' / ');
+  if (!summary) return flightExtraCopy[locale].unregistered;
+  if (trip.Legs.length !== 1) return summary;
+  const direction = flightCopy[locale][trip.Legs[0].direction === 'out' ? 3 : 2];
+  return summary + ' · ' + (trip.OneWay ? tripCopy[locale][0] : tripCopy[locale][1] + ' ' + direction);
+}
+
 function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
   const [title, hint, out, back, ...fields] = flightCopy[locale];
   const extra = flightExtraCopy[locale];
   const [selected, select] = useState<Person[]>([]);
   const [legs, setLegs] = useState<GroupLeg[]>([]);
+  const [oneWay, setOneWay] = useState(false);
+  const [single, pending, add, left] = tripCopy[locale];
   const existing = selected[0]?.Journey;
   const blank = (direction: GroupLeg['direction']): GroupLeg => ({
     direction, flight: '', route: '', date: '', time: '', zone: Intl.DateTimeFormat().resolvedOptions().timeZone
   });
+  const changed = (leg: GroupLeg) => {
+    const prior = existing?.Legs.find(l => l.direction === leg.direction) ?? blank(leg.direction);
+    return (Object.keys(leg) as (keyof GroupLeg)[]).some(k => (leg[k] ?? '') !== (prior[k] ?? ''));
+  };
+  const dirty = oneWay || legs.some(changed);
+  const discard = () => !dirty || window.confirm(t.party.discard);
+  useEffect(() => {
+    if (!dirty || busy) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty, busy]);
   const eligiblePeople = page.People.filter((p) => p.Journey);
-  const unregistered = eligiblePeople.filter((p) => !p.Journey?.Legs.length).slice(0, 50);
-  const canBulkSelect = unregistered.length > 0 && !existing?.Legs.length && !legs.some((l) => l.ticketNumber || l.bookingCode);
+  const unregistered = eligiblePeople.filter((p) => !p.Journey?.Legs.length && !selected.includes(p));
+  const additions = unregistered.slice(0, 50 - selected.length);
+  const canBulkSelect = additions.length > 0 && !existing?.Legs.length && !legs.some((l) => l.ticketNumber || l.bookingCode);
   return (
     <form
       className="reg-card space-y-5 p-5 sm:p-6"
       onSubmit={(e) => {
         e.preventDefault();
         if (busy || !selected.length || !legs.length) return;
-        save(selected.map((p) => ({Entry: p.Entry, Revision: p.Journey!.Revision, Legs: legs, OneWay: legs.length === 1})));
+        save(selected.map((p) => ({Entry: p.Entry, Revision: p.Journey!.Revision, Legs: legs, OneWay: legs.length === 1 && (existing?.OneWay || oneWay)})));
       }}
     >
       <div className="space-y-1">
@@ -794,7 +823,8 @@ function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">{extra.members}</h3>
           <div className="flex items-center gap-2">
-            {canBulkSelect && selected.length < unregistered.length && (
+            {!existing?.Legs.length && <small>{left} {unregistered.length}</small>}
+            {canBulkSelect && (
               <Button
                 type="button"
                 size="sm"
@@ -802,10 +832,10 @@ function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
                 isDisabled={busy}
                 onPress={() => {
                   if (!selected.length) setLegs([blank('out'), blank('back')]);
-                  select(unregistered);
+                  select([...selected, ...additions]);
                 }}
               >
-                {extra.selectUnregistered} ({unregistered.length})
+                {additions.length === unregistered.length && !selected.length ? extra.selectUnregistered : add} {additions.length}
               </Button>
             )}
             {selected.length > 0 && (
@@ -815,6 +845,8 @@ function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
                 variant="ghost"
                 isDisabled={busy}
                 onPress={() => {
+                  if (!discard()) return;
+                  setOneWay(false);
                   select([]);
                   setLegs([]);
                 }}
@@ -853,6 +885,10 @@ function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
                     checked={checked}
                     disabled={isDisabled}
                     onChange={() => {
+                      if (checked && selected.length === 1) {
+                        if (!discard()) return;
+                        setOneWay(false);
+                      }
                       if (!selected.length) setLegs(trip.Legs.length ? trip.Legs : [blank('out'), blank('back')]);
                       select(checked ? selected.filter((x) => x !== p) : [...selected, p]);
                       if (checked && selected.length === 1) setLegs([]);
@@ -861,7 +897,7 @@ function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
                   <span className="truncate font-medium">{fullName(p)}</span>
                 </span>
                 <span className={'reg-pill shrink-0 ' + (trip.Legs.length ? 'reg-pill--success' : 'reg-pill--muted')}>
-                  {trip.Legs.length ? trip.Legs.map((l) => `${l.flight} ${l.date}`).join(' / ') : extra.unregistered}
+                  {tripLabel(trip, locale)}
                 </span>
               </label>
             );
@@ -871,6 +907,13 @@ function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
 
       {!!selected.length && (
         <div className="grid gap-4">
+          {legs.length === 1 && !existing?.OneWay && <div className="space-y-2">
+            {!existing?.Legs.length && <label className="flex min-h-11 items-center gap-2">
+              <input type="checkbox" checked={oneWay} disabled={busy} onChange={e => setOneWay(e.target.checked)} />
+              {single}
+            </label>}
+            {!oneWay && <p role="status">{pending} {legs[0].direction === 'out' ? back : out}</p>}
+          </div>}
           {(['out', 'back'] as const).map((direction) => {
             const leg = legs.find((l) => l.direction === direction);
             const Icon = direction === 'out' ? PlaneTakeoff : PlaneLanding;
@@ -886,7 +929,11 @@ function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
                       !!existing?.Legs.some((l) => l.direction === direction) ||
                       (!!leg && legs.length === 1)
                     }
-                    onChange={() => setLegs(leg ? legs.filter((l) => l !== leg) : [...legs, blank(direction)])}
+                    onChange={() => {
+                      if (leg && changed(leg) && !window.confirm(t.party.discard)) return;
+                      setOneWay(false);
+                      setLegs(leg ? legs.filter(l => l !== leg) : [...legs, blank(direction)]);
+                    }}
                   />
                   <Icon size={16} aria-hidden="true" />
                   <span>{direction === 'out' ? out : back}</span>
@@ -926,7 +973,7 @@ function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
       )}
 
       <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-line pt-4">
-        <Button type="button" variant="ghost" isDisabled={busy} onPress={cancel}>
+        <Button type="button" variant="ghost" isDisabled={busy} onPress={() => { if (discard()) cancel(); }}>
           {t.cancelEdit}
         </Button>
         <Button type="submit" isDisabled={busy || !selected.length}>
