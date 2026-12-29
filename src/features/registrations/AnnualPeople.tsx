@@ -105,8 +105,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const emergencyUntil = (p: Snapshot) => p.basicUntil ?? props.row.basicUntil;
   const contactCandidates = (people ?? []).filter(p => p.canEditEmergency && !p.emergencyContact &&
     members.some(member => member.subjectId === p.subjectId && member.state === 'active' && (!peer || member.joint)));
-  // Re-evaluate the group as each person's effective basic deadline is reached.
-  useDeadlineUpdates(contactCandidates.map(emergencyUntil));
+  useDeadlineUpdates([...contactCandidates.map(emergencyUntil), ...(people ?? []).map(p => p.passportUntil)]);
   const pendingContacts = new Set(contactCandidates.filter(p => {
     const until = emergencyUntil(p);
     return until === undefined || !deadlinePassed(Date.parse(until));
@@ -129,12 +128,13 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     const actions: {target: Task; label: string; until?: string}[] = [];
     if (pendingContacts.has(p.subjectId)) actions.push({target: 'emergency', label: t.party.fill + ' · ' + t.emergency.title, until: emergencyUntil(person)});
     if (canConfirm(p)) actions.push({target: 'contact', label: t.party.pendingContact});
-    const state = person.passportStatus ?? ticketStates[p.subjectId];
+    const state = person.passportStatus === 'missing' && person.passportUntil && deadlinePassed(Date.parse(person.passportUntil))
+      ? 'overdue' : person.passportStatus ?? ticketStates[p.subjectId];
     if ((!peer || p.joint) && (person.passportStatus || ((officeBooking(p) || person.passportMode === 'event') && p.ticketChange !== 'pending')) && (state === 'missing' || state === 'overdue' || state === 'returned')) {
-      const label = state === 'overdue' ? t.passportOverdue : state === 'returned' ? t.party.returned :
-        onlyPassportPhotoMissing(person.passportMissing) ? t.passportPhotoPending :
-          t.passportTitle + ' · ' + t.party.missingDocument;
       const photoOnly = onlyPassportPhotoMissing(person.passportMissing);
+      const label = state === 'overdue' ? [t.passportOverdue, photoOnly && t.passportPhotoPending].filter(Boolean).join(' · ') :
+        state === 'returned' ? t.party.returned : photoOnly ? t.passportPhotoPending :
+          t.passportTitle + ' · ' + t.party.missingDocument;
       const actionablePhoto = person.canSupplementPhoto && validId(person.supplementPassportVersion);
       actions.push({target: 'ticket', label: photoOnly && !actionablePhoto ?
         label + ' · ' + photoSupplementReason(t, person.photoSupplementBlockedReason, state === 'overdue') : label,
