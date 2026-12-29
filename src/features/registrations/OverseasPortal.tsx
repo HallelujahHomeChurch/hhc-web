@@ -636,9 +636,9 @@ export function OverseasPortal({locale, labels: t}: Props) {
                   const caregiver = page.People.find(person => person.Entry === p.Guardian);
                   const canCare = canConfirmCare(p, page) && (p.CarePending || canReleaseCare(p));
                   return <article key={p.Entry} className="reg-card flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
-                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                    <div className="flex min-w-0 grow basis-56 flex-wrap items-start gap-3">
                       <MemberMark name={fullName(p)} />
-                      <div className="min-w-0 flex-1 space-y-1">
+                      <div className="min-w-0 grow basis-36 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-base font-bold sm:text-lg">{rosterName(p, page.People)}</h2>
                           <PassportStatus badge person={p} until={p.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil} labels={t} />
@@ -1244,6 +1244,13 @@ function Editor({
   const frozen = frozenRooms(page.People);
   const guardians = child ? page.People.filter(x => availableNewGuardian(x, page.EditStay && !activityClosed, frozen) || (p && x.Entry === guardian)) : [];
   const selectedGuardian = guardians.find(x => x.Entry === guardian);
+  function guardianDestination(person: Person) {
+    const name = rosterName(person, page.People, person.Basic.birthDate.slice(0, 4));
+    const group = validId(person.Room)
+      ? page.People.filter(other => other.Room === person.Room).map(other => rosterName(other, page.People)).join('、')
+      : c.office;
+    return name + ' · ' + group;
+  }
   const changedAgeGroup = p && b.birthDate !== p.Basic.birthDate && validBirthday(b.birthDate) &&
     minor(b.birthDate) !== requiresCare(p);
   const [distinct, verify] = useState('');
@@ -1436,13 +1443,14 @@ function Editor({
             >
               <option value="">{c.choose}</option>
               {guardians.map((x) => (
-                <option key={x.Entry} value={x.Entry}>
-                  {rosterName(x, page.People, x.Basic.birthDate.slice(0, 4))} · {validId(x.Room)
-                    ? page.People.filter(y => y.Room === x.Room).map(y => rosterName(y,page.People)).join('、')
-                    : c.office}
-                </option>
+                <option key={x.Entry} value={x.Entry}>{guardianDestination(x)}</option>
               ))}
             </select>
+            {selectedGuardian && (
+              <span aria-hidden="true" className="mt-2 block wrap-anywhere text-ink">
+                {guardianDestination(selectedGuardian)}
+              </span>
+            )}
           </label>
         )}
       </div>

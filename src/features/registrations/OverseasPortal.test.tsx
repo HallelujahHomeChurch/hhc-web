@@ -976,6 +976,7 @@ it('uses full roster numbers to distinguish namesakes and submits the selected c
   expect(options[1]).toHaveTextContent(/#2.*Test Person.*1990/);
   expect(options[2]).toHaveTextContent(/#3.*Test Person.*1985.*#4/);
   await userEvent.selectOptions(select, options[2]);
+  expect(screen.getByText(/#3.*Test Person.*1985.*#4/, {selector: 'span'})).toBeVisible();
   fireEvent.click(screen.getByLabelText(/已取得本人或監護人/));
   mock.mockResolvedValueOnce({saved: true}).mockResolvedValueOnce(page);
   fireEvent.click(save);
@@ -1264,6 +1265,67 @@ it('leaves an unassigned pending minor with the office while allowing other elig
   expect(mock.mock.calls[2][0]).toMatchObject({Action:'rooms',Rooms:[[target.Entry],[chosen.Entry,other.Entry]]});
 },30000);
 
+it.each([375, 820, 1280])('keeps the full draft and freezes only the pending group at %i px', async width => {
+  vi.stubGlobal('innerWidth', width);
+  try {
+    const until = new Date(Date.now() + 3600000).toISOString();
+    const roster = [
+      {...people[0],CarePending:true,CareRequired:true},
+      {...people[1],Guardian:'',Adult:true},
+      people[2],
+      {...people[3],Locked:false},
+    ].map((p,i)=>({...p,Basic:{...p.Basic,registrationName:['待確認','同組成人','甲','乙'][i]}}));
+    const page = {Revision:crypto.randomUUID(),Label:'Demo',EditStay:true,Create:true,People:roster,
+      Expires:until,ActivityUntil:until,BasicUntil:until};
+    history.replaceState(null,'','#'+crypto.randomUUID());
+    const mock=vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+    render(<OverseasPortal locale="zh-Hant" labels={labels}/>);
+    fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+    fireEvent.click(await screen.findByRole('tab',{name:'住宿'}));
+    expect(screen.queryByRole('button',{name:/新增報名人/})).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'調整同住組'}));
+    expect(screen.getByRole('button',{name:labels.saveChanges})).toBeDisabled();
+    expect(screen.queryByRole('checkbox',{name:/同組成人/})).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox',{name:/甲/}));
+    fireEvent.change(within(screen.getByRole('tabpanel')).getByLabelText('搜尋姓名'),{target:{value:'乙'}});
+    fireEvent.click(screen.getByRole('checkbox',{name:/乙/}));
+    fireEvent.click(screen.getByRole('button',{name:'新建同住組'}));
+    fireEvent.click(screen.getByRole('tab',{name:'報名'}));
+    expect(screen.queryByRole('button',{name:labels.saveChanges})).toBeNull();
+    expect(screen.getByRole('button',{name:/新增報名人/})).toBeDisabled();
+    fireEvent.click(screen.getByRole('tab',{name:'住宿'}));
+    expect(within(screen.getByRole('tabpanel')).getByText(/待確認、同組成人/)).toBeVisible();
+    expect(within(screen.getByRole('tabpanel')).getByText(/同住組 · 甲、乙/)).toBeVisible();
+    mock.mockResolvedValueOnce({saved:true}).mockResolvedValueOnce(page);
+    fireEvent.click(screen.getByRole('button',{name:labels.saveChanges}));
+    await screen.findByText('已儲存');
+    expect(mock.mock.calls[2][0]).toMatchObject({Action:'rooms',Expected:page.Revision,Rooms:[[],[single,held]]});
+  } finally {vi.unstubAllGlobals();}
+});
+
+it('previews a singleton, preserves linked children and only reloads an uncertain room save',async()=>{
+  history.replaceState(null,'','#'+crypto.randomUUID());
+  const until=new Date(Date.now()+3600000).toISOString();
+  const page={Revision:crypto.randomUUID(),Label:'Demo',EditStay:true,Expires:until,BasicUntil:until,ActivityUntil:until,
+    People:[people[0],people[1],{...people[2],Room:room},people[3]]};
+  const mock=vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page)
+    .mockRejectedValueOnce(Error()).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={labels}/>);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.click(await screen.findByRole('tab',{name:'住宿'}));
+  fireEvent.click(screen.getByRole('button',{name:'調整同住組'}));
+  fireEvent.click(screen.getByRole('checkbox',{name:/^#1 · Test Person、#2/}));
+  fireEvent.click(screen.getByRole('button',{name:'新建同住組'}));
+  expect(screen.getByText(/原組剩一人.*#3/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:labels.saveChanges}));
+  await screen.findByText(/儲存結果尚未確認/);
+  expect(screen.queryByRole('button',{name:labels.saveChanges})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'重新載入'}));
+  await screen.findByRole('tab',{name:'住宿'});
+  expect(mock.mock.calls[2][0]).toMatchObject({Action:'rooms',Rooms:[[single],[adult,child]]});
+  expect(mock.mock.calls.map(([data])=>(data as {Action:string}).Action)).toEqual(['login','list','rooms','list']);
+});
+
 it.each(['guardian','pending'] as const)('ends an old or pending adult care arrangement only on explicit confirmation (%s)', async release => {
   const {Group, page, target, mock} = await carePortal({release,closed:true});
   fireEvent.click(screen.getByRole('button',{name: release === 'guardian' ? careCopy.careRelease : careCopy.careResolveAdult}));
@@ -1365,65 +1427,4 @@ it('saves only activity answers on a locked member whose historical basic data c
   await screen.findByText('已儲存');
   expect(mock.mock.calls[2][0]).toEqual({Action:'edit',Group,Expected:page.Revision,Entry:person.Entry,
     Operation:expect.any(String),Consent:true,First:false,Needs:'活動座位'});
-});
-
-it.each([375, 820, 1280])('keeps the full draft and freezes only the pending group at %i px', async width => {
-  vi.stubGlobal('innerWidth', width);
-  try {
-    const until = new Date(Date.now() + 3600000).toISOString();
-    const roster = [
-      {...people[0],CarePending:true,CareRequired:true},
-      {...people[1],Guardian:'',Adult:true},
-      people[2],
-      {...people[3],Locked:false},
-    ].map((p,i)=>({...p,Basic:{...p.Basic,registrationName:['待確認','同組成人','甲','乙'][i]}}));
-    const page = {Revision:crypto.randomUUID(),Label:'Demo',EditStay:true,Create:true,People:roster,
-      Expires:until,ActivityUntil:until,BasicUntil:until};
-    history.replaceState(null,'','#'+crypto.randomUUID());
-    const mock=vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
-    render(<OverseasPortal locale="zh-Hant" labels={labels}/>);
-    fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
-    fireEvent.click(await screen.findByRole('tab',{name:'住宿'}));
-    expect(screen.queryByRole('button',{name:/新增報名人/})).toBeNull();
-    fireEvent.click(screen.getByRole('button',{name:'調整同住組'}));
-    expect(screen.getByRole('button',{name:labels.saveChanges})).toBeDisabled();
-    expect(screen.queryByRole('checkbox',{name:/同組成人/})).toBeNull();
-    fireEvent.click(screen.getByRole('checkbox',{name:/甲/}));
-    fireEvent.change(within(screen.getByRole('tabpanel')).getByLabelText('搜尋姓名'),{target:{value:'乙'}});
-    fireEvent.click(screen.getByRole('checkbox',{name:/乙/}));
-    fireEvent.click(screen.getByRole('button',{name:'新建同住組'}));
-    fireEvent.click(screen.getByRole('tab',{name:'報名'}));
-    expect(screen.queryByRole('button',{name:labels.saveChanges})).toBeNull();
-    expect(screen.getByRole('button',{name:/新增報名人/})).toBeDisabled();
-    fireEvent.click(screen.getByRole('tab',{name:'住宿'}));
-    expect(within(screen.getByRole('tabpanel')).getByText(/待確認、同組成人/)).toBeVisible();
-    expect(within(screen.getByRole('tabpanel')).getByText(/同住組 · 甲、乙/)).toBeVisible();
-    mock.mockResolvedValueOnce({saved:true}).mockResolvedValueOnce(page);
-    fireEvent.click(screen.getByRole('button',{name:labels.saveChanges}));
-    await screen.findByText('已儲存');
-    expect(mock.mock.calls[2][0]).toMatchObject({Action:'rooms',Expected:page.Revision,Rooms:[[],[single,held]]});
-  } finally {vi.unstubAllGlobals();}
-});
-
-it('previews a singleton, preserves linked children and only reloads an uncertain room save',async()=>{
-  history.replaceState(null,'','#'+crypto.randomUUID());
-  const until=new Date(Date.now()+3600000).toISOString();
-  const page={Revision:crypto.randomUUID(),Label:'Demo',EditStay:true,Expires:until,BasicUntil:until,ActivityUntil:until,
-    People:[people[0],people[1],{...people[2],Room:room},people[3]]};
-  const mock=vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page)
-    .mockRejectedValueOnce(Error()).mockResolvedValueOnce(page);
-  render(<OverseasPortal locale="zh-Hant" labels={labels}/>);
-  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
-  fireEvent.click(await screen.findByRole('tab',{name:'住宿'}));
-  fireEvent.click(screen.getByRole('button',{name:'調整同住組'}));
-  fireEvent.click(screen.getByRole('checkbox',{name:/^#1 · Test Person、#2/}));
-  fireEvent.click(screen.getByRole('button',{name:'新建同住組'}));
-  expect(screen.getByText(/原組剩一人.*#3/)).toBeVisible();
-  fireEvent.click(screen.getByRole('button',{name:labels.saveChanges}));
-  await screen.findByText(/儲存結果尚未確認/);
-  expect(screen.queryByRole('button',{name:labels.saveChanges})).toBeNull();
-  fireEvent.click(screen.getByRole('button',{name:'重新載入'}));
-  await screen.findByRole('tab',{name:'住宿'});
-  expect(mock.mock.calls[2][0]).toMatchObject({Action:'rooms',Rooms:[[single],[adult,child]]});
-  expect(mock.mock.calls.map(([data])=>(data as {Action:string}).Action)).toEqual(['login','list','rooms','list']);
 });
