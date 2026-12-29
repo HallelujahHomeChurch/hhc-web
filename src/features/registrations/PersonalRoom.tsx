@@ -85,7 +85,7 @@ export function RoomGroups({people,labels,primary,retry}:{
     } else {
       const terms=labels.co.relationship.split(/[,、]/);
       for(const peer of peers) {
-        const value='relationship' in peer && typeof peer.relationship==='string' ? peer.relationship : '';
+        const value=typeof peer.relationship==='string' ? peer.relationship : '';
         row.names.push({name:peer.name,term:terms[relationships.indexOf(value)] || labels.party.familyMember});
       }
     }
