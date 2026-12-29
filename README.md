@@ -126,12 +126,12 @@ without a trace, the render has its own bounded technical observation ID.
 
 The runtime serves `GET /health` on port `10000`.
 
-CI and release run the full tests and lint, then compile Next.js inside the runtime
-image build. Static budgets inspect that image's actual JavaScript, CSS and public
-assets, with source font declarations mounted read-only; missing compiled chunks
-fail verification. Release checks use the immutable production image and its build
-configuration. A second host compilation is unnecessary. New commits supersede
-only older runs of the same PR; production releases are never cancelled this way.
+CI runs the full tests and lint, compiles Next.js with public production build
+inputs, and scans the runtime image. Static budgets inspect that image's actual
+JavaScript, CSS and public assets, with source font declarations mounted read-only;
+missing compiled chunks fail verification. The production release admits the same
+verified app built for the exact merged tree. New commits supersede only older
+runs of the same PR. Production releases retain their ordered queue.
 
 ### Public Home rendering
 
@@ -168,33 +168,45 @@ Flight responses (including prefetches) private and no-store. Versioned reader
 assets keep exact cache keys for offline use. Ordinary tagged website assets use
 the browser HTTP cache. Older saved reader shells and their assets stay intact.
 
-The build reads the serving revision and up to two more recent distinct healthy
-runtime digests. It adds only their original hashed JS, CSS, images and fonts.
-Current files win. A private file list outside the static tree prevents recursive
-retention and separates the 24 MiB history limit from current delivery budgets.
-An unavailable selected image blocks the build. No previous application code
-runs during assembly. For acceptance, check a previous chunk over HTTPS and
-navigate from an older page to confirm a fresh document on version mismatch.
+CI builds with the repository-level public feature flags, DSN and public transfer
+key. The production environment must match the signed build-configuration hash.
+The CI runtime and corresponding source-map image are saved into a single encrypted
+artifact using `CI_RELEASE_ARTIFACT_RECIPIENT`. The artifact's checksums, source
+snapshot and producing CI run attempt are attested and retained for seven days.
+Only the protected production environment holds `CI_RELEASE_ARTIFACT_IDENTITY`.
+The ordinary PR workflow has GitHub attestation permissions and no production
+Azure login or credentials. Source maps are stripped before runtime assembly.
 
-The main Release runs full verification and `prepare_image` in parallel. Image
-preparation compiles once with production flags and secret mounts, injects debug
-IDs locally, and scans the immutable runtime image. Source maps are stripped in a
-separate build stage before runtime files are copied, so no runtime layer contains
-them. The same cached compilation exports a static-only source-map image to the
-existing private ACR; it is a retry artifact, never a website runtime or public
-GitHub artifact. No new Azure resources or permissions are created.
+The release resolves the merged PR to an eligible successful CI run with both
+required jobs, exact synthetic merge parents and identical tree. It downloads by
+artifact ID and verifies its CI attestation, content hashes, loaded raw image
+config digests, and production build configuration before Azure login. An expired
+or mismatched artifact blocks deployment. An authorized full CI workflow dispatch
+on main can prepare the current merged commit for an explicit release retry.
+Ordinary queued production releases use their own merged commit and existing
+latest desired runtime manifest refresh.
 
-`upload_sourcemaps` pulls that exact private digest, checks its build/release ID,
-and uploads it to Sentry independently. Its failure remains a failed job with a
-summary; re-run only that failed job to retry the same maps without rebuilding or
-redeploying the website. Deploy still requires successful verification and scanned
-image preparation, with its existing artifact guard, provider preview, smoke and
-rollback. Sentry publication and runtime deployment have separate outcomes; a
-successful deployment does not imply source-map publication succeeded.
+Once admitted, CD reads the serving revision and up to two more recent distinct
+healthy runtime digests. It adds only their original hashed JS, CSS, images and
+fonts in one history layer over the verified current app. Current files win. A
+private file list outside the static tree prevents recursive retention and
+separates the 24 MiB history limit from current delivery budgets. An unavailable
+selected image blocks composition. No previous application code executes. CI
+exercises the identical history composition with synthetic assets. The release
+checks original layer DiffIDs and runtime config, unchanged current file hashes,
+allowed bounded additions, and the immutable registry config digest. For
+acceptance, check a previous chunk over HTTPS and navigate from an older page to
+confirm a fresh document on version mismatch.
 
-PR CI uses a noncredential fixture to generate real maps without contacting Sentry,
-checks that the private artifact contains them and the runtime image does not, and
-retains its image scan. Actual release duration is measured separately.
+CD publishes the exact admitted source-map image to the existing private ACR as
+a retry artifact. `upload_sourcemaps` checks its CI source release ID and uploads
+to Sentry independently. Browser Sentry events and maps use the synthetic CI
+checkout's release ID; runtime deployment evidence records the merged commit.
+A failed upload remains a failed job with a summary and supports retry without
+recompilation or application deployment. Deploy requires successful admission
+and history assembly, provider preview, smoke and rollback. Sentry publication
+and runtime deployment have separate outcomes.
+
 Production releases require a healthy serving Gateway revision with the website
 credential bound. Gateway sends website traffic to private HTTPS and Next.js uses
 private CMS HTTPS for server-rendered content. The readiness probe reaches Next.js
@@ -522,8 +534,8 @@ cache/revalidation code, including late completion, concurrent parents, exact
 propagation targets, redirects, invalid response IDs and serialized privacy.
 `scripts/test-content-tracing.mjs` runs the built Next server with local API and
 Sentry fixtures, proving gateway-compatible 01/00 contexts, new-root fallback,
-shared Data Cache and actual span-v2 HTTP payloads. CI and release run it against
-their existing image with network disabled; it does not build another artifact
+shared Data Cache and actual span-v2 HTTP payloads. CI runs it against
+the admitted image with network disabled; it does not build another artifact
 or contact Sentry production. Production sampling volume, SaaS ingestion/UI,
 actual scheduled ISR and end-to-end rollout smoke remain release acceptance;
 Go API diagnostic correlation is not a claim that those APIs export spans.
@@ -664,8 +676,15 @@ choosing a new attachment also requests recognition. A later checkbox change
 does not send a prior selection. When scanning for another person, the scan
 action explicitly confirms participant or guardian permission unless the
 overseas operator already confirmed it. Text-only corrections always require the
-separate scan action and never attach the photo. Photo-only and deferred
-attachments skip recognition entirely.
+separate scan action and never attach the photo. An applicant or dependent who defers keeps
+the selection only in the open form. Submission omits both the image and
+passport details. Returning to the editor before submission restores the
+selection. First-time supplements use the Account `firstPhotoRequired` flag
+and submit a staged reference with the passport. Legacy photo supplements
+and staff corrections retain their independent permissions.
+
+Release this client before enforcing paired submissions in Account. An
+older open tab may require a reload before it can submit both items.
 
 Release the form after normalization. Send only the normalized image to the
 existing passport photo endpoint, using the encrypted annual_photo_scan

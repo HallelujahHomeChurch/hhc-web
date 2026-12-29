@@ -321,9 +321,8 @@ export function AnnualRegistration({
   }
   const eventPhotos = !!directory?.eventPhotoEnabled;
   const photoRequired = (p: Person) => !!directory?.eventPhotoRequired && p.ticket !== 'pending';
-  // Only the applicant can reuse a photo submitted before the passport details.
-  const selectedPhoto = (index: number) => index === 0 ? photo :
-    party[index].ticket === 'pending' ? undefined : guestPhotos[party[index].profile.subjectId];
+  const localImage = (index: number) => index === 0 ? photo : guestPhotos[party[index].profile.subjectId];
+  const selectedPhoto = (index: number) => party[index].ticket === 'pending' ? undefined : localImage(index);
   const needsPhotoCheck = (p: Person, index: number) => eventPhotos && !!selectedPhoto(index) &&
     (p.ticket === 'saved' || !!p.photoReview || (index === 0 && p.ticket === 'manual' && !!directory?.passport?.passportNumber &&
       p.passport?.passportNumber === directory.passport.passportNumber));
@@ -1419,7 +1418,7 @@ export function AnnualRegistration({
         const savedWithoutValues = index > 0 && p.ticket === 'saved' && !documentFields;
         const image = selectedPhoto(index);
         const differences = photoChecks[index]?.differences ?? [];
-        const deferFamilyPhoto = index > 0 && p.ticket === 'pending' && !cutoffPassed(p);
+        const deferPhoto = p.ticket === 'pending' && !cutoffPassed(p);
         const sourceSelected = index === 0 && reusablePhoto;
         const memberPhotoVersion = index === 0 && savedPhotoDocument && validId(sync?.photoVersion) &&
           validId(p.profile.travelVersion) ? sync.photoVersion : undefined;
@@ -1557,8 +1556,7 @@ export function AnnualRegistration({
                             update({ticket:next,passport:undefined});
                           }
                           else {
-                            const warning = !eventPhotos ? t.discardPassport :
-                              image && index === 0 ? photoLabels.deferWithPhoto : photoLabels.discard;
+                            const warning = eventPhotos ? photoLabels.discard : t.discardPassport;
                             if ((p.passport || (!eventPhotos && index===0 && photo)) && !window.confirm(warning)) return;
                             if (index === 0) {
                               if (eventPhotos) recognized.current = {};
@@ -1568,19 +1566,18 @@ export function AnnualRegistration({
                           }
                         },
                       }}/>}
-                    {eventPhotos && deferFamilyPhoto ? (
+                    {eventPhotos && deferPhoto ? (
                       <p role="status" className="text-sm text-muted">
-                        {guestPhotos[p.profile.subjectId] ? photoLabels.familyPhotoHeld : photoLabels.familyDeferred}
+                        {localImage(index) ? photoLabels.photoHeld : index === 0 ? photoLabels.deferred : photoLabels.familyDeferred}
                       </p>
                     ) : p.ticket === 'pending' && !image && directory.eventPhotoRequired && (
                       <p role="status" className="text-sm text-muted">{photoLabels.deferred}</p>
                     )}
                     {photoRequired(p) && !eventPhotos && <p role="alert">{cutoffPassed(p) ? t.profileFailed : t.photoUnavailable}</p>}
-                    {eventPhotos && !deferFamilyPhoto && (
+                    {eventPhotos && !deferPhoto && (
                       <PassportScan scope={scanScope} onBehalf={index > 0} scanConsent={dataUseConsent}
                         key={index === 0 ? scanKey : p.profile.subjectId+":"+String(guestScanKeys[p.profile.subjectId]??0)}
                         eventPhoto
-                        photoOnly={p.ticket === 'pending' && !cutoffPassed(p)}
                         hidden={hideForm}
                         locale={locale}
                         value={documentFields}
@@ -1825,7 +1822,7 @@ export function AnnualRegistration({
               return {
                 name: nameOf(p, personIndex),
                 ticket: p.ticket,
-                heldPhoto: eventPhotos && personIndex > 0 && !!guestPhotos[p.profile.subjectId],
+                heldPhoto: eventPhotos && !!localImage(personIndex),
                 independent: p.independent,
                 firstTime: initial?.Options?.find(option => option.ID === p.firstTime)?.Label,
                 blankNameField: p.ticket === 'manual' ? p.passport?.passportNameBlank : undefined,

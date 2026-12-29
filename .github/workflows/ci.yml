@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -50,6 +51,19 @@ jobs:
     needs: agent_docs
     if: ${{ always() && (needs.agent_docs.result != 'success' || (needs.agent_docs.outputs.docs_only != 'true' && needs.agent_docs.outputs.config_only != 'true')) }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+      attestations: write
+    env:
+      MEMBER_VIDEO_NAV_ENABLED: ${{ vars.MEMBER_VIDEO_NAV_ENABLED || 'false' }}
+      WEEKLY_READER_ENABLED: ${{ vars.WEEKLY_READER_ENABLED || 'false' }}
+      SECURE_TRANSFER_PUBLIC_JWK: ${{ vars.SECURE_TRANSFER_PUBLIC_JWK }}
+      SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+      SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+      SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+      CI_RELEASE_ARTIFACT_RECIPIENT: ${{ vars.CI_RELEASE_ARTIFACT_RECIPIENT }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -124,25 +138,29 @@ jobs:
           map_container=""
           trap 'test -z "$map_container" || docker rm "$map_container" >/dev/null; test -z "$maps_dir" || rm -rf "$maps_dir"; rm -f "$RUNNER_TEMP/npmrc" "$RUNNER_TEMP/sentry-fixture"' EXIT
           printf '@hallelujahhomechurch:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\n' "$GITHUB_TOKEN" > "$RUNNER_TEMP/npmrc"
-          # Noncredential fixture enables map generation; Docker build must never call Sentry.
+          # Noncredential fixture enables debug ID injection without contacting Sentry.
           printf fixture-not-a-credential > "$RUNNER_TEMP/sentry-fixture"
+          node scripts/release-build-config.mjs >/dev/null
+          transfer_key="$(node scripts/transfer-public-key.mjs)"
+          release_id="$(printf '%s:%s:%s' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | sha256sum | cut -c1-40)"
+          echo "APP_RELEASE_ID=$release_id" >> "$GITHUB_ENV"
           image_args=(--secret id=npmrc,src="$RUNNER_TEMP/npmrc"
             --secret id=sentry_auth_token,src="$RUNNER_TEMP/sentry-fixture"
-            --build-arg SENTRY_ORG=fixture --build-arg SENTRY_PROJECT=fixture
-            --build-arg NEXT_PUBLIC_SENTRY_RELEASE="$GITHUB_SHA")
-          # Exercise the release-only history mount without pulling private production images.
-          mkdir "$RUNNER_TEMP/history"
-          printf '// older release' > "$RUNNER_TEMP/history/fixture123456.js"
-          printf 'FROM scratch\nCOPY fixture123456.js /app/.next/static/chunks/fixture123456.js\n' | \
-            docker build -t hhc-web:history -f - "$RUNNER_TEMP/history"
-          docker build "${image_args[@]}" --build-arg HISTORY_1=hhc-web:history --target runtime -t hhc-web:verify .
-          docker run --rm --network none --entrypoint /nodejs/bin/node hhc-web:verify -e \
-            'require("node:assert/strict").equal(require("node:fs").readFileSync(".next/static/chunks/fixture123456.js","utf8"),"// older release")'
+            --build-arg NEXT_PUBLIC_SENTRY_DSN="$SENTRY_DSN"
+            --build-arg NEXT_PUBLIC_SENTRY_RELEASE="$GITHUB_SHA"
+            --build-arg NEXT_PUBLIC_HHC_RELEASE_ID="$release_id"
+            --build-arg NEXT_PUBLIC_MEMBER_VIDEO_NAV_ENABLED="$MEMBER_VIDEO_NAV_ENABLED"
+            --build-arg NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK="$transfer_key"
+            --build-arg NEXT_PUBLIC_WEEKLY_READER_ENABLED="$WEEKLY_READER_ENABLED"
+            --build-arg SENTRY_ORG="$SENTRY_ORG" --build-arg SENTRY_PROJECT="$SENTRY_PROJECT")
+          docker build "${image_args[@]}" --target runtime -t hhc-web:verify .
           docker build "${image_args[@]}" --target source_maps -t hhc-web:sourcemaps-verify .
           maps_dir="$(mktemp -d "$RUNNER_TEMP/hhc-sourcemaps-test.XXXXXX")"
           map_container="$(docker create hhc-web:sourcemaps-verify /unused)"
           docker cp "$map_container:/." "$maps_dir"
-          test -n "$(find "$maps_dir" -type f -name '*.map' -print -quit)"
+          if [[ -n "$SENTRY_ORG" ]]; then
+            test -n "$(find "$maps_dir" -type f -name '*.map' -print -quit)"
+          fi
           docker run --rm --entrypoint /nodejs/bin/node hhc-web:verify -e \
             'if(require("node:fs").readdirSync("/app",{recursive:true}).some(p=>p.endsWith(".map")))throw new Error("Source maps reached runtime")'
         env:
@@ -162,9 +180,32 @@ jobs:
             --entrypoint /nodejs/bin/node hhc-web:verify /check-static-budgets.mjs --require-build
       - name: Scan image
         if: steps.changes.outputs.docs_only != 'true'
+        run: sh scripts/scan-image.sh hhc-web:verify
+      - name: Test static history composition
+        if: steps.changes.outputs.docs_only != 'true'
         run: |
-          docker run --rm \
-            -v /var/run/docker.sock:/var/run/docker.sock \
-            -v "$TRIVY_CACHE:/root/.cache/trivy" \
-            ghcr.io/aquasecurity/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 \
-            image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 hhc-web:verify
+          mkdir "$RUNNER_TEMP/history"
+          printf '// older release' > "$RUNNER_TEMP/history/fixture123456.js"
+          printf 'FROM scratch\nCOPY fixture123456.js /app/.next/static/chunks/fixture123456.js\n' | \
+            docker build -t hhc-web:history -f - "$RUNNER_TEMP/history"
+          scripts/compose-static-history.sh hhc-web:verify hhc-web:history-verify hhc-web:history
+          docker run --rm --network none --entrypoint /nodejs/bin/node hhc-web:history-verify -e \
+            'require("node:assert/strict").equal(require("node:fs").readFileSync(".next/static/chunks/fixture123456.js","utf8"),"// older release")'
+      - name: Encrypt verified release artifact
+        if: steps.changes.outputs.docs_only != 'true' && github.repository == 'HallelujahHomeChurch/hhc-web' && (github.event.pull_request.head.repo.full_name == github.repository || github.ref == 'refs/heads/main')
+        run: |
+          sudo apt-get install -y age
+          scripts/ci-image-evidence.sh save "$GITHUB_SHA"
+      - name: Attest verified release manifest
+        if: steps.changes.outputs.docs_only != 'true' && github.repository == 'HallelujahHomeChurch/hhc-web' && (github.event.pull_request.head.repo.full_name == github.repository || github.ref == 'refs/heads/main')
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/ci-image/SHA256SUMS
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: steps.changes.outputs.docs_only != 'true' && github.repository == 'HallelujahHomeChurch/hhc-web' && (github.event.pull_request.head.repo.full_name == github.repository || github.ref == 'refs/heads/main')
+        with:
+          name: ci-image-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-image/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

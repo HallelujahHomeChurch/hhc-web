@@ -1,4 +1,6 @@
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {createRegistrationRefresh, registrationRefresh} from '@hallelujahhomechurch/operations-client';
+import {DirectoryQueue} from './RegistrationControls';
+import {useContext,useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {annualRequest} from './annualTransport';
 import {validId,type Auth} from './annual';
 import type {AnnualWindow} from './AnnualDates';
@@ -39,6 +41,8 @@ export function familyIssue(error:unknown):'invalid'|'access'|'late'|'conflict'|
 export type FamilyAccess=ReturnType<typeof useHousehold>;
 export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:boolean){
   const {eventId,eventVersion}=row;
+  const shared=useContext(DirectoryQueue);
+  const queue=useMemo(()=>shared??createRegistrationRefresh(),[shared]);
   const scope=useMemo(()=>({eventId,eventVersion}),[eventId,eventVersion]);
   const [attempt,retry]=useState(0);
   const key=[eventId,eventVersion,row.receipt?.entryId,row.receipt?.entryVersion,resume,attempt,enabled].join('/');
@@ -51,14 +55,14 @@ export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:bo
   const refresh=useCallback(()=>retry(v=>v+1),[]);
   useEffect(()=>{
     if(!enabled)return;
-    let timer:number|undefined;
-    let request:AbortController|undefined;
+    const resource='household';
     let previous:FamilyData|undefined;
     let failures=0;
-    async function poll(){
+    async function poll(parent:AbortSignal){
       if(document.hidden)return;
       const next=new AbortController();
-      request=next;
+      const abort=()=>next.abort();
+      parent.addEventListener('abort',abort,{once:true});
       const {signal}=next;
       const deadline=window.setTimeout(()=>next.abort(),12000);
       try{
@@ -77,7 +81,7 @@ export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:bo
         failures=0;
         update({key,auth,data});
       }catch(error){
-        if(request!==next)return;
+        if(parent.aborted)return;
         const reason=familyIssue(error);
         const recheck=previous?.revision&&(reason==='access'||reason==='late');
         previous=undefined;
@@ -86,29 +90,23 @@ export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:bo
         if(recheck) failures=0;
       }finally{
         window.clearTimeout(deadline);
-        if(request===next&&!document.hidden){
+        parent.removeEventListener('abort',abort);
+        if(!parent.aborted&&!document.hidden){
           const watching=previous?.items.some(i=>['pending','review','ready','active','incomplete'].includes(i.state));
-          const delay=!previous&&!failures?0:failures?Math.min(120000,5000*2**Math.min(failures,5)):watching?10000:60000;
-          timer=window.setTimeout(poll,delay);
+          const delay=!previous&&!failures?0:failures?registrationRefresh.delay(failures):watching?registrationRefresh.pendingMs:registrationRefresh.stableMs;
+          queue.schedule(resource,delay,poll);
         }
       }
     }
-    function suspend(){
-      if(!document.hidden)return;
-      window.clearTimeout(timer);
-      request?.abort();
-      request=undefined;
-    }
-    // RegistrationDirectory revalidates the session on foreground and advances resume.
-    document.addEventListener('visibilitychange',suspend);
-    void poll();
+    // Directory owns foreground revalidation and advances resume after it succeeds.
+    const suspend=()=>{if(document.hidden)queue.invalidate(resource);};
+    if(!shared)document.addEventListener('visibilitychange',suspend);
+    void queue.run(resource,poll);
     return ()=>{
-      document.removeEventListener('visibilitychange',suspend);
-      window.clearTimeout(timer);
-      request?.abort();
-      request=undefined;
+      if(!shared)document.removeEventListener('visibilitychange',suspend);
+      queue.invalidate(resource);
     };
-  },[key,scope,enabled,auth]);
+  },[key,scope,enabled,auth,queue,shared]);
   useEffect(()=>()=>{controller.current?.abort();controller.current=null;},[auth,key]);
   const data=enabled&&state?.auth===auth&&state.key===key&&!state.checking?state.data:undefined;
   async function act(task:string,fields:Record<string,unknown>){

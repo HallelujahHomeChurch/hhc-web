@@ -1,3 +1,4 @@
+import {createRegistrationRefresh} from '@hallelujahhomechurch/operations-client';
 import {DatePicker, Radio} from '@hallelujahhomechurch/ui';
 import {createContext, useContext, useId, type ReactNode} from 'react';
 import type {Labels} from './PassportFields';
@@ -47,6 +48,8 @@ export function Choices({question}: {question: Question}) {
 }
 
 // Popovers render outside the hidden registration form. Unmount them while revalidating.
+export const DirectoryQueue = createContext<ReturnType<typeof createRegistrationRefresh> | null>(null);
+export const DirectoryCheck = createContext(0);
 export const RegistrationMasked = createContext(false);
 
 type FieldProps = {

@@ -2,7 +2,7 @@ import {onlyPassportPhotoMissing, photoSupplementReason} from './passportIssues'
 import {ArrowRight} from 'lucide-react';
 import {LoadingBlock} from '@/components/ui/ContentLoading';
 import {useReportCounts} from './FamilyProgress';
-import {RegistrationMasked} from './RegistrationControls';
+import {DirectoryCheck, RegistrationMasked} from './RegistrationControls';
 import {EmergencyBatch} from './EmergencyBatch';
 import {Button} from '@hallelujahhomechurch/ui';
 import {useContext, useEffect, useEffectEvent, useId, useState, useCallback, useLayoutEffect, useRef} from 'react';
@@ -42,6 +42,7 @@ export type AnnualPeopleProps = {
   masked?: boolean;
   peer?:import('./peer').Peer;
   originalApplicant?:string;
+  peerCheck?:number;
   peerOrder?:import('./peer').SharedOrder;
   reportCancel?:import('./household').FamilyAccess['report'];
   delegated?: boolean;
@@ -81,6 +82,9 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     onPeople,
     resume,
   } = props;
+  const hidden = useContext(RegistrationMasked);
+  const foregroundCheck = useContext(DirectoryCheck);
+  const check = peer ? props.peerCheck : props.invitationOnly ? 0 : foregroundCheck;
   const keys = members.map((p) => p.subjectId).join(',');
   const activeKeys = members
     .filter((p) => p.state === 'active')
@@ -166,9 +170,10 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const announceUpdate = useRef(false);
   const [attempt, retry] = useState(0);
   const isReloading = useEffectEvent(() => reloading);
+  const sameScope = useEffectEvent(() => lastScope === permissions && checkedOrder === peerOrder);
   const namesOnly = props.invitationOnly;
   useEffect(() => {
-    if(peer&&props.masked)return;
+    if (hidden || props.masked || document.hidden) return;
     const controller = new AbortController();
     const {signal} = controller;
     async function load() {
@@ -207,10 +212,13 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         setPeople(people.map(eventSnapshot));
       }
     }
-    function fail() {
+    function fail(error?: unknown) {
       if (signal.aborted) return;
       controller.abort();
-      if (!isReloading()) setPeople(undefined);
+      const status = (error as {status?: number} | undefined)?.status;
+      const retryable = status && (status >= 500 || [408, 409, 412, 429].includes(status));
+      if (status === 401 || status === 403 || status === 410 ||
+        (!isReloading() && !(check && sameScope() && retryable))) setPeople(undefined);
       setFailedScope(permissions);
     }
     const deadline = isReloading() ? window.setTimeout(fail, 30_000) : undefined;
@@ -219,7 +227,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       window.clearTimeout(deadline);
       controller.abort();
     };
-  }, [auth, peer, peerOrder, props.masked, keys, activeKeys, eventId, entryId, attempt, props.namesAttempt, resume, permissions, namesOnly]);
+  }, [auth, peer, peerOrder, props.masked, keys, activeKeys, eventId, entryId, attempt, props.namesAttempt, resume, permissions, namesOnly, check, hidden]);
   const scopeMasked = failed || props.masked || checkedOrder!==peerOrder || !people || lastScope !== permissions;
   const masked = scopeMasked || reloading;
   const loading = masked || members.some((p) => ticketStates[p.subjectId] === 'loading');
