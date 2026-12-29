@@ -21,13 +21,11 @@ import {annualStep} from './annualStep';
 import {StayInvitation} from './StayInvitation';
 
 type Props = {eventId: string; api: ReturnType<typeof createRegistrationWindowsClient>['me']; labels: Labels};
-type StayStatus = RegistrationStayResult & {canLeaveFamily?:boolean};
-type FamilySuggestion = FamilyStaySuggestion & {canLeaveFamily?:boolean};
-export function mayLeaveFamily(status?: StayStatus) {
+export function mayLeaveFamily(status?: RegistrationStayResult) {
   return status?.choice === 'family' && status.canLeaveFamily === true && !status.locked && !status.pending;
 }
-export function waitLabel(labels: Labels, pending: object) {
-  const reason = 'waitReason' in pending ? pending.waitReason : undefined;
+export function waitLabel(labels: Labels, pending: Pick<RegistrationWindowReceipt, 'waitReason'>) {
+  const reason = pending.waitReason;
   if (reason === 'host') return labels.party.awaitingHost;
   if (reason === 'self') return labels.room.waitSelf;
   if (reason === 'verifying') return labels.room.verifying;
@@ -37,7 +35,7 @@ export type StayJoin = {entryId: string; subjectId: string; groupId: string};
 export function canJoinStay(p: Person, previous?: StayJoin) {
   return (!previous || (p.subjectId !== previous.subjectId && p.stay?.groupId !== previous.groupId)) &&
     p.revision && !p.requiresCare && !p.familyLocked &&
-    !p.pendingStay && p.ticketChange!=='pending' && (p.stay as RoomInfo)?.canInvite===true &&
+    !p.pendingStay && p.ticketChange!=='pending' && p.stay?.canInvite===true &&
     (p.position!==1 || p.stay?.choice!=='family');
 }
 export function familyNotice(t: Labels['party'], name?: string, locked = false) {
@@ -45,7 +43,7 @@ export function familyNotice(t: Labels['party'], name?: string, locked = false) 
   if (!host) return locked ? t.locked : t.familyLocked;
   return (locked ? t.familyHostLocked : t.familyHost).replaceAll('{name}', () => host);
 }
-export type Selection = RegistrationStay & {checked?: boolean; previewGroupId?: string; previewRevision?: string; leaveFamily?:true; keepGroup?: boolean};
+export type Selection = RegistrationStay & {checked?: boolean; previewGroupId?: string; keepGroup?: boolean};
 const action = 'min-h-11 font-semibold text-primary underline disabled:opacity-50';
 const validCode = /^[A-Z2-7]{16}$/;
 
@@ -75,7 +73,7 @@ export function useStaySelection(
   enabled: boolean,
   household: Household,
   resume: number,
-  current?: StayStatus,
+  current?: RegistrationStayResult,
   adultApplicant = false,
 ) {
   const code = useContext(StayInvitationDraft);
@@ -84,7 +82,7 @@ export function useStaySelection(
   const [overrides, setOverrides] = useState<Record<string, boolean>>({});
   const [attempt, retry] = useState(0);
   const key = [eventId, resume, attempt, current?.revision].join('/');
-  const [snapshot, setSnapshot] = useState<{key: string; result?: FamilySuggestion}>();
+  const [snapshot, setSnapshot] = useState<{key: string; result?: FamilyStaySuggestion}>();
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
@@ -150,7 +148,7 @@ export function useStaySelection(
       locked, inherited, canLeave, familyOnly,
       async changedBeforeSubmit(signal: AbortSignal) {
         // A relative may have included this applicant while the form was open.
-        const latest: FamilySuggestion | undefined = await readFamily(api, eventId, signal).catch(() => undefined);
+        const latest: FamilyStaySuggestion | undefined = await readFamily(api, eventId, signal).catch(() => undefined);
         signal.throwIfAborted();
         if (!latest) return false; // Preserve the server-verified fallback on a directory outage.
         const changed = latest.familyLocked !== inherited ||
@@ -249,7 +247,7 @@ export function StayFields({
     try {
       const result = await annualStep(controller.signal, step => api.stay({eventId, stay: {action: 'preview', code}}, step));
       if (!validId(result.groupId) || !Number.isInteger(result.people) || result.people < 0 ||
-          !('previewRevision' in result) || !validId(result.previewRevision)) throw Error();
+          !validId(result.previewRevision)) throw Error();
       if (controller.signal.aborted) return;
       setPreview(result);
       setError(false);
@@ -410,7 +408,7 @@ export function StayRecord({
   people?:(Person & {name:string})[];
   personalPending?: boolean;
   previousJoin?: StayJoin;
-  onStatus: (s: StayStatus | undefined) => void;
+  onStatus: (s: RegistrationStayResult | undefined) => void;
   refresh: (joined?: StayJoin, wholeJoin?:true) => void;
 }) {
   const {api, eventId, labels} = props;
@@ -418,7 +416,7 @@ export function StayRecord({
   const t = labels.party;
   const invitation = useContext(StayInvitationDraft);
   const [joining,selectJoining]=useState('');
-  const [current, setCurrent] = useState<StayStatus>();
+  const [current, setCurrent] = useState<RegistrationStayResult>();
   const [exitRevision, chooseExit] = useState<string>();
   // Joining as the primary applicant with dependent children is a whole-entry change.
   // Never convert the invitation link itself into a decision to leave.
@@ -493,7 +491,7 @@ export function StayRecord({
           setRoomRead({receipt,familyGeneration});
           setCurrent(result);
           onStatus(result);
-          const issued = !!result.code || ('inviteUnavailable' in result && result.inviteUnavailable === true);
+          const issued = !!result.code || result.inviteUnavailable === true;
           setStatus((text) => text === labels.failed || (text === t.revoked && issued) ? '' : text);
         }
       })
@@ -801,7 +799,7 @@ export function StayRecord({
   );
 }
 
-export function sameStay(selection: Selection, current?: Pick<StayStatus, 'choice' | 'familySubjects' | 'groupId'> & Pick<RoomInfo, 'create' | 'invitationInvalid'>) {
+export function sameStay(selection: Selection, current?: Pick<RegistrationStayResult, 'choice' | 'familySubjects' | 'groupId'> & Pick<RoomInfo, 'create' | 'invitationInvalid'>) {
   if (selection.choice !== current?.choice) return false;
   if (selection.choice === 'office') return true;
   if (selection.choice === 'family') return (

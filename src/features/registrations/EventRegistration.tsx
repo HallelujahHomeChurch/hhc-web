@@ -282,7 +282,7 @@ export function EventRegistration({
   const receiptPanel = signupTabs ? undefined : selected;
   const manageLayout = annualLayout && !!saved && !append && !added && !!participants?.length;
   const inlineDates=!manageLayout || selected==='stay';
-  const lodging=activeParticipants.find(p=>p.position===1)?.stay as RoomInfo | undefined;
+  const lodging=activeParticipants.find(p=>p.position===1)?.stay;
   const effectiveCount=lodging?.effective && !lodging.awaitingHost && !lodging.invitationInvalid &&
     lodging.groupId && lodging.groupId===stayStatus?.groupId && lodging.choice===stayStatus.choice && lodging.people===stayStatus.people &&
     Number.isSafeInteger(lodging.people) && lodging.people;
@@ -412,7 +412,7 @@ export function EventRegistration({
                 {receipt?.entryId === saved.entryId && saved.state !== 'canceled' && !noActivePeople(row) && (
                   <Check size={13} aria-hidden="true" />
                 )}
-                {saved.state === 'pending' ? <><span>{t.registered}</span> · {'waitReason' in saved && saved.waitReason && saved.waitReason!=='office' ? waitLabel(t,saved) : t.pending}</> :
+                {saved.state === 'pending' ? <><span>{t.registered}</span> · {saved.waitReason && saved.waitReason!=='office' ? waitLabel(t,saved) : t.pending}</> :
                   noActivePeople(row) ? <span>{t.noActivePeople}</span> : <span>{t[receiptLabel(row, saved.state)]}</span>}
               </h2>
               <p className="reg-code-badge">{t.number} · {saved.entryId.slice(0, 8).toUpperCase()}</p>

@@ -9,10 +9,7 @@ import {annualStep} from './annualStep';
 import {validId} from './annual';
 import {StayInvitation} from './StayInvitation';
 
-export type RoomInfo = NonNullable<Person['stay']> & {
-  effective?: boolean; people?: number; canInvite?: boolean;
-  awaitingHost?: boolean; invitationInvalid?: boolean; create?: boolean;
-};
+export type RoomInfo = NonNullable<Person['stay']>;
 type Api = AnnualPeopleProps['api'];
 async function individual(api:Api, q:RegistrationPersonStayQuery, signal:AbortSignal) {
   const result = await api.personStay(q,signal);
@@ -30,7 +27,7 @@ export const RoomNavigation = createContext<HTMLDivElement | null>(null);
 export const roomSectionId = (entry: string, subject: string) => 'stay-' + entry + '-' + subject;
 
 type SummaryPerson = Pick<RoomPerson, 'name' | 'stay'> & Partial<Pick<RoomPerson,'entryId'|'subjectId'|'position'>>;
-export type PrimaryRoom = {choice:RoomInfo['choice'];groupId?: string; people: number; familyRoomPeers?: {name:string}[]};
+export type PrimaryRoom = Pick<RegistrationStayResult, 'choice' | 'groupId' | 'people' | 'familyRoomPeers'>;
 export function RoomGroups({people,labels,primary,retry}:{
   people:SummaryPerson[];labels:Labels;primary?:PrimaryRoom;retry?:()=>void;
 }) {

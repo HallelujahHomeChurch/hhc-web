@@ -3,7 +3,7 @@ import {BedDouble, CalendarDays, Check, ChevronDown, Loader2, Phone, Plane, User
 import {MemberMark} from './AnnualVisuals';
 import {onlyPassportPhotoMissing, passportReasons, photoSupplementReason} from './passportIssues';
 import {createPortal} from 'react-dom';
-import {RoomCode,RoomNavigation,roomSectionId,type RoomInfo} from './PersonalRoom';
+import {RoomCode,RoomNavigation,roomSectionId} from './PersonalRoom';
 import {SectionDeadline} from './SectionDeadline';
 import {familyIssue} from './household';
 import {useProtectedDraft} from './ProtectedDraft';
@@ -315,7 +315,7 @@ export function ParticipantCard({
     household.every((p) => p.name) &&
     !('splitAuthority' in row && row.splitAuthority)
   );
-  const details=member.stay as RoomInfo|undefined;
+  const details=member.stay;
   const flexible=!peer && !delegated && details?.canInvite===true;
   const personalAllowed = canEditStay && !solo;
   const shared = draft?.touchedStay ? draft.shared : sharedAllowed && (!personalAllowed || !!draft?.shared);
@@ -1470,9 +1470,9 @@ export function ParticipantCard({
               {pendingStay && (
                 <p role="status">
                   {waitLabel(t,pendingStay)} · {t.party[pendingStay.choice]}
-                  {(pendingStay as RoomInfo).create && ' · '+t.party.createAfterApproval}
-                  {(pendingStay as RoomInfo).invitationInvalid && ' · '+t.party.pendingInvalid}
-                  {(pendingStay as RoomInfo).awaitingHost && ' · '+t.party.awaitingHost}
+                  {pendingStay.create && ' · '+t.party.createAfterApproval}
+                  {pendingStay.invitationInvalid && ' · '+t.party.pendingInvalid}
+                  {pendingStay.awaitingHost && ' · '+t.party.awaitingHost}
                   {isFirst && childNames.length>0 && ' · '+childNames.join('、')}
                 </p>
               )}
