@@ -664,8 +664,15 @@ choosing a new attachment also requests recognition. A later checkbox change
 does not send a prior selection. When scanning for another person, the scan
 action explicitly confirms participant or guardian permission unless the
 overseas operator already confirmed it. Text-only corrections always require the
-separate scan action and never attach the photo. Photo-only and deferred
-attachments skip recognition entirely.
+separate scan action and never attach the photo. An applicant or dependent who defers keeps
+the selection only in the open form. Submission omits both the image and
+passport details. Returning to the editor before submission restores the
+selection. First-time supplements use the Account `firstPhotoRequired` flag
+and submit a staged reference with the passport. Legacy photo supplements
+and staff corrections retain their independent permissions.
+
+Release this client before enforcing paired submissions in Account. An
+older open tab may require a reload before it can submit both items.
 
 Release the form after normalization. Send only the normalized image to the
 existing passport photo endpoint, using the encrypted annual_photo_scan

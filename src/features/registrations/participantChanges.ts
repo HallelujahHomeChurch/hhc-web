@@ -74,6 +74,7 @@ export type Snapshot = {
   passportStatus?: 'missing' | 'provided' | 'overdue' | 'unverified';
   passportMissing?: string[];
   photoVersion?:string;
+  firstPhotoRequired?:boolean;
   pendingPhotoVersion?:string;
   sourcePhotoVersion?:string;
   eventPassportFields?:Passport;
@@ -119,7 +120,7 @@ export function eventSnapshot(person: Snapshot): Snapshot {
     passportStatus: person.passportStatus, passportMissing: person.passportMissing,
     supplementPassportVersion: person.supplementPassportVersion,
     canSupplementPhoto: person.canSupplementPhoto, photoSupplementBlockedReason: person.photoSupplementBlockedReason,
-    careReview: person.careReview, pendingPhotoVersion: person.pendingPhotoVersion,
+    careReview: person.careReview, firstPhotoRequired: person.firstPhotoRequired, pendingPhotoVersion: person.pendingPhotoVersion,
     sourcePhotoVersion: person.sourcePhotoVersion,
     photoVersion, passportMode, passportUntil, eventPassportVersion, eventPassportProvided, eventPassportUnverified, canEditEventPassport, peerTicket, registrationEmail, registrationContactSource, activityVersion, activityUntil,
     basicVersion, basicUntil, basicUpdated, identityLocked, identityLockReason, ticketProgress, canEditRegistrationPassport, subjectId, name, kind,
