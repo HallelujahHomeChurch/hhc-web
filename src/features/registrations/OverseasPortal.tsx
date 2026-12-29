@@ -815,11 +815,11 @@ const flightCopy = {
 };
 
 const flightExtraCopy = {
-  'zh-Hant': {unregistered: '未登記機票', selectUnregistered: '全選未登記', clear: '清除選取', members: '選擇團員', selectedCount: '已選'},
-  'zh-Hans': {unregistered: '未登记机票', selectUnregistered: '全选未登记', clear: '清除选择', members: '选择团员', selectedCount: '已选'},
-  en: {unregistered: 'No flight yet', selectUnregistered: 'Select unregistered', clear: 'Clear', members: 'Select members', selectedCount: 'Selected'},
-  ja: {unregistered: '未登録', selectUnregistered: '未登録を全選択', clear: '選択解除', members: 'メンバーを選択', selectedCount: '選択中'},
-  ko: {unregistered: '항공권 미등록', selectUnregistered: '미등록 전체 선택', clear: '선택 해제', members: '일행 선택', selectedCount: '선택됨'},
+  'zh-Hant': {unregistered: '未登記機票', selectUnregistered: '全選未登記', clear: '清除選取', members: '選擇團員', selectedCount: '已選', collapse: '收合團員名單', expand: '展開團員名單'},
+  'zh-Hans': {unregistered: '未登记机票', selectUnregistered: '全选未登记', clear: '清除选择', members: '选择团员', selectedCount: '已选', collapse: '收合团员名单', expand: '展开团员名单'},
+  en: {unregistered: 'No flight yet', selectUnregistered: 'Select unregistered', clear: 'Clear', members: 'Select members', selectedCount: 'Selected', collapse: 'Hide member list', expand: 'Show member list'},
+  ja: {unregistered: '未登録', selectUnregistered: '未登録を全選択', clear: '選択解除', members: 'メンバーを選択', selectedCount: '選択中', collapse: 'メンバー一覧を閉じる', expand: 'メンバー一覧を開く'},
+  ko: {unregistered: '항공권 미등록', selectUnregistered: '미등록 전체 선택', clear: '선택 해제', members: '일행 선택', selectedCount: '선택됨', collapse: '일행 명단 접기', expand: '일행 명단 펼치기'},
 };
 
 const tripCopy = {
@@ -844,6 +844,7 @@ function Flights({page, latest, locale, labels: t, busy, cancel, save}: FormProp
   const [selected, select] = useState<Person[]>([]);
   const [legs, setLegs] = useState<GroupLeg[]>([]);
   const [oneWay, setOneWay] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const [single, pending, add, left] = tripCopy[locale];
   const existing = selected[0]?.Journey;
   const blank = (direction: GroupLeg['direction']): GroupLeg => ({
@@ -921,6 +922,7 @@ function Flights({page, latest, locale, labels: t, busy, cancel, save}: FormProp
                 onPress={() => {
                   if (!discard()) return;
                   setOneWay(false);
+                  setCollapsed(false);
                   select([]);
                   setLegs([]);
                 }}
@@ -930,7 +932,13 @@ function Flights({page, latest, locale, labels: t, busy, cancel, save}: FormProp
             )}
           </div>
         </div>
-        <fieldset disabled={busy} className="grid gap-2.5 sm:grid-cols-2">
+        {selected.length > 0 && (
+          <Button type="button" variant="secondary" className="w-full" aria-expanded={!collapsed}
+            onPress={() => setCollapsed(!collapsed)}>
+            {collapsed ? extra.expand : extra.collapse}
+          </Button>
+        )}
+        <fieldset disabled={busy} hidden={collapsed} className={collapsed ? 'hidden' : 'grid gap-2.5 sm:grid-cols-2'}>
           {eligiblePeople.map((p) => {
             const trip = p.Journey!;
             const checked = selected.includes(p);
