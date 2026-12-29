@@ -361,6 +361,7 @@
     "originalEntry": "기존 신청 업데이트 완료",
     "passportFamilyName": "여권 영문 성 (Surname)",
     "passportGivenName": "여권 영문 이름 (Given Names)",
+    "passportAlias": "여권 별명 (선택)",
     "passportBlankConfirm": "여권에 적힌 이름을 그대로 입력했으며 ‘{field}’ 항목은 비워 둡니다.",
     "passportBlank": "빈칸으로 확인됨",
     "confirmPassportName": "표시된 이름이 여권의 전체 성명임을 확인합니다",

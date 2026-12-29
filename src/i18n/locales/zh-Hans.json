@@ -361,6 +361,7 @@
     "originalEntry": "已更新原报名",
     "passportFamilyName": "护照英文姓（Surname）",
     "passportGivenName": "护照英文名（Given Names）",
+    "passportAlias": "护照外文别名（选填）",
     "passportBlankConfirm": "我确认已按护照原文填写，「{field}」留空。",
     "passportBlank": "已确认留空",
     "confirmPassportName": "确认现有文字就是护照上的完整姓名",

@@ -1272,6 +1272,7 @@ function Editor({
             ...(travel.passportNameBlank ? {NameBlank: travel.passportNameBlank} : {}),
             Family: travel.passportFamilyName,
             Given: travel.passportGivenName,
+            ...(travel.passportAlias && {PassportAlias: travel.passportAlias}),
             Nationality: travel.nationality,
             IssuingCountry: travel.issuingCountry,
             Number: travel.passportNumber,

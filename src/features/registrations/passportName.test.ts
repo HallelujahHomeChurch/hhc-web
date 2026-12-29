@@ -50,7 +50,7 @@ it('never sends partial name data, controls or overlong text', () => {
 
 it('allows partial name drafts without accepting photos or malformed values', () => {
   expect(isPassportDraft({passportGivenName:'SAMPLE'})).toBe(true);
-  for (const value of [null, [], {passportGivenName:1}, {passportFamilyName:null}, {image:'SYNTH'}, {passportAlias:'OTHER'}])
+  for (const value of [null, [], {passportGivenName:1}, {passportFamilyName:null}, {image:'SYNTH'}, {passportAlias:1}])
     expect(isPassportDraft(value)).toBe(false);
 });
 
@@ -58,4 +58,16 @@ it('compares name components even when corrections render as the same full name'
   const split = passportWire(saved);
   expect(samePassport(saved, split)).toBe(true);
   expect(samePassport({...split, passportFamilyName: 'DE LA', passportGivenName: 'CRUZ YI-EN'}, split)).toBe(false);
+});
+
+it('keeps the optional event passport alias through draft, read and wire without replacing the formal name', () => {
+  const value = {...saved, passportAlias: ' ANN LIN '};
+  expect(isPassportDraft(value)).toBe(true);
+  const wire = passportWire(value);
+  expect(wire).toMatchObject({passportFamilyName:'DE LA CRUZ', passportGivenName:'YI-EN', passportAlias:'ANN LIN'});
+  expect(readPassport(wire)).toEqual(wire);
+  expect(samePassport(wire, saved)).toBe(false);
+  expect(passportWire({...saved, passportAlias:' '})).not.toHaveProperty('passportAlias');
+  expect(complete({...saved, passportAlias:'A\nB'})).toBe(false);
+  expect(complete({...saved, passportAlias:'X'.repeat(129)})).toBe(false);
 });
