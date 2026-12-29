@@ -5,7 +5,7 @@ import {self, validId, type Auth} from './annual';
 import {annualRequest} from './annualTransport';
 import {annualStep} from './annualStep';
 import {SupplementPhoto} from './AnnualPhotoControls';
-import {photoSupplementReason} from './passportIssues';
+import {onlyPassportPhotoMissing, photoSupplementReason} from './passportIssues';
 import {useStayDeadline} from './stayDeadline';
 import {SectionDeadline} from './SectionDeadline';
 import {RegistrationMasked} from './RegistrationControls';
@@ -77,11 +77,14 @@ export function LegacyPhotoSupplement({locale, labels: t, auth, eventId, entryId
 
 function LegacyPhotoRow({person, locale, labels: t, auth, eventId, entryId, loading, reload}:
   Omit<Props, 'dependents'> & {person: Snapshot; loading: boolean; reload: (saved?: boolean) => void}) {
-  const closed = useStayDeadline(person.passportUntil);
+  const closed = useStayDeadline(person.passportUntil) || person.passportStatus === 'overdue';
+  const label = person.passportStatus === 'unverified' ? t.passportUnavailable :
+    onlyPassportPhotoMissing(person.passportMissing) || (!person.passportMissing?.length && person.canSupplementPhoto)
+      ? t.passportPhotoPending : t.passportPending;
   const [stale, setStale] = useState<'notice' | 'focus'>();
   const version = person.supplementPassportVersion;
   return <section className="reg-card grid gap-3 p-4" data-sentry-block>
-    <h3 className="font-semibold">{person.name} · {t.passportPhotoPending}</h3>
+    <h3 className="font-semibold">{person.name} · {closed ? t.passportOverdue + ' · ' : ''}{label}</h3>
     <SectionDeadline labels={t} locale={locale} until={person.passportUntil} label={t.due} closedLabel={t.passportClosed} />
     {person.canSupplementPhoto && validId(version) && !closed ?
       <SupplementPhoto key={[version, person.pendingPhotoVersion, person.sourcePhotoVersion].join('/')} locale={locale} t={t}
