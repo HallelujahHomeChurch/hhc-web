@@ -31,7 +31,7 @@ function SharedEntry({scopeId,entryId,row,auth,family,reportRooms,labels:t,...pr
     }).catch(error=>{
       if(controller.signal.aborted)return;
       const reason=familyIssue(error);
-      if(reason!=='unavailable')setOrder(undefined);
+      setOrder(old=>old?.generation===generation && (reason==='unavailable'||reason==='conflict') ? old : undefined);
       setPeopleRead(undefined);
       setFailed(reason);
     });

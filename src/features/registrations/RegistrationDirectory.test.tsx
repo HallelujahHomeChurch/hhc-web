@@ -6811,7 +6811,7 @@ it('refreshes Account details on the open receipt even when Operations returns t
   } finally { timers.mockRestore(); }
 });
 
-it('keeps the peer editor mounted through unchanged checks and a retryable order error', async () => {
+it.each([['read',503],['read',409],['person',412]] as const)('keeps the peer editor mounted through unchanged checks and %s error %i', async (task, status) => {
   const timers=vi.spyOn(window,'setTimeout');
   try {
     sharedFixture(1,2,true);
@@ -6828,7 +6828,7 @@ it('keeps the peer editor mounted through unchanged checks and a retryable order
     let failing=false;
     read.mockImplementation(async (...args)=>{
       const cmd=args[0].command as {task?:string}|undefined;
-      if(cmd?.task==='read' && failing) throw {status:503};
+      if(cmd?.task===task && failing) throw {status};
       if(cmd?.task==='person')await gate.promise;
       return original(...args);
     });

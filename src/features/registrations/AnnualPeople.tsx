@@ -169,6 +169,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const announceUpdate = useRef(false);
   const [attempt, retry] = useState(0);
   const isReloading = useEffectEvent(() => reloading);
+  const sameScope = useEffectEvent(() => lastScope === permissions && checkedOrder === peerOrder);
   const namesOnly = props.invitationOnly;
   useEffect(() => {
     if (hidden || props.masked || document.hidden) return;
@@ -214,7 +215,9 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       if (signal.aborted) return;
       controller.abort();
       const status = (error as {status?: number} | undefined)?.status;
-      if (!isReloading() && (!check || !status || (status < 500 && status !== 429 && status !== 408))) setPeople(undefined);
+      const retryable = status && (status >= 500 || [408, 409, 412, 429].includes(status));
+      if (status === 401 || status === 403 || status === 410 ||
+        (!isReloading() && !(check && sameScope() && retryable))) setPeople(undefined);
       setFailedScope(permissions);
     }
     const deadline = isReloading() ? window.setTimeout(fail, 30_000) : undefined;
