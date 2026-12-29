@@ -1,5 +1,6 @@
 'use client';
 
+import {createRegistrationRefresh, registrationRefresh} from '@hallelujahhomechurch/operations-client';
 import {useReleaseHold} from '@/lib/use-release-hold';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Button, SearchInput, type PhoneDraft} from '@hallelujahhomechurch/ui';
@@ -177,7 +178,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const c = overseasCopy(locale);
   const [page, setPage] = useState<Page>();
   const [latest, setLatest] = useState<Page>();
-  const background = useRef<AbortController | null>(null);
+  const [background] = useState(createRegistrationRefresh);
   const [edit, setEdit] = useState<Person | null>();
   const [editMode, setEditMode] = useState<EditMode>('details');
   const photoOnly = editMode === 'photo';
@@ -212,7 +213,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
     setFlights(false);
   }, []);
   const clear = useCallback(() => {
-    background.current?.abort();
+    background.clear();
     until.current = 0;
     setMinutes(0);
     query('');
@@ -226,7 +227,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
     setPage(undefined);
     dismiss();
     tell('');
-  }, [dismiss]);
+  }, [dismiss, background]);
   const checkSession = useCallback(() => {
     if (!until.current) return;
     const left = until.current - Date.now();
@@ -267,29 +268,25 @@ export function OverseasPortal({locale, labels: t}: Props) {
     const original = page;
     const Group = location.hash.slice(1);
     if (!validId(Group)) return;
-    let timer: number | undefined;
-    let failed = false;
-    const schedule = () => {
-      timer = window.setTimeout(sync, failed ? 120000 : 60000);
-    };
-    async function sync() {
-      if (active.current || document.hidden || background.current) return;
-      const request = new AbortController();
-      background.current = request;
-      const read = <T,>(Action: string) => annualStep(request.signal,
-        signal => overseasRequest<T>({Group, Action}, signal));
+    let failures = 0;
+    const schedule = () => background.schedule('group',
+      failures ? Math.max(registrationRefresh.stableMs, registrationRefresh.delay(failures)) : registrationRefresh.stableMs, sync);
+    async function sync(signal: AbortSignal) {
+      if (active.current || document.hidden) return;
+      const read = <T,>(Action: string) => annualStep(signal,
+        step => overseasRequest<T>({Group, Action}, step));
       try {
         if (until.current <= Date.now()) return checkSession();
         const progress = await read<{ReadRevision: string}>('progress');
-        request.signal.throwIfAborted();
+        signal.throwIfAborted();
         if (until.current <= Date.now()) return checkSession();
         if (typeof progress.ReadRevision !== 'string' || !progress.ReadRevision) throw Error();
         if (progress.ReadRevision === version) {
-          failed = false;
+          failures = 0;
           return;
         }
         const next = await read<Page>('list');
-        request.signal.throwIfAborted();
+        signal.throwIfAborted();
         if (until.current <= Date.now()) return checkSession();
         if (!(Date.parse(next.Expires) > Date.now())) throw new AnnualTransportError(403);
         if (!validId(next.Revision) || !Array.isArray(next.People) ||
@@ -304,41 +301,32 @@ export function OverseasPortal({locale, labels: t}: Props) {
             setReview({kind:'renew', state:'blocked'});
           }
         }
-        failed = false;
+        failures = 0;
       } catch (error) {
-        if (request.signal.aborted) return;
+        if (signal.aborted) return;
         if (error instanceof AnnualTransportError && [401,403,410].includes(error.status)) {
           clear();
           tell(c.denied);
-        } else failed = true;
+        } else failures++;
       } finally {
-        if (background.current === request) background.current = null;
-        if (!request.signal.aborted && !document.hidden) schedule();
+        if (!signal.aborted && !document.hidden) schedule();
       }
     }
-    const stop = () => {
-      window.clearTimeout(timer);
-      background.current?.abort();
-      background.current = null;
-    };
     const visibility = () => {
-      if (document.hidden) stop();
-      else if (!background.current) {
-        window.clearTimeout(timer);
-        void sync();
-      }
+      if (document.hidden) background.clear();
+      else void background.run('group', sync);
     };
     if (!document.hidden) schedule();
     document.addEventListener('visibilitychange', visibility);
     return () => {
       document.removeEventListener('visibilitychange', visibility);
-      stop();
+      background.clear();
     };
-  }, [displayed, page, busy, refreshOnly, idle, edit, editMode, review, clear, checkSession, c.denied]);
+  }, [displayed, page, busy, refreshOnly, idle, edit, editMode, review, clear, checkSession, c.denied, background]);
 
   async function run(Action: string, details?: object, again = false, image?: string, writeUntil = Infinity) {
     if (active.current) return;
-    background.current?.abort();
+    background.clear();
     if (page && until.current <= Date.now()) {
       checkSession();
       return;

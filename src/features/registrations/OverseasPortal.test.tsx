@@ -1424,7 +1424,7 @@ it('uses progress, retries lost list updates and applies an independent trip rev
       .mockRejectedValueOnce(Error()).mockResolvedValueOnce(change).mockResolvedValueOnce(next);
     await act(() => vi.advanceTimersByTimeAsync(60000));
     expect(mock.mock.calls.map(([q])=>(q as {Action:string}).Action)).toEqual(['login','list','progress']);
-    await act(() => vi.advanceTimersByTimeAsync(180000));
+    await act(() => vi.advanceTimersByTimeAsync(120000));
     expect(screen.getByText(/AB999/)).toBeVisible();
     expect(field).toHaveValue('Test');
     expect(field.isConnected).toBe(true);
