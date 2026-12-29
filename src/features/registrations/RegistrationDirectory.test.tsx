@@ -83,7 +83,8 @@ vi.mock('@/components/layout/AccountControl', () => ({
   useAccountSignIn: () => api.login,
   useAccountAuthorization: () => api.auth,
 }));
-vi.mock('@hallelujahhomechurch/operations-client', () => ({
+vi.mock('@hallelujahhomechurch/operations-client', async (original) => ({
+  ...(await original<typeof import('@hallelujahhomechurch/operations-client')>()),
   createRegistrationWindowsClient: api.client,
 }));
 vi.mock('./memberClient', async (original) => ({
@@ -2702,8 +2703,14 @@ it('does not downgrade a member passport edit to this event if the version chang
   expect(submit).not.toHaveBeenCalled();
 });
 
+async function advanceDirectory(callback: () => void) {
+  const clock = vi.spyOn(Date,'now').mockReturnValue(Date.now()+60200);
+  try { await act(async () => callback()); }
+  finally { clock.mockRestore(); }
+}
+
 async function interruptDirectory(status = 503, split = false) {
-  const timers = vi.spyOn(window, 'setTimeout');
+  const timers = vi.spyOn(globalThis, 'setTimeout');
   try {
     const {submit} = start(undefined, undefined, undefined, split ? extendedForm : event.form);
     fireEvent.click(await screen.findByText('報名'));
@@ -2711,9 +2718,9 @@ async function interruptDirectory(status = 503, split = false) {
     fireEvent.click(screen.getByLabelText(split ? specialLabel : overseasLabel));
     fireEvent.click(screen.getByLabelText('是'));
     api.query.mockRejectedValueOnce({status});
-    const refresh = timers.mock.calls.find(([, ms]) => ms === 60100)?.[0];
+    const refresh = timers.mock.calls.find(([, ms]) => Number(ms) >= 60000 && Number(ms) <= 60100)?.[0];
     if (typeof refresh !== 'function') throw Error('missing registration refresh');
-    await act(async () => refresh());
+    await advanceDirectory(refresh);
     expect(screen.getByRole('alert')).toBeVisible();
     expect(screen.queryByRole('textbox', {name: '姓名'})).toBeNull();
     expect(submit).not.toHaveBeenCalled();
@@ -2776,7 +2783,7 @@ it.each(['revoked', 'version', 'removed'])('discards the draft on %s during a di
 });
 
 it('keeps ordinary answers after a foreground refresh failure but never restores a different version', async () => {
-  const timers = vi.spyOn(window, 'setTimeout');
+  const timers = vi.spyOn(globalThis, 'setTimeout');
   try {
     const ordinary = {...event, form: {ID: crypto.randomUUID(), Pages: [{ID: crypto.randomUUID(), Questions: [
       {ID: crypto.randomUUID(), Kind: 'member', Individual: true, Field: 'phone', Label: '電話'},
@@ -2788,9 +2795,9 @@ it('keeps ordinary answers after a foreground refresh failure but never restores
     fireEvent.click(await screen.findByLabelText('素食'));
     for (const change of [false,true]) {
       api.query.mockRejectedValueOnce({status:503});
-      const refresh = timers.mock.calls.findLast(([, ms]) => ms === 60100)?.[0];
+      const refresh = timers.mock.calls.findLast(([, ms]) => Number(ms) >= 60000 && Number(ms) <= 60100)?.[0];
       if (typeof refresh !== 'function') throw Error('missing registration refresh');
-      await act(async () => refresh());
+      await advanceDirectory(refresh);
       if (change) api.query.mockResolvedValue({rows:[{...ordinary,eventVersion:crypto.randomUUID()}]});
       await act(async () => { fireEvent.click(screen.getByText('重新整理')); });
       const choice = await screen.findByRole('radio', {name:'素食'});
@@ -2802,7 +2809,7 @@ it('keeps ordinary answers after a foreground refresh failure but never restores
 });
 
 it('does not advance a late preview after the directory was interrupted and recovered', async () => {
-  const timers = vi.spyOn(window, 'setTimeout');
+  const timers = vi.spyOn(globalThis, 'setTimeout');
   try {
     const {review, submit} = start();
     const pending = Promise.withResolvers<{mode:string; operationId:string; state:string}>();
@@ -2814,9 +2821,9 @@ it('does not advance a late preview after the directory was interrupted and reco
     await act(async () => { fireEvent.click(screen.getByText('確認報名')); });
     expect(review).toHaveBeenCalledOnce();
     api.query.mockRejectedValueOnce({status:503});
-    const refresh = timers.mock.calls.find(([, ms]) => ms === 60100)?.[0];
+    const refresh = timers.mock.calls.find(([, ms]) => Number(ms) >= 60000 && Number(ms) <= 60100)?.[0];
     if (typeof refresh !== 'function') throw Error('missing registration refresh');
-    await act(async () => refresh());
+    await advanceDirectory(refresh);
     await act(async () => { fireEvent.click(screen.getByText('重新整理')); });
     await screen.findByRole('textbox', {name:'姓名'});
     await act(async () => pending.resolve({state:'pending',mode:'live',operationId:review.mock.calls[0][0].operationId}));
@@ -4911,7 +4918,7 @@ it('A01 B12 N01 allows both same-name guests, keeping first signup lodging separ
   expect(screen.getByText('孩子 · 來自我的家庭')).toBeVisible();
 });
 
-function sharedFixture(ownSize=1,others=3,passport=false,stayPending=false,unavailable=false,withRooms=false){
+function sharedFixture(ownSize=1,others=3,passport=false,stayPending=false,unavailable=false,withRooms=false,progress=false){
   const scopeId=crypto.randomUUID(),entryId=crypto.randomUUID(),own=crypto.randomUUID();
   const member={scopeId,state:'active',direction:'received',name:'合成家長',memberCount:2,entries:[entryId],linkResult:'created',expiresAt:'2098-12-20T16:00:00Z'};
   const calls:Record<string,unknown>[]=[];
@@ -4939,7 +4946,8 @@ function sharedFixture(ownSize=1,others=3,passport=false,stayPending=false,unava
     if(b.action!=='annual_household')throw Error();
     const cmd=b.command as Record<string,unknown>;
     calls.push(cmd);
-    if(cmd.task==='list')return {items:active?[member]:[],linked:[],open:true,registered:true,supported:true};
+    if(progress&&cmd.task==='progress')return {revision};
+    if(cmd.task==='list')return {items:active?[member]:[],linked:[],open:true,registered:true,supported:true,...(progress&&{revision})};
     if(!active||cmd.entryId!==entryId||cmd.scopeId!==scopeId)throw Error();
     if(cmd.task==='read')return {receipt,participants,stayPending};
     if(cmd.task==='person'){
@@ -5140,10 +5148,11 @@ it('unlocks an unchanged peer draft only after an explicit fresh check and never
   fireEvent.click(await screen.findByRole('button',{name:'更改 · 另一組1 · 機票如何安排'}));
   fireEvent.click(screen.getByLabelText('教會協助'));
   fireEvent.click(screen.getByLabelText(/我同意委託辦公室/));
-  fireEvent.click(screen.getByText('送出申請'));
+  // Flush the failed save and its online listener before simulating reconnect.
+  await act(async () => { fireEvent.click(screen.getByText('送出申請')); });
   await screen.findByText(getMessages('zh-Hant').registrations.saveChecking);
   expect(screen.getByText('送出申請')).toBeDisabled();
-    fireEvent(window,new Event('online'));
+  fireEvent(window,new Event('online'));
   await waitFor(()=>expect(screen.getByText('送出申請')).toBeEnabled());
   expect(screen.getByLabelText('教會協助')).toBeChecked();
   expect(calls.filter(q=>q.task==='change')).toHaveLength(1);
@@ -6245,7 +6254,7 @@ it('keeps an unsaved append open unless the applicant agrees to leave', async ()
 });
 
 it('unlocks management when the receipt arrives on refresh before the submit response', async () => {
-  const timers = vi.spyOn(window, 'setTimeout');
+  const timers = vi.spyOn(globalThis, 'setTimeout');
   const {submit} = start();
   const pending = Promise.withResolvers<Awaited<ReturnType<typeof submit>>>();
   submit.mockImplementationOnce(() => pending.promise);
@@ -6256,12 +6265,12 @@ it('unlocks management when the receipt arrives on refresh before the submit res
     acknowledge();
     fireEvent.click(screen.getByText('確認報名'));
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
-    const refresh = timers.mock.calls.find(([, ms]) => ms === 60100)?.[0];
+    const refresh = timers.mock.calls.find(([, ms]) => Number(ms) >= 60000 && Number(ms) <= 60100)?.[0];
     if (typeof refresh !== 'function') throw Error('missing registration refresh');
     const receipt = {entryId:crypto.randomUUID(), entryVersion:crypto.randomUUID(), state:'confirmed', mode:'live', submittedAt:new Date().toISOString()};
     api.query.mockResolvedValue({rows:[{...event, annualConsent:true, stayEnabled:false, receipt,
       participants:[{subjectId:id, position:1, state:'active', revision:crypto.randomUUID(), choice:'pending', firstTime:true}]}]});
-    await act(async () => refresh());
+    await advanceDirectory(refresh);
     expect(screen.queryByText('確認報名')).toBeNull();
     const back = screen.getByRole('button', {name: '返回 · 活動列表'});
     expect(back).toBeEnabled();
@@ -6800,4 +6809,78 @@ it('reloads Account permissions when the ticket registration progress changes wh
   expect(await screen.findByText('機票已完成登記')).toBeVisible();
   expect(screen.queryByRole('button',{name:'修改 · 合成會員 · 基本資料'})).toBeNull();
   expect(screen.getByRole('button',{name:'補填 · 合成會員 · 緊急聯絡人'})).toBeEnabled();
+});
+
+it('refreshes Account details on the open receipt even when Operations returns the same version', async () => {
+  const timers = vi.spyOn(globalThis, 'setTimeout');
+  const receipt = {entryId:crypto.randomUUID(),mode:'live',entryVersion:crypto.randomUUID(),state:'confirmed'};
+  const participant = {subjectId:id,revision:crypto.randomUUID(),position:1,state:'active',choice:'independent'};
+  api.query.mockResolvedValue({rows:[{...event,mode:'live',phase:'open',receipt,participants:[participant]}]});
+  api.client.mockReturnValue({me:{query:api.query}});
+  api.group.mockResolvedValue({joined:false});
+  let name = '合成原名';
+  const read = vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId:id};
+    if (body.action === 'annual_people') return {people:[{subjectId:id,kind:'self',name}]};
+    throw Error();
+  });
+  try {
+    render(directory());
+    fireEvent.click(await screen.findByText('管理'));
+    const heading = await screen.findByText(name,{selector:'h3'});
+    const timer = timers.mock.calls.find(([,ms])=>Number(ms)>=60000 && Number(ms)<=60100)?.[0];
+    if (typeof timer !== 'function') throw Error('missing foreground check');
+    name = '合成更正';
+    await advanceDirectory(timer);
+    expect(heading).toHaveTextContent(name);
+    expect(heading.isConnected).toBe(true);
+    expect(read.mock.calls.filter(([b])=>b.action==='annual_people')).toHaveLength(2);
+  } finally { timers.mockRestore(); }
+});
+
+it.each([['read',503],['read',409],['person',412]] as const)('keeps the peer editor mounted through unchanged checks and %s error %i', async (task, status) => {
+  const timers=vi.spyOn(globalThis,'setTimeout');
+
+  try {
+    sharedFixture(1,2,true,false,false,false,true);
+    fireEvent.click(await screen.findByText('管理'));
+    fireEvent.click(await screen.findByText('另一組1',{selector:'[data-person-toggle] span'}));
+    fireEvent.click(await screen.findByText('補件'));
+    fireEvent.click(screen.getByText('local scan'));
+    const field=screen.getByLabelText('護照號碼');
+    await waitFor(()=>expect(field.closest('[data-section="passport"]')).toHaveFocus());
+    field.focus();
+    const read=vi.mocked(annualRequest);
+    const original=read.getMockImplementation()!;
+    const gate=Promise.withResolvers<void>();
+    let failing=false;
+    read.mockImplementation(async (...args)=>{
+      const cmd=args[0].command as {task?:string}|undefined;
+      if(cmd?.task===task && failing) throw {status};
+      if(cmd?.task==='person')await gate.promise;
+      return original(...args);
+    });
+    let now=Date.now();
+    const tick=async()=>{
+      const timer=timers.mock.calls.findLast(([,ms])=>Number(ms)>=9000 && Number(ms)<=10000)?.[0];
+      if(typeof timer!=='function')throw Error('missing directory timer');
+      now+=60300;
+      const clock=vi.spyOn(Date,'now').mockReturnValue(now);
+      try {await act(async ()=>timer());} finally {clock.mockRestore();}
+    };
+    await tick();
+    expect(field).toBeVisible();
+    expect(field).toHaveFocus();
+    await act(async()=>gate.resolve());
+    expect(field).toHaveValue('SYNTH');
+    const scan=screen.getByText('local scan');
+    failing=true;
+    await tick();
+    expect(scan.isConnected).toBe(true);
+    expect(scan).not.toBeVisible();
+    failing=false;
+    await tick();
+    expect(scan).toBeVisible();
+    expect(screen.getByLabelText('護照號碼')).toHaveValue('SYNTH');
+  } finally {timers.mockRestore();}
 });

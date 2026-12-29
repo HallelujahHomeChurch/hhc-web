@@ -1,4 +1,4 @@
-import {RegistrationMasked} from './RegistrationControls';
+import {DirectoryCheck, RegistrationMasked} from './RegistrationControls';
 import {useContext,useEffect,useMemo,useState,useLayoutEffect} from 'react';
 import {AnnualPeople,nameScope,type AnnualPeopleProps,type ParticipantRead} from './AnnualPeople';
 import {peerClient,type SharedOrder} from './peer';
@@ -13,16 +13,30 @@ function SharedEntry({scopeId,entryId,row,auth,family,reportRooms,labels:t,...pr
   const [order,setOrder]=useState<SharedOrder & {generation:FamilyAccess['data']}>();
   const masked=useContext(RegistrationMasked);
   const generation=family.data;
+  const check=useContext(DirectoryCheck);
+  const [verified,markVerified]=useState(0);
   const [failed,setFailed]=useState<ReturnType<typeof familyIssue>>();
   const [peopleRead,setPeopleRead]=useState<ParticipantRead>();
   useEffect(()=>{
-    if(!generation||masked)return;
+    if(!generation||masked||document.hidden)return;
     const controller=new AbortController();
     peer.read(controller.signal).then(v=>{
-      if(!controller.signal.aborted){setPeopleRead(undefined);setFailed(undefined);setOrder({...v,generation});}
-    }).catch(error=>{if(!controller.signal.aborted){setPeopleRead(undefined);setFailed(familyIssue(error));}});
+      if(controller.signal.aborted)return;
+      setFailed(undefined);
+      // A new grant or changed order must mask the cards until the people read returns.
+      setOrder(old=>old?.generation===generation && old.stayPending===v.stayPending &&
+        JSON.stringify(old.receipt)===JSON.stringify(v.receipt) &&
+        JSON.stringify(old.participants)===JSON.stringify(v.participants) ? old : {...v,generation});
+      markVerified(check);
+    }).catch(error=>{
+      if(controller.signal.aborted)return;
+      const reason=familyIssue(error);
+      setOrder(old=>old?.generation===generation && (reason==='unavailable'||reason==='conflict') ? old : undefined);
+      setPeopleRead(undefined);
+      setFailed(reason);
+    });
     return ()=>controller.abort();
-  },[peer,generation,masked]);
+  },[peer,generation,masked,check]);
   // Share only names from this exact read generation. Revocation, masking or
   // a failed refresh immediately removes the projection from the summary.
   useLayoutEffect(()=>{
@@ -39,15 +53,15 @@ function SharedEntry({scopeId,entryId,row,auth,family,reportRooms,labels:t,...pr
       return next;
     });
   },[entryId,failed,generation,masked,peopleRead,order,props.resume,reportRooms]);
-  if(failed)return <p role="alert">{t.co[failed]} <button type="button" className="min-h-11 text-primary" onClick={family.refresh}>{t.retry}</button></p>;
-  if(!order)return <p role="status">{t.loading}</p>;
+  const failure=failed && <p role="alert">{t.co[failed]} <button type="button" className="min-h-11 text-primary" onClick={family.refresh}>{t.retry}</button></p>;
+  if(!order)return failure || <p role="status">{t.loading}</p>;
   const target={...row,receipt:order.receipt,participants:order.participants,
     dependentTicketSubjects:undefined,ticketFollowUp:false,delegations:undefined,splitAuthority:false};
-  const checking=masked||!generation||order.generation!==generation;
-  return <RegistrationMasked value={checking}><section hidden={checking} inert={checking} className="space-y-3" aria-label={t.number+' '+entryId.slice(0,8).toUpperCase()}>
-    <AnnualPeople compactFamily {...props} auth={auth} labels={t} entryId={entryId} row={target} peer={peer} peerOrder={order} masked={checking} reportCancel={family.report}
+  const checking=!!failed||masked||!generation||order.generation!==generation;
+  return <>{failure}<RegistrationMasked value={checking}><section hidden={checking} inert={checking} className="space-y-3" aria-label={t.number+' '+entryId.slice(0,8).toUpperCase()}>
+    <AnnualPeople compactFamily {...props} auth={auth} labels={t} entryId={entryId} row={target} peer={peer} peerOrder={order} peerCheck={verified} masked={checking} reportCancel={family.report}
       onPeople={setPeopleRead} members={order.participants} refresh={family.refresh}/>
-  </section></RegistrationMasked>;
+  </section></RegistrationMasked></>;
 }
 
 export function SharedEntries(props:Props){

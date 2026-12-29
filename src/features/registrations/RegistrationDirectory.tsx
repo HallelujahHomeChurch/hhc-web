@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import {useCallback, useEffect, useState, useRef, useMemo} from 'react';
 import {CalendarDays, Loader2, MapPin} from 'lucide-react';
 import {
-  createRegistrationWindowsClient,
+  createRegistrationRefresh, registrationRefresh, createRegistrationWindowsClient,
   type RegistrationWindowMember,
 } from '@hallelujahhomechurch/operations-client';
 import {
@@ -21,7 +21,7 @@ import {EventArtwork} from './EventArtwork';
 import type {getMessages} from '@/i18n/messages';
 import type {Locale} from '@/i18n/locales';
 
-import {RegistrationMasked} from './RegistrationControls';
+import {DirectoryCheck, DirectoryQueue, RegistrationMasked} from './RegistrationControls';
 import {EventRegistration, type InvitationGuard} from './EventRegistration';
 import {annualForm, currentWindow, canApply, isAnnualWindow, receiptLabel} from './annual';
 import {publicClient} from './client';
@@ -146,9 +146,13 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
     window.history.replaceState(window.history.state, '', url);
   }
   const [events, setEvents] = useState<Event[]>();
-  const [revision, reload] = useState(0);
+  const [queue] = useState(createRegistrationRefresh);
+  const [checkNumber, checked] = useState(0);
+  const [{revision, periodic}, reload] = useState({revision:0, periodic:false});
   const [slowCheckRevision, setSlowCheckRevision] = useState(-1);
-  const refreshDirectory = useCallback(() => reload((n) => n + 1), []);
+  const refreshDirectory = useCallback(() => {
+    reload(prev => ({revision:prev.revision+1, periodic:false}));
+  }, []);
   const {checks, begin, startRead} = useCancellationChecks(refreshDirectory);
   const masked = availability !== 'ready';
   useEffect(() => {
@@ -168,8 +172,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   useEffect(() => {
     const controller = new AbortController();
     const {signal} = controller;
-    let timer: number | undefined;
-    const refresh = () => reload((n) => n + 1);
+    const refresh = refreshDirectory;
     const suspend = (state: 'failed' | 'checking') => {
       generation.current++;
       hiddenSince.current ||= Date.now();
@@ -186,7 +189,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
       }
       if (detail.current) detail.current.style.minHeight = detail.current.offsetHeight + 'px';
       controller.abort();
-      window.clearTimeout(timer);
+      queue.clear();
       backgrounded.current = true;
       suspend('checking');
     };
@@ -242,12 +245,17 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
           setAvailability('ready');
           reconcile(rows.flatMap(r => r.member ? [r.member] : []));
           setEvents(rows);
+          // Account can change without rotating the Operations receipt.
+          if (periodic) checked(n => n + 1);
           const deadlines = rows.flatMap((e) => (e.member ? [e.member.opensAt, e.member.closesAt] : []));
           const wait = Math.min(
-            60000,
+            registrationRefresh.stableMs,
             ...deadlines.map((v) => Date.parse(v) - Date.now()).filter((v) => v > 0),
           );
-          timer = window.setTimeout(refresh, wait + 100);
+          queue.schedule('directory', wait + 100, async () => {
+            if (signal.aborted || document.hidden) return;
+            reload(prev => ({revision:prev.revision+1, periodic:true}));
+          });
         })
         .catch((error) => {
           if (signal.aborted) return;
@@ -261,12 +269,12 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
     window.addEventListener('pageshow', show);
     return () => {
       controller.abort();
-      window.clearTimeout(timer);
+      queue.invalidate('directory');
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('pagehide', leave);
       window.removeEventListener('pageshow', show);
     };
-  }, [api, member, revision, t.heading, startRead]);
+  }, [api, member, revision, periodic, t.heading, startRead, refreshDirectory, queue]);
   const rows = Array.isArray(events)
     ? events.filter((e) => !mine || e.member?.receipt || e.member?.delegations?.length)
     : [];
@@ -365,6 +373,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
           e.stopPropagation();
         } : undefined}>
           <CancellationContext value={{begin, checks}}>
+          <DirectoryQueue value={queue}><DirectoryCheck value={checkNumber}>
           <EventRegistration
             key={[active.eventId, active.eventVersion, active.programRevision, active.surfaceRevision, detailGeneration].join('/')}
             invitationGuard={invitationGuard}
@@ -387,6 +396,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
               refreshDirectory();
             }}
           />
+          </DirectoryCheck></DirectoryQueue>
           </CancellationContext>
         </div>
         </div>

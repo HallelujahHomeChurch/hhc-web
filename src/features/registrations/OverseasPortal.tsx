@@ -1,5 +1,6 @@
 'use client';
 
+import {createRegistrationRefresh, registrationRefresh} from '@hallelujahhomechurch/operations-client';
 import {useReleaseHold} from '@/lib/use-release-hold';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Button, SearchInput, type PhoneDraft} from '@hallelujahhomechurch/ui';
@@ -176,6 +177,8 @@ function canRetry(before: Page, next: Page, person: Person | null, kind: Review[
 export function OverseasPortal({locale, labels: t}: Props) {
   const c = overseasCopy(locale);
   const [page, setPage] = useState<Page>();
+  const [latest, setLatest] = useState<Page>();
+  const [background] = useState(createRegistrationRefresh);
   const [edit, setEdit] = useState<Person | null>();
   const [editMode, setEditMode] = useState<EditMode>('details');
   const photoOnly = editMode === 'photo';
@@ -201,6 +204,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const outcome = useRef<'pending' | 'saved' | null>(null);
   const [refreshOnly, refresh] = useState(false);
   const dismiss = useCallback(() => {
+    setLatest(undefined);
     setReview(undefined);
     staged.current.clear();
     setEdit(undefined);
@@ -209,6 +213,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
     setFlights(false);
   }, []);
   const clear = useCallback(() => {
+    background.clear();
     until.current = 0;
     setMinutes(0);
     query('');
@@ -222,7 +227,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
     setPage(undefined);
     dismiss();
     tell('');
-  }, [dismiss]);
+  }, [dismiss, background]);
   const checkSession = useCallback(() => {
     if (!until.current) return;
     const left = until.current - Date.now();
@@ -251,8 +256,77 @@ export function OverseasPortal({locale, labels: t}: Props) {
       window.removeEventListener('pagehide', clear);
     };
   }, [checkSession, clear]);
+  const idle = edit === undefined && !rooms && !flights;
+  const displayed = latest ?? page;
+  const cancel = () => {
+    if (latest) setPage(latest);
+    dismiss();
+  };
+  useEffect(() => {
+    const version = displayed?.ReadRevision;
+    if (!page || !version || busy || refreshOnly) return;
+    const original = page;
+    const Group = location.hash.slice(1);
+    if (!validId(Group)) return;
+    let failures = 0;
+    const schedule = () => background.schedule('group',
+      failures ? Math.max(registrationRefresh.stableMs, registrationRefresh.delay(failures)) : registrationRefresh.stableMs, sync);
+    async function sync(signal: AbortSignal) {
+      if (active.current || document.hidden) return;
+      const read = <T,>(Action: string) => annualStep(signal,
+        step => overseasRequest<T>({Group, Action}, step));
+      try {
+        if (until.current <= Date.now()) return checkSession();
+        const progress = await read<{ReadRevision: string}>('progress');
+        signal.throwIfAborted();
+        if (until.current <= Date.now()) return checkSession();
+        if (typeof progress.ReadRevision !== 'string' || !progress.ReadRevision) throw Error();
+        if (progress.ReadRevision === version) {
+          failures = 0;
+          return;
+        }
+        const next = await read<Page>('list');
+        signal.throwIfAborted();
+        if (until.current <= Date.now()) return checkSession();
+        if (!(Date.parse(next.Expires) > Date.now())) throw new AnnualTransportError(403);
+        if (!validId(next.Revision) || !Array.isArray(next.People) ||
+          typeof next.ReadRevision !== 'string' || !next.ReadRevision) throw Error();
+        until.current = Math.min(until.current, Date.parse(next.Expires));
+        // Preserve the original Expected and the editor's person and journey revisions.
+        if (idle) setPage(next);
+        else {
+          setLatest(next);
+          if (edit !== undefined && !review &&
+            (original.Revision !== next.Revision || !canRetry(original, next, edit, 'renew', editMode))) {
+            setReview({kind:'renew', state:'blocked'});
+          }
+        }
+        failures = 0;
+      } catch (error) {
+        if (signal.aborted) return;
+        if (error instanceof AnnualTransportError && [401,403,410].includes(error.status)) {
+          clear();
+          tell(c.denied);
+        } else failures++;
+      } finally {
+        if (!signal.aborted && !document.hidden) schedule();
+      }
+    }
+    const visibility = () => {
+      if (document.hidden) background.clear();
+      else void background.run('group', sync);
+    };
+    if (!document.hidden) schedule();
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      background.clear();
+    };
+  }, [displayed, page, busy, refreshOnly, idle, edit, editMode, review, clear, checkSession, c.denied, background]);
+
   async function run(Action: string, details?: object, again = false, image?: string, writeUntil = Infinity) {
     if (active.current) return;
+    background.clear();
     if (page && until.current <= Date.now()) {
       checkSession();
       return;
@@ -354,6 +428,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
       until.current = Math.min(loginDeadline, Date.parse(next.Expires));
       checkSession();
       refresh(false);
+      setLatest(undefined);
       setPage(next);
       if (renewing && edit !== undefined) {
         if (renewalDenied) tell(c.denied);
@@ -439,7 +514,6 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const stayClosed = useStayDeadline(page?.ActivityUntil);
   const carePending = page?.People.some(person => person.CarePending);
   const roomsBlocked = page?.People.some(person => person.CarePending && !person.Locked && validId(person.Room));
-  const idle = edit === undefined && !rooms && !flights;
   const editorNotice = edit !== undefined && editMode === 'details' && (notice === c.saved || notice === c.error || notice === c.shortExpiry)
     ? notice : '';
   return (
@@ -507,10 +581,10 @@ export function OverseasPortal({locale, labels: t}: Props) {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-xl font-bold">
-                  {page.Label} · {page.People.length}
+                  {displayed!.Label} · {displayed!.People.length}
                 </h2>
                 <span className="reg-pill reg-pill--warning">
-                  {c.missing} · {page.People.filter(needsPassport).length}
+                  {c.missing} · {displayed!.People.filter(needsPassport).length}
                 </span>
               </div>
               <Button variant="ghost" isDisabled={busy} onPress={() => void run('logout')}>
@@ -670,27 +744,27 @@ export function OverseasPortal({locale, labels: t}: Props) {
               </div>
             </>
           )}
-          {flights && <Flights page={page} locale={locale} labels={t} busy={busy} cancel={dismiss}
+          {flights && <Flights page={page} latest={latest} locale={locale} labels={t} busy={busy} cancel={cancel}
             save={Journeys => void run('journeys', {Journeys, Operation: crypto.randomUUID()})} />}
-          {rooms && stayClosed && <div role="status">{t.stayClosed} <Button onPress={dismiss}>{t.cancelEdit}</Button></div>}
+          {rooms && stayClosed && <div role="status">{t.stayClosed} <Button onPress={cancel}>{t.cancelEdit}</Button></div>}
           {rooms && !stayClosed && (
-            <Rooms
+            <Rooms latest={latest}
               page={page}
               locale={locale}
               labels={t}
               busy={busy}
-              cancel={dismiss}
+              cancel={cancel}
               save={(Rooms) => void run('rooms', {Rooms})}
             />
           )}
           {edit && photoOnly && <PhotoEditor page={page} person={edit} locale={locale} labels={t}
-            busy={busy} cancel={dismiss} review={review} reload={() => void run('list')}
+            busy={busy} cancel={cancel} review={review} reload={() => void run('list')}
             save={(data, again, image, writeUntil) => void run('photoSupplement', data, again, image, writeUntil)} />}
           {edit && careOnly && <CareEditor page={page} person={edit} locale={locale} labels={t}
-            busy={busy} cancel={dismiss} review={review} reload={() => void run('list')}
+            busy={busy} cancel={cancel} review={review} reload={() => void run('list')}
             save={(data, again, image, writeUntil) => void run('care', data, again, image, writeUntil)} />}
           {edit && emergencyOnly && <EmergencyEditor page={page} person={edit} locale={locale} labels={t}
-            busy={busy} cancel={dismiss} review={review} reload={() => void run('list')}
+            busy={busy} cancel={cancel} review={review} reload={() => void run('list')}
             save={(data, again, image, writeUntil) => void run('edit', data, again, image, writeUntil)} />}
           {edit !== undefined && editMode === 'details' && (
             <Editor
@@ -701,7 +775,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
               busy={busy}
               savingAgain={savingAgain}
               notice={editorNotice}
-              cancel={() => { tell(''); dismiss(); }}
+              cancel={() => { tell(''); cancel(); }}
               key={editorKey}
               review={review}
               reload={() => void run('list')}
@@ -714,6 +788,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
   );
 }
 type FormProps = Props & {
+  latest?: Page;
   page: Page;
   busy: boolean;
   cancel: () => void;
@@ -751,7 +826,7 @@ function tripLabel(trip: NonNullable<Person['Journey']>, locale: Locale) {
   return summary + ' · ' + (trip.OneWay ? tripCopy[locale][0] : tripCopy[locale][1] + ' ' + direction);
 }
 
-function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
+function Flights({page, latest, locale, labels: t, busy, cancel, save}: FormProps) {
   const [title, hint, out, back, ...fields] = flightCopy[locale];
   const extra = flightExtraCopy[locale];
   const [selected, select] = useState<Person[]>([]);
@@ -775,7 +850,13 @@ function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty, busy]);
-  const eligiblePeople = page.People.filter((p) => p.Journey);
+  const changedTarget = latest && selected.length > 0 && (page.Revision !== latest.Revision || selected.some(person => {
+    const row = latest.People.find(p => p.Entry === person.Entry);
+    return !row?.Journey || row.Journey.Revision !== person.Journey?.Revision ||
+      row.Locked !== person.Locked || row.TicketProgress !== person.TicketProgress;
+  }));
+  const eligiblePeople = (latest ?? page).People.filter((p) => p.Journey)
+    .map(p => selected.find(s => s.Entry === p.Entry) ?? p);
   const unregistered = eligiblePeople.filter((p) => !p.Journey?.Legs.length && !selected.includes(p));
   const additions = unregistered.slice(0, 50 - selected.length);
   const canBulkSelect = additions.length > 0 && !existing?.Legs.length && !legs.some((l) => l.ticketNumber || l.bookingCode);
@@ -784,7 +865,7 @@ function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
       className="reg-card space-y-5 p-5 sm:p-6"
       onSubmit={(e) => {
         e.preventDefault();
-        if (busy || !selected.length || !legs.length) return;
+        if (busy || changedTarget || !selected.length || !legs.length) return;
         save(selected.map((p) => ({Entry: p.Entry, Revision: p.Journey!.Revision, Legs: legs, OneWay: legs.length === 1 && (existing?.OneWay || oneWay)})));
       }}
     >
@@ -965,7 +1046,8 @@ function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
         <Button type="button" variant="ghost" isDisabled={busy} onPress={() => { if (discard()) cancel(); }}>
           {t.cancelEdit}
         </Button>
-        <Button type="submit" isDisabled={busy || !selected.length}>
+        {changedTarget && <p role="alert">{overseasCopy(locale).renewBlocked}</p>}
+        <Button type="submit" isDisabled={busy || changedTarget || !selected.length}>
           {busy ? (
             <>
               <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
@@ -980,9 +1062,13 @@ function Flights({page, locale, labels: t, busy, cancel, save}: FormProps) {
   );
 }
 
-function Rooms({page, locale, labels: t, busy, cancel, save}: FormProps) {
+function Rooms({page, latest, locale, labels: t, busy, cancel, save}: FormProps) {
   const c = overseasCopy(locale);
   const [choices, change] = useState(() => roomNumbers(page.People));
+  const roster = (p: Page) => p.People.map(({Entry,Room,Locked,Guardian,CarePending,Adult,CareRequired}) =>
+    [Entry,Room,Locked,Guardian,CarePending,Adult,CareRequired]);
+  const changed = latest && (!latest.EditStay || page.Revision !== latest.Revision ||
+    latest.ActivityUntil !== page.ActivityUntil || JSON.stringify(roster(page)) !== JSON.stringify(roster(latest)));
   const before = roomNumbers(page.People);
   const groups = partition(page.People, choices);
   function cancelRooms() {
@@ -1053,7 +1139,8 @@ function Rooms({page, locale, labels: t, busy, cancel, save}: FormProps) {
         />{' '}
         {c.preview} · {c.hint}
       </label>
-      <Button isDisabled={busy || !confirmed} onPress={() => save(groups)}>
+      {changed && <p role="alert">{c.renewBlocked}</p>}
+      <Button isDisabled={busy || !!changed || !confirmed} onPress={() => save(groups)}>
         {busy ? (
           <>
             <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
