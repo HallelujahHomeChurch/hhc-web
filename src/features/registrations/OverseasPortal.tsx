@@ -39,16 +39,35 @@ function rosterName(person: Person, people: Person[], birthYear?: string) {
   return ['#' + (people.indexOf(person) + 1), name, birthYear].filter(Boolean).join(' · ');
 }
 
-function PassportStatus({person, until, labels: t}: {person?: Person | null; until: string; labels: Labels}) {
-  const closed = useStayDeadline(until);
-  if (person?.PassportStatus === 'unverified') return t.passportUnavailable;
-  if (person?.PassportStatus) return needsPassport(person) ?
-    onlyPassportPhotoMissing(person.PassportMissing) && !closed && person.PassportStatus !== 'overdue' ? t.passportPhotoPending :
-    [person.PassportStatus === 'overdue' ? t.passportOverdue : t.passportPending, ...passportReasons(t, person.PassportMissing)].join(' · ') : t.passportProvided;
-  return person && !needsPassport(person) ? t.passportProvided : closed && person ? t.passportOverdue : t.passportPending;
+function PassportStatus({person, until, labels: t, badge}: {person?: Person | null; until: string; labels: Labels; badge?: boolean}) {
+  const closed = useStayDeadline(until) || person?.PassportStatus === 'overdue';
+  const photoOnly = onlyPassportPhotoMissing(person?.PassportMissing);
+  let label = t.passportPending;
+  let tone = 'warning';
+  if (person?.PassportStatus === 'unverified') {
+    label = t.passportUnavailable;
+    tone = 'muted';
+  } else if (person && !needsPassport(person)) {
+    label = t.passportProvided;
+    tone = 'success';
+  } else if (person && closed) {
+    label = [t.passportOverdue, ...passportReasons(t, person.PassportMissing)].join(' · ');
+    tone = 'danger';
+  } else if (photoOnly) {
+    label = t.passportPhotoPending;
+    tone = 'info';
+  } else if (person?.PassportMissing) {
+    label = [label, ...passportReasons(t, person.PassportMissing)].join(' · ');
+  }
+  return badge ? <span className={'reg-pill reg-pill--' + tone}>{label}</span> : label;
 }
 function needsPassport(p: Person) {
   return p.PassportStatus ? p.PassportStatus === 'missing' || p.PassportStatus === 'overdue' : !p.Provided;
+}
+
+function identityLocked(person: Person) {
+  return person.IdentityLocked || (person.TicketProgress === 'purchased' && needsPassport(person) &&
+    onlyPassportPhotoMissing(person.PassportMissing));
 }
 
 function PersonEdit({person, page, busy, open, labels}: {
@@ -58,8 +77,8 @@ function PersonEdit({person, page, busy, open, labels}: {
   const activityClosed = useStayDeadline(page.ActivityUntil);
   const passportClosed = useStayDeadline(person.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil);
   const canActivity = (person.TicketProgress ? person.CanEditActivity === true : page.EditActivity) && !activityClosed;
-  const allowed = !person.IdentityLocked && ((page.EditBasic && !basicClosed) || (person.EditPassport && !passportClosed)) ||
-    canActivity && (!person.IdentityLocked || !!person.TicketProgress);
+  const allowed = !identityLocked(person) && ((page.EditBasic && !basicClosed) || (person.EditPassport && !passportClosed)) ||
+    canActivity && (!identityLocked(person) || !!person.TicketProgress);
   if (!allowed) return null;
   return <Button variant="ghost" isDisabled={busy} onPress={open}>{labels.editPerson}</Button>;
 }
@@ -68,9 +87,13 @@ function PhotoAction({person, page, busy, open, labels: t, locale}: {
   person: Person; page: Page; busy: boolean; open: () => void; labels: Labels; locale: Locale;
 }) {
   const until = person.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil;
-  const closed = useStayDeadline(until);
+  const closed = useStayDeadline(until) || person.PassportStatus === 'overdue';
   if (person.CanSupplementPhoto && validId(person.SupplementPassportVersion) && !closed)
-    return <Button variant="secondary" isDisabled={busy} onPress={open}>{photoCopy[locale][1]}</Button>;
+    return <div className="space-y-1">
+      {person.TicketProgress === 'purchased' && onlyPassportPhotoMissing(person.PassportMissing) &&
+        <p className="text-sm text-muted">{t.bookedPhotoHint}</p>}
+      <Button variant="secondary" isDisabled={busy} onPress={open}>{photoCopy[locale][1]}</Button>
+    </div>;
   if (person.PassportMissing?.includes('passportPhoto'))
     return <p className="text-sm text-muted">{photoSupplementReason(t, person.PhotoSupplementBlockedReason, closed)}</p>;
   return null;
@@ -600,9 +623,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-base font-bold sm:text-lg">{rosterName(p, page.People)}</h2>
-                          <span className={'reg-pill ' + (!needsPassport(p) && p.PassportStatus !== 'unverified' ? 'reg-pill--success' : 'reg-pill--warning')}>
-                            <PassportStatus person={p} until={p.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil} labels={t} />
-                          </span>
+                          <PassportStatus badge person={p} until={p.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil} labels={t} />
                           <span className="reg-pill reg-pill--muted">
                             {numbers[p.Entry] ? c.group + ' ' + numbers[p.Entry] : c.office}
                           </span>
@@ -617,7 +638,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
                           {p.TicketProgress && <span className={'reg-pill ' + (p.TicketProgress === 'purchased' ? 'reg-pill--success' : 'reg-pill--muted')}>{ticketProgressLabel({ticketProgress:p.TicketProgress}, t)}</span>}
                           {p.Locked && <span className="reg-pill reg-pill--muted">{c.locked}</span>}
                         </div>
-                        {p.IdentityLocked && <p className="text-sm text-muted">{c.identityLocked}</p>}
+                        {identityLocked(p) && <p className="text-sm text-muted">{c.identityLocked}</p>}
                         {caregiver && <p className="text-sm text-muted">{c.careGuardian} · {rosterName(caregiver, page.People, caregiver.Basic.birthDate.slice(0, 4))}</p>}
                         {p.CarePending ? <p role="status" className="text-sm font-semibold">{c.carePending}</p> :
                           p.CareReview && <p role="status" className="text-sm text-muted">{p.CareRequired === undefined ? t.careReview : c.careHistory}</p>}
@@ -1164,7 +1185,7 @@ function Editor({
   const [guardian, care] = useState(p?.Guardian ?? '');
   const until = p?.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil;
   const closed = useStayDeadline(until);
-  const canEditPassport = !p?.IdentityLocked && !closed && (p?.EditPassport ?? page.EditPassport ?? page.EditActivity);
+  const canEditPassport = (!p || !identityLocked(p)) && !closed && (p?.EditPassport ?? page.EditPassport ?? page.EditActivity);
   const [optionalPassport, toggle] = useState(!p);
   const expiredEdit = !!p && optionalPassport && !canEditPassport;
   const provide = optionalPassport || (!p && !canEditPassport);
@@ -1180,7 +1201,7 @@ function Editor({
   const operation = useRef<{key: string; id: string} | null>(null);
   const basicClosed = useStayDeadline(page.BasicUntil);
   const activityClosed = useStayDeadline(page.ActivityUntil);
-  const locked = busy || (!!p && (p.IdentityLocked || !page.EditBasic || basicClosed));
+  const locked = busy || (!!p && (identityLocked(p) || !page.EditBasic || basicClosed));
   const activity = busy || (!!p && (!(p.TicketProgress ? p.CanEditActivity === true : page.EditActivity) || activityClosed));
   const changedBasic = p && (normalizedContact?.name !== p.Emergency.name || normalizedContact.phone !== p.Emergency.phone ||
     b.registrationName !== p.Basic.registrationName || b.mobile !== p.Basic.mobile ||

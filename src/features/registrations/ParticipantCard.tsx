@@ -345,12 +345,14 @@ export function ParticipantCard({
   const emergencyClosed = useStayDeadline(emergencyUntil);
   const canContact = active && !general && person.canEditEmergency && !emergencyClosed;
   const progressChanged = !!member.ticketProgress && !!person.ticketProgress && member.ticketProgress !== person.ticketProgress;
-  const identityLocked = person.identityLocked || progressChanged || (!person.ticketProgress &&
+  const bookedPhoto = person.ticketProgress === 'purchased' && onlyPassportPhotoMissing(person.passportMissing) &&
+    (person.passportStatus === 'missing' || person.passportStatus === 'overdue');
+  const identityLocked = person.identityLocked || bookedPhoto || progressChanged || (!person.ticketProgress &&
     (member.bookingState === 'issued' || member.ticketProgress === 'purchased'));
   const passportLocked = identityLocked || (!!person.ticketProgress && person.canEditRegistrationPassport === false);
   const eventOnly = person.passportMode === 'event' && !officeBooking(member) ||
     person.passportMode === 'booking' && person.ticketProgress === 'purchased';
-  const eventClosed = useStayDeadline(person.passportUntil);
+  const eventClosed = useStayDeadline(person.passportUntil) || person.passportStatus === 'overdue';
   const eventEditable = eventOnly && person.canEditEventPassport && !passportLocked && !eventClosed;
   const eventProvided = !!person.eventPassportVersion || !!person.eventPassportProvided;
   const passportLabel = person.passportStatus === 'provided' ? t.passportProvided :
@@ -359,7 +361,7 @@ export function ParticipantCard({
     person.passportStatus === 'missing' ? eventClosed ? t.passportOverdue :
       onlyPassportPhotoMissing(person.passportMissing) ? t.passportPhotoPending : t.passportPending
       : undefined;
-  const passportIssues = !masked && passportLabel !== t.passportPhotoPending
+  const passportIssues = !masked && passportLabel !== t.passportPhotoPending && person.passportStatus !== 'unverified'
     ? passportReasons(t, person.passportMissing).map(reason => <p className="text-sm" key={reason}>{reason}</p>)
     : [];
   useEffect(() => {
@@ -974,10 +976,10 @@ export function ParticipantCard({
           {delegated ? t.basicRestricted : basicClosed ? t.expiredBasic : t.basicUnavailable}
         </p>
       );
-      if (person.identityLocked) return (
+      if (identityLocked) return (
         <p className="text-sm text-muted">
           {person.identityLockReason === 'downloaded' ? t.basicDownloaded
-            : person.identityLockReason === 'booked' ? t.basicBooked : t.ticketLocked}
+            : person.identityLockReason === 'booked' || bookedPhoto ? t.basicBooked : t.ticketLocked}
         </p>
       );
       return <SectionDeadline {...common} until={person.basicUntil} />;
@@ -1309,6 +1311,7 @@ export function ParticipantCard({
                     {photoSupplement}
                   </div>
                 </div>
+                {bookedPhoto && photoSupplement && !masked && <p className="text-sm text-muted">{t.bookedPhotoHint}</p>}
                 {passportIssues}{photoIssue}
                 {(eventEditable || photoSupplement || eventClosed) && <SectionDeadline until={person.passportUntil}
                   locale={locale} labels={t} closedLabel={t.passportClosed}

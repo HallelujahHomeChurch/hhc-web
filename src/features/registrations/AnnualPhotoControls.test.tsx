@@ -332,6 +332,32 @@ it('shows an independent photo action when the ticket is already issued', async 
   expect(screen.getByText(labels.passportPhotoPending)).toBeVisible();
 });
 
+it('keeps a completed registration photo-only even on a stale editable response', async () => {
+  vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId};
+    if (body.action === 'annual_people') return {people: [{...person, ticketProgress:'purchased', passportMode:'booking',
+      eventPassportProvided:true, canEditEventPassport:true, canEditRegistrationPassport:true}]};
+    throw Error();
+  });
+  render(<AnnualPeople {...props} members={[{...props.members[0], ticketProgress:'purchased'}]} resume={0} />);
+  expect(await screen.findByText(labels.bookedPhotoHint)).toBeVisible();
+  expect(screen.getByRole('button', {name:'Add photo'})).toBeEnabled();
+  expect(screen.queryByRole('button', {name:/Change.*Passport/i})).toBeNull();
+});
+
+it('retains the missing photo reason after the deadline and blocks a stale upload grant', async () => {
+  vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId};
+    if (body.action === 'annual_people') return {people: [{...person, passportStatus:'overdue', ticketProgress:'purchased',
+      passportMode:'booking', eventPassportProvided:true}]};
+    throw Error();
+  });
+  render(<AnnualPeople {...props} members={[{...props.members[0], ticketProgress:'purchased'}]} resume={0} />);
+  expect(await screen.findByText(labels.passportOverdue)).toBeVisible();
+  expect(screen.getByText(labels.passportPhotoRequired)).toBeVisible();
+  expect(screen.queryByRole('button', {name:'Add photo'})).toBeNull();
+});
+
 it('explains missing photo without an authorized version', async () => {
   vi.mocked(annualRequest).mockImplementation(async body => {
     if (body.action === 'annual_self') return {subjectId};

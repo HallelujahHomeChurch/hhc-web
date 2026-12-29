@@ -1094,7 +1094,7 @@ async function photoOnlyPortal(blocked?: string) {
   const Group = crypto.randomUUID();
   history.replaceState(null, '', '#' + Group);
   const until = new Date(Date.now() + 3600000).toISOString();
-  const missing = {...people[0], Revision: crypto.randomUUID(), IdentityLocked: true, Locked: true,
+  const missing = {...people[0], Revision: crypto.randomUUID(), TicketProgress:'purchased' as const, IdentityLocked: true, Locked: true,
     Provided: true, PassportStatus: 'missing' as const, PassportMissing: ['passportPhoto'],
     CanSupplementPhoto: !blocked, SupplementPassportVersion: crypto.randomUUID(), PhotoSupplementBlockedReason: blocked};
   const page = {Revision: crypto.randomUUID(), Label: 'Demo', Expires: until, BasicUntil: until,
@@ -1102,7 +1102,8 @@ async function photoOnlyPortal(blocked?: string) {
   const mock = vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
   render(<OverseasPortal locale="zh-Hant" labels={labels}/>);
   fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
-  await screen.findByText(labels.passportPhotoPending);
+  expect(await screen.findByText(labels.passportPhotoPending)).toHaveClass('reg-pill--info');
+  if (!blocked) expect(screen.getByText(labels.bookedPhotoHint)).toBeVisible();
   expect(screen.queryByRole('button', {name: '編輯'})).toBeNull();
   if (!blocked) {
     fireEvent.click(screen.getByRole('button', {name: '補照片'}));

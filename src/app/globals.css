@@ -929,6 +929,10 @@ html:has(.site-top-chrome) {
   background: var(--color-primary-soft);
   color: var(--color-primary);
 }
+[data-registration-page] .reg-pill--info {
+  background: #dbeafe;
+  color: #1e40af;
+}
 [data-registration-page] .reg-pill--warning {
   background: var(--reg-warning-soft);
   color: var(--reg-warning);

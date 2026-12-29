@@ -186,7 +186,8 @@ export function PassportHeading({
 }) {
   const tone = status === t.passportProvided ? 'reg-pill--success'
     : status === t.passportOverdue ? 'reg-pill--danger'
-    : status === t.passportPending || status === t.passportPhotoPending || status === t.party.returned ? 'reg-pill--warning' : undefined;
+    : status === t.passportPhotoPending ? 'reg-pill--info'
+    : status === t.passportPending || status === t.party.returned ? 'reg-pill--warning' : undefined;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <h4 className="inline-flex items-center gap-2.5 text-base font-bold sm:text-lg">
