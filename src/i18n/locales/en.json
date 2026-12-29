@@ -19,6 +19,8 @@
       "replace": "Replace current input with the draft?"
     },
     "familyAdd": {
+      "unsure": "Unsure about their account",
+      "privacy": "A missing result does not mean they have no account. You can register yourself first.",
       "failed": "Unable to load your family list. Please try again.",
       "checkFamily": "This person may already be in My Family. Nothing was added. Check your family list. Your registration is unchanged.",
       "member": "With a member account",
@@ -119,7 +121,7 @@
       "respond": "Review invitation",
       "owner": "Registered by"
     },
-    "room": {"title": "Roommate groups", "byPerson": "View each person’s lodging preferences", "refresh": "Group counts have changed. Refresh to check again.", "others": "{count} other guests", "preference": "These are preferences. The office assigns the rooms.", "manage": "Manage roommate invitations", "following": "You are following the original party. Create or join a group to invite others independently.", "choose": "Who is joining this group?", "later": "Decide later"},
+    "room": {"title": "Roommate groups", "byPerson": "View stays you can manage", "refresh": "Group counts have changed. Refresh to check again.", "others": "{count} others (names hidden)", "preference": "These are preferences. The office assigns the rooms.", "manage": "Manage roommate invitations", "following": "You are following the original party. Create or join a group to invite others independently.", "choose": "Who is joining this group?", "later": "Decide later", "registrationTab": "Registration", "stayTab": "Lodging", "back": "Back to registration", "view": "View lodging", "leave": "Once effective, this choice stops automatic family grouping for this event. Other adults keep their arrangements.", "inherited": "You are staying with family. You can choose a different arrangement.", "stayWithFamily": "You can edit the family list. To leave this group, please contact the office.", "groupCount": "Roommate group of {count}", "useInvite": "Use this invitation for me", "useInviteWithChildren": "Use this invitation for me and the children in my care", "term": " ({term})", "otherEntry": "Family members who registered separately can change their stay on their own registration page.", "names": "Authorized family members who both choose family lodging and are in the same group can see each other’s names.", "waitSelf": "Waiting for your registration to take effect", "verifying": "Checking lodging eligibility"},
     "sectionDates": {"edit": "Edit until", "signup": "After registration, edit until", "soon": "Closing soon", "delegate": "Request office booking by", "delegateClosed": "Office booking requests closed"},
     "annualDates": {"apply": "Apply to selected people", "title": "Deadlines (Taiwan time)", "registration": "New registrations", "tickets": "Basic details, bookings and passports for office bookings", "passport": "Passports for overseas and special cases", "survey": "Lodging, roommates and activities", "applyEmergency": "Use my emergency contact for members who have none"},
     "internationalPhone": {"internationalHint": "To change the calling code, remove the + and country prefix first.", "countryCode": "Calling code", "noCountries": "No matching countries or regions", "hint": "Select a calling code and enter a local number, or paste the full number starting with +.", "preview": "Check number", "region": "Choose a calling code", "invalid": "Check the calling code and number", "extension": "Remove the extension", "required": "Enter a phone number", "locale": "en"},
@@ -188,7 +190,7 @@
       "dataUse": "We use event details for registration, contact, and lodging, and keep them for 30 days after the event. Choosing “{assisted}” authorizes the office to book flights. Your details marked for sync are saved separately in your member profile.",
       "jointAppend": "Optional family assistance. I have permission from {guest} or their legal representative for {peer} and me to manage this registration together. Leave unchecked to manage it on my own.",
       "dataConfirm": "I have read and agree to this use of the data (required)",
-      "familyHint": "Family members with accounts register separately. Staying with family will be preselected for them.",
+      "familyHint": "Family members with accounts register separately. Staying with family is preselected if eligible and no other arrangement is in place.",
       "familyUnavailable": "Could not load family lodging preferences. Try again.",
       "personStay": "Change individual lodging",
       "requestStay": "Request lodging change",

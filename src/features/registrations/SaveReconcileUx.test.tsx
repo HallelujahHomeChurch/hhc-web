@@ -395,12 +395,12 @@ it.each(['saved', 'unchanged', 'pending flight', 'shared stay', 'failed stay', '
   const family = mode.endsWith('family stay');
   const create = mode.endsWith('create stay');
   const join = mode.endsWith('join stay');
-  const groupId = crypto.randomUUID();
+  const groupId = crypto.randomUUID(), previewRevision = crypto.randomUUID();
   const flight = mode === 'pending flight';
   request.mockImplementation(async body => body.action === 'annual_self'
     ? {subjectId} : {people: [{subjectId, kind: 'self', name: '測試'}]});
   const lostResponse = Promise.withResolvers<never>();
-  const change = vi.fn(() => lostResponse.promise);
+  const change = vi.fn<(stay?: object) => Promise<never>>(() => lostResponse.promise);
   const props: AnnualPeopleProps = {
     auth, locale: 'zh-Hant', labels: t, entryId, resume: 0,
     row: {...baseRow(), ticketFollowUp: false, stayEnabled: shared},
@@ -410,9 +410,9 @@ it.each(['saved', 'unchanged', 'pending flight', 'shared stay', 'failed stay', '
     api: {
       person: change,
       stay: ({stay}: {stay: {action: string}}) => stay.action === 'preview'
-        ? Promise.resolve({groupId, people: 1}) : stay.action === 'family'
+        ? Promise.resolve({groupId, people: 1, previewRevision}) : stay.action === 'family'
         ? Promise.resolve({familyLocked: false, suggestFamily: false, members: family
-          ? [{name: '家人', subjectId: siblingId, available: true, selected: true}] : []}) : change(),
+          ? [{name: '家人', subjectId: siblingId, available: true, selected: true}] : []}) : change(stay),
     } as unknown as AnnualPeopleProps['api'],
     refresh: vi.fn(),
     ...(shared && {stayStatus: {choice:'office' as const, revision, people: 1, locked: false}}),
@@ -432,6 +432,7 @@ it.each(['saved', 'unchanged', 'pending flight', 'shared stay', 'failed stay', '
   await waitFor(() => expect(submit).toBeEnabled());
   fireEvent.click(submit);
   await waitFor(() => expect(change).toHaveBeenCalledTimes(1));
+  if (join) expect(change).toHaveBeenCalledWith(expect.objectContaining({code:'ABCDEFGHIJKLMN24', previewRevision}));
   // Flush the rejected write and its reconnect effect before simulating reconnect.
   await act(async () => { lostResponse.reject(new TypeError('response lost')); });
   expect(screen.getByRole('alert')).toHaveTextContent(t.saveChecking);

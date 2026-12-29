@@ -295,7 +295,9 @@ it('waits for current names before showing stay and cancellation on entry, retur
     expect(await screen.findByText(/住宿安排/)).not.toBeVisible();
     expect(screen.getByRole('status', {name: '報名成員'})).toBeVisible();
     await act(async () => names.resolve());
+    await stayTab();
     expect(screen.getByText(/住宿安排/)).toBeVisible();
+    registrationTab();
     expect(screen.getByText('申請取消報名')).toBeEnabled();
     names = Promise.withResolvers<void>();
   };
@@ -1961,6 +1963,7 @@ it('allows reapplication on a canceled entry for the caregiver and elder, withho
 it('shows pending host approval without invite or revoke actions', async () => {
   const {stay} = participantFixture(['active'], {waiting: true});
   fireEvent.click(await screen.findByText('管理'));
+  await stayTab();
   expect(await screen.findByText('待同房發起人報名核准')).toBeVisible();
   expect(screen.queryByText('產生新邀請碼')).toBeNull();
   expect(screen.queryByText('撤回我的邀請碼')).toBeNull();
@@ -1989,6 +1992,7 @@ it.each(['2020-01-01', '2098-01-01'])(
     expect(vi.mocked(annualRequest).mock.calls.at(-1)![0].dataUseConsent).toBe(true);
   },
 );
+const previewRevision = crypto.randomUUID();
 const peerA = {subjectId: crypto.randomUUID(), name: '合成家人一', available: true, selected: false};
 const peerB = {subjectId: crypto.randomUUID(), name: '合成家人二', available: true, selected: false};
 const familyData = {suggestFamily: false, familyLocked: false, members: [peerA, peerB]};
@@ -1996,6 +2000,7 @@ it('checks all available family members by default, keeps a manual exclusion and
   const stay = vi.fn().mockResolvedValue(familyData);
   const {submit} = start(undefined, stay);
   fireEvent.click(await screen.findByText('報名'));
+  await stayTab();
   fireEvent.click(await screen.findByLabelText('與家人同住'));
   expect(await screen.findByLabelText(peerA.name)).toBeChecked();
   expect(screen.getByLabelText(peerB.name)).toBeChecked();
@@ -2003,6 +2008,7 @@ it('checks all available family members by default, keeps a manual exclusion and
   fireEvent.click(screen.getByLabelText('由辦公室安排'));
   fireEvent.click(screen.getByLabelText('與家人同住'));
   expect(screen.getByLabelText(peerB.name)).not.toBeChecked();
+  registrationTab();
   fireEvent.click(screen.getByLabelText('否'));
   deferPassports();
   acknowledge();
@@ -2027,6 +2033,7 @@ it('locks an invited family member, ignores a conflicting room code, and sends n
   expect(screen.getByLabelText('由辦公室安排')).toBeDisabled();
   expect(screen.getByLabelText('自行找同住人')).toBeDisabled();
   expect(screen.queryByLabelText('同房邀請碼')).toBeNull();
+  registrationTab();
   fireEvent.click(screen.getByLabelText('否'));
   deferPassports();
   acknowledge();
@@ -2036,7 +2043,7 @@ it('locks an invited family member, ignores a conflicting room code, and sends n
   expect(stay).toHaveBeenCalledOnce();
 });
 
-function stayEntry(mode: 'owner' | 'inherited' | 'locked' | 'personal', pendingAdult = false) {
+function stayEntry(mode: 'owner' | 'inherited' | 'locked' | 'personal', pendingAdult = false, canLeaveFamily?: boolean) {
   const entryId = crypto.randomUUID(),
     revision = crypto.randomUUID();
   const familyLocked = mode === 'inherited' || mode === 'locked',
@@ -2073,6 +2080,7 @@ function stayEntry(mode: 'owner' | 'inherited' | 'locked' | 'personal', pendingA
     revision,
     locked,
     familyLocked,
+    canLeaveFamily,
     familyHostName: familyLocked ? '合成發起人' : undefined,
     ...(pendingAdult && {code: 'ABCDEFGHIJKLMN23', groupId: crypto.randomUUID(), people: 3}),
     familySubjects: [participants[1].subjectId, peerA.subjectId],
@@ -2122,12 +2130,13 @@ it.each(['inherited', 'locked'] as const)(
   async (mode) => {
     const {stay} = stayEntry(mode);
     fireEvent.click(await screen.findByText('管理'));
+    await stayTab();
     expect(
       await screen.findByText(mode === 'locked' ? /由合成發起人.*已鎖定/ : /由合成發起人.*請聯絡合成發起人/),
     ).toBeVisible();
     await screen.findByText('合成0', {selector: '[data-person-toggle] span, h3'});
     for(const input of screen.getAllByLabelText('與家人同住')) expect(input).toBeDisabled();
-    for (const name of ['合成1','合成2']) fireEvent.click(await screen.findByRole('button',{name}));
+
     expect(screen.queryByRole('button',{name:/修改.*住宿安排/})).toBeNull();
     expect(stay).toHaveBeenCalledOnce();
   },
@@ -2135,6 +2144,7 @@ it.each(['inherited', 'locked'] as const)(
 it('allows the family organizer to revise existing selections without excluding a dependent child', async () => {
   const {stay, entryId, revision, participants} = stayEntry('owner');
   fireEvent.click(await screen.findByText('管理'));
+  await stayTab();
   fireEvent.click(await screen.findByRole('button',{name:'修改 · 合成0 · 住宿安排'}));
   expect(await screen.findByLabelText(peerA.name)).toBeChecked();
   expect(screen.getByLabelText(peerB.name)).not.toBeChecked();
@@ -2163,13 +2173,14 @@ it('allows the family organizer to revise existing selections without excluding 
 it('changes one caregiver and displays pending status only for that caregiver and the accompanying child', async () => {
   const {person, entryId, participants} = stayEntry('personal');
   fireEvent.click(await screen.findByText('管理'));
+  await stayTab();
   fireEvent.click(await screen.findByRole('button',{name:'修改 · 合成0 · 住宿安排'}));
   expect(screen.queryByRole('button', {name: '修改 · 合成1 · 住宿安排'})).toBeNull();
   expect(screen.getByText('送出申請')).toBeDisabled();
   fireEvent.click(screen.getByLabelText('由辦公室安排'));
   fireEvent.click(screen.getByText('送出申請'));
   expect(await screen.findAllByText(/住宿變更待審/)).toHaveLength(2);
-  fireEvent.click(await screen.findByRole('button', {name:'合成2'}));
+
   fireEvent.click(await screen.findByRole('button',{name:'修改 · 合成2 · 住宿安排'}));
   expect(screen.getByText('送出申請')).toBeVisible();
   expect(screen.queryByRole('button', {name: '修改 · 合成0 · 住宿安排'})).toBeNull();
@@ -2414,9 +2425,11 @@ it('shows the early applicant, special needs, dependent options and linked famil
   fireEvent.click(await screen.findByText('報名'));
   expect(await screen.findByDisplayValue('測試會員')).toBeVisible();
   expect(screen.getByLabelText(/測試會員 特殊需求/)).toBeVisible();
+  await stayTab();
   fireEvent.click(screen.getByLabelText('與家人同住'));
   expect(await screen.findByLabelText(peerA.name)).toBeChecked();
   expect(screen.getByLabelText(peerB.name)).toBeChecked();
+  registrationTab();
   fireEvent.click(screen.getByText(/新增家屬/, {selector:'summary'}));
   expect(screen.getByRole('button',{name:'合成孩子'})).toBeVisible();
   expect(screen.getByRole('button',{name:'合成長輩'})).toBeVisible();
@@ -2651,13 +2664,17 @@ it('keeps special requests and family choices separate when a guest is added or 
   fireEvent.change(selfNeeds, {target: {value: long + 'x'}});
   expect(selfNeeds).toHaveValue(long);
   fireEvent.click(screen.getByLabelText('是'));
+  await stayTab();
   fireEvent.click(screen.getByLabelText('與家人同住'));
   fireEvent.click(await screen.findByLabelText(peerB.name));
+  registrationTab();
   fireEvent.click(screen.getByRole('button', {name: /新增家屬/}));
   expect(screen.getAllByLabelText('姓名')[1]).toHaveFocus();
   fireEvent.change(screen.getAllByLabelText('姓名')[1], {target: {value:'合成 同行'}});
+  await stayTab();
   expect(screen.getByRole('checkbox', {name:'合成 同行'})).toBeChecked();
   expect(screen.getByLabelText(peerB.name)).not.toBeChecked();
+  registrationTab();
   const guest = screen.getByLabelText(/合成 同行 特殊需求/);
   for (const [index, field] of [selfNeeds, guest].entries()) {
     const card = field.closest('[data-annual-person]');
@@ -2919,18 +2936,21 @@ it('reports the first incomplete applicant field and focuses it even with a gues
 it.each(['later', 'create', 'join'])('registers only the chosen roommate intent (%s)', async (intent) => {
   const groupId = crypto.randomUUID();
   const stay = vi.fn(async ({stay}) =>
-    stay.action === 'family' ? {...familyData, suggestFamily: false} : {groupId, people: 0},
+    stay.action === 'family' ? {...familyData, suggestFamily: false} : {groupId, people: 0, previewRevision},
   );
   const {submit} = start(undefined, stay);
   fireEvent.click(await screen.findByText('報名'));
+  await stayTab();
   fireEvent.click(await screen.findByLabelText('自行找同住人'));
-  expect(screen.getByLabelText('稍後再找')).toBeChecked();
+  expect(screen.getByLabelText('稍後決定')).toBeChecked();
   expect(screen.queryByLabelText('同房邀請碼')).toBeNull();
+  registrationTab();
   fireEvent.click(screen.getByLabelText('否'));
   deferPassports();
   acknowledge();
   const confirm = screen.getByRole('button', {name: '確認報名'});
-  if (intent === 'create') fireEvent.click(screen.getByLabelText('我來邀請同住人'));
+  await stayTab();
+  if (intent === 'create') fireEvent.click(screen.getByLabelText('我來邀請'));
   if (intent === 'join') {
     fireEvent.click(screen.getByLabelText('我有邀請碼'));
     expect(confirm).toBeDisabled();
@@ -2946,9 +2966,10 @@ it.each(['later', 'create', 'join'])('registers only the chosen roommate intent 
     fireEvent.click(screen.getByText('確認邀請碼'));
     await screen.findByText(/同房組目前有 0 人/);
   }
+  registrationTab();
   fireEvent.click(confirm);
   expect(await screen.findByText('報名已送出')).toBeVisible();
-  const detail = intent === 'create' ? {create: true} : intent === 'join' ? {code: 'ABCDEFGHIJKLMN24'} : {};
+  const detail = intent === 'create' ? {create: true} : intent === 'join' ? {code: 'ABCDEFGHIJKLMN24',previewRevision} : {};
   expect(submit.mock.calls[0][0].stay).toEqual({choice: 'friends', ...detail});
   expect(stay.mock.calls.some(([q]) => q.stay.action === 'invite')).toBe(false);
 });
@@ -2956,6 +2977,7 @@ it.each(['later', 'create', 'join'])('registers only the chosen roommate intent 
 it('explains which roommates keep a separate arrangement without claiming to move them', async () => {
   stayEntry('personal');
   fireEvent.click(await screen.findByText('管理'));
+  await stayTab();
   fireEvent.click(await screen.findByRole('button',{name:'修改 · 合成0 · 住宿安排'}));
   fireEvent.click(await screen.findByLabelText('共同住宿安排'));
   expect(await screen.findByText(/已另行安排住宿的成員/)).toBeVisible();
@@ -2965,6 +2987,7 @@ it('explains which roommates keep a separate arrangement without claiming to mov
 it('keeps the owner’s code available for sharing while another adult has a pending personal stay change', async () => {
   const {stay} = stayEntry('personal', true);
   fireEvent.click(await screen.findByText('管理'));
+  await stayTab();
   expect(await screen.findByText('ABCDEFGHIJKLMN23')).toBeVisible();
   expect(screen.getByText('複製邀請碼')).toBeEnabled();
   expect(screen.getByText('複製邀請連結')).toBeEnabled();
@@ -3688,11 +3711,13 @@ it.each(['approved', 'pending', 'otherEntry'])(
       fireEvent.click(screen.getByText('送出申請'));
       if (state === 'approved') {
         await screen.findByText(overseasLabel, {selector:'p'});
+        await stayTab();
         fireEvent.click(await screen.findByRole('button', {name: '修改 · 合成0 · 住宿安排'}));
         fireEvent.click(screen.getByLabelText('由辦公室安排'));
         fireEvent.click(screen.getByText('送出申請'));
       } else {
         await screen.findByText(/機票變更待審/);
+        await stayTab();
         expect(screen.queryByRole('button',{name:'修改 · 合成0 · 住宿安排'})).toBeNull();
       }
     }
@@ -4569,6 +4594,7 @@ it.each(['editable', 'inherited', 'locked'])('keeps the activity deadline indepe
   fireEvent.click(await screen.findByText('報名'));
   const activity = (await screen.findByText('活動資料')).closest('fieldset')!;
   expect(within(activity).getByText('報名後可修改至 2099/03/31')).toBeVisible();
+  if (mode !== 'locked') await stayTab();
   if (mode === 'editable') {
     const hint = await screen.findByText('報名後可修改至 2099/02/28');
     expect(hint.closest('fieldset')?.querySelector('legend')).toHaveTextContent('住宿安排');
@@ -4856,23 +4882,27 @@ it.each(['empty','unavailable','blocked','stale','locked'] as const)('A12 A13 C0
 it('takes a blocked signup to the invitation input and reviews only the current accommodation intent', async () => {
   const {review, submit} = addFamilyFixture('signup');
   fireEvent.click(await screen.findByText('報名'));
+  await stayTab();
   fireEvent.click(await screen.findByLabelText('自行找同住人'));
   fireEvent.click(screen.getByLabelText('我有邀請碼'));
+  registrationTab();
   fireEvent.click(screen.getByLabelText('是'));
   deferPassports();
   acknowledge();
   expect(screen.getByText('確認報名')).toBeDisabled();
   expect(screen.queryByRole('region', {name: '送出前核對'})).toBeNull();
   fireEvent.click(screen.getByRole('button', {name: /住宿安排 · 請先確認/}));
-  expect(screen.getByLabelText('同房邀請碼')).toHaveFocus();
+  await waitFor(()=>expect(screen.getByLabelText('同房邀請碼')).toHaveFocus());
   fireEvent.change(screen.getByLabelText('同房邀請碼'), {target: {value: 'ABCDEFGHIJKLMNOP'}});
-  fireEvent.click(screen.getByLabelText('稍後再找'));
+  fireEvent.click(screen.getByLabelText('稍後決定'));
+  registrationTab();
   const summary = screen.getByRole('region', {name: '送出前核對'});
-  expect(summary).toHaveTextContent('同房意願 · 稍後再找');
+  expect(summary).toHaveTextContent('同房意願 · 稍後決定');
   expect(summary).toHaveTextContent('護照後補');
   expect(summary).not.toHaveTextContent(/ABCDEFGHIJKLMNOP|合成聯絡人|已報名/);
   fireEvent.click(within(summary).getByRole('button', {name: /同房意願/}));
-  expect(screen.getByLabelText('自行找同住人')).toHaveFocus();
+  await waitFor(()=>expect(screen.getByLabelText('自行找同住人')).toHaveFocus());
+  registrationTab();
   expect(screen.getByText('確認報名')).toBeEnabled();
   expect(review).not.toHaveBeenCalled();
   expect(submit).not.toHaveBeenCalled();
@@ -4912,7 +4942,13 @@ it('A01 B12 N01 allows both same-name guests, keeping first signup lodging separ
   const open=await screen.findByRole('button',{name:'＋ 新增家人'});
   fireEvent.click(open);
   fireEvent.click((await screen.findAllByRole('button',{name:/同姓名.*帶入/}))[0]);
-  expect(await screen.findByText(getMessages('zh-Hant').registrations.familyAdd.firstStay)).toBeVisible();
+  expect((await screen.findAllByText(getMessages('zh-Hant').registrations.familyAdd.firstStay))[0]).toBeVisible();
+  const child = screen.getByRole('navigation',{name:'報名人資料'}).querySelector('[aria-current="step"]');
+  expect(child).toHaveTextContent('同姓名');
+  await stayTab();
+  expect(child).not.toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'回到報名'}));
+  expect(child).toHaveAttribute('aria-current','step');
   fireEvent.click(open);
   expect(await screen.findAllByRole('button',{name:/同姓名.*帶入/})).toHaveLength(1);
   expect(screen.getByText('孩子 · 來自我的家庭')).toBeVisible();
@@ -4936,7 +4972,7 @@ function sharedFixture(ownSize=1,others=3,passport=false,stayPending=false,unava
   api.group.mockResolvedValue({joined:false});
   const ours=Array.from({length:ownSize},(_,i)=>person(i));
   ours[0].subjectId=id;
-  if(withRooms) for(const p of [...ours,...participants]) Object.assign(p,{stay:room});
+  if(withRooms) for(const p of [...ours,...participants.filter(p=>'joint' in p && p.joint)]) Object.assign(p,{stay:room});
   api.query.mockResolvedValue({rows:[{...event,...sharedDates,annualConsent:true,form:extendedForm,stayEnabled:withRooms,
     mode:'live',phase:'open',participants:ours,receipt:{...receipt,entryId:own}}]});
   let active=true;
@@ -4971,8 +5007,9 @@ function sharedFixture(ownSize=1,others=3,passport=false,stayPending=false,unava
 it('navigates shared lodging by receipt and subject without starting an edit, and removes revoked room links',async()=>{
   const {entryId,child,apiChange,calls,stay,stop}=sharedFixture(1,2,false,false,false,true);
   fireEvent.click(await screen.findByText('管理'));
-  const open=await screen.findByText('查看每人的住宿安排');
-  fireEvent.click(open);
+  await stayTab();
+  const open=await screen.findByText('查看可管理的住宿安排');
+
   const list=within(open.closest('details')!);
   const targets=list.getAllByRole('button');
   expect(targets).toHaveLength(2);
@@ -4980,16 +5017,18 @@ it('navigates shared lodging by receipt and subject without starting an edit, an
   const target=list.getByRole('button',{name:new RegExp(`同姓名.*${prefix} / 2`)});
   fireEvent.click(target);
   const card=document.getElementById(`person-${entryId}-${child.subjectId}`)!;
-  await waitFor(()=>expect(card.querySelector('[data-section="stay"]')).toHaveFocus());
-  expect(document.querySelectorAll('[data-person-toggle][aria-expanded="true"]')).toHaveLength(1);
+  await waitFor(()=>expect(document.getElementById(`stay-${entryId}-${child.subjectId}`)).toHaveFocus());
+  expect(card).not.toBeVisible();
+  expect(screen.getByText(/另 1 人（姓名未顯示）/)).toBeVisible();
   expect(apiChange).not.toHaveBeenCalled();
   expect(stay.mock.calls.every(([q])=>['status','family'].includes(q.stay.action))).toBe(true);
   expect(calls.some(c=>c.task==='change')).toBe(false);
+  registrationTab();
   stop();
   fireEvent.click(within(screen.getByRole('region',{name:'共同管理'})).getByText(getMessages('zh-Hant').registrations.retry));
   await waitFor(()=>expect(card).not.toBeInTheDocument());
   expect(target).not.toBeInTheDocument();
-  expect(screen.queryByText('查看每人的住宿安排')).toBeNull();
+  expect(screen.queryByText('查看可管理的住宿安排')).toBeNull();
 });
 
 it.each([[1,3],[2,2],[3,1]])('handles %i + %i across two original receipts and refreshes after append and revocation',async(a,b)=>{
@@ -5998,6 +6037,7 @@ it('rechecks inherited accommodation before staging photos, preserving the form 
   fireEvent.click(screen.getByText('確認報名'));
   expect(await screen.findByText(/由合成發起人選擇全家同住/)).toBeVisible();
   expect(screen.getByText(getMessages('zh-Hant').registrations.stayChanged)).toBeVisible();
+  registrationTab();
   expect(send.mock.calls.some(([b])=>b.action==='annual_photo_stage')).toBe(false);
   expect(submit).not.toHaveBeenCalled();
   const consent = screen.getByRole('checkbox', {name:/我已閱讀並同意/});
@@ -6339,6 +6379,7 @@ it('saves and restores only the family stay selection without another edit', asy
   const {requests} = protectedStore();
   vi.mocked(api.client().me.stay).mockResolvedValue(familyData);
   fireEvent.click(await screen.findByText('報名'));
+  await stayTab();
   fireEvent.click(await screen.findByLabelText('與家人同住'));
   fireEvent.click(await screen.findByLabelText(peerB.name));
   await waitFor(() => expect(requests.find(q => q.task === 'draftSave')?.data)
@@ -6481,7 +6522,7 @@ it.each(['only remaining adult', 'immediate', 'pending'])('keeps the invited adu
   }
   load();
   const person = vi.fn(async () => {load(true); return {};});
-  const stay = vi.fn(async ({stay}) => stay.action === 'preview' ? {groupId, people: 1}
+  const stay = vi.fn(async ({stay}) => stay.action === 'preview' ? {groupId, people: 1,previewRevision}
     : stay.action === 'family' ? familyData : {revision: crypto.randomUUID(), choice: 'office', locked: false});
   api.client.mockReturnValue({me: {query: api.query, stay, person}});
   vi.mocked(annualRequest).mockImplementation(async body => {
@@ -6500,7 +6541,7 @@ it.each(['only remaining adult', 'immediate', 'pending'])('keeps the invited adu
   expect(person).not.toHaveBeenCalled();
   fireEvent.click(button(t.party.requestStay));
   await waitFor(() => expect(person).toHaveBeenCalledWith({entryId, eventId: event.eventId, person: {
-    action: 'stay', subjectId: second, revision, choice: 'friends', code,
+    action: 'stay', subjectId: second, revision, choice: 'friends', code, previewRevision,
   }}, expect.any(AbortSignal)));
   expect(await screen.findByText(mode === 'pending' ? t.party.stayPending : t.party.alreadyJoined)).toBeVisible();
   expect(screen.getByText(t.originalEntry)).toBeVisible();
@@ -6809,6 +6850,275 @@ it('reloads Account permissions when the ticket registration progress changes wh
   expect(await screen.findByText('機票已完成登記')).toBeVisible();
   expect(screen.queryByRole('button',{name:'修改 · 合成會員 · 基本資料'})).toBeNull();
   expect(screen.getByRole('button',{name:'補填 · 合成會員 · 緊急聯絡人'})).toBeEnabled();
+});
+
+async function stayTab(){
+  const tab=await screen.findByRole('tab',{name:'住宿'});
+  fireEvent.click(tab);
+  return tab;
+}
+function registrationTab(){
+  fireEvent.click(screen.getByRole('tab',{name:'報名'}));
+}
+it('switches real annual panels by keyboard without a household, preserving edits and never submitting from lodging', async()=>{
+  const {submit}=start(undefined,vi.fn().mockResolvedValue(familyData));
+  fireEvent.click(await screen.findByText('報名'));
+  const passport=await screen.findByLabelText('護照號碼');
+  fireEvent.change(passport,{target:{value:'DRAFT'}});
+  const mine=screen.getByRole('tab',{name:'報名',selected:true});
+  expect(screen.getAllByRole('tab')).toHaveLength(2);
+  fireEvent.keyDown(mine,{key:'ArrowRight'});
+  const tab=screen.getByRole('tab',{name:'住宿',selected:true});
+  expect(tab).toHaveFocus();
+  expect(screen.getByRole('tabpanel')).toHaveAttribute('id',tab.getAttribute('aria-controls'));
+  expect(passport).not.toBeVisible();
+  expect(screen.queryByRole('button',{name:'確認報名'})).toBeNull();
+  fireEvent.click(await screen.findByLabelText('自行找同住人'));
+  fireEvent.click(screen.getByLabelText('我有邀請碼'));
+  const code=screen.getByLabelText('同房邀請碼');
+  fireEvent.change(code,{target:{value:'TEST'}});
+  fireEvent.keyDown(code,{key:'Enter'});
+  expect(mine.closest('main')?.querySelectorAll('form')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button',{name:'回到報名'}));
+  expect(passport).toBeVisible();
+  expect(passport).toHaveValue('DRAFT');
+  expect(code).not.toBeVisible();
+  await stayTab();
+  expect(code).toHaveValue('TEST');
+  expect(submit).not.toHaveBeenCalled();
+});
+it('retains a draft on the actual lodging panel when revisiting registration',async()=>{
+  const {person}=stayEntry('personal');
+  fireEvent.click(await screen.findByText('管理'));
+  expect(screen.queryByRole('button',{name:'修改 · 合成0 · 住宿安排'})).toBeNull();
+  await stayTab();
+  fireEvent.click(await screen.findByRole('button',{name:'修改 · 合成0 · 住宿安排'}));
+  fireEvent.click(screen.getByLabelText('由辦公室安排'));
+  registrationTab();
+  expect(screen.queryByRole('button',{name:'送出申請'})).toBeNull();
+  await stayTab();
+  expect(screen.getByLabelText('由辦公室安排')).toBeChecked();
+  expect(screen.getByRole('button',{name:'送出申請'})).toBeEnabled();
+  expect(person).not.toHaveBeenCalled();
+});
+
+it('uses the same family picker to check for an account before adding a guest without losing an applicant draft',async()=>{
+  const {submit}=addFamilyFixture('signup');
+  fireEvent.click(await screen.findByText('報名'));
+  const passport=await screen.findByLabelText('護照號碼');
+  fireEvent.change(passport,{target:{value:'SYNTHETIC'}});
+  fireEvent.click(await screen.findByRole('button',{name:'＋ 新增家人'}));
+  fireEvent.click(await screen.findByRole('button',{name:'不確定是否有帳號'}));
+  expect(await screen.findByRole('searchbox')).toBeVisible();
+  expect(screen.getByText('查不到不代表對方沒有帳號。你可以先完成自己的報名。')).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'無會員帳號'}));
+  expect(screen.queryByRole('searchbox')).toBeNull();
+  expect(screen.getByText('＋ 手動新增')).toBeVisible();
+  expect(passport).toHaveValue('SYNTHETIC');
+  expect(submit).not.toHaveBeenCalled();
+});
+it('allows a first applicant to opt out of inherited lodging only when authorized',async()=>{
+  const stay=vi.fn().mockResolvedValue({...familyData,familyLocked:true,canLeaveFamily:true,suggestFamily:true});
+  const {submit}=start(undefined,stay);
+  fireEvent.click(await screen.findByText('報名'));
+  await stayTab();
+  await waitFor(()=>expect(screen.getByLabelText('與家人同住')).toBeChecked());
+  fireEvent.click(screen.getByLabelText('由辦公室安排'));
+  expect(within(screen.getByRole('tabpanel')).getByText(/本屆不再自動加入家人的同房組/)).toBeVisible();
+  registrationTab();
+  fireEvent.click(screen.getByLabelText('是'));
+  deferPassports();
+  acknowledge();
+  fireEvent.click(screen.getByText('確認報名'));
+  await waitFor(()=>expect(submit).toHaveBeenCalledOnce());
+  expect(submit.mock.calls[0][0].stay).toEqual({choice:'office',leaveFamily:true});
+});
+it('allows a qualified applicant to leave an inherited group in one request without changing another adult',async()=>{
+  const {stay,person}=stayEntry('inherited');
+  const revision=crypto.randomUUID();
+  const current={revision,choice:'family',familyLocked:true,canLeaveFamily:true,locked:false,people:3,familyHostName:'合成發起人',familySubjects:[],groupId:crypto.randomUUID()};
+  stay.mockImplementation(async({stay})=>stay.action==='family' ? {...familyData,familyLocked:true,canLeaveFamily:true} :
+    stay.action==='change' ? {...current,revision:crypto.randomUUID(),pending:{choice:'office'}} : current);
+  fireEvent.click(await screen.findByText('管理'));
+  await stayTab();
+  fireEvent.click(await screen.findByRole('button',{name:'修改 · 合成0 · 住宿安排'}));
+  await waitFor(()=>expect(screen.getByLabelText('由辦公室安排')).toBeEnabled());
+  fireEvent.click(screen.getByLabelText('由辦公室安排'));
+  expect(within(screen.getByRole('tabpanel')).getByText(/本屆不再自動加入家人的同房組/)).toBeVisible();
+  expect(screen.queryByText(getMessages('zh-Hant').registrations.party.moveWarning)).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'送出申請'}));
+  await waitFor(()=>expect(stay.mock.calls.filter(([q])=>q.stay.action==='change').map(([q])=>q.stay))
+    .toEqual([{action:'change',revision,choice:'office',leaveFamily:true}]));
+  expect(person).not.toHaveBeenCalled();
+});
+
+it.each([true,false])('preserves the organizer’s family list and honors explicit exit permission (%s)',async enabled=>{
+  const {stay}=stayEntry('owner',false,enabled);
+  fireEvent.click(await screen.findByText('管理'));
+  await stayTab();
+  fireEvent.click(await screen.findByRole('button',{name:'修改 · 合成0 · 住宿安排'}));
+  expect(await screen.findByLabelText(peerA.name)).toBeChecked();
+  const office=screen.getByLabelText('由辦公室安排');
+  if (!enabled) {
+    expect(office).toBeDisabled();
+    expect(screen.getByLabelText('自行找同住人')).toBeDisabled();
+    return;
+  }
+  fireEvent.click(office);
+  expect(within(screen.getByRole('tabpanel')).getByText(/本屆不再自動加入家人的同房組/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'送出申請'}));
+  await waitFor(()=>expect(stay.mock.calls.some(([q])=>q.stay.action==='change' && q.stay.leaveFamily)).toBe(true));
+});
+it('keeps a typed spouse while checking an uncertain account in the annual family picker', async()=>{
+  const types=[{typeId:'spouse',rule:'adultOnly',labels:{'zh-Hant':'配偶'},enabled:true,sortOrder:0,maxPerEntry:1,remindMembership:true}];
+  api.query.mockResolvedValueOnce({rows:[{...event,...sharedDates,annualConsent:true,guestPolicy:{revision:crypto.randomUUID(),types}}]});
+  start();
+  vi.mocked(annualRequest).mockImplementation(async b=>{
+    if (b.action==='annual_self') return {subjectId:id};
+    if (b.action==='annual_household')return {items:[],linked:[],open:true,registered:false,supported:true};
+    return {...source,guestEnabled:true};
+  });
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByRole('button',{name:/新增家人/}));
+  fireEvent.click(screen.getByText('尚無帳號，繼續代報'));
+  const field=screen.getAllByLabelText('姓名').at(-1)!;
+  fireEvent.change(field,{target:{value:'測試 配偶甲'}});
+  fireEvent.click(screen.getByRole('button',{name:/不確定是否有帳號/}));
+  expect(await screen.findByRole('searchbox')).toBeVisible();
+  expect(field).toHaveValue('測試 配偶甲');
+  expect(screen.queryByRole('tab',{name:'住宿'})).toBeNull();
+});
+it.each(['', '2020-01-01'])('requires a known adult birthday before offering first-signup family exit (%s)', async birthDate=>{
+  const stay=vi.fn().mockResolvedValue({...familyData,familyLocked:true,canLeaveFamily:true,suggestFamily:true});
+  start(undefined,stay);
+  const fallback=vi.mocked(annualRequest).getMockImplementation()!;
+  vi.mocked(annualRequest).mockImplementation((b,auth,signal)=>b.action==='annual_review'
+    ? Promise.resolve({...source,editable:{...source.editable,birthDate}}):fallback(b,auth,signal));
+  fireEvent.click(await screen.findByText('報名'));
+  await stayTab();
+  await waitFor(()=>expect(screen.getByLabelText('與家人同住')).toBeChecked());
+  expect(screen.getByLabelText('由辦公室安排')).toBeDisabled();
+});
+it('does not restart an in-flight passport scan, stage photos or renew withdrawn consent on a panel switch',async()=>{
+  scanFixture.real=true;
+  const {submit}=start(undefined,vi.fn().mockResolvedValue(familyData));
+  const fallback=vi.mocked(annualRequest).getMockImplementation()!;
+  const request=vi.mocked(annualRequest).mockImplementation(async(body,auth,signal)=>{
+    if (body.action==='annual_review') return {...source,eventPhotoEnabled:true,eventPhotoRequired:true};
+    return fallback(body,auth,signal);
+  });
+  const result=Promise.withResolvers<{number:string}>();
+  scanFixture.scan.mockResolvedValueOnce(result.promise);
+  fireEvent.click(await screen.findByText('報名'));
+  await screen.findByLabelText('護照號碼');
+  const consent=screen.getByRole('checkbox',{name:/我已閱讀並同意/});
+  fireEvent.click(consent);
+  fireEvent.click(consent);
+  const input=document.querySelector('input[type=file]')!;
+  const file=new File([Uint8Array.of(255,216,1,255,217)],'sample.jpg',{type:'image/jpeg'});
+  fireEvent.change(input,{target:{files:[file]}});
+  fireEvent.click(await screen.findByText('傳送辨識'));
+  await waitFor(()=>expect(scanFixture.scan).toHaveBeenCalledOnce());
+  await stayTab();
+  await act(async()=>result.resolve({number:'TEST1111'}));
+  registrationTab();
+  expect(await screen.findByDisplayValue('TEST1111')).toBeVisible();
+  expect(scanFixture.scan).toHaveBeenCalledOnce();
+  expect(consent).not.toBeChecked();
+  expect(request.mock.calls.some(([q])=>q.action==='annual_photo_stage')).toBe(false);
+  expect(submit).not.toHaveBeenCalled();
+});
+it('shows only the effective lodging count on registration, and opens the correct room without extra status reads',async()=>{
+  const {stay}=sharedFixture(1,2,false,false,false,true);
+  fireEvent.click(await screen.findByText('管理'));
+  const view=await screen.findByRole('button',{name:/同住意願 3 人.*查看住宿/});
+  const reads=()=>stay.mock.calls.filter(([q])=>q.stay.action==='status').length;
+  expect(reads()).toBe(1);
+  fireEvent.click(view);
+  expect(screen.getByRole('tab',{name:'住宿',selected:true})).toBeVisible();
+  expect(await screen.findByText(/另 1 人（姓名未顯示）/)).toBeVisible();
+  expect(reads()).toBe(1);
+});
+it('keeps a first signup family invitation in memory only, including an explicit switch to friends',async()=>{
+  const code='ABCDEFGHIJKLMNO2';
+  const prefix='#event-'+event.eventId;
+  history.replaceState(null,'',prefix+'/'+code);
+  const stay=vi.fn().mockResolvedValue({...familyData,familyLocked:true,canLeaveFamily:true,suggestFamily:true});
+  const {submit}=start(undefined,stay);
+  fireEvent.click(await screen.findByText('開始報名'));
+  const useInvite=await screen.findByRole('button',{name:'本人改用此邀請'});
+  expect(location.hash).toBe(prefix);
+  expect(screen.getByLabelText('與家人同住')).toBeChecked();
+  expect(screen.queryByLabelText('同房邀請碼')).toBeNull();
+  fireEvent.click(useInvite);
+  expect(screen.getByLabelText('同房邀請碼')).toHaveValue(code);
+  fireEvent.click(screen.getByLabelText('與家人同住'));
+  fireEvent.click(screen.getByLabelText('自行找同住人'));
+  expect(screen.getByLabelText('同房邀請碼')).toHaveValue(code);
+  expect(stay.mock.calls.every(([q])=>q.stay.action==='family')).toBe(true);
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('opens the deadline details on the visible lodging panel without moving to a hidden receipt',async()=>{
+  addFamilyFixture();
+  fireEvent.click(await screen.findByText('管理'));
+  await stayTab();
+  const dates=screen.getByRole('button',{name:'截止日期（台灣時間）'});
+  fireEvent.click(dates);
+  expect(dates).toHaveAttribute('aria-expanded','true');
+  expect(within(dates.closest('header')!).getByText('2099/01/31')).toBeVisible();
+  expect(screen.getByRole('tab',{name:'住宿',selected:true})).toBeVisible();
+});
+
+it.each(['review','submit'] as const)('requires a fresh preview of the same code after a first signup conflict at %s', async phase => {
+  const code = 'ABCDEFGHIJKLMN24';
+  const groupId = crypto.randomUUID();
+  const nextRevision = crypto.randomUUID();
+  const preview = vi.fn().mockResolvedValueOnce({groupId,people:1,previewRevision})
+    .mockResolvedValue({groupId,people:2,previewRevision:nextRevision});
+  const stay = vi.fn(async ({stay}) => stay.action === 'family' ? familyData : preview(stay));
+  const {review,submit} = start(undefined,stay);
+  const rejected = phase === 'review' ? review : submit;
+  rejected.mockRejectedValueOnce({status:409,code:'registration_conflict'});
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByLabelText('否'));
+  deferPassports();
+  acknowledge();
+  const confirm = screen.getByRole('button',{name:'確認報名'});
+  await stayTab();
+  fireEvent.click(await screen.findByLabelText('自行找同住人'));
+  fireEvent.click(screen.getByLabelText('我有邀請碼'));
+  fireEvent.change(screen.getByLabelText('同房邀請碼'),{target:{value:code}});
+  fireEvent.click(screen.getByText('確認邀請碼'));
+  await screen.findByText(/同房組目前有 1 人/);
+  registrationTab();
+  fireEvent.click(confirm);
+  const messages = getMessages('zh-Hant').registrations;
+  await screen.findByText(phase === 'review' ? messages.stayChanged : messages.submitConflict);
+  fireEvent.click(screen.getByRole('checkbox',{name:/我已閱讀並同意/}));
+  expect(confirm).toBeDisabled();
+  await stayTab();
+  expect(screen.getByLabelText('同房邀請碼')).toHaveValue(code);
+  expect(screen.queryByText(/同房組目前有 1 人/)).toBeNull();
+  fireEvent.click(screen.getByText('確認邀請碼'));
+  await screen.findByText(/同房組目前有 2 人/);
+  expect(preview).toHaveBeenLastCalledWith({action:'preview',code});
+  expect(submit).toHaveBeenCalledTimes(phase === 'review' ? 0 : 1);
+  registrationTab();
+  fireEvent.click(confirm);
+  expect(await screen.findByText('報名已送出')).toBeVisible();
+  expect(rejected.mock.calls.map(([body])=>body.stay.previewRevision)).toEqual([previewRevision,nextRevision]);
+});
+
+it('hides the registration count when lodging status and roster disagree on the choice', async () => {
+  const {stay}=sharedFixture(1,2,false,false,false,true);
+  const read=stay.getMockImplementation()!;
+  stay.mockImplementation(async request=>({...await read(request),choice:'family'}));
+  fireEvent.click(await screen.findByText('管理'));
+  await stayTab();
+  expect(await screen.findByText(getMessages('zh-Hant').registrations.room.refresh)).toBeVisible();
+  registrationTab();
+  expect(screen.getByRole('button',{name:/查看住宿/})).not.toHaveTextContent('同住意願 3 人');
 });
 
 it('refreshes Account details on the open receipt even when Operations returns the same version', async () => {

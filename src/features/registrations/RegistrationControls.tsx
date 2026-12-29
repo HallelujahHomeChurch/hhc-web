@@ -18,9 +18,10 @@ export type Question = Options & {
   fieldLabel?: boolean;
 };
 
-export function ChoiceTiles({items, value, change, required = true}: Options) {
+export function ChoiceTiles({items, value, change, required = true, roomOptions}: Options & {roomOptions?: boolean}) {
   const name = useId();
-  const width = items.length > 3 ? 'grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))]'
+  const width = roomOptions && items.length===3 ? 'grid-cols-1 @min-[21rem]:grid-cols-3'
+    : items.length > 3 ? 'grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))]'
     : 'grid-cols-[repeat(auto-fit,minmax(min(100%,4.5rem),1fr))]';
   return (
     <div className={`grid gap-2 ${width}`}>

@@ -3,12 +3,11 @@ import {Loader2} from 'lucide-react';
 import {useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {RegistrationMasked} from './RegistrationControls';
 import {FamilyChoice,sameNameSuffix} from './FamilyChoices';
-import {familyRequest,type FamilyAccess,type FamilyMatch,type FamilyInvite,type FamilyLink} from './household';
+import {relationships,familyRequest,type FamilyAccess,type FamilyMatch,type FamilyInvite,type FamilyLink} from './household';
 import {validId} from './annual';
 import type {Labels} from './PassportFields';
 import type {Locale} from '@/i18n/locales';
 
-const relationships=['spouse','father','mother','son','daughter','olderBrother','olderSister','youngerBrother','youngerSister','grandfather','grandmother','maternalGrandfather','maternalGrandmother','grandson','granddaughter','daughtersSon','daughtersDaughter'];
 const control='min-h-11 w-full min-w-0 rounded-xl border border-line bg-paper px-3 text-ink';
 const link='min-h-11 text-start font-semibold text-primary';
 type Props={family:FamilyAccess;labels:Labels};
@@ -128,14 +127,16 @@ function Search({family,labels:t,choose}:Props&{choose:(candidate:Candidate)=>vo
   </div>;
 }
 
-export function AddFamily({family,labels:t,blocked,pendingReason,children,disabled,closed}:Props&{
-  blocked?:string; pendingReason?: string; children?:(close:()=>void)=>ReactNode; disabled?:boolean; closed:boolean;
+export function AddFamily({family,labels:t,blocked,pendingReason,children,disabled,closed,unsure}:Props&{
+  unsure?:boolean; blocked?:string; pendingReason?: string; children?:(close:()=>void)=>ReactNode; disabled?:boolean; closed:boolean;
 }){
   const [open,show]=useState(false);
   const [candidate,choose]=useState<Candidate>();
+  const initialPath=children?'guest':unsure?'unsure':'member';
+  const [path,setPath]=useState<'guest'|'member'|'unsure'>(initialPath);
   const masked=useContext(RegistrationMasked);
   const body=useRef<HTMLFieldSetElement>(null);
-  function close(){show(false);choose(undefined);}
+  function close(){show(false);choose(undefined);setPath(initialPath);}
   useEffect(()=>{
     if(open && !masked)body.current?.focus();
   },[open,candidate,masked]);
@@ -145,7 +146,7 @@ export function AddFamily({family,labels:t,blocked,pendingReason,children,disabl
   const stop=closed||data?.open===false;
   const sent=data?.items.filter(item=>item.direction==='sent'&&item.state==='pending');
   const names=data?.linked.map(({displayName})=>displayName||t.party.familyMember)??[];
-  const title=children?t.party.append:c.invite;
+  const title=children?t.party.append:unsure?a.unsure:c.invite;
   if (pendingReason) return <div className="space-y-1">
     <button type="button" className="reg-btn-soft" disabled>＋ {title}</button>
     <p role="status" className="text-sm text-muted">{pendingReason}</p>
@@ -162,7 +163,12 @@ export function AddFamily({family,labels:t,blocked,pendingReason,children,disabl
         {!children&&unsupported&&<p role="alert" className="reg-callout reg-callout--warning">{c.incomplete}</p>}
         {candidate&&(!candidate.linkId||data?.linked.some(l=>l.linkId===candidate.linkId))?<InviteForm family={family} labels={t} candidate={candidate} closed={stop}
           onDone={close} back={()=>choose(undefined)}/>:<>
-          {!children&&<section className="reg-inset space-y-2.5 p-3.5" aria-label={a.member}>
+          {children&&<div className="flex flex-wrap gap-2">
+            {(['guest','member','unsure'] as const).map(id=>
+              <button type="button" key={id} aria-pressed={path===id} className="reg-btn-outline min-h-11 aria-pressed:bg-primary-soft"
+                onClick={()=>setPath(id)}>{a[id]}</button>)}
+          </div>}
+          {path!=='guest'&&<section className="reg-inset space-y-2.5 p-3.5" aria-label={a.member}>
             <div><h3 className="text-base font-bold sm:text-lg">{a.member}</h3>
               <p className="text-sm text-muted">{stop?c.inviteOnly:a.memberHint}</p></div>
             {sent?.map(item=><p key={item.scopeId} role="status" className="reg-pill reg-pill--warning w-fit">{item.name} · {c.pending}</p>)}
@@ -171,13 +177,15 @@ export function AddFamily({family,labels:t,blocked,pendingReason,children,disabl
               {data.linked.map(({linkId},i)=>{
                 const active=data.items.find(p=>p.state==='active'&&p.linkId===linkId);
                 if(active&&!active.canJoint)return null;
+                if(data.items.some(p=>p.linkId===linkId&&['pending','review','ready'].includes(p.state)))return null;
                 return <FamilyChoice key={linkId}
                 name={names[i]} detail={a.linked+sameNameSuffix(names,i)} action={active?c.upgrade:a.invite}
                 choose={()=>choose({name:names[i]+sameNameSuffix(names,i),linkId,upgrade:active?.scopeId})}/>;})}
+              {path==='unsure'&&<p className="text-sm text-muted">{a.privacy}</p>}
               <Search family={family} labels={t} choose={choose}/>
             </>}
           </section>}
-          {children&&<section className="reg-inset space-y-2.5 p-3.5" aria-label={a.guest}>
+          {children&&<section hidden={path!=='guest'} className="reg-inset space-y-2.5 p-3.5" aria-label={a.guest}>
             <div><h3 className="text-base font-bold sm:text-lg">{a.guest}</h3>
               <p className="text-sm text-muted">{a.guestHint}</p></div>
             {stop||blocked?<p role="status" className="text-sm text-muted">{stop?a.closed:blocked}</p>:children(close)}

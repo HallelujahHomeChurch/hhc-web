@@ -3,11 +3,12 @@ import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import type {createRegistrationWindowsClient, RegistrationStayResult} from '@hallelujahhomechurch/operations-client';
 import {getMessages} from '@/i18n/messages';
-import {StayFields, StayInvitationDraft, StayRecord, useStaySelection} from './Stay';
+import {stayRequest, StayFields, StayInvitationDraft, StayRecord, useStaySelection} from './Stay';
 
 const eventId = crypto.randomUUID();
 const entryId = crypto.randomUUID();
 const groupId = crypto.randomUUID();
+const previewRevision = crypto.randomUUID();
 const code = 'ABCDEFGHIJKLMN23';
 const newCode = 'ABCDEFGHIJKLMN24';
 const labels = getMessages('zh-Hant').registrations;
@@ -22,7 +23,7 @@ function setup(state = current) {
   const stay = vi.fn(async ({stay}) => {
     if (stay.action === 'family') return family;
     if (stay.action === 'status') return state;
-    if (stay.action === 'preview') return {groupId, people: 1};
+    if (stay.action === 'preview') return {groupId, previewRevision, people: 1};
     if (stay.action === 'change') return {...current, revision: crypto.randomUUID()};
     return {...current, revision: crypto.randomUUID(), code: stay.action === 'invite' ? newCode : undefined};
   });
@@ -109,7 +110,7 @@ it.each([{locked: true}, {familyLocked: true}, {awaitingHost: true}])('hides inv
 it('creates a group from the same receipt and uses its returned code', async () => {
   const {stay} = setup({...current, choice: 'office', code: undefined, groupId: undefined});
   fireEvent.click(await screen.findByText('邀請同住人'));
-  expect(await screen.findByLabelText('我來邀請同住人')).toBeChecked();
+  expect(await screen.findByLabelText('我來邀請')).toBeChecked();
   await waitFor(() => expect(action('送出住宿申請')).toBeEnabled());
   click('送出住宿申請');
   await screen.findByText(code);
@@ -193,9 +194,9 @@ it('does not drop the current group when opening and closing the editor', async 
   const {stay} = setup();
   await screen.findByText(code);
   click('更正 · 住宿安排');
-  expect(await screen.findByLabelText('稍後再找')).not.toBeChecked();
+  expect(await screen.findByLabelText('稍後決定')).not.toBeChecked();
   expect(action('送出住宿申請')).toBeDisabled();
-  fireEvent.click(screen.getByLabelText('稍後再找'));
+  fireEvent.click(screen.getByLabelText('稍後決定'));
   expect(screen.getByText(labels.party.moveWarning)).toBeVisible();
   await waitFor(() => expect(action('送出住宿申請')).toBeEnabled());
   const discard = vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
@@ -289,7 +290,7 @@ it('checks for a new code immediately on leaving the editor without showing the 
   const {stay, reload} = setup();
   await screen.findByText(code);
   click('更正 · 住宿安排');
-  await screen.findByLabelText('稍後再找');
+  await screen.findByLabelText('稍後決定');
   stay.mockResolvedValue({...current, revision: crypto.randomUUID(), code: newCode});
   await act(async () => reload());
   click('返回');
@@ -321,7 +322,7 @@ it('opens a scoped stay editor and backs out without changing the booking',async
 it.each(['multiple','sole','lost response','other person','already joined','awaiting host'])('binds an invitation preview to one eligible adult (%s)', async mode=>{
   const sole=mode==='sole';
   const person=vi.fn().mockResolvedValue({});
-  const stay=vi.fn(async({stay})=>stay.action==='preview'?{groupId,people:1}:sole?{...current,groupId:undefined,code:undefined}:current);
+  const stay=vi.fn(async({stay})=>stay.action==='preview'?{groupId,people:1,previewRevision}:sole?{...current,groupId:undefined,code:undefined}:current);
   const query=vi.fn(), refresh=vi.fn();
   const api={stay,person,query} as unknown as ReturnType<typeof createRegistrationWindowsClient>['me'];
   const people=['甲','乙','孩子'].map((name,i)=>({
@@ -382,7 +383,7 @@ it.each(['multiple','sole','lost response','other person','already joined','awai
   }
   click(labels.party.requestStay);
   await waitFor(()=>expect(person).toHaveBeenCalledWith({eventId,entryId,person:{
-    action:'stay',choice:'friends',subjectId:people[1].subjectId,revision:people[1].revision,code:newCode,
+    action:'stay',choice:'friends',subjectId:people[1].subjectId,revision:people[1].revision,code:newCode,previewRevision,
   }},expect.any(AbortSignal)));
   expect(stay.mock.calls.every(([q])=>['status','preview'].includes(q.stay.action))).toBe(true);
   if(mode==='lost response'||mode==='other person'){
@@ -410,7 +411,7 @@ it('requires an explicit office fallback after a family suggestion failure',asyn
 
 it('excludes joined adults from a follow-up and blocks a changed invitation even after preview', async () => {
   const stay = vi.fn(async ({stay}) => stay.action === 'preview'
-    ? {groupId: crypto.randomUUID(), people: 1} : current);
+    ? {groupId: crypto.randomUUID(), people: 1, previewRevision} : current);
   const person = vi.fn();
   const api = {stay, person} as unknown as ReturnType<typeof createRegistrationWindowsClient>['me'];
   const people = [1, 2, 3, 4].map(position => ({
@@ -440,7 +441,7 @@ it('excludes joined adults from a follow-up and blocks a changed invitation even
 
 it('keeps a single family retry by the prefilled code and still requires preview after recovery', async () => {
   const stay = vi.fn().mockRejectedValueOnce(Error()).mockResolvedValueOnce(family)
-    .mockResolvedValueOnce({groupId, people: 2});
+    .mockResolvedValueOnce({groupId, people: 2, previewRevision});
   const api = {stay} as unknown as ReturnType<typeof createRegistrationWindowsClient>['me'];
   function Fields() {
     const selection = useStaySelection(api, eventId, true, [], 0);
@@ -463,4 +464,63 @@ it('keeps a single family retry by the prefilled code and still requires preview
   click(labels.party.join);
   expect(await screen.findByText(labels.party.joinHint)).toBeVisible();
   expect(stay.mock.calls.at(-1)?.[0].stay).toEqual({action: 'preview', code: newCode});
+});
+
+it('requires the exact approved preview revision before joining a room',()=>{
+  const reviewed = {choice:'friends' as const, code, checked:true, previewGroupId:groupId};
+  expect(()=>stayRequest(reviewed)).toThrow();
+  expect(stayRequest({...reviewed,previewRevision})).toEqual({choice:'friends',code,previewRevision});
+  expect(()=>stayRequest({...reviewed,previewRevision:'invalid'})).toThrow();
+});
+
+it('identifies a host wait separately from office review and leaves the effective arrangement visible',async()=>{
+  const pending = {choice:'friends' as const,waitReason:'host' as const};
+  setup({...current,choice:'office',code:undefined,groupId:undefined,pending});
+  expect(await screen.findByText(/待同房發起人報名核准/)).toBeVisible();
+  expect(screen.queryByText(/住宿變更待審/)).toBeNull();
+  expect(screen.getByText(labels.party.office)).toBeVisible();
+});
+
+it.each(['organizer','inherited','solo','blocked','agent'])('keeps a family invitation inert until the applicant chooses it (%s)',async mode=>{
+  const child=mode!=='solo' && mode!=='agent';
+  const status={...current,choice:'family',groupId:crypto.randomUUID(),code:undefined,people:3,
+    familyLocked:mode!=='organizer',canLeaveFamily:mode!=='blocked'};
+  const person=vi.fn(), refresh=vi.fn();
+  const stay=vi.fn(async({stay})=>{
+    if(stay.action==='family')return {...family,familyLocked:status.familyLocked,canLeaveFamily:status.canLeaveFamily};
+    if(stay.action==='preview')return {groupId,people:1,previewRevision};
+    if(stay.action==='change')return {...current,revision:crypto.randomUUID()};
+    return status;
+  });
+  const api={stay,person} as unknown as ReturnType<typeof createRegistrationWindowsClient>['me'];
+  const people=(child?['會員甲','孩子乙']:['會員甲']).map((name,i)=>({
+    name,subjectId:crypto.randomUUID(),position:i+1,state:'active',revision:crypto.randomUUID(),
+    ...(mode==='agent' && {agentVersion:crypto.randomUUID()}),
+    requiresCare:i!==0,familyLocked:status.familyLocked,stay:{choice:'family',groupId:status.groupId,effective:true},
+  })) as unknown as (import('./participantChanges').Person & {name:string})[];
+  render(<StayInvitationDraft value={newCode}>
+    <StayRecord locale="zh-Hant" {...{api,eventId,labels,people}} integrated multiple={child}
+      household={people.slice(1).map(p=>({...p,required:true}))} onStatus={vi.fn()} refresh={refresh} blocked={false}
+      receipt={{entryId,entryVersion:crypto.randomUUID(),state:'confirmed',mode:'live',submittedAt:'2026-12-20'}}/>
+  </StayInvitationDraft>);
+  if(mode==='blocked'||mode==='agent'){
+    expect(await screen.findByText(labels.party.familyLocked)).toBeVisible();
+    expect(screen.queryByRole('button',{name:/改用此邀請/})).toBeNull();
+    expect(screen.queryByLabelText(labels.party.code)).toBeNull();
+    return;
+  }
+  const choose=await screen.findByRole('button',{name:child?/本人與需照顧的孩子改用此邀請/:/本人改用此邀請/});
+  expect(stay.mock.calls.every(([q])=>['status','family'].includes(q.stay.action))).toBe(true);
+  expect(screen.queryByLabelText(labels.party.code)).toBeNull();
+  fireEvent.click(choose);
+  expect(await screen.findByLabelText(labels.party.code)).toHaveValue(newCode);
+  expect(screen.getByText(labels.room.leave)).toBeVisible();
+  await waitFor(()=>expect(action(labels.party.join)).toBeEnabled());
+  click(labels.party.join);
+  await waitFor(()=>expect(action(labels.party.requestStay)).toBeEnabled());
+  click(labels.party.requestStay);
+  await waitFor(()=>expect(stay.mock.calls.filter(([q])=>q.stay.action==='change').map(([q])=>q.stay))
+    .toEqual([{action:'change',revision:status.revision,choice:'friends',leaveFamily:true,code:newCode,previewRevision}]));
+  expect(person).not.toHaveBeenCalled();
+  expect(refresh).toHaveBeenCalledWith(undefined,true);
 });
