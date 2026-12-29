@@ -52,56 +52,6 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         run: python3 .github/scripts/ci-agent-docs.py "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
-  verify:
-    needs: agent_docs
-    if: ${{ needs.agent_docs.result == 'success' && needs.agent_docs.outputs.docs_only != 'true' && needs.agent_docs.outputs.config_only != 'true' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: '22.23.4'
-          registry-url: https://npm.pkg.github.com
-          package-manager-cache: false
-      - run: corepack enable
-      - name: Scan dependencies
-        run: |
-          trivy_cache="$RUNNER_TEMP/trivy-cache"
-          mkdir -p "$trivy_cache"
-          echo "TRIVY_CACHE=$trivy_cache" >> "$GITHUB_ENV"
-          docker run --rm \
-            -v "$PWD:/workspace:ro" \
-            -v "$trivy_cache:/root/.cache/trivy" \
-            ghcr.io/aquasecurity/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 \
-            fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
-            --skip-dirs /workspace/.git --skip-dirs /workspace/node_modules /workspace
-      - run: corepack pnpm install --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Install existing font subset inspection tools
-        run: |
-          python3 -m venv "$RUNNER_TEMP/banner-font-tools"
-          "$RUNNER_TEMP/banner-font-tools/bin/pip" install 'fonttools==4.60.2' 'Brotli==1.2.0'
-          echo "$RUNNER_TEMP/banner-font-tools/bin" >> "$GITHUB_PATH"
-      - run: |
-          corepack pnpm test:run
-          corepack pnpm lint
-          ./scripts/test-release-policy.sh
-      - name: Build controlled live-load artifact
-        run: |
-          node scripts/build-public-live-load.mjs "$RUNNER_TEMP/public-live-load"
-          cd "$RUNNER_TEMP/public-live-load"
-          sha256sum public-live-load.js > SHA256SUMS
-          sha256sum --check SHA256SUMS
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: controlled-live-load-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/public-live-load/public-live-load.js
-            ${{ runner.temp }}/public-live-load/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 2
-
   prepare_image:
     needs: agent_docs
     if: ${{ needs.agent_docs.result == 'success' && needs.agent_docs.outputs.docs_only != 'true' && needs.agent_docs.outputs.config_only != 'true' && (github.repository == 'HallelujahHomeChurch/hhc-web' && github.ref == 'refs/heads/main') }}
@@ -113,10 +63,13 @@ jobs:
       image: ${{ steps.image.outputs.image }}
       version: ${{ steps.image.outputs.version }}
       sourcemaps: ${{ steps.image.outputs.sourcemaps }}
+      tested_commit: ${{ steps.admission.outputs.tested_commit }}
     permissions:
       contents: read
       packages: read
       id-token: write
+      actions: read
+      attestations: read
     env:
       ACR_NAME: alive
       ACR_LOGIN_SERVER: alive.azurecr.io
@@ -127,8 +80,16 @@ jobs:
       RELEASE_CONFIRMATION: ${{ github.event_name == 'push' && 'deploy-hhc-web-production' || inputs.confirmation }}
       MEMBER_VIDEO_NAV_ENABLED: ${{ vars.MEMBER_VIDEO_NAV_ENABLED || 'false' }}
       WEEKLY_READER_ENABLED: ${{ vars.WEEKLY_READER_ENABLED || 'false' }}
+      SECURE_TRANSFER_PUBLIC_JWK: ${{ vars.SECURE_TRANSFER_PUBLIC_JWK }}
+      SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+      SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+      SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+      CI_RELEASE_ARTIFACT_RECIPIENT: ${{ vars.CI_RELEASE_ARTIFACT_RECIPIENT }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Validate runtime manifest
         run: python3 scripts/runtime-env.py validate
       - name: Validate release configuration
@@ -140,6 +101,37 @@ jobs:
           done
           [[ "$MEMBER_VIDEO_NAV_ENABLED" == false || "$MEMBER_VIDEO_NAV_ENABLED" == true ]]
           [[ "$WEEKLY_READER_ENABLED" == false || "$WEEKLY_READER_ENABLED" == true ]]
+      - name: Admit exact successful CI artifact
+        id: admission
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/resolve-release-ci.py
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.admission.outputs.run_id }}
+          artifact-ids: ${{ steps.admission.outputs.image_artifact_id }}
+          path: ${{ runner.temp }}/ci-image
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Authenticate attested release manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED_COMMIT: ${{ steps.admission.outputs.tested_commit }}
+          TESTED_REF: ${{ steps.admission.outputs.tested_ref }}
+        run: |
+          gh attestation verify "$RUNNER_TEMP/ci-image/SHA256SUMS" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
+            --source-ref "$TESTED_REF" --source-digest "$TESTED_COMMIT" --deny-self-hosted-runners
+      - name: Decrypt and verify production CI image
+        env:
+          CI_RELEASE_ARTIFACT_IDENTITY: ${{ secrets.CI_RELEASE_ARTIFACT_IDENTITY }}
+          TESTED_COMMIT: ${{ steps.admission.outputs.tested_commit }}
+          TESTED_RUN: ${{ steps.admission.outputs.run_id }}
+          TESTED_ATTEMPT: ${{ steps.admission.outputs.run_attempt }}
+        run: |
+          sudo apt-get install -y age
+          scripts/ci-image-evidence.sh load "$TESTED_COMMIT"
       - name: Set image tag
         run: echo "IMAGE_TAG=main-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
       - name: Sign in to Azure with OIDC
@@ -148,86 +140,36 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - name: Build and push image
+      - name: Compose and publish verified immutable image
         env:
-          SECURE_TRANSFER_PUBLIC_JWK: ${{ vars.SECURE_TRANSFER_PUBLIC_JWK }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TESTED_COMMIT: ${{ steps.admission.outputs.tested_commit }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
-          umask 077
-          trap 'rm -f "$RUNNER_TEMP/npmrc"' EXIT
           az acr login --name "$ACR_NAME"
-          printf '@hallelujahhomechurch:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\n' "$GITHUB_TOKEN" > "$RUNNER_TEMP/npmrc"
           image_ref="${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}:${IMAGE_TAG}"
-          sentry_args=()
-          if [[ -n "${SENTRY_AUTH_TOKEN:-}" && -n "${{ vars.SENTRY_ORG }}" && -n "${{ vars.SENTRY_PROJECT }}" ]]; then
-            sentry_args+=(--secret id=sentry_auth_token,env=SENTRY_AUTH_TOKEN)
-          fi
-          transfer_key="$(node scripts/transfer-public-key.mjs)"
-          # Keep the deployment tag compatible with versioned offline asset URLs.
-          release_id="$(printf '%s:%s:%s' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | sha256sum | cut -c1-40)"
-          echo "APP_RELEASE_ID=$release_id" >> "$GITHUB_ENV"
-          image_args=(--secret id=npmrc,src="$RUNNER_TEMP/npmrc" "${sentry_args[@]}" \
-            --build-arg NEXT_PUBLIC_SENTRY_DSN="${{ vars.SENTRY_DSN }}" \
-            --build-arg NEXT_PUBLIC_SENTRY_RELEASE="$GITHUB_SHA" \
-            --build-arg NEXT_PUBLIC_HHC_RELEASE_ID="$release_id" \
-            --build-arg NEXT_PUBLIC_MEMBER_VIDEO_NAV_ENABLED="$MEMBER_VIDEO_NAV_ENABLED" \
-            --build-arg NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK="$transfer_key" \
-            --build-arg NEXT_PUBLIC_WEEKLY_READER_ENABLED="$WEEKLY_READER_ENABLED" \
-            --build-arg SENTRY_ORG="${{ vars.SENTRY_ORG }}" \
-            --build-arg SENTRY_PROJECT="${{ vars.SENTRY_PROJECT }}")
           az containerapp revision list -g alive -n hhc-web --all --only-show-errors \
             --query '[].{image:properties.template.containers[0].image,created:properties.createdTime,weight:properties.trafficWeight,health:properties.healthState}' -o json \
             | node scripts/static-history.mjs > "$RUNNER_TEMP/website-history"
-          i=0
-          while IFS= read -r image; do
-            i=$((i+1))
-            image_args+=(--build-arg "HISTORY_$i=$image")
-          done < "$RUNNER_TEMP/website-history"
-          [[ "$i" -ge 1 && "$i" -le 3 ]]
-          docker build "${image_args[@]}" --target runtime -t "$image_ref" .
+          mapfile -t history < "$RUNNER_TEMP/website-history"
+          scripts/compose-static-history.sh hhc-web:verify "$image_ref" "${history[@]}"
           docker push "$image_ref"
-          if [[ ${#sentry_args[@]} -gt 0 ]]; then
-            [[ "$(az acr show -n "$ACR_NAME" --query anonymousPullEnabled -o tsv --only-show-errors)" != true ]] || exit 1
+          digest="$(az acr repository show -n "$ACR_NAME" --image "${IMAGE_REPOSITORY}:${IMAGE_TAG}" --query digest -o tsv --only-show-errors)"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          image_ref="${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}@${digest}"
+          python3 scripts/verify-history-layer.py --verify-serving "$image_ref" "$(cat "$RUNNER_TEMP/derived-config-digest")"
+          echo "IMAGE_REF=$image_ref" >> "$GITHUB_ENV"
+          if [[ -n "$SENTRY_ORG" && -n "$SENTRY_AUTH_TOKEN" ]]; then
+            [[ "$(az acr show -n "$ACR_NAME" --query anonymousPullEnabled -o tsv --only-show-errors)" != true ]]
             maps_tag="${IMAGE_TAG}-sourcemaps"
             maps_ref="${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}:${maps_tag}"
-            # Reuse the same cached compilation; publish only static client artifacts privately.
-            docker build "${image_args[@]}" --target source_maps -t "$maps_ref" .
+            docker tag hhc-web:sourcemaps-verify "$maps_ref"
             docker push "$maps_ref"
             maps_digest="$(az acr repository show -n "$ACR_NAME" --image "${IMAGE_REPOSITORY}:${maps_tag}" --query digest -o tsv --only-show-errors)"
-            [[ "$maps_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
-            echo "SOURCE_MAPS_IMAGE_REF=${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}@${maps_digest}" >> "$GITHUB_ENV"
+            [[ "$maps_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            maps_ref="${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}@${maps_digest}"
+            python3 scripts/verify-history-layer.py --verify-serving "$maps_ref" "$VERIFIED_MAPS_ID"
+            echo "SOURCE_MAPS_IMAGE_REF=$maps_ref" >> "$GITHUB_ENV"
           fi
-      - name: Resolve immutable image
-        run: |
-          digest="$(az acr repository show --name "$ACR_NAME" \
-            --image "${IMAGE_REPOSITORY}:${IMAGE_TAG}" --query digest -o tsv --only-show-errors)"
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
-          echo "IMAGE_REF=${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}@${digest}" >> "$GITHUB_ENV"
-      - name: Scan immutable image
-        run: |
-          trivy_cache="$RUNNER_TEMP/trivy-cache"
-          mkdir -p "$trivy_cache"
-          docker pull "$IMAGE_REF"
-          sh scripts/scan-image.sh "$IMAGE_REF"
-          {
-            echo '- Scanner: `ghcr.io/aquasecurity/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969`'
-            docker run --rm -v "$trivy_cache:/root/.cache/trivy" \
-              ghcr.io/aquasecurity/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 \
-              version --format json | jq -r '"- Trivy: " + .Version, "- Vulnerability DB updated: " + .VulnerabilityDB.UpdatedAt'
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Verify SSR tracing on the immutable image
-        run: |
-          docker run --rm --network none --memory 512m --cpus 1 \
-            -e EXPECTED_APP_VERSION="$APP_RELEASE_ID" \
-            -v "$PWD/scripts/test-content-tracing.mjs:/test-content-tracing.mjs:ro" \
-            --entrypoint /nodejs/bin/node "$IMAGE_REF" /test-content-tracing.mjs /app/server.js
-      - name: Check static budgets on the immutable production image
-        run: |
-          docker run --rm --network none --read-only --memory 256m --cpus 1 \
-            -v "$PWD/src:/app/src:ro" \
-            -v "$PWD/scripts/check-static-budgets.mjs:/check-static-budgets.mjs:ro" \
-            --entrypoint /nodejs/bin/node "$IMAGE_REF" /check-static-budgets.mjs --require-build
       - name: Export verified immutable image
         id: image
         run: |
@@ -249,6 +191,7 @@ jobs:
     env:
       SOURCE_MAPS_IMAGE: ${{ needs.prepare_image.outputs.sourcemaps }}
       BUILD_COMMIT: ${{ needs.prepare_image.outputs.commit }}
+      TESTED_COMMIT: ${{ needs.prepare_image.outputs.tested_commit }}
       SENTRY_ORG: ${{ vars.SENTRY_ORG }}
       SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
     steps:
@@ -262,6 +205,7 @@ jobs:
         run: |
           [[ "$GITHUB_REF" == refs/heads/main ]] || exit 1
           [[ "$BUILD_COMMIT" == "$GITHUB_SHA" ]] || exit 1
+          [[ "$TESTED_COMMIT" =~ ^[0-9a-f]{40}$ ]] || exit 1
           [[ "$SOURCE_MAPS_IMAGE" =~ ^alive\.azurecr\.io/alive/hhc-web@sha256:[0-9a-f]{64}$ ]] || exit 1
       - uses: azure/login@532459ea530d8321f2fb9bb10d1e0bcf23869a43 # v3.0.0
         with:
@@ -279,20 +223,20 @@ jobs:
         run: |
           az acr login --name alive
           docker pull "$SOURCE_MAPS_IMAGE"
-          [[ "$(docker image inspect "$SOURCE_MAPS_IMAGE" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" == "$GITHUB_SHA" ]] || exit 1
+          [[ "$(docker image inspect "$SOURCE_MAPS_IMAGE" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" == "$TESTED_COMMIT" ]] || exit 1
           maps_dir="$(mktemp -d "$RUNNER_TEMP/hhc-sourcemaps.XXXXXX")"
           container="$(docker create "$SOURCE_MAPS_IMAGE" /unused)"
           trap 'docker rm "$container" >/dev/null; rm -rf "$maps_dir"' EXIT
           docker cp "$container:/." "$maps_dir"
           corepack pnpm exec sentry-cli sourcemaps upload --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" \
-            --release "$GITHUB_SHA" "$maps_dir"
+            --release "$TESTED_COMMIT" "$maps_dir"
       - name: Report source-map publication
         if: ${{ always() }}
         run: |
-          echo "Sentry source-map upload: ${{ steps.upload.outcome }}; website deploy is independently gated by verify and prepare_image." >> "$GITHUB_STEP_SUMMARY"
+          echo "Sentry source-map upload: ${{ steps.upload.outcome }}; website deploy is independently gated by admitted CI and prepare_image." >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
-    needs: [verify, prepare_image]
+    needs: prepare_image
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: production

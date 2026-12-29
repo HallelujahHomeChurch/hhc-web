@@ -1,11 +1,10 @@
 import './test-no-cloud.mjs';
-import {readFileSync, mkdtempSync, rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import path from 'node:path';
+import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {describe, expect, it} from 'vitest';
 
 const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
+const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
 
 function releaseScript(name: string) {
   const step = workflow.split(`      - name: ${name}\n`)[1]?.split('\n      - ')[0];
@@ -29,26 +28,16 @@ function releaseEnvironment(flag: string) {
 }
 
 describe('weekly reader release gate', () => {
-  it.each([undefined, 'false', 'true'])('passes the configured %s gate into the image build', configured => {
-    const root = mkdtempSync(path.join(tmpdir(), 'hhc-reader-release-'));
-    try {
-      const flag = readerFlag(configured);
-      const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', `
-docker() { if [[ "$1" == build ]]; then printf '%s\\n' "$@"; fi; }
-az() {
-  if [[ "$1 $2 $3" == "containerapp revision list" ]]; then
-    printf '%s' '[{"image":"alive.azurecr.io/alive/hhc-web@sha256:${'a'.repeat(64)}","weight":100}]'
-  elif [[ "$1 $2" != "acr login" ]]; then return 97; fi
-}
-${releaseScript('Build and push image')}`], {encoding: 'utf8', env: {...releaseEnvironment(flag),
-        RUNNER_TEMP: root, GITHUB_ENV: path.join(root, 'github-env'), GITHUB_TOKEN: 'test-only-not-a-credential', SENTRY_AUTH_TOKEN: '',
-        ACR_NAME: 'test-acr', ACR_LOGIN_SERVER: 'registry.test', IMAGE_REPOSITORY: 'test/web', IMAGE_TAG: 'test'}});
-      expect(result.status, result.stderr).toBe(0);
-      expect(result.stdout.split('\n')).toContain(`HISTORY_1=alive.azurecr.io/alive/hhc-web@sha256:${'a'.repeat(64)}`);
-      expect(result.stdout.split('\n')).toContain(`NEXT_PUBLIC_WEEKLY_READER_ENABLED=${configured ?? 'false'}`);
-    } finally {
-      rmSync(root, {recursive: true, force: true});
-    }
+  it.each([undefined, 'false', 'true'])('binds the configured %s gate into the CI image', configured => {
+    const flag = readerFlag(configured);
+    expect(ci).toContain("WEEKLY_READER_ENABLED: ${{ vars.WEEKLY_READER_ENABLED || 'false' }}");
+    expect(ci).toContain('--build-arg NEXT_PUBLIC_WEEKLY_READER_ENABLED="$WEEKLY_READER_ENABLED"');
+    const env = {...releaseEnvironment(flag), SENTRY_ORG: 'fixture', SENTRY_PROJECT: 'fixture'};
+    const result = spawnSync(process.execPath, ['scripts/release-build-config.mjs'], {encoding: 'utf8', env});
+    expect(result.status, result.stderr).toBe(0);
+    const changed = spawnSync(process.execPath, ['scripts/release-build-config.mjs'], {encoding: 'utf8', env: {...env, WEEKLY_READER_ENABLED: flag === 'true' ? 'false' : 'true'}});
+    expect(changed.status, changed.stderr).toBe(0);
+    expect(result.stdout.trim()).not.toBe(changed.stdout.trim());
   });
 
   it.each(['false', 'true'])('accepts the explicit %s release gate', flag => {

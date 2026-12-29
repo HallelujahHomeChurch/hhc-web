@@ -20,71 +20,50 @@ function step(body, name) {
   return block;
 }
 
-test('prepare runs alongside full verify; deploy requires both successful jobs', () => {
+test('full CI produces the same production-configured runtime admitted by CD', () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const prepare = job('prepare_image');
   const deploy = job('deploy');
-  for (const producer of [prepare, job('verify')]) {
-    assert.match(producer, /^    needs: agent_docs$/m);
-    assert.match(producer, /needs\.agent_docs\.result == 'success'/);
-    assert.match(producer, /needs\.agent_docs\.outputs\.docs_only != 'true'/);
-  }
-  assert.match(deploy, /^    needs: \[verify, prepare_image\]$/m);
-  // Default needs success gating must not be bypassed when verify fails or is cancelled.
-  assert.doesNotMatch(deploy, /^    if:/m);
+  assert.match(prepare, /^    needs: agent_docs$/m);
+  assert.match(prepare, /needs\.agent_docs\.result == 'success'/);
+  assert.match(prepare, /needs\.agent_docs\.outputs\.docs_only != 'true'/);
   assert.match(prepare, /github\.ref == 'refs\/heads\/main'/);
-  assert.match(prepare, /github\.repository == 'HallelujahHomeChurch\/hhc-web'/);
   assert.match(prepare, /^    environment: production$/m);
   assert.match(prepare, /id-token: write/);
-  for (const command of ['test:run', 'lint']) {
-    assert.ok(job('verify').includes(`corepack pnpm ${command}`));
+  assert.match(deploy, /^    needs: prepare_image$/m);
+  assert.doesNotMatch(deploy, /^    if:/m);
+  for (const command of ['test:run', 'lint', 'test-release-policy.sh', 'scan-image.sh hhc-web:verify', 'test-content-tracing.mjs', 'check-static-budgets.mjs --require-build']) {
+    assert.ok(ci.includes(command));
   }
-  assert.match(job('verify'), /fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1/);
-  assert.doesNotMatch(job('verify'), /corepack pnpm (?:build|perf:static)/);
-  const budget = step(prepare, 'Check static budgets on the immutable production image');
-  assert.ok(budget.includes('"$IMAGE_REF" /check-static-budgets.mjs --require-build'));
-  assert.ok(budget.includes('-v "$PWD/src:/app/src:ro"'));
-  assert.doesNotMatch(budget, /if:|continue-on-error:|\|\| true/);
-  assert.ok(prepare.indexOf('name: Scan immutable image') < prepare.indexOf('name: Check static budgets'));
-  assert.ok(prepare.indexOf('name: Check static budgets') < prepare.indexOf('name: Export verified immutable image'));
-  const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
-  assert.match(dockerfile, /pnpm build;/);
-
+  assert.match(ci, /fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1/);
+  assert.ok(ci.indexOf('name: Scan image') < ci.indexOf('name: Encrypt verified release artifact'));
+  assert.ok(ci.indexOf('name: Test static history composition') < ci.indexOf('name: Encrypt verified release artifact'));
+  assert.match(ci, /retention-days: 7/);
+  assert.doesNotMatch(workflow, /docker build|pnpm test:run|pnpm lint|scan-image.sh/);
+  assert.ok(prepare.indexOf('name: Admit exact successful CI artifact') < prepare.indexOf('name: Decrypt and verify production CI image'));
+  assert.ok(prepare.indexOf('name: Decrypt and verify production CI image') < prepare.indexOf('name: Sign in to Azure'));
+  assert.match(prepare, /artifact-ids: \$\{\{ steps\.admission\.outputs\.image_artifact_id \}\}/);
+  assert.match(prepare, /compose-static-history.sh/);
+  assert.match(prepare, /verify-history-layer.py --verify-serving/);
 });
 
-test('main release builds one production image and scans that same immutable image', () => {
-  assert.equal((workflow.match(/--target runtime -t/g) || []).length, 1);
-  assert.equal((workflow.match(/--target source_maps -t/g) || []).length, 1);
-  assert.doesNotMatch(job('verify'), /docker build|hhc-web:verify/);
-  assert.doesNotMatch(job('deploy'), /docker build|docker push/);
+test('production flags and package token remain identical; private artifacts are encrypted', () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const prepare = job('prepare_image');
-  assert.match(prepare, /\[\[ "\$digest" =~ \^sha256:\[0-9a-f\]\{64\}\$ \]\]/);
-  assert.match(prepare, /sh scripts\/scan-image\.sh "\$IMAGE_REF"/);
-  assert.ok(prepare.indexOf('name: Scan immutable image') < prepare.indexOf('name: Export verified immutable image'));
-  assert.match(step(prepare, 'Export verified immutable image'), /echo "commit=\$GITHUB_SHA" >> "\$GITHUB_OUTPUT"/);
-  assert.match(step(prepare, 'Export verified immutable image'), /echo "image=\$IMAGE_REF" >> "\$GITHUB_OUTPUT"/);
-});
-
-test('production flags and npm/Sentry secret mounts survive without secret artifacts', () => {
-  const prepare = job('prepare_image');
-  for (const flag of ['MEMBER_VIDEO_NAV_ENABLED', 'WEEKLY_READER_ENABLED']) {
+  for (const flag of ['MEMBER_VIDEO_NAV_ENABLED', 'WEEKLY_READER_ENABLED', 'SECURE_TRANSFER_PUBLIC_JWK', 'SENTRY_DSN', 'SENTRY_ORG', 'SENTRY_PROJECT', 'CI_RELEASE_ARTIFACT_RECIPIENT']) {
     const declaration = new RegExp(`^      ${flag}: (.+)$`, 'm');
-    assert.equal(prepare.match(declaration)?.[1], job('deploy').match(declaration)?.[1], `missing/mismatched ${flag}`);
+    assert.equal(prepare.match(declaration)?.[1], ci.match(declaration)?.[1], `missing/mismatched ${flag}`);
   }
-  const build = step(prepare, 'Build and push image');
-  for (const flag of ['NEXT_PUBLIC_SENTRY_DSN', 'NEXT_PUBLIC_SENTRY_RELEASE', 'NEXT_PUBLIC_MEMBER_VIDEO_NAV_ENABLED', 'SENTRY_ORG', 'SENTRY_PROJECT']) {
-    assert.ok(build.includes(`--build-arg ${flag}=`), `missing production ${flag}`);
+  for (const flag of ['NEXT_PUBLIC_SENTRY_DSN', 'NEXT_PUBLIC_SENTRY_RELEASE', 'NEXT_PUBLIC_MEMBER_VIDEO_NAV_ENABLED', 'NEXT_PUBLIC_WEEKLY_READER_ENABLED', 'NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK', 'SENTRY_ORG', 'SENTRY_PROJECT']) {
+    assert.ok(ci.includes(`--build-arg ${flag}=`), `missing production ${flag}`);
   }
-  assert.match(build, /--build-arg NEXT_PUBLIC_SENTRY_RELEASE="\$GITHUB_SHA"/);
-  assert.match(build, /--build-arg NEXT_PUBLIC_MEMBER_VIDEO_NAV_ENABLED="\$MEMBER_VIDEO_NAV_ENABLED"/);
-  assert.match(build, /--secret id=npmrc,src="\$RUNNER_TEMP\/npmrc"/);
-  assert.match(build, /--secret id=sentry_auth_token,env=SENTRY_AUTH_TOKEN/);
-  assert.match(build, /trap .*npmrc.* EXIT/);
-  assert.doesNotMatch(prepare, /upload-artifact|--build-arg (?:GITHUB_TOKEN|SENTRY_AUTH_TOKEN)=/);
-  const outputs = prepare.split('    outputs:\n')[1].split('    permissions:')[0];
-  assert.deepEqual(outputs.trim().split('\n').map((line) => line.trim().split(':')[0]), ['commit', 'image', 'version', 'sourcemaps']);
-  const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
-  assert.match(dockerfile, /--mount=type=secret,id=npmrc/);
-  assert.match(dockerfile, /--mount=type=secret,id=sentry_auth_token/);
+  assert.match(ci, /--secret id=npmrc,src="\$RUNNER_TEMP\/npmrc"/);
+  assert.match(ci, /--secret id=sentry_auth_token,src="\$RUNNER_TEMP\/sentry-fixture"/);
+  assert.doesNotMatch(ci, /CI_RELEASE_ARTIFACT_IDENTITY|secrets\.SENTRY_AUTH_TOKEN|azure\/login/);
+  const evidence = readFileSync(new URL('../scripts/ci-image-evidence.sh', import.meta.url), 'utf8');
+  assert.match(evidence, /age -r "\$CI_RELEASE_ARTIFACT_RECIPIENT"/);
+  assert.match(evidence, /age -d -i -/);
+  assert.match(evidence, /config_hash/);
 });
 
 test('deploy executes the actual prepared-artifact guard before any Azure action', () => {
@@ -148,7 +127,7 @@ test('Sentry provider failure is visible in an independent retryable job, not a 
 test('source-map retry refuses another commit, repository or mutable tag', () => {
   const guard=step(job('upload_sourcemaps'),'Validate source-map artifact');
   const script=guard.split('        run: |\n')[1].replace(/^          /gm,'');
-  const env={PATH:process.env.PATH,GITHUB_REF:'refs/heads/main',GITHUB_SHA:'a'.repeat(40),BUILD_COMMIT:'a'.repeat(40),SOURCE_MAPS_IMAGE:`alive.azurecr.io/alive/hhc-web@sha256:${'b'.repeat(64)}`};
+  const env={PATH:process.env.PATH,GITHUB_REF:'refs/heads/main',GITHUB_SHA:'a'.repeat(40),BUILD_COMMIT:'a'.repeat(40),TESTED_COMMIT:'d'.repeat(40),SOURCE_MAPS_IMAGE:`alive.azurecr.io/alive/hhc-web@sha256:${'b'.repeat(64)}`};
   for(const change of [{BUILD_COMMIT:'c'.repeat(40)},{GITHUB_REF:'refs/heads/feature'},{SOURCE_MAPS_IMAGE:'alive.azurecr.io/alive/hhc-web:mutable'},{SOURCE_MAPS_IMAGE:`alive.azurecr.io/alive/other@sha256:${'b'.repeat(64)}`},{SOURCE_MAPS_IMAGE:env.SOURCE_MAPS_IMAGE+'\nINJECTED=value'}]){
     assert.notEqual(spawnSync('/bin/bash',['-e','-c',script],{env:{...env,...change}}).status,0,JSON.stringify(change));
   }
@@ -163,10 +142,10 @@ test('a provider 502 fails only the independent upload command and retains deplo
     writeFileSync(join(bin,'az'),'#!/bin/sh\nexit 0\n',{mode:0o700});
     writeFileSync(join(bin,'docker'),'#!/bin/sh\ncase "$1" in image) printf "%s\\n" "$GITHUB_SHA" ;; create) echo fixture-container ;; esac\n',{mode:0o700});
     writeFileSync(join(bin,'corepack'),'#!/bin/sh\necho "Sentry HTTP 502 fixture" >&2\nexit 1\n',{mode:0o700});
-    const result=spawnSync('/bin/bash',['-e','-c',script],{env:{PATH:bin+':'+process.env.PATH,RUNNER_TEMP:folder,GITHUB_SHA:'a'.repeat(40),SOURCE_MAPS_IMAGE:`alive.azurecr.io/alive/hhc-web@sha256:${'b'.repeat(64)}`,SENTRY_ORG:'fixture',SENTRY_PROJECT:'fixture'},encoding:'utf8'});
+    const result=spawnSync('/bin/bash',['-e','-c',script],{env:{PATH:bin+':'+process.env.PATH,RUNNER_TEMP:folder,GITHUB_SHA:'a'.repeat(40),TESTED_COMMIT:'a'.repeat(40),SOURCE_MAPS_IMAGE:`alive.azurecr.io/alive/hhc-web@sha256:${'b'.repeat(64)}`,SENTRY_ORG:'fixture',SENTRY_PROJECT:'fixture'},encoding:'utf8'});
     assert.equal(result.status,1,result.stderr);assert.match(result.stderr,/Sentry HTTP 502 fixture/);
     assert.doesNotMatch(upload,/continue-on-error/);
-    assert.match(job('deploy'),/^    needs: \[verify, prepare_image\]$/m);
+    assert.match(job('deploy'),/^    needs: prepare_image$/m);
   }finally{rmSync(folder,{recursive:true});}
 });
 
@@ -331,5 +310,5 @@ test('transfer build takes only an explicit public P-256 point', async () => {
     assert.equal(result.stdout, '');
     assert.doesNotMatch(result.stderr, /forbidden/);
   }
-  assert.ok(job('prepare_image').includes('--build-arg NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK="$transfer_key"'));
+  assert.ok(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').includes('--build-arg NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK="$transfer_key"'));
 });

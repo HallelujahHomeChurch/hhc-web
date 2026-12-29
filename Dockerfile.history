@@ -1,0 +1,14 @@
+# syntax=docker/dockerfile:1.7
+ARG BASE_IMAGE
+ARG HISTORY_1
+ARG HISTORY_2
+ARG HISTORY_3
+FROM ${HISTORY_1} AS previous_1
+FROM ${HISTORY_2} AS previous_2
+FROM ${HISTORY_3} AS previous_3
+FROM ${BASE_IMAGE}
+RUN --mount=from=previous_1,source=/app,target=/previous_1 \
+    --mount=from=previous_2,source=/app,target=/previous_2 \
+    --mount=from=previous_3,source=/app,target=/previous_3 \
+    --mount=type=bind,source=scripts/retain-static.mjs,target=/retain-static.mjs \
+    ["/nodejs/bin/node", "/retain-static.mjs", "/previous_1", "/previous_2", "/previous_3"]

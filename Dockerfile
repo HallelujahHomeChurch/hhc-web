@@ -60,6 +60,10 @@ RUN --mount=from=previous_1,source=/app,target=/previous_1 \
 
 FROM gcr.io/distroless/nodejs22-debian13@sha256:18cfb30cddc42315df630272b093422e18cc692168fc5c0d46b201a1735c250b AS runtime
 
+ARG NEXT_PUBLIC_SENTRY_RELEASE=
+ARG NEXT_PUBLIC_HHC_RELEASE_ID=
+LABEL org.opencontainers.image.revision=$NEXT_PUBLIC_SENTRY_RELEASE \
+      org.hhc.release.id=$NEXT_PUBLIC_HHC_RELEASE_ID
 WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
