@@ -485,7 +485,7 @@ it.each(['organizer','inherited','solo','blocked','agent'])('keeps a family invi
   const child=mode!=='solo' && mode!=='agent';
   const status={...current,choice:'family',groupId:crypto.randomUUID(),code:undefined,people:3,
     familyLocked:mode!=='organizer',canLeaveFamily:mode!=='blocked'};
-  const person=vi.fn();
+  const person=vi.fn(), refresh=vi.fn();
   const stay=vi.fn(async({stay})=>{
     if(stay.action==='family')return {...family,familyLocked:status.familyLocked,canLeaveFamily:status.canLeaveFamily};
     if(stay.action==='preview')return {groupId,people:1,previewRevision};
@@ -500,7 +500,7 @@ it.each(['organizer','inherited','solo','blocked','agent'])('keeps a family invi
   })) as unknown as (import('./participantChanges').Person & {name:string})[];
   render(<StayInvitationDraft value={newCode}>
     <StayRecord locale="zh-Hant" {...{api,eventId,labels,people}} integrated multiple={child}
-      household={people.slice(1).map(p=>({...p,required:true}))} onStatus={vi.fn()} refresh={vi.fn()} blocked={false}
+      household={people.slice(1).map(p=>({...p,required:true}))} onStatus={vi.fn()} refresh={refresh} blocked={false}
       receipt={{entryId,entryVersion:crypto.randomUUID(),state:'confirmed',mode:'live',submittedAt:'2026-12-20'}}/>
   </StayInvitationDraft>);
   if(mode==='blocked'||mode==='agent'){
@@ -522,4 +522,5 @@ it.each(['organizer','inherited','solo','blocked','agent'])('keeps a family invi
   await waitFor(()=>expect(stay.mock.calls.filter(([q])=>q.stay.action==='change').map(([q])=>q.stay))
     .toEqual([{action:'change',revision:status.revision,choice:'friends',leaveFamily:true,code:newCode,previewRevision}]));
   expect(person).not.toHaveBeenCalled();
+  expect(refresh).toHaveBeenCalledWith(undefined,true);
 });

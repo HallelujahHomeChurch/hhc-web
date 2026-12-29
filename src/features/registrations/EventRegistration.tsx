@@ -124,7 +124,7 @@ export function EventRegistration({
   function openRegistration() {
     if (!editor.release()) return;
     history.replaceState(history.state, '', eventHash);
-    if (!saved || joined || usesStay) selectPanel('stay');
+    if (!saved || joined) selectPanel('stay');
     setFromInvitation(false);
   }
   useImperativeHandle(invitationGuard, () => ({
@@ -729,7 +729,11 @@ export function EventRegistration({
                 multiple={activeParticipants.length > 1}
                 ownerName={bySubject?.get(activeParticipants.find(p => p.position === 1)?.subjectId ?? activeParticipants[0]?.subjectId)}
                 household={household}
-                refresh={result => {setJoined(result); refresh();}}
+                refresh={(result,wholeJoin) => {
+                  setJoined(result);
+                  if (fromInvitation && wholeJoin) selectPanel('stay');
+                  refresh();
+                }}
                 personalPending={!!personalPending}
                 blocked={!!row.stayLocked || activeParticipants.some((p) => !bySubject?.get(p.subjectId))}
                 api={api}

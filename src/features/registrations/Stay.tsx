@@ -411,7 +411,7 @@ export function StayRecord({
   personalPending?: boolean;
   previousJoin?: StayJoin;
   onStatus: (s: StayStatus | undefined) => void;
-  refresh: (joined?: StayJoin) => void;
+  refresh: (joined?: StayJoin, wholeJoin?:true) => void;
 }) {
   const {api, eventId, labels} = props;
   const {entryId} = receipt;
@@ -486,7 +486,8 @@ export function StayRecord({
             uncertain.current = undefined;
             const matched = revision !== check.revision && sameStay(check.selection, room);
             setStatus(revision === check.revision ? labels.saveNotSent : matched ? labels.originalEntry : t.reconnect);
-            refreshReceipt(matched && check.subjectId && check.selection.previewGroupId
+            if (matched && !check.subjectId && check.selection.code) refreshReceipt(undefined,true);
+            else refreshReceipt(matched && check.subjectId && check.selection.previewGroupId
               ? {entryId, subjectId: check.subjectId, groupId: check.selection.previewGroupId} : undefined);
           }
           setRoomRead({receipt,familyGeneration});
@@ -569,7 +570,7 @@ export function StayRecord({
         setEdit(false);
         reset();
         setStatus(action === 'revoke' ? t.revoked : labels.originalEntry);
-        if (action === 'change') refresh();
+        if (action === 'change') refresh(undefined,selection.code ? true : undefined);
       }
     } catch {
       if (!controller.signal.aborted) {
