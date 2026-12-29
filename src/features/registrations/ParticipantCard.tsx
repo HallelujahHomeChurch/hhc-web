@@ -1,3 +1,4 @@
+import {FirstPassportPhoto, stageFirstPhoto, useFirstPhoto} from './FirstPassportPhoto';
 import {minimumPassportExpiry} from './deadlineDate';
 import {BedDouble, CalendarDays, Check, ChevronDown, Loader2, Phone, Plane, UserRound} from 'lucide-react';
 import {MemberMark} from './AnnualVisuals';
@@ -111,7 +112,10 @@ export function ParticipantCard({
   const [busy, setBusy] = useState(false);
   const [runningAction, setRunningAction] = useState<'save' | 'contact' | PersonAction>();
   const [draft, setDraft] = useState<Draft & {section: ReceiptSection}>();
-  const [scanBusy, setScanBusy] = useState(false);
+  const firstPhoto = useFirstPhoto();
+  const [photoPicking,setPhotoPicking] = useState(false);
+  const [scanning, setScanBusy] = useState(false);
+  const scanBusy = scanning || photoPicking;
   const ticketSave = useRef<TicketSave>(null);
   const [passportVersion, setPassportVersion] = useState<string>();
   const [ticketRecheck, setTicketRecheck] = useState(0);
@@ -224,6 +228,7 @@ export function ParticipantCard({
         setRunningAction(undefined);
         if (succeeded || action === 'cancel') {
           setConfirm(undefined);
+          firstPhoto.choose();
           setDraft(undefined);
         }
       }
@@ -565,6 +570,7 @@ export function ParticipantCard({
     } else if (submittedSections.length > 0 && submittedSections.every(([key]) => sectionCommitted(key))) {
       setCommittedReconcile({section: draft.section, discard: dirty});
       setConfirm(undefined);
+      firstPhoto.choose();
       setDraft(undefined);
       setSaveError('');
       reset();
@@ -594,7 +600,7 @@ export function ParticipantCard({
   const invalid =
     stale ||
     !dirty ||
-    scanBusy ||
+    scanBusy || (passportEdit && person.firstPhotoRequired && !firstPhoto.ready) ||
     saveError === t.partialSave ||
     (ticketChanged &&
       (!showPassport || (eventOnly && !eventEditable) || flightChanged || (!!manualPassport && !complete(manualPassport)))) ||
@@ -654,6 +660,7 @@ export function ParticipantCard({
   function close() {
     if(editing&&dirty)recovery.discard();
     setConfirm(undefined);
+    firstPhoto.choose();
     setDraft(undefined);
     setReconciling(undefined);
     setSaveError('');
@@ -757,6 +764,7 @@ export function ParticipantCard({
   );
   function patch(value: Partial<Draft>) {
     if (stale || saveError === t.partialSave || busy) return;
+    if (value.ticket) firstPhoto.confirm(false);
     touchEditor();
     setSaveError('');
     setDraft((current) => current && {...current, ...value});
@@ -791,11 +799,12 @@ export function ParticipantCard({
     const ticket = ticketChanged ? (eventOnly ? {
       ready: !!eventEditable && !!manualPassport && complete(manualPassport),
       submit: async () => {
+        const pair = person.firstPhotoRequired ? await stageFirstPhoto({auth,subjectId,eventId,entryId,peer},firstPhoto,{passport:passportWire(manualPassport)},signal) : {};
         if (peer) return (await peer.update('eventPassport', subjectId, {
-          previous: draft.source.eventPassportVersion, dataUseConsent: true, passport: passportWire(manualPassport),
+          ...pair, previous: draft.source.eventPassportVersion, dataUseConsent: true, passport: passportWire(manualPassport),
         }, signal)).saved;
         const result = await annualRequest({
-          action: 'annual_event_passport', subjectId: await self(auth, signal), eventId, entryId,
+          ...pair, action: 'annual_event_passport', subjectId: await self(auth, signal), eventId, entryId,
           participantId: subjectId, eventPassportVersion: draft.source.eventPassportVersion,
           dataUseConsent: true, passport: passportWire(manualPassport),
         }, auth, signal) as {saved: boolean};
@@ -1318,6 +1327,10 @@ export function ParticipantCard({
                   label={!eventProvided || passportLabel === t.passportPhotoPending ? t.due : undefined} />}
                 {eventEditable && passportEdit && (
                   <>
+                    {person.firstPhotoRequired && <FirstPassportPhoto auth={auth} subjectId={subjectId} eventId={eventId} entryId={entryId} peer={peer}
+                      locale={locale} photo={firstPhoto} onBehalf={person.kind !== 'self' || !!peer} hidden={!!masked} disabled={busy}
+                      onBusy={setScanBusy} onPicking={setPhotoPicking} value={draft?.ticket.passport}
+                      onFields={fields=>patch({ticket:{passport:{...draft?.ticket.passport,...fields}}})} />}
                     <PassportFields minimumExpiry={minimumPassportExpiry(row)} locale={locale} labels={t} disabled={busy}
                       value={draft?.ticket.passport ?? {}}
                       change={(passport) => patch({ticket: {passport}})} />
@@ -1344,7 +1357,7 @@ export function ParticipantCard({
                 open: () => open('passport'),
                 draft: draft?.ticket ?? {},
                 change: (ticket) => patch({ticket}),
-                saveRef: ticketSave,
+                firstPhoto, saveRef: ticketSave,
                 busy,
                 onBusy: setScanBusy,
                 recheck: ticketRecheck,
