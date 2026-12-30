@@ -3,7 +3,8 @@ import type {Labels} from './PassportFields';
 import type {Locale} from '@/i18n/locales';
 import {LoadingBlock} from '@/components/ui/ContentLoading';
 import {useStayDeadline} from './stayDeadline';
-import {formatDeadlineDate} from './deadlineDate';
+import {personalIntake} from './annual';
+import {formatDeadlineDate, personalDeadline} from './deadlineDate';
 
 export type AnnualWindow = RegistrationWindowMember & {passportUntil?: string};
 
@@ -11,26 +12,28 @@ export function eventPassportDeadline(row: AnnualWindow) {
   return row.passportUntil ?? row.activityUntil;
 }
 
-function Cutoff({title,until,closed,locale}:{title:string;until:string;closed:string;locale:Locale}){
+function Cutoff({title,until,closed,locale,exact}:{exact:boolean;title:string;until:string;closed:string;locale:Locale}){
   const expired=useStayDeadline(until);
   const boundary=Date.parse(until);
   if(!Number.isFinite(boundary))return null;
   return <div className="flex flex-wrap justify-between gap-x-3 py-1.5">
     <dt>{title}</dt>
-    <dd className="font-medium tabular-nums">{expired && <strong>{closed} · </strong>}<time dateTime={new Date(boundary - 1).toISOString()}>{formatDeadlineDate(locale, boundary)}</time></dd>
+    <dd className="font-medium tabular-nums">{expired && <strong>{closed} · </strong>}<time dateTime={new Date(boundary - 1).toISOString()}>{exact ? personalDeadline(locale,until) : formatDeadlineDate(locale, boundary)}</time></dd>
   </div>;
 }
 export function AnnualDates({row,labels:t,locale,panel,bodyOnly,loading}:{row:AnnualWindow;labels:Labels;locale:Locale;panel?:boolean;bodyOnly?:boolean;loading?:boolean}){
   if(!row.basicUntil||!row.activityUntil)return null;
+  const personal = personalIntake(row);
   const deadlines = [
     {title: t.annualDates.registration, until: row.closesAt},
+    ...(personal ? [{title:t.annualDates.personal,until:personal}] : []),
     {title: t.annualDates.tickets, until: row.basicUntil},
     {title: t.annualDates.passport, until: eventPassportDeadline(row)!},
     {title: t.annualDates.survey, until: row.activityUntil},
   ];
   const body = <>
     <dl className="divide-y divide-line text-ink">
-      {deadlines.map(({title, until}) => <Cutoff key={title} title={title} until={until} locale={locale} closed={t.closed}/>)}
+      {deadlines.map(({title, until}) => <Cutoff exact={title===t.annualDates.personal} key={title} title={title} until={until} locale={locale} closed={t.closed}/>)}
     </dl>
     {row.stayLocked&&<p className="text-muted">{t.party.locked}</p>}
   </>;

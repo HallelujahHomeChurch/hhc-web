@@ -22,9 +22,9 @@ import type {Locale} from '@/i18n/locales';
 
 import {DirectoryCheck, DirectoryQueue, RegistrationMasked} from './RegistrationControls';
 import {EventRegistration, type InvitationGuard} from './EventRegistration';
-import {annualForm, currentWindow, canApply, isAnnualWindow, receiptLabel} from './annual';
+import {annualForm, currentWindow, canApply, personalIntake, isAnnualWindow, receiptLabel} from './annual';
 import {publicClient} from './client';
-import {eventDates, formatDeadlineDate} from './deadlineDate';
+import {eventDates, formatDeadlineDate, personalDeadline} from './deadlineDate';
 
 // The annual service projection is withheld on a full pause. Intake-only
 // pauses retain annualHousehold (even when false) and the edit deadlines.
@@ -253,7 +253,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
           setEvents(rows);
           // Account can change without rotating the Operations receipt.
           if (periodic) checked(n => n + 1);
-          const deadlines = rows.flatMap((e) => (e.member ? [e.member.opensAt, e.member.closesAt] : []));
+          const deadlines = rows.flatMap((e) => (e.member ? [e.member.opensAt, personalIntake(e.member) ?? e.member.closesAt] : []));
           const wait = Math.min(
             registrationRefresh.stableMs,
             ...deadlines.map((v) => Date.parse(v) - Date.now()).filter((v) => v > 0),
@@ -481,6 +481,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
             const delegated = !!row?.delegations?.length;
             const policyUnavailable = row && 'guestPolicyUnavailable' in row && row.guestPolicyUnavailable === true;
             const canRegister = row && canApply(row);
+            const personal = row && personalIntake(row);
             const startsLater = row?.phase === 'scheduled' && !canRegister;
             const schedule = eventDates(locale,row) ?? layout.find((b) => b.Kind === 'schedule')?.Text;
             const location = layout.find((b) => b.Kind === 'location')?.Text;
@@ -535,8 +536,8 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
                       <p className="text-sm text-muted">
                         {canRegister ? (
                           <span className="reg-pill reg-pill--primary tabular-nums">
-                            {t.deadline}{' '}
-                            {isAnnualWindow(row)
+                            {personal ? t.annualDates.personal : t.deadline}{' '}
+                            {personal ? personalDeadline(locale, personal) : isAnnualWindow(row)
                               ? formatDeadlineDate(locale, Date.parse(row.closesAt))
                               : format(row.closesAt, true)}
                           </span>
@@ -545,7 +546,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
                             {t.opening} <span className="tabular-nums">{format(row.opensAt)}</span>
                           </>
                         ) : (
-                          <span className="reg-pill reg-pill--muted">{t[row.phase]}</span>
+                          <span className="reg-pill reg-pill--muted">{'lateRegistration' in row ? t.closed : t[row.phase]}</span>
                         )}
                       </p>
                     )}

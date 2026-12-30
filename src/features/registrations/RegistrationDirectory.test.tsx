@@ -420,12 +420,14 @@ function acknowledge() {
   expect(consent).not.toBeChecked();
   fireEvent.click(consent);
 }
-function start(travelVersion?: string, stay?: ReturnType<typeof vi.fn>, opensAt = row.opensAt, form = event.form, guestPolicy?:object) {
+function start(travelVersion?: string, stay?: ReturnType<typeof vi.fn>, opensAt = row.opensAt, form = event.form, guestPolicy?:object, late=false) {
   const review = vi.fn(async (body) => ({state: 'pending', mode: body.mode, operationId: body.operationId}));
   const submit = vi.fn(async (body) => ({state: 'pending', mode: body.mode, entryId: crypto.randomUUID()}));
   api.client.mockReturnValue({me: {query: api.query, review, submit, stay}});
   api.query.mockResolvedValue({
-    rows: [{...event, form, opensAt, annualConsent: true, stayEnabled: !!stay, ...(guestPolicy ? {guestPolicy} : {})}],
+    rows: [{...event, form, opensAt, annualConsent: true,
+      ...(late && {closesAt:'2000-01-01T00:00:00Z',endsAt:'2099-04-09T00:00:00Z',basicUntil:'2099-02-01T00:00:00Z',
+        activityUntil:'2099-03-01T00:00:00Z',lateRegistration:{revision:crypto.randomUUID(),until:'2099-01-05T16:00:00Z'}}), stayEnabled: !!stay, ...(guestPolicy ? {guestPolicy} : {})}],
   });
   vi.mocked(annualRequest).mockImplementation(async (body) => {
     if (body.action === 'annual_self') return {subjectId: id};
@@ -462,8 +464,8 @@ it.each(['代訂', overseasLabel, specialLabel])('defers both passport and photo
   for (const key of ['attachmentVersion','passport','travelVersion']) expect(person).not.toHaveProperty(key);
 });
 
-it('keeps both local photos out of the submission when parent and child defer', async () => {
-  const {submit} = start();
+it.each([false,true])('keeps both local photos out of the submission when parent and child defer (personal intake %s)', async late => {
+  const {submit} = start(undefined,undefined,late?'1999-01-01':row.opensAt,event.form,undefined,late);
   const request = vi.mocked(annualRequest);
   const fallback = request.getMockImplementation()!;
   const attachmentVersion = crypto.randomUUID();
@@ -7361,4 +7363,12 @@ it('keeps a payer-only amount without inventing a fare, then masks it on suspens
     fireEvent(document,new Event('visibilitychange'));
     expect(screen.queryByText('NT$ 14,000')).toBeNull();
   } finally { hidden.mockRestore(); }
+});
+
+it('shows a personal intake deadline without changing the general deadline',async()=>{
+  api.query.mockResolvedValue({rows:[{...event,closesAt:'2000-01-01T00:00:00Z',endsAt:'2099-04-09T00:00:00Z',
+    lateRegistration:{revision:crypto.randomUUID(),until:'2099-01-05T16:00:00Z'}}]});
+  render(directory());
+  expect(await screen.findByText(/您可報名至.*2099.*01.*05.*23:59/)).toBeVisible();
+  expect(screen.getByRole('button',{name:'報名'})).toBeVisible();
 });

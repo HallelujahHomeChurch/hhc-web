@@ -5,6 +5,13 @@ export function formatDeadlineDate(locale: Locale, boundary: number) {
   return taiwanDate(locale,boundary-1);
 }
 
+export function personalDeadline(locale: Locale, value: string) {
+  const last = Date.parse(value) - 1;
+  return taiwanDate(locale,last) + ' ' + new Date(last).toLocaleTimeString(locale,{
+    timeZone:'Asia/Taipei',hour:'2-digit',minute:'2-digit',hourCycle:'h23',
+  });
+}
+
 function taiwanDate(locale: Locale, instant: number) {
   return new Date(instant).toLocaleDateString(locale, {
     timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
