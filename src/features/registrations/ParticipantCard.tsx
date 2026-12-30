@@ -1135,7 +1135,7 @@ export function ParticipantCard({
             <MemberMark name={person.name} />
             <span className="min-w-0 flex-1">
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span id={positionId + '-name'} className={'min-w-0 text-base font-bold text-ink sm:text-lg wrap-anywhere' + (expanded ? '' : ' line-clamp-2')}>
+                <span id={positionId + '-name'} className={'min-w-[2em] text-base font-bold text-ink sm:text-lg wrap-anywhere' + (expanded ? '' : ' line-clamp-2')}>
                   {person.name}
                 </span>
                 {identity && <span id={positionId + '-role'} className="reg-pill reg-pill--muted">{identity}

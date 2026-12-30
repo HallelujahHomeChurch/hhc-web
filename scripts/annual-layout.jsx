@@ -15,7 +15,7 @@ const pending = params.has('pending');
 const uuid = () => crypto.randomUUID();
 const fares = params.get('fares');
 const names = fares ? [fares === 'passenger' ? '王欣怡' : '陳志明', '林雅婷', '陳小安'] :
-  ['測試會員', '範例孩子', 'SyntheticLongUnbrokenFamilyName', '測試家人'];
+  ['測試會員', '範例孩子', 'SyntheticLongUnbrokenFamilyName', '李'];
 const ids = names.map(uuid);
 const people = ids.map((subjectId, i) => ({subjectId, kind: i ? 'child' : 'self', name: names[i]}));
 const members = people.slice(0, Number(params.get('people') || 2));

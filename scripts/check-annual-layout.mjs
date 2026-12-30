@@ -81,7 +81,7 @@ try {
     assert.ok(await panel.locator('[data-person-toggle]').evaluateAll(items => items.every(button => {
       const name = document.getElementById(button.getAttribute('aria-labelledby'));
       return button.scrollWidth <= button.clientWidth + 1 && name && name.clientWidth >= 2 * parseFloat(getComputedStyle(name).fontSize);
-    })), label + ': compressed member name or overflowing action');
+    })), label + ' ' + width + 'px ' + scale + '%: compressed member name or overflowing action');
   }
 
   for (const query of ['saved', 'signup', 'signup&single', 'people=1', 'people=4', 'pending', 'locale=en&pending', 'locale=en', 'locale=ja', 'locale=ko', 'locale=zh-Hans']) {
@@ -96,7 +96,7 @@ try {
     const widths = signup || query === 'saved' ? [320, 390, 768, 1023, 1024, 1280, 1440] : [320, 1024];
     for (const width of widths) for (const scale of [100, 200]) {
       const label = query + ' ' + width + 'px ' + scale + '%';
-      await checkSize(width, scale, label);
+      await checkSize(width, scale, query);
       if (width >= 1024) await sameRow(left, right.first(), label);
       if (signup) {
         const stay = await right.boundingBox();
