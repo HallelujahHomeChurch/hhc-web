@@ -169,7 +169,7 @@ it('shows the current arrangement and a separate warning for invalidated pending
 it('states that a pending group must be approved before sharing', async () => {
   const state = {...current, code: undefined, groupId: undefined, pending: {choice: 'friends' as const, groupId, create: true}};
   setup(state);
-  expect(await screen.findByText(/住宿變更核准後即可分享邀請碼/)).toBeVisible();
+  expect(await screen.findByText(/安排生效後即可分享邀請碼/)).toBeVisible();
   expect(screen.queryByText('產生新邀請碼')).toBeNull();
   expect(screen.queryByText('複製邀請連結')).toBeNull();
 });
@@ -212,7 +212,7 @@ it('does not drop the current group when opening and closing the editor', async 
 it('refreshes a pending group after approval, preserves confirmation on identical data and observes rotation', async () => {
   const state = {...current, code: undefined, groupId: undefined, pending: {choice: 'friends' as const, groupId, create: true}};
   const {reload, stay} = setup(state);
-  await screen.findByText(/住宿變更核准後即可分享邀請碼/);
+  await screen.findByText(/安排生效後即可分享邀請碼/);
   stay.mockResolvedValue(current);
   reload();
   expect(await screen.findByText(code)).toBeVisible();
@@ -256,7 +256,7 @@ it.each(['create', 'invitationInvalid'])('retains pending %s after code replacem
   const pending = {choice: 'friends' as const, groupId: crypto.randomUUID()};
   const {stay} = setup({...current, pending: {...pending, [flag]: true}});
   await screen.findByText(code);
-  const hint = flag === 'create' ? /住宿變更核准後即可分享邀請碼/ : labels.party.pendingInvalid;
+  const hint = flag === 'create' ? /安排生效後即可分享邀請碼/ : labels.party.pendingInvalid;
   expect(screen.getByText(hint)).toBeVisible();
   stay.mockResolvedValueOnce({...current, pending, revision: crypto.randomUUID(), code: newCode});
   click('產生新邀請碼');

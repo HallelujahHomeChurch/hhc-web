@@ -169,6 +169,7 @@ export function AnnualRegistration({
     ? {...p, ticket:'manual' as const, passport:{}} : p);
   // Never persist consent in a restored draft or transfer it to a different guest.
   const [jointChoice, setJointChoice] = useState('');
+  const [helpers,setHelpers]=useState<Record<string,string>>({});
   const [reviewedGuests, setReviewedGuests] = useState('');
   const guestKey = party.length > 1 ? JSON.stringify([eventId,eventVersion,append,
     party.slice(1).map(p => [p.profile.subjectId,guestName(p),p.guest?.birthDate])]) : '';
@@ -185,6 +186,16 @@ export function AnnualRegistration({
   const jointKey = joint && addedGuest ? JSON.stringify([eventId,eventVersion,append,joint.scopeId,
     joint.jointScopeId,addedGuest.profile.subjectId,guestName(addedGuest),addedGuest.guest?.birthDate]) : '';
   const shareAppend = !!jointKey && jointChoice === jointKey;
+  const helpersAvailable=family.enabled&&!joint ? family.data?.linked.filter(l=>l.canHelp&&validId(l.linkId)&&l.displayName?.trim())??[] : [];
+  function helperKey(p:Person){
+    return JSON.stringify([guestKey,p.profile.subjectId,helpersAvailable.map(l=>[l.linkId,l.displayName])]);
+  }
+  function canHelp(p:Person){
+    const kind=p.profile.kind;
+    const birthday=p.guest?.birthDate;
+    return (kind==='child'||kind==='elder')&&(p.local||p.profile.missingFields?.includes('birthday')
+      ? validBirthday(birthday)&&adult(birthday)===(kind==='elder') : p.profile.jointEligible===true);
+  }
   const policy = guestPolicy(row);
   const dynamic = !!policy.revision && (policy.types.length !== 2 || policy.types.some(t=>t.typeId!=='child' && t.typeId!=='elder'));
   const optionsFor = (except = -1) => possibleGuests(policy.types,party.filter((_,i)=>i!==except),row.participants??[]);
@@ -617,7 +628,7 @@ export function AnnualRegistration({
       setDraftStarted(true);
       clearPhoto();
       consent(false);
-      setJointChoice('');
+      setJointChoice('');setHelpers({});
       setFields(asInput(!append&&value.fields?{...value.fields,email:directory.editable.email,
         registrationName:restoredName(value.fields,directory.editable)}:directory.editable));
       setParty(next);
@@ -656,7 +667,7 @@ export function AnnualRegistration({
     clearPhoto();
     setGuestPhotos({});
     consent(false);
-    setJointChoice('');
+    setJointChoice('');setHelpers({});
     setNotice('');
     resetStay();
     showProfile(false);
@@ -845,7 +856,7 @@ export function AnnualRegistration({
         signal.throwIfAborted();
         if (shareAppend && !updated?.items.some(item=>item.state==='active' && item.joint &&
           item.scopeId===joint?.scopeId && item.jointScopeId===joint?.jointScopeId)) {
-          setJointChoice('');
+          setJointChoice('');setHelpers({});
           family.refresh();
           setNotice(t.co.unavailable);
           return;
@@ -885,7 +896,7 @@ export function AnnualRegistration({
           !canRefresh(policy.types,guestPolicy(latest).types,party,latest.participants??[])) {
           if (append && latest?.receipt?.entryId === append) {
             consent(false);
-            setJointChoice('');
+            setJointChoice('');setHelpers({});
             refresh();
           }
           setNotice(t.groupChanged);
@@ -1011,6 +1022,8 @@ export function AnnualRegistration({
             }
           : {
               ...approval(index===0&&edits?{...p,registrationName:edits.registrationName}:p),
+              ...(index>0 && canHelp(p) && helpersAvailable.some(l=>l.linkId===helpers[helperKey(p)]) ?
+                {helperLinkId:helpers[helperKey(p)],jointConsent:true}:{}),
               ...(index === 1 && shareAppend ? {jointScopeId: joint?.jointScopeId, jointConsent: true} : {}),
               ...(attachments.has(index) ? {attachmentVersion: attachments.get(index)} : {}),
               ...(index === 0 && confirmedContact ? {
@@ -1200,10 +1213,6 @@ export function AnnualRegistration({
   const createGuest = () => addPerson(newGuest(choices));
   const pendingInvites = family.data?.items.filter(item => item.direction === 'sent' && item.state === 'pending') ?? [];
   const reviewing = family.enabled && missingPerson === -1 && !stayBlocked;
-  const directGuest = canAdd && !directory.familyUnavailable && !available.length && party.length < 100 &&
-    !intakeClosed && family.data?.open && !family.pending && !family.issue &&
-    !family.data.items.some(item => ['pending', 'review', 'incomplete'].includes(item.state)) &&
-    !row.participants?.some(p => p.pendingStay || p.state === 'append_pending');
   const sourceContact = !append && party.length > 1 ? emergencyValue(party[0].emergencyContact) : undefined;
   const recipients = sourceContact ? party.flatMap((p, i) => i && emptyContact(p.emergencyContact)
     ? [{id: p.profile.subjectId, name: nameOf(p, i), position: i + 1}] : []) : [];
@@ -1312,9 +1321,7 @@ export function AnnualRegistration({
           if (e.button === 0 && (e.target as Element).closest('button') &&
               document.activeElement?.matches('[data-international="true"] input[type="tel"]')) e.preventDefault();
         }}>
-          {directGuest ? (
-            <button type="button" className="reg-btn-soft" disabled={busy} onClick={createGuest}>＋ {t.party.append}</button>
-          ) : <AddFamily key={resume} family={family} labels={t} closed={intakeClosed}
+          <AddFamily key={resume} family={family} labels={t} closed={intakeClosed}
             blocked={party.length >= 100 ? t.party.unavailable : undefined} disabled={busy}>
             {close => directory.familyUnavailable ? <p role="alert">{t.party.familyError}{' '}
               <button className={link} type="button" onClick={() => {close(); retry(n => n + 1);}}>{t.retry}</button></p> :
@@ -1327,7 +1334,7 @@ export function AnnualRegistration({
                     if (selected) addPerson(person(selected));
                   }
                 }}/>}
-          </AddFamily>}
+          </AddFamily>
         </div>
       </div>}
       {append && (
@@ -1834,13 +1841,36 @@ export function AnnualRegistration({
             })}
             revisit={i => revisit(append ? i + 1 : i)} />}
           {syncFields.length>0&&<p className="text-sm text-muted">{t.familyAdd.sync} · {syncFields.join('、')}</p>}
+          {helpersAvailable.length>0 && party.slice(1).map((guest,index)=>{
+            if(!canHelp(guest))return null;
+            const key=helperKey(guest);
+            const name=nameOf(guest,index+1);
+            const select=(id:string)=>setHelpers(old=>({...old,[key]:id}));
+            return <fieldset key={key} disabled={busy} className="reg-callout">
+              <legend className="font-semibold">{t.party.helperQuestion.replace('{guest}',name)}</legend>
+              <label className="flex min-h-11 items-center gap-3">
+                <input type="radio" name={'helper-'+index} checked={!helpers[key]} onChange={()=>select('')}/>{t.party.helperSelf}
+              </label>
+              {helpersAvailable.map(link=><label className="flex min-h-11 items-center gap-3" key={link.linkId}>
+                <input type="radio" name={'helper-'+index} checked={helpers[key]===link.linkId} onChange={()=>select(link.linkId)}/>
+                {t.party.helperPeer.replace('{peer}',link.displayName??'')}
+              </label>)}
+              {helpers[key]&&<p className="text-sm">{t.co.directScope} {t.co.binding}</p>}
+            </fieldset>;
+          })}
           {joint && addedGuest && (
-            <label className="reg-callout flex min-h-11 cursor-pointer items-start gap-3">
-              <Checkbox name="jointConsent" checked={shareAppend} disabled={busy}
-                className="mt-0.5 size-5 shrink-0 accent-primary-solid"
-                onChange={e => setJointChoice(e.target.checked ? jointKey : '')}/>
-              <span>{t.party.jointAppend.replace('{peer}', joint.jointName ?? '').replace('{guest}', nameOf(addedGuest,1))}</span>
-            </label>
+            <fieldset disabled={busy} className="reg-callout">
+              <legend className="font-semibold">{t.party.helperQuestion.replace('{guest}',nameOf(addedGuest,1))}</legend>
+              <label className="flex min-h-11 cursor-pointer items-center gap-3">
+                <input type="radio" name="jointConsent" checked={!shareAppend} onChange={()=>setJointChoice('')}/>
+                {t.party.helperSelf}
+              </label>
+              <label className="flex min-h-11 cursor-pointer items-center gap-3">
+                <input type="radio" name="jointConsent" checked={shareAppend} aria-describedby="helper-consent" onChange={()=>setJointChoice(jointKey)}/>
+                {t.party.helperPeer.replace('{peer}',joint.jointName ?? '')}
+              </label>
+              <p id="helper-consent" className="text-sm text-muted">{t.party.jointAppend.replace('{peer}',joint.jointName ?? '').replace('{guest}',nameOf(addedGuest,1))}</p>
+            </fieldset>
           )}
           <p id="annual-data-use" className="text-sm leading-relaxed text-muted">
             {t.party.dataUse.replace('{assisted}', t.assisted)}

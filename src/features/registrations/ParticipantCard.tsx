@@ -269,7 +269,7 @@ export function ParticipantCard({
     !!member.stay &&
     !stayStatus?.pending &&
     !stayStatus?.locked &&
-    !stayStatus?.familyLocked &&
+    (!isFirst || !stayStatus?.familyLocked) &&
     (!isFirst ||
       !members.some(
         (p) =>
@@ -443,7 +443,7 @@ export function ParticipantCard({
         (passportEdit && draft.source.canEditRegistrationPassport !== person.canEditRegistrationPassport))) ||
       (section === 'emergency' && (!canContact || draft.source.canEditEmergency !== person.canEditEmergency)) ||
       (stayChanged &&
-        ((shared && draft.roomVersion !== stayStatus?.revision) ||
+        (((shared || room?.choice==='family') && draft.roomVersion !== stayStatus?.revision) ||
           !(shared ? sharedAllowed : personalAllowed))) ||
       (basicChanged && !(activityEdit ? canNeeds : canBasic)) ||
       (firstChanged && !canFirst) ||
@@ -1419,6 +1419,7 @@ export function ParticipantCard({
                     names={[]}
                     inline
                     personal={!shared}
+                    canReturn={!isFirst&&!peer&&!delegated&&stayStatus?.choice==='family'&&member.stay.choice!=='family'}
                     flexible={flexible}
                     confirmed={confirmed}
                     currentGroup={shared ? stayStatus?.choice==='friends'?stayStatus.groupId:undefined : member.stay.choice==='friends'?member.stay.groupId:undefined}

@@ -28,9 +28,10 @@ export function FamilyProgress({family, entry, reports, labels: t, busy}: {
   family: FamilyAccess; entry: string; reports: Entries; labels: Labels; busy: boolean;
 }) {
   const masked = useContext(RegistrationMasked);
-  const active = family.data?.items.find(i => i.state === 'active');
-  if (masked || !active?.entries?.length) return null;
-  const entries = Array.from(new Set([entry, ...active.entries]));
+  const shared = family.data?.items.flatMap(i => i.state === 'active'
+    ? i.entries?.filter(id=>id!==entry).map(id=>i.dependentOnly?i.scopeId+'/'+id:id) ?? [] : []);
+  if (masked || !shared?.length) return null;
+  const entries = Array.from(new Set([entry, ...shared]));
   if (entries.some(id => !reports[id])) return null;
   const total = entries.reduce((sum, id) => sum + reports[id].total, 0);
   const waiting = entries.reduce((sum, id) => sum + reports[id].waiting, 0);

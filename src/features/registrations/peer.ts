@@ -5,12 +5,12 @@ import type {Status} from './PassportFields';
 import type {RegistrationWindowMember} from '@hallelujahhomechurch/operations-client';
 
 type Receipt=NonNullable<RegistrationWindowMember['receipt']>;
-export type SharedOrder={stayPending:boolean;receipt:Receipt;participants:Person[]};
+export type SharedOrder={dependentOnly?:boolean;stayPending:boolean;receipt:Receipt;participants:Person[]};
 export type Peer=ReturnType<typeof peerClient>;
 
 // Bind once to the original order and grant. No owner id, self credentials or
 // delegation versions are substituted into a member request.
-export function peerClient(auth:Auth,event:AnnualScope,scopeId:string,entryId:string){
+export function peerClient(auth:Auth,event:AnnualScope,scopeId:string,entryId:string,dependentOnly=false){
   function request<T>(task:string,values:Record<string,unknown>,signal:AbortSignal){
     return familyRequest<T>(auth,event,task,{...values,scopeId,entryId},signal);
   }
@@ -25,7 +25,7 @@ export function peerClient(auth:Auth,event:AnnualScope,scopeId:string,entryId:st
       new Set(participants.map(p=>p.subjectId)).size!==participants.length||
       participants.some(p=>!validId(p.subjectId)||!validId(p.revision)||p.agentVersion))throw Error();
     // A whole-order response from an older server is not an authorization.
-    if(participants.filter(p=>p.position===1).length!==1||participants.some(p=>
+    if((view.dependentOnly===true)!==dependentOnly||dependentOnly&&participants.length!==1||participants.filter(p=>p.position===1).length!==(dependentOnly?0:1)||participants.some(p=>
       p.position===1?p.joint||!('kind' in p)||p.kind!=='self':p.joint!==true||!p.position||p.position<2))throw Error();
     return view;
   }

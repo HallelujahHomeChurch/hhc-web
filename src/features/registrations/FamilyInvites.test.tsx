@@ -1,4 +1,4 @@
-import {act,fireEvent,render,screen,within} from '@testing-library/react';
+import {act,fireEvent,render,waitFor,screen,within} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {getMessages} from '@/i18n/messages';
 import type {AnnualWindow} from './AnnualDates';
@@ -18,13 +18,13 @@ const dependents=[{name:'測試孩子',kind:'child'},{name:'測試長輩',kind:'
 const link={linkId,displayName:'測試配偶',canJoint:true,confirmationId:'offer',dependents};
 const item={scopeId:crypto.randomUUID(),state:'pending',name:'測試配偶',direction:'received',
   expiresAt:'2099-01-01T00:00:00Z',joint:true,confirmationId:'response',dependents};
-function Form({resume=0}:{resume?:number}){
+function Form({resume=0,inviteOnly=true}:{resume?:number;inviteOnly?:boolean}){
   const family=useHousehold(auth,row,resume,true);
-  return <><input aria-label="draft"/><FamilyInvites family={family} labels={labels} locale="zh-Hant" busy={false}/></>;
+  return <><input aria-label="draft"/><FamilyInvites inviteOnly={inviteOnly} family={family} labels={labels} locale="zh-Hant" busy={false}/></>;
 }
-function setup(items:object[]=[item],offer=link){
+function setup(items:object[]=[item],offer=link,inviteOnly=true,requests:object[]=[]){
   const calls:Record<string,unknown>[]=[];
-  const data={items,linked:[offer],registered:true,supported:true,open:true,revision:'one'};
+  const data={items,requests,linked:[offer],registered:true,supported:true,open:true,revision:'one'};
   vi.mocked(annualRequest).mockImplementation(async q=>{
     const cmd=q.command as Record<string,unknown>;
     calls.push(cmd);
@@ -32,42 +32,31 @@ function setup(items:object[]=[item],offer=link){
     if(cmd.task==='progress')return {revision:data.revision};
     return {state:'active'};
   });
-  return {calls,data,...render(<Form/>)};
+  return {calls,data,...render(<Form inviteOnly={inviteOnly}/>)};
 }
 afterEach(()=>{vi.useRealTimers();vi.restoreAllMocks();});
-it.each([false,true])('only sends the displayed spouse offer with explicit consent (%s)',async joint=>{
+it('only sends a named selection without creating a group',async()=>{
   const {calls}=setup([]);
-  await act(async()=>{});
-  fireEvent.click(screen.getByText('＋ '+c.invite));
-  fireEvent.click(screen.getByText('測試配偶'));
+  fireEvent.click(await screen.findByText('＋ '+c.invite));
+  fireEvent.click(await screen.findByText('測試配偶'));
   const dialog=within(screen.getByRole('dialog'));
-  expect(dialog.getByText(/測試長輩/)).toBeVisible();
-  const check=dialog.getByRole('checkbox');
-  expect(check).not.toBeChecked();
-  if(joint){
-    fireEvent.click(check);
-    expect(dialog.getByText(c.sendJoint)).toBeDisabled();
-    fireEvent.click(dialog.getByRole('checkbox',{name:/測試長輩/}));
-    expect(dialog.getByRole('checkbox',{name:/測試孩子/})).not.toBeChecked();
-  }
-  await act(async()=>{fireEvent.click(dialog.getByText(joint?c.sendJoint:c.send));});
-  const invite=calls.find(q=>q.task==='invite');
-  expect(invite).toMatchObject({linkId,relationship:'spouse',consent:true});
-  expect(invite).not.toHaveProperty('permanent');
-  if(joint)expect(invite).toMatchObject({joint:true,confirmationId:'offer',jointIndices:[1]});
-  else {
-    expect(invite).not.toHaveProperty('joint');
-    expect(invite).not.toHaveProperty('jointIndices');
-  }
+  expect(dialog.getByText(c.sendJoint)).toBeDisabled();
+  fireEvent.click(dialog.getByRole('checkbox',{name:/測試長輩/}));
+  expect(dialog.getByRole('checkbox',{name:/測試孩子/})).not.toBeChecked();
+  await act(async()=>{fireEvent.click(dialog.getByText(c.sendJoint));});
+  expect(calls.find(q=>q.task==='assist')).toMatchObject({linkId,relationship:'spouse',consent:true,joint:true,confirmationId:'offer',jointIndices:[1]});
+  expect(calls.some(q=>q.task==='invite')).toBe(false);
 });
-it('pins a joint upgrade to the original group',async()=>{
+it('keeps a named grant independent of the original group',async()=>{
   const {calls}=setup([{...item,state:'active',joint:false,linkId,canJoint:true}]);
+  await screen.findByText(c.active);
+  fireEvent.click(await screen.findByText('＋ '+c.invite));
   fireEvent.click(await screen.findByText(c.upgrade));
   const dialog=within(screen.getByRole('dialog'));
-  fireEvent.click(dialog.getByRole('checkbox'));
   fireEvent.click(dialog.getByRole('checkbox',{name:/測試長輩/}));
   await act(async()=>{fireEvent.click(dialog.getByText(c.sendJoint));});
-  expect(calls.find(q=>q.task==='invite')).toMatchObject({scopeId:item.scopeId,joint:true,confirmationId:'offer',jointIndices:[1]});
+  expect(calls.find(q=>q.task==='assist')).not.toHaveProperty('scopeId');
+  expect(calls.find(q=>q.task==='assist')).toMatchObject({joint:true,confirmationId:'offer',jointIndices:[1]});
 });
 it.each([false,true])('requires a separate decision for the displayed scope (%s)',async joint=>{
   const {calls}=setup();
@@ -169,12 +158,37 @@ it('shows only the proposed subset to the recipient',async()=>{
   expect(dialog.getAllByRole('checkbox')).toHaveLength(1);
 });
 
-it('keeps future consent available when there are no existing dependents',async()=>{
+it('never grants access to unselected future dependents',async()=>{
   const {calls}=setup([],{...link,dependents:[]});
   fireEvent.click(await screen.findByText('＋ '+c.invite));
-  fireEvent.click(screen.getByText('測試配偶'));
   const dialog=within(screen.getByRole('dialog'));
-  fireEvent.click(dialog.getByRole('checkbox'));
-  await act(async()=>{fireEvent.click(dialog.getByText(c.sendJoint));});
-  expect(calls.find(q=>q.task==='invite')).toMatchObject({joint:true,confirmationId:'offer',jointIndices:[]});
+  expect(await dialog.findByText(/測試配偶/)).toBeVisible();
+  expect(dialog.queryByRole('checkbox')).toBeNull();
+  expect(dialog.queryByText(c.sendJoint)).toBeNull();
+  expect(calls.some(q=>q.task==='assist')).toBe(false);
+});
+
+it('renders no separate management section or second invitation action for an empty household', async()=>{
+  setup([],link,false);
+  await waitFor(()=>expect(screen.queryByRole('region')).toBeNull());
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.queryByText('查看家人與停止協助')).toBeNull();
+});
+
+it('confirms the profile relationship without granting access to an entry',async()=>{
+  const {calls}=setup([],link,false,[{linkId,displayName:'新家人'}]);
+  const relation=await screen.findByLabelText(c.relation);
+  fireEvent.change(relation,{target:{value:'spouse'}});
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:c.linkAction}));});
+  expect(calls.find(q=>q.task==='confirmFamily')).toMatchObject({linkId,relationship:'spouse',consent:true});
+  expect(calls.some(q=>q.task==='invite'||q.task==='assist')).toBe(false);
+});
+
+it('identifies each pending person by order position before stopping help',async()=>{
+  const pending={...item,state:'binding',direction:'sent',dependentOnly:true};
+  const second=crypto.randomUUID();
+  const {calls}=setup([pending,{...pending,scopeId:second}].map((p,i)=>({...p,dependents:[{...dependents[0],position:i+2}]})));
+  const row=await screen.findByText(/測試孩子 #3/);
+  await act(async()=>{fireEvent.click(within(row.closest('li')!).getByText(c.stop));});
+  expect(calls.filter(q=>q.task==='stop')).toEqual([expect.objectContaining({scopeId:second})]);
 });

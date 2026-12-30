@@ -7,9 +7,9 @@ import {familyIssue,type FamilyAccess} from './household';
 export type SharedRooms = Record<string,{generation:FamilyAccess['data']; failed?:boolean; people:import('./PersonalRoom').RoomPerson[]}>;
 type Props=Pick<AnnualPeopleProps,'locale'|'api'|'labels'|'auth'|'row'|'resume'> & {family:FamilyAccess;reportRooms:React.Dispatch<React.SetStateAction<SharedRooms>>};
 
-function SharedEntry({scopeId,entryId,row,auth,family,reportRooms,labels:t,...props}:Props&{scopeId:string;entryId:string}){
+function SharedEntry({scopeId,entryId,dependentOnly,row,auth,family,reportRooms,labels:t,...props}:Props&{scopeId:string;entryId:string;dependentOnly?:boolean}){
   const {eventId,eventVersion}=row;
-  const peer=useMemo(()=>peerClient(auth,{eventId,eventVersion},scopeId,entryId),[auth,scopeId,eventId,eventVersion,entryId]);
+  const peer=useMemo(()=>peerClient(auth,{eventId,eventVersion},scopeId,entryId,dependentOnly),[auth,scopeId,eventId,eventVersion,entryId,dependentOnly]);
   const [order,setOrder]=useState<SharedOrder & {generation:FamilyAccess['data']}>();
   const masked=useContext(RegistrationMasked);
   const generation=family.data;
@@ -42,7 +42,7 @@ function SharedEntry({scopeId,entryId,row,auth,family,reportRooms,labels:t,...pr
   useLayoutEffect(()=>{
     if(masked || !generation)return;
     if(failed || peopleRead?.status==='failed') {
-      reportRooms(old=>({...old,[entryId]:{generation,people:[],failed:true}}));
+      reportRooms(old=>({...old,[scopeId+'/'+entryId]:{generation,people:[],failed:true}}));
       return;
     }
     if(peopleRead?.status!=='ready' || !order || order.generation!==generation ||
@@ -51,20 +51,20 @@ function SharedEntry({scopeId,entryId,row,auth,family,reportRooms,labels:t,...pr
       const person=peopleRead.bySubject.get(p.subjectId);
       return p.joint && p.position!==1 && p.state==='active' && p.stay && person?.name ? [{...person,stay:p.stay,entryId,subjectId:p.subjectId,position:p.position}] : [];
     });
-    reportRooms(old=>({...old,[entryId]:{generation,people}}));
+    reportRooms(old=>({...old,[scopeId+'/'+entryId]:{generation,people}}));
     return ()=>reportRooms(old=>{
       const next={...old};
-      delete next[entryId];
+      delete next[scopeId+'/'+entryId];
       return next;
     });
-  },[entryId,failed,generation,masked,peopleRead,order,props.resume,reportRooms]);
+  },[scopeId,entryId,failed,generation,masked,peopleRead,order,props.resume,reportRooms]);
   const failure=failed && <p role="alert">{t.co[failed]} <button type="button" className="min-h-11 text-primary" onClick={family.refresh}>{t.retry}</button></p>;
   if(!order)return failure || <p role="status">{t.loading}</p>;
   const target={...row,receipt:order.receipt,participants:order.participants,
     dependentTicketSubjects:undefined,ticketFollowUp:false,delegations:undefined,splitAuthority:false};
   const checking=!!failed||masked||!generation||order.generation!==generation;
   return <>{failure}<RegistrationMasked value={checking}><section hidden={checking} inert={checking} className="space-y-3" aria-label={t.number+' '+entryId.slice(0,8).toUpperCase()}>
-    <AnnualPeople compactFamily {...props} auth={auth} labels={t} entryId={entryId} row={target} peer={peer} peerOrder={order} peerCheck={verified} masked={checking} reportCancel={family.report}
+    <AnnualPeople reportKey={dependentOnly?scopeId+'/'+entryId:entryId} compactFamily {...props} auth={auth} labels={t} entryId={entryId} row={target} peer={peer} peerOrder={order} peerCheck={verified} masked={checking} reportCancel={family.report}
       onPeople={setPeopleRead} members={order.participants} refresh={family.refresh}/>
   </section></RegistrationMasked></>;
 }
@@ -73,5 +73,5 @@ export function SharedEntries(props:Props){
   const {family,row}=props;
   return family.retained?.items.filter(i=>i.state==='active').flatMap(i=>
     i.entries?.filter(id=>id!==row.receipt?.entryId).map(id=>
-      <SharedEntry key={[i.scopeId,id].join('/')} {...props} scopeId={i.scopeId} entryId={id}/>)??[]);
+      <SharedEntry key={[i.scopeId,id].join('/')} {...props} scopeId={i.scopeId} dependentOnly={i.dependentOnly} entryId={id}/>)??[]);
 }

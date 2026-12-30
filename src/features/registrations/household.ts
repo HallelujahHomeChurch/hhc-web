@@ -9,18 +9,18 @@ export const relationships=['spouse','father','mother','son','daughter','olderBr
 
 type JointScope={
   canJoint?:boolean; confirmationId?:string;
-  dependents?:{name:string;kind:'child'|'elder'}[];
+  dependents?:{position?:number;name:string;kind:'child'|'elder'}[];
 };
 export type FamilyInvite=JointScope & {
-  joint?:boolean;upgrade?:boolean;linkId?:string;jointScopeId?:string;jointName?:string;
+  dependentOnly?:boolean;joint?:boolean;upgrade?:boolean;linkId?:string;jointScopeId?:string;jointName?:string;
   scopeId:string; operationId?:string; direction:'received'|'sent'|'review';name:string;
   relationship:string; linkResult:'none'|'pending'|'existing'|'created'|'failed';
-  state:'pending'|'review'|'ready'|'active'|'expired'|'withdrawn'|'declined'|'revoked'|'incomplete'|'superseded';
+  state:'binding'|'pending'|'review'|'ready'|'active'|'expired'|'withdrawn'|'declined'|'revoked'|'incomplete'|'superseded';
   expiresAt:string;flightOptionId?:string;confirmed:boolean;memberCount?:number;scope?:string[];entries?:string[]
 };
 export type FamilyMatch={token:string;nickname:string;maskedEmail:string;linked?:boolean};
-export type FamilyLink=JointScope & {linkId:string;displayName?:string};
-export type FamilyData={revision?:string;items:FamilyInvite[];linked:FamilyLink[];registered:boolean;supported:boolean;open:boolean};
+export type FamilyLink=JointScope & {canHelp?:boolean;linkId:string;displayName?:string};
+export type FamilyData={requests?:FamilyLink[];revision?:string;items:FamilyInvite[];linked:FamilyLink[];registered:boolean;supported:boolean;open:boolean};
 export function mayAppend(data?:FamilyData){
   // Shared access may be unavailable while the original receipt is still valid.
   return data?.registered===true && data.open===true && data.supported===true;
@@ -78,7 +78,7 @@ export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:bo
         }
         const data=await familyRequest<FamilyData>(auth,scope,'list',{},signal);
         signal.throwIfAborted();
-        if(!Array.isArray(data?.items)||!Array.isArray(data.linked)||data.items.some(p=>!validId(p.scopeId)||p.entries?.some(id=>!validId(id))))throw Error();
+        if(!Array.isArray(data?.items)||!Array.isArray(data.linked)||data.requests?.some(l=>!validId(l.linkId))||data.items.some(p=>!validId(p.scopeId)||p.entries?.some(id=>!validId(id))))throw Error();
         previous=data;
         failures=0;
         update({key,auth,data});
@@ -94,7 +94,7 @@ export function useHousehold(auth:Auth,row:AnnualWindow,resume:number,enabled:bo
         window.clearTimeout(deadline);
         parent.removeEventListener('abort',abort);
         if(!parent.aborted&&!document.hidden){
-          const watching=previous?.items.some(i=>['pending','review','ready','active','incomplete'].includes(i.state));
+          const watching=previous?.items.some(i=>['binding','pending','review','ready','active','incomplete'].includes(i.state));
           const delay=!previous&&!failures?0:failures?registrationRefresh.delay(failures):watching?registrationRefresh.pendingMs:registrationRefresh.stableMs;
           queue.schedule(resource,delay,poll);
         }
