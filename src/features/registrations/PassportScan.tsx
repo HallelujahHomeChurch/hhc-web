@@ -1,9 +1,10 @@
 'use client';
 
+import {ReportScan} from './RegistrationFeedback';
 import {flushSync} from 'react-dom';
 import {base64url} from 'jose';
 import {PassportPhotoField, PassportScanReview} from '@hallelujahhomechurch/ui/passport';
-import {useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
+import {useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import type {ProductLocale} from '@/i18n/locales';
 import {keepScannedName, passportInputKeys, passportNameKeys, samePassport, type Passport} from './passport';
 import type {Labels} from './PassportFields';
@@ -291,6 +292,15 @@ export function PassportScan(props: Props) {
     void resumePhoto(photo);
   }, [props.hidden]);
 
+  const report = useContext(ReportScan);
+  const stage = status === 'reading' || status === 'busy' ? 'reading'
+    : status === 'partial' || status === 'ready' || status === 'unchanged' ? 'review' : 'idle';
+  useLayoutEffect(() => {
+    if (props.photoOnly) return;
+    report(stage);
+    return () => report('idle');
+  }, [report, stage, props.photoOnly]);
+
   const removable = member ? !!member.selected || status === 'busy'
     : status === 'busy' || status === 'offer' || status === 'reading' || (!props.local && ['ready', 'selected', 'partial', 'manual', 'glare', 'shadow', 'retained'].includes(status));
   const message = {
@@ -308,7 +318,7 @@ export function PassportScan(props: Props) {
     retained: '',
   }[status];
   return (
-    <div hidden={props.hidden} data-passport-reading={status === 'reading' && !props.hidden ? '' : undefined}
+    <div hidden={props.hidden}
       data-member-upload={member ? '' : undefined}
       data-registration-invalid={member?.required && !member.selected ? true : undefined} className="grid min-w-0 gap-2">
       {!props.photoOnly && status === 'offer' && (

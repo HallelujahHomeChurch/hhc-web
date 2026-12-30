@@ -731,10 +731,10 @@ html:has(.site-top-chrome) {
 [data-registration-page] :is(.hhc-field__input, .hhc-field input, .hhc-textarea):enabled[aria-invalid="true"] {
   border-color: var(--hhc-danger);
 }
-/* Keep validation and focus targets intact while this person's photo is being read. */
-[data-registration-page] :is(fieldset, section):has(> [data-passport-reading], > [data-photo] > [data-passport-reading])
-  [data-passport-fields] input[aria-invalid="true"][value=""]:not(:focus) {
-  border-color: var(--hhc-control-border);
+[data-registration-page] :is([slot="errorMessage"], .text-danger[role="alert"]) {
+  color: var(--hhc-danger);
+  font-size: 0.875rem;
+  line-height: 1.5;
 }
 @media (forced-colors: active) {
   [data-registration-page] :is(.hhc-field__input, .hhc-field input, .hhc-textarea):focus {
@@ -792,6 +792,50 @@ html:has(.site-top-chrome) {
 [data-registration-page] .hhc-button {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+[data-registration-page] .reg-person-strip { container: person-strip / inline-size; }
+@container person-strip (width < 11rem) {
+  .reg-person-strip button > [aria-hidden="true"] { display: none; }
+  .reg-person-strip button .truncate { white-space: normal; overflow-wrap: anywhere; }
+}
+[data-registration-page] .reg-person-header {
+  container: person-header / inline-size;
+}
+@container person-header (width < 16rem) {
+  [data-person-toggle] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .5rem;
+  }
+  [data-person-toggle] > [aria-hidden="true"]:first-child { display: none; }
+  [data-person-toggle] > .reg-pill {
+    grid-column: 1;
+    justify-self: start;
+    max-width: 100%;
+    text-align: start;
+  }
+  [data-person-toggle] > svg { grid-column: 2; grid-row: 1; }
+}
+[data-registration-page] .reg-action-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
+  grid-auto-rows: 1fr;
+  gap: .75rem;
+  padding-block-start: .75rem;
+  margin-inline-start: auto;
+  border-block-start: 1px solid var(--color-line);
+  width: min(100%, 18rem);
+}
+[data-registration-page] .reg-action-pair > button {
+  align-self: stretch;
+  min-height: 44px;
+  min-width: 0;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  padding-block: .5rem;
 }
 
 /* Keep dialling code and local number together, including inside a split row. */

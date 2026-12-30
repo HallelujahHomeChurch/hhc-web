@@ -24,15 +24,28 @@ export type RoomPerson = {name:string; kind?:Snapshot["kind"]; stay?:RoomInfo; e
 
 // Stay editors remain owned by their original card, including the card's
 // version, save reconciliation, edit scope and visibility guards.
-export const RoomNavigation = createContext<HTMLDivElement | null>(null);
+export const RoomNavigation = createContext<{target:HTMLDivElement;compact:boolean} | null>(null);
 export const roomSectionId = (entry: string, subject: string) => 'stay-' + entry + '-' + subject;
+
+// Use the mounted, authorized editors as the source for the shared care note.
+export function RoomList({target, compact, labels, hidden}: {
+  target: (node: HTMLDivElement | null) => void; compact: boolean; labels: Labels; hidden?: boolean;
+}) {
+  return <div hidden={hidden} className={'min-w-0 has-[>div:empty]:hidden ' + (compact ? 'reg-card' : '')}>
+    <div ref={target} className={compact ? 'peer divide-y divide-line' : 'space-y-4'}/>
+    {compact && <p className="hidden border-t border-line px-4 py-3 text-sm text-muted peer-has-[[data-room-care]]:block">
+      {labels.party.childStay}
+    </p>}
+  </div>;
+}
 
 type SummaryPerson = Pick<RoomPerson, 'name' | 'kind' | 'stay'> & Partial<Pick<RoomPerson,'entryId'|'subjectId'|'position'>>;
 export type PrimaryRoom = Pick<RegistrationStayResult, 'choice' | 'groupId' | 'people' | 'familyRoomPeers'>;
 export function RoomGroups({people,labels,primary,retry}:{
   people:SummaryPerson[];labels:Labels;primary?:PrimaryRoom;retry?:()=>void;
 }) {
-  const navigation = useContext(RoomNavigation);
+  const rooms = useContext(RoomNavigation);
+  const navigation = rooms?.target;
   const seen = new Map<string, SummaryPerson>();
   const inconsistent = new Set<string>();
   const distinct = people.filter(person => {
@@ -112,7 +125,7 @@ export function RoomGroups({people,labels,primary,retry}:{
         {size>names.length && ' · '+labels.room.others.replace('{count}',String(size-names.length))}</p></div>
     </div>)}
     {inconsistent.size > 0 && <p role="alert" className="reg-callout reg-callout--warning">{labels.room.refresh}{retry && <button type="button" className="min-h-11 underline" onClick={retry}>{labels.retry}</button>}</p>}
-    {navigation && targets.length > 1 && <details open className="reg-inset px-3.5 py-0.5">
+    {navigation && targets.length > 1 && <details open={!rooms?.compact} className="reg-inset px-3.5 py-0.5">
       <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-primary">{labels.room.byPerson}</summary>
       {!!peers?.length && primary?.groupId && groups.has(primary.groupId) &&
         <p className="pb-2 text-xs text-muted">{labels.room.otherEntry}</p>}

@@ -1,3 +1,4 @@
+import {useFieldFeedback} from './RegistrationFeedback';
 import {BedDouble, Loader2} from 'lucide-react';
 import {RoomGroups,type RoomInfo,type RoomPerson} from './PersonalRoom';
 import type {Person} from './participantChanges';
@@ -267,6 +268,8 @@ export function StayFields({
     }
   }
   const showCode = value.choice === 'friends' && ((personal && !flexible && !value.keepGroup) || value.code !== undefined);
+  const codeFeedback = useFieldFeedback(showCode && !validCode.test(value.code ?? ''), !!value.code, loading);
+  const errorId = useId();
   const familyStatusId = useId();
   const familyStatus = familyUI?.loading ? (
     <p id={familyStatusId} role="status">{labels.loading}</p>
@@ -278,6 +281,7 @@ export function StayFields({
       </button>
     </p>
   ) : null;
+  const codeError = !familyStatus && (error || codeFeedback.show);
   return (
     <fieldset disabled={familyUI?.locked} className="@container min-w-0 space-y-3">
       <legend className={inline?"sr-only":"pb-2 text-lg font-bold"}><BedDouble aria-hidden="true" size={19} className="me-2 inline text-primary" />{t.stay}</legend>
@@ -343,7 +347,9 @@ export function StayFields({
                   {t.code}
                   <Input
                     autoComplete="off"
-                    aria-describedby={familyStatus ? familyStatusId : undefined}
+                    {...codeFeedback.props}
+                    aria-invalid={codeError}
+                    aria-describedby={familyStatus ? familyStatusId : codeError ? errorId : undefined}
                     autoCapitalize="characters"
                     spellCheck={false}
                     dir="ltr"
@@ -369,10 +375,10 @@ export function StayFields({
                 </button>
               </div>
               {familyStatus}
-              {error && !familyStatus && <p role="alert" className="reg-callout reg-callout--danger">{t.invalid}</p>}
+              {codeError && <p id={errorId} role="alert" className="text-sm text-danger">{validCode.test(value.code ?? '') ? t.invalid : labels.validation.code}</p>}
               {preview && value.checked ? (
                 <p role="status">{groupSummary(t, preview.people)} · <span>{previewStatus ?? (personal || confirmed ? t.requestHint : t.joinHint)}</span></p>
-              ) : !familyStatus && <p className="text-sm text-muted">{t.joinFirst}</p>}
+              ) : !familyStatus && !codeError && <p className="text-sm text-muted">{t.joinFirst}</p>}
             </>
           )}
         </div>
@@ -730,7 +736,7 @@ export function StayRecord({
               {room?.groupId && room.choice === 'friends' && !unchanged && !room.invitationInvalid && (
                 <p className="text-sm text-muted">{t.moveWarning}</p>
               )}
-              <div className="grid grid-cols-2 gap-3 border-t border-line pt-3 sm:ms-auto sm:max-w-72">
+              <div className="reg-action-pair">
                 <button type="button" className="reg-btn-outline min-h-11 justify-center text-sm" onClick={leaveEditor}>
                   {t.back}
                 </button>

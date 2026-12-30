@@ -1,3 +1,4 @@
+import {useCheckField} from './RegistrationFeedback';
 import type {Locale} from '@/i18n/locales';
 import {SectionDeadline} from './SectionDeadline';
 import {useEffect, useRef, useState} from 'react';
@@ -18,6 +19,8 @@ type Current = {source: Snapshot; basic: Editable; needs: string};
 // Older receipts have no per-person Operations projection. Ask Account for
 // the original applicant only, without inventing a participant or mandate.
 export function LegacyBasic({locale, auth, eventId, entryId, labels: t}: Props) {
+  const checkField = useCheckField();
+  const form = useRef<HTMLElement>(null);
   const [current, set] = useState<Current>();
   const [editing, edit] = useState(false);
   const [busy, loading] = useState(false);
@@ -40,7 +43,10 @@ export function LegacyBasic({locale, auth, eventId, entryId, labels: t}: Props) 
     if (save) {
       if (!allowed || !editing || !correction) return;
       const field = basicIssue(correction, t, current?.source.basic?.registrationName);
-      if (field) return invalid(field + ' · ' + t.invalidBasic);
+      if (field) {
+        checkField(form.current?.querySelector('[data-registration-invalid=true]'));
+        return invalid(field + ' · ' + t.invalidBasic);
+      }
     }
     const controller = new AbortController();
     pending.current = controller;
@@ -90,7 +96,7 @@ export function LegacyBasic({locale, auth, eventId, entryId, labels: t}: Props) 
     }
   }
   return (
-    <section data-participant-form className={current ? 'reg-card space-y-3 p-4 sm:p-5' : 'space-y-3'}>
+    <section ref={form} data-participant-form className={current ? 'reg-card space-y-3 p-4 sm:p-5' : 'space-y-3'}>
       {notice && (
         <p role="status" className="reg-pill reg-pill--success w-fit">
           <Check size={13} aria-hidden="true" />
@@ -115,7 +121,7 @@ export function LegacyBasic({locale, auth, eventId, entryId, labels: t}: Props) 
             <Button variant="outline" isDisabled={busy} onPress={() => void request(false)}>{t.retry}</Button>
           )}
           {editing && (
-            <div className="grid grid-cols-2 gap-3 border-t border-line pt-3 sm:ms-auto sm:max-w-64">
+            <div className="reg-action-pair">
               <Button variant="outline" isDisabled={busy} onPress={editor.back}>{t.cancelEdit}</Button>
               <Button isDisabled={!allowed || !correction || busy} onPress={() => void request(true)}>
                 {busy ? (

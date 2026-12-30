@@ -16,7 +16,7 @@ import {getLocaleCookie, type Locale} from '@/i18n/locales';
 import {captureHandledError} from '@/lib/observability';
 import {createMemberVideoApi} from './api';
 import {videoSearchHref,videoSearchRefreshEvent,type VideoSearchLabels} from './search';
-import {useMediaQuery} from './use-media-query';
+import {useMediaQuery} from '@/lib/use-media-query';
 import {releaseWatchSlot} from './PlaybackHost';
 import {CardActions,CardStats} from './MobileCard';
 import {VideoInformation} from './VideoInformation';

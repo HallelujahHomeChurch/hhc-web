@@ -1,3 +1,5 @@
+import {RegistrationValidation} from './RegistrationFeedback';
+import {useMediaQuery} from '@/lib/use-media-query';
 import {RegistrationMasked} from './RegistrationControls';
 import {FamilyProgress, FamilyReports, useFamilyReports} from './FamilyProgress';
 import {SharedEntries,type SharedRooms} from './SharedEntries';
@@ -28,8 +30,9 @@ import {AnnualDates} from './AnnualDates';
 import {minimumPassportExpiry, eventDates} from './deadlineDate';
 import {AnnualSkyline} from './AnnualVisuals';
 import {ArrowLeft, BedDouble, CalendarDays, Check, ChevronDown, MapPin} from 'lucide-react';
+import {TicketPanel} from './AnnualTickets';
 import {AnnualTabs,panelProps,type AnnualPanel} from './AnnualTabs';
-import {RoomNavigation, type RoomInfo} from './PersonalRoom';
+import {RoomList, RoomNavigation, type RoomInfo} from './PersonalRoom';
 import type {
   createRegistrationWindowsClient,
   RegistrationWindowReceipt,
@@ -124,7 +127,7 @@ export function EventRegistration({
   function openRegistration() {
     if (!editor.release()) return;
     history.replaceState(history.state, '', eventHash);
-    if (!saved || joined) selectPanel('stay');
+    if (saved && joined) selectPanel('stay');
     setFromInvitation(false);
   }
   useImperativeHandle(invitationGuard, () => ({
@@ -259,6 +262,7 @@ export function EventRegistration({
     }
   }
   const [sharedRooms,reportRooms]=useState<SharedRooms>({});
+  const phone = useMediaQuery('(width < 40rem)');
   const [roomTarget,setRoomTarget] = useState<HTMLDivElement | null>(null);
   const sharing=family.retained?.items.some(i=>i.state==='active');
   const annualLayout = isAnnualWindow(row) && !fromInvitation;
@@ -273,16 +277,27 @@ export function EventRegistration({
     const top=reading.current[panel];
     if (top!==undefined && window.scrollY!==top) window.scrollTo({top,behavior:'instant'});
   },[panel]);
+  const roomView = useMemo(() => roomTarget && {target:roomTarget, compact:phone}, [roomTarget, phone]);
   const signup = !saved && canApply(row) && row.form?.ID === annualForm;
-  const signupTabs = signup && row.stayEnabled && !row.stayLocked;
   const individualRooms = !!row.stayEnabled && [...activeParticipants,...(row.delegations ?? [])].some(p=>p.state==='active' && !!p.stay);
-  const hasTabs = annualLayout && !append && !added && !!(usesStay || individualRooms ||
-    signupTabs);
-  const selected = hasTabs ? panel : undefined;
-  const receiptPanel = signupTabs ? undefined : selected;
+  const hasStay=!!usesStay || individualRooms;
   const manageLayout = annualLayout && !!saved && !append && !added && !!participants?.length;
-  const inlineDates=!manageLayout || selected==='stay';
-  const lodging=activeParticipants.find(p=>p.position===1)?.stay;
+  const tabsAllowed=annualLayout && !append && !added;
+  const management=tabsAllowed &&
+    ((saved?.state==='confirmed' || saved?.state==='pending') && activeParticipants.length>0 ||
+      !!row.delegations?.some(p=>p.state==='active'));
+  const available = panel==='stay' ? hasStay : management;
+  const selected = tabsAllowed && (hasStay || management) ? (available ? panel : 'mine') : undefined;
+  const inlineDates=!manageLayout || (selected!==undefined && selected!=='mine');
+  const [memberHeader,setMemberHeader]=useState<HTMLDivElement|null>(null);
+  const [transport,setTransport]=useState<HTMLDivElement|null>(null);
+  const [fees,setFees]=useState<HTMLDivElement|null>(null);
+  const applicant=activeParticipants.find(p=>p.position===1);
+  const lodging=applicant?.stay;
+  const advance=row.myTicketAdvanceTwd;
+  const showAdvance=selected==='fees' && !masked && saved?.state==='confirmed' && saved.mode==='live' &&
+    applicant && bySubject?.get(applicant.subjectId)?.kind==='self' &&
+    typeof advance==='number' && Number.isSafeInteger(advance) && advance>0 && advance<=999_999_999_999;
   const effectiveCount=lodging?.effective && !lodging.awaitingHost && !lodging.invitationInvalid &&
     lodging.groupId && lodging.groupId===stayStatus?.groupId && lodging.choice===stayStatus.choice && lodging.people===stayStatus.people &&
     Number.isSafeInteger(lodging.people) && lodging.people;
@@ -326,9 +341,12 @@ export function EventRegistration({
     );
   return (
     <EditScope value={editor}>
-    <RoomNavigation value={selected ? roomTarget : null}>
+    <TicketPanel value={!masked && selected==='transport' && transport ? {view:selected,target:transport} :
+      !masked && selected==='fees' && fees ? {view:selected,target:fees} : null}>
+    <RoomNavigation value={selected && hasStay ? roomView : null}>
     <StayInvitationDraft value={fromInvitation || !saved ? invitation : undefined}>
     <FamilyReports value={report}>
+    <RegistrationValidation>
     <main data-registration-page data-registration-management={saved || row.delegations?.length ? true : undefined} data-sentry-block data-sentry-mask
       className={'shell space-y-3 py-3 sm:space-y-5 sm:py-7 [overflow-wrap:anywhere] ' + (annualLayout && !append ? 'max-w-5xl' : 'max-w-3xl')}>
       <button
@@ -399,12 +417,14 @@ export function EventRegistration({
       <div hidden={masked} className="space-y-3 sm:space-y-5">
       {selected && <AnnualTabs title={row.title} labels={t} selected={selected} select={selectPanel}
         minePending={family.data?.items.some(i=>i.state==='pending'||i.state==='review'||i.state==='ready')}
-        stayPending={stayPending}/>}
-      <div {...panelProps('mine',receiptPanel)} className="space-y-3 sm:space-y-5">
+        stayPending={stayPending} management={management} stay={hasStay}/>}
+      <div {...panelProps('mine',selected)}
+        className="space-y-3 sm:space-y-5">
       {saved&&!append&&!added&&<FamilyProgress family={family} entry={saved.entryId} reports={reports} labels={t} busy={busy}/>}
-      {!manageLayout && invites && <div hidden={signupTabs && selected==='stay'}>{invites}</div>}
+      {!manageLayout && invites}
       {saved && !append && (
         <div className="reg-card flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
           <div role="status" className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className={'reg-pill ' + (saved.state === 'confirmed' && !noActivePeople(row) ? 'reg-pill--success' : saved.state === 'canceled' || noActivePeople(row) ? 'reg-pill--muted' : 'reg-pill--primary')}>
@@ -421,8 +441,18 @@ export function EventRegistration({
                 <p className="text-sm text-muted">{syncReceipt.status === 'rejected' ? t.profileSyncRejected : t.profileSyncPending}</p>
               )}
           </div>
-          {family.enabled && !added && (
-            <div className="flex flex-wrap items-center gap-2">
+          {manageLayout && <div ref={setMemberHeader} className="min-w-0 empty:hidden"/>}
+          </div>
+          <div className="flex min-w-0 flex-wrap items-stretch gap-2 empty:hidden">
+          {selected && hasStay && (!participants?.length || bySubject) && <button type="button" className="reg-btn-outline min-h-11" onClick={() => {
+            selectPanel('stay');
+            document.getElementById('annual-tab-stay')?.focus();
+          }}>
+            <BedDouble aria-hidden="true" size={17}/>
+            {effectiveCount && effectiveCount>0 ? t.room.groupCount.replace('{count}',String(effectiveCount))+' · ' : null}
+            {t.room.view}
+          </button>}
+          {family.enabled && !added && (<>
               {storedAppend?.scope === appendScope && !appendExpired && appendMode && !appendBlocked && !intakeClosed &&
                 <button type="button" className="reg-btn-soft" disabled={busy || family.pending}
                   onClick={() => openAppend(appendMode)}>
@@ -432,8 +462,8 @@ export function EventRegistration({
                 pendingReason={appendPending} disabled={busy||!family.data}>
                 {close => <AppendChoices auth={auth} labels={t} row={row} locale={locale} choose={mode => openAppend(mode, close)}/>}
               </AddFamily>
-            </div>
-          )}
+          </>)}
+          </div>
         </div>
       )}
       {family.enabled&&saved&&!append&&!added&&<>
@@ -447,7 +477,7 @@ export function EventRegistration({
             }}>{t.familyAdd.view}</button>
           </p>}
       </>}
-      <div hidden={signupTabs && selected==='stay'} className="space-y-4 empty:hidden">
+      <div className="space-y-4 empty:hidden">
       {!fromInvitation && !append && !added && row.delegations?.map((p) => (
         <AnnualPeople
           locale={locale}
@@ -483,6 +513,7 @@ export function EventRegistration({
                 row={row}
                 compactFamily={!!sharing || (family.enabled && participants.length>1 && !fromInvitation)}
                 members={participants}
+                headerTarget={manageLayout ? memberHeader : null}
                 household={household}
                 stayStatus={stayStatus}
                 stayReceipt={stayRead?.receipt}
@@ -513,16 +544,8 @@ export function EventRegistration({
         </p>
       ) : saved && !append ? (
         <div className={manageLayout ? 'contents' : 'space-y-4'}>
-          <div className="min-w-0 space-y-4 empty:hidden">
+          <div id={manageLayout ? "annual-manage" : undefined} className="min-w-0 space-y-4 empty:hidden">
           <div hidden={!fromInvitation && !!participants?.length && !bySubject} className="min-w-0 space-y-4 empty:hidden">
-          {receiptPanel && <button type="button" className="reg-btn-outline min-h-11" onClick={() => {
-            selectPanel('stay');
-            document.getElementById('annual-tab-stay')?.focus();
-          }}>
-            <BedDouble aria-hidden="true" size={17}/>
-            {effectiveCount && effectiveCount>0 ? t.room.groupCount.replace('{count}',String(effectiveCount))+' · ' : null}
-            {t.room.view}
-          </button>}
           {fromInvitation && (
             <Button variant="outline" onPress={openRegistration}>{t.openReceipt}</Button>
           )}
@@ -638,8 +661,6 @@ export function EventRegistration({
         </section>
       ) : canApply(row) && row.form?.ID === annualForm ? (
         <AnnualRegistration
-          selected={signupTabs ? selected : undefined} selectPanel={selectPanel}
-          delegatedRoomTarget={individualRooms && signupTabs ? setRoomTarget : undefined}
           beforeReturn={beforeReturn}
           onAppendStored={(expiresAt, position) => {
             if (saved?.entryVersion && appendMode && (appendMode === 'manual' || position))
@@ -692,12 +713,31 @@ export function EventRegistration({
       )}
       </div>
       </div>
-      {(!append && !added && (receiptPanel || (saved && usesStay))) && (
-        <div {...panelProps('stay',receiptPanel)}
-          className={receiptPanel && usesStay && activeParticipants.some(p=>p.position===1 && p.stay) ?
+      {management && <>
+        <div {...panelProps('transport',selected)} className="mx-auto max-w-3xl space-y-3">
+          <h2 className="font-bold">{t.trip.transport} <span className="text-sm font-normal text-muted">· {t.trip.local}</span></h2>
+          <div ref={setTransport} className="space-y-3"/>
+        </div>
+        <div {...panelProps('itinerary',selected)} className="reg-card mx-auto max-w-3xl p-5">
+          <p>{t.trip.soon}</p>
+        </div>
+        <div {...panelProps('fees',selected)} className="mx-auto max-w-3xl space-y-3">
+          <h2 className="font-bold">{t.trip.airfare}</h2>
+          <div className="reg-card has-[>div:only-child:empty]:hidden">
+            <div ref={setFees} className="divide-y divide-line"/>
+            {showAdvance && <dl className="reg-card-footer font-bold">
+              <dt>{t.trip.advance}</dt>
+              <dd className="ms-auto text-end text-lg text-primary tabular-nums wrap-anywhere" dir="ltr">NT$ {advance.toLocaleString(locale)}</dd>
+            </dl>}
+          </div>
+        </div>
+      </>}
+      {(!append && !added && ((selected && hasStay) || (saved && usesStay))) && (
+        <div {...panelProps('stay',selected)}
+          className={selected && usesStay && activeParticipants.some(p=>p.position===1 && p.stay) ?
             'grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.55fr)] lg:gap-7' :
             'mx-auto w-full min-w-0 max-w-3xl space-y-4'}>
-          {receiptPanel && usesStay && !bySubject && (currentPeople?.status==='failed'
+          {selected && usesStay && !bySubject && (currentPeople?.status==='failed'
             ? <p role="alert">{t.failed} <button type="button" className="min-h-11 underline" onClick={()=>retryNames(n=>n+1)}>{t.retry}</button></p>
             : <p role="status">{t.loading}</p>)}
           <div hidden={!fromInvitation && !!participants?.length && !bySubject} className="min-w-0 space-y-4 empty:hidden">
@@ -741,14 +781,16 @@ export function EventRegistration({
             </div>
             )}
           </div>
-          {selected && <div ref={setRoomTarget} hidden={!!usesStay && (!bySubject || !stayStatus)} className="min-w-0 space-y-4 empty:hidden" />}
+          {selected && <RoomList target={setRoomTarget} compact={phone} labels={t} hidden={!!usesStay && (!bySubject || !stayStatus)} />}
         </div>
       )}
       </div>
     </main>
+    </RegistrationValidation>
     </FamilyReports>
     </StayInvitationDraft>
     </RoomNavigation>
+    </TicketPanel>
     </EditScope>
   );
 }

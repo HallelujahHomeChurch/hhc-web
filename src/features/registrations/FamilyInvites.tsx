@@ -289,7 +289,7 @@ export function FamilyInvites({family,labels:t,locale,busy,inviteOnly=false}:Pro
   const active=items.filter(i=>i.state==='active');
   if(data&&!inviteOnly&&!data.requests?.length&&!items.length&&!history.length&&!family.issue&&!family.decision&&!view)return null;
   const refresh=<button type="button" disabled={busy||family.pending} className="reg-btn-outline min-h-11" onClick={()=>{family.ack();family.refresh();}}>{t.retry}</button>;
-  return <section aria-label={c.manage} className="min-w-0 space-y-2 wrap-anywhere">
+  return <section aria-label={c.manage} className="reg-card min-w-0 space-y-2 p-4 wrap-anywhere sm:p-5">
     {(!data||family.issue)&&refresh}
     {family.decision&&<p role="status" className="reg-callout reg-callout--info">
       {t.number} · {family.decision.entryId.slice(0,8).toUpperCase()} · {t.party.members} {family.decision.position} · {family.decision.state==='unknown'?c.unknownCancel:t.party[family.decision.state]}

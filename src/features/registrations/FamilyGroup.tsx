@@ -51,8 +51,9 @@ export function FamilyGroup({eventId, eventVersion, entryId, auth, labels: t}: P
       leave.current = undefined;
     };
   }, [auth, eventId, eventVersion, entryId, t]);
+  if (!group && !message) return null;
   return (
-    <section>
+    <section className="reg-card space-y-2 p-4 sm:p-5">
       {group && (
         <>
           <h3 className="font-semibold">{t.familyGroup}</h3>

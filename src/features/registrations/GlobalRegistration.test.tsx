@@ -140,6 +140,9 @@ it('rejects consecutive dots in the guest address and clears the error after cor
   fireEvent.change(screen.getByLabelText(labels.profileFields.phone), {target:{value:'+819012345678'}});
   const email = screen.getByLabelText(labels.party.contact);
   fireEvent.change(email, {target:{value:'child..family@example.invalid'}});
+  expect(email).not.toHaveAttribute('aria-invalid','true');
+  expect(screen.queryByText(labels.invalidGuestEmail)).toBeNull();
+  fireEvent.blur(email);
   expect(email).toHaveAttribute('aria-invalid','true');
   expect(screen.getByText(labels.invalidGuestEmail)).toBeVisible();
   expect(screen.getByRole('status')).toHaveTextContent('incomplete');

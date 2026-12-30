@@ -1031,7 +1031,10 @@ async function enterDate(label: string, iso: string, index = 0) {
   const segments = dateSegments(label, index);
   const [year, month, day] = iso.split('-');
   for (const [unit, value] of Object.entries({year, month, day})) {
-    await userEvent.type(segments.find((s) => s.dataset.type === unit)!, value);
+    // Target this segment so a timed-out test cannot keep typing into the next form.
+    const segment = segments.find(s => s.dataset.type === unit)!;
+    fireEvent(segment, new InputEvent('beforeinput', {inputType:'insertText', data:value, bubbles:true, cancelable:true}));
+    await waitFor(() => expect(segment).toHaveAttribute('aria-valuenow', String(Number(value))));
   }
 }
 
@@ -1158,7 +1161,7 @@ it('never badges an unverified email or writes before verification', async () =>
 });
 
 async function chooseCountry(field: string, query: string, country: string) {
-  await userEvent.click(screen.getByRole('button', {name: new RegExp(field)}));
+  await userEvent.click(screen.getByRole('button', {name: new RegExp(field), expanded: false}));
   const input = await screen.findByRole('searchbox', {name: field});
   fireEvent.change(input, {target: {value: query}});
   await userEvent.click(await screen.findByRole('option', {name: country}));
@@ -1379,6 +1382,7 @@ it('suspends a mixed party on a self-only fallback and restores the same guests 
   fireEvent.change(names[2], {target: {value: '手填家人'}});
   fireEvent.click(screen.getByLabelText('長輩'));
   await enterDate('生日', '2020-01-01', 1);
+  fireEvent.blur(dateSegments('生日', 1)[2]);
   expect(screen.getByText('這個類型限年滿 18 歲。')).toBeVisible();
   fireEvent.click(screen.getByLabelText('孩子'));
   expect(screen.queryByText('這個類型限年滿 18 歲。')).toBeNull();
@@ -2035,7 +2039,6 @@ it('checks all available family members by default, keeps a manual exclusion and
   const stay = vi.fn().mockResolvedValue(familyData);
   const {submit} = start(undefined, stay);
   fireEvent.click(await screen.findByText('報名'));
-  await stayTab();
   fireEvent.click(await screen.findByLabelText('與家人同住'));
   expect(await screen.findByLabelText(peerA.name)).toBeChecked();
   expect(screen.getByLabelText(peerB.name)).toBeChecked();
@@ -2043,7 +2046,6 @@ it('checks all available family members by default, keeps a manual exclusion and
   fireEvent.click(screen.getByLabelText('由辦公室安排'));
   fireEvent.click(screen.getByLabelText('與家人同住'));
   expect(screen.getByLabelText(peerB.name)).not.toBeChecked();
-  registrationTab();
   fireEvent.click(screen.getByLabelText('否'));
   deferPassports();
   acknowledge();
@@ -2068,7 +2070,6 @@ it('locks an invited family member, ignores a conflicting room code, and sends n
   expect(screen.getByLabelText('由辦公室安排')).toBeDisabled();
   expect(screen.getByLabelText('自行找同住人')).toBeDisabled();
   expect(screen.queryByLabelText('同房邀請碼')).toBeNull();
-  registrationTab();
   fireEvent.click(screen.getByLabelText('否'));
   deferPassports();
   acknowledge();
@@ -2078,7 +2079,7 @@ it('locks an invited family member, ignores a conflicting room code, and sends n
   expect(stay).toHaveBeenCalledOnce();
 });
 
-function stayEntry(mode: 'owner' | 'inherited' | 'locked' | 'personal', pendingAdult = false, canLeaveFamily?: boolean) {
+function stayEntry(mode: 'owner' | 'inherited' | 'locked' | 'personal', pendingAdult = false, canLeaveFamily?: boolean, stayEnabled = true, myTicketAdvanceTwd?: number) {
   const entryId = crypto.randomUUID(),
     revision = crypto.randomUUID();
   const familyLocked = mode === 'inherited' || mode === 'locked',
@@ -2096,10 +2097,10 @@ function stayEntry(mode: 'owner' | 'inherited' | 'locked' | 'personal', pendingA
     ...(pendingAdult && i === 2 && {pendingStay: {choice: 'office', affectedPositions: [3]}}),
   }));
   const record = {
-    ...event,
+    ...event, myTicketAdvanceTwd,
     mode: 'live',
     phase: 'open',
-    stayEnabled: true,
+    stayEnabled,
     stayLocked: locked,
     participants,
     receipt: {
@@ -2460,11 +2461,9 @@ it('shows the early applicant, special needs, dependent options and linked famil
   fireEvent.click(await screen.findByText('報名'));
   expect(await screen.findByDisplayValue('測試會員')).toBeVisible();
   expect(screen.getByLabelText(/測試會員 特殊需求/)).toBeVisible();
-  await stayTab();
   fireEvent.click(screen.getByLabelText('與家人同住'));
   expect(await screen.findByLabelText(peerA.name)).toBeChecked();
   expect(screen.getByLabelText(peerB.name)).toBeChecked();
-  registrationTab();
   fireEvent.click(screen.getByText(/新增家屬/, {selector:'summary'}));
   expect(screen.getByRole('button',{name:'合成孩子'})).toBeVisible();
   expect(screen.getByRole('button',{name:'合成長輩'})).toBeVisible();
@@ -2699,17 +2698,13 @@ it('keeps special requests and family choices separate when a guest is added or 
   fireEvent.change(selfNeeds, {target: {value: long + 'x'}});
   expect(selfNeeds).toHaveValue(long);
   fireEvent.click(screen.getByLabelText('是'));
-  await stayTab();
   fireEvent.click(screen.getByLabelText('與家人同住'));
   fireEvent.click(await screen.findByLabelText(peerB.name));
-  registrationTab();
   fireEvent.click(screen.getByRole('button', {name: /新增家屬/}));
   expect(screen.getAllByLabelText('姓名')[1]).toHaveFocus();
   fireEvent.change(screen.getAllByLabelText('姓名')[1], {target: {value:'合成 同行'}});
-  await stayTab();
   expect(screen.getByRole('checkbox', {name:'合成 同行'})).toBeChecked();
   expect(screen.getByLabelText(peerB.name)).not.toBeChecked();
-  registrationTab();
   const guest = screen.getByLabelText(/合成 同行 特殊需求/);
   for (const [index, field] of [selfNeeds, guest].entries()) {
     const card = field.closest('[data-annual-person]');
@@ -2975,16 +2970,13 @@ it.each(['later', 'create', 'join'])('registers only the chosen roommate intent 
   );
   const {submit} = start(undefined, stay);
   fireEvent.click(await screen.findByText('報名'));
-  await stayTab();
   fireEvent.click(await screen.findByLabelText('自行找同住人'));
   expect(screen.getByLabelText('稍後決定')).toBeChecked();
   expect(screen.queryByLabelText('同房邀請碼')).toBeNull();
-  registrationTab();
   fireEvent.click(screen.getByLabelText('否'));
   deferPassports();
   acknowledge();
   const confirm = screen.getByRole('button', {name: '確認報名'});
-  await stayTab();
   if (intent === 'create') fireEvent.click(screen.getByLabelText('我來邀請'));
   if (intent === 'join') {
     fireEvent.click(screen.getByLabelText('我有邀請碼'));
@@ -3001,7 +2993,6 @@ it.each(['later', 'create', 'join'])('registers only the chosen roommate intent 
     fireEvent.click(screen.getByText('確認邀請碼'));
     await screen.findByText(/同房組目前有 0 人/);
   }
-  registrationTab();
   fireEvent.click(confirm);
   expect(await screen.findByText('報名已送出')).toBeVisible();
   const detail = intent === 'create' ? {create: true} : intent === 'join' ? {code: 'ABCDEFGHIJKLMN24',previewRevision} : {};
@@ -3242,6 +3233,7 @@ it('requires a valid emergency contact before each participant’s first attenda
   expect(phone).toHaveFocus();
   for (const value of ['+60', '+886', '+123456', '+1234567890123456']) {
     fireEvent.change(phone, {target: {value}});
+    fireEvent.blur(phone);
     expect(phone).toBeInvalid();
   }
   fireEvent.change(phone, {target: {value: '+819012345678'}});
@@ -4039,45 +4031,14 @@ it.each([true, false])('uses only the applicant and original entry to correct a 
 });
 
 
-it('retains an explicit fee entry after regular windows end, clearing amounts on refresh, background and sign-out', async () => {
+it('does not query or display settlement notices when the window ends',async()=>{
   const t = getMessages('zh-Hant').registrations;
-  const item = {eventId: event.eventId, publication: crypto.randomUUID(), title: '合成費用',
-    status: 'published', publishedAt: '2025-01-02', expiresAt: '2099-01-02', notified: false};
-  const detail = vi.fn(() => ({...item, office: 1, row: {mode: 'office', self: true, fee: 0, other: 0,
-    received: 0, share: 9500, personal: 0, advanced: 0, collected: 0, refunded: 0, balance: 9500, notified: false}}));
-  const list = vi.fn(() => ({items: [item]}));
-  api.query.mockImplementation(async (body) => !body.annualSettlement ? {rows: []} : body.eventId ? detail() : list());
-  const {rerender} = render(directory());
+  api.query.mockResolvedValue({rows: []});
+  render(directory());
   fireEvent.click(await screen.findByText(t.mine));
-  fireEvent.click(await screen.findByText(t.fees.show));
-  expect(await screen.findByText('NT$ 9,500')).toBeVisible();
-  expect(screen.queryByText(t.noReceipts)).toBeNull();
-  expect(list).toHaveBeenCalledOnce();
-  expect(detail).toHaveBeenCalledOnce();
-  fireEvent(window, new Event('pageshow'));
-  await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
-  expect(screen.queryByText('NT$ 9,500')).toBeNull();
-  fireEvent.click(await screen.findByText(t.fees.show));
-  expect(await screen.findByText('NT$ 9,500')).toBeVisible();
-  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-  try {
-    fireEvent(document, new Event('visibilitychange'));
-    expect(screen.queryByText('NT$ 9,500')).toBeNull();
-    hidden.mockReturnValue(false);
-    fireEvent(document, new Event('visibilitychange'));
-    expect(await screen.findByText(t.fees.show)).toBeVisible();
-    expect(detail).toHaveBeenCalledTimes(2);
-    fireEvent.click(screen.getByText(t.fees.show));
-    expect(await screen.findByText('NT$ 9,500')).toBeVisible();
-    api.owner = '';
-    api.list.mockResolvedValue({rows: []});
-    rerender(directory());
-    expect(screen.queryByText('NT$ 9,500')).toBeNull();
-    expect(screen.queryByText(t.fees.show)).toBeNull();
-    expect(annualRequest).not.toHaveBeenCalled();
-  } finally {
-    hidden.mockRestore();
-  }
+  expect(await screen.findByText(t.noReceipts)).toBeVisible();
+  expect(api.query.mock.calls.some(([body]) => body.annualSettlement)).toBe(false);
+  expect(screen.queryByText(/查看本人明細|本人結算明細/)).toBeNull();
 });
 
 it.each([true, false])('never falls back to reading full records from an invitation (lodging=%s)', async stayEnabled => {
@@ -4136,6 +4097,7 @@ it.each([false,true])('N01 N06 N07 N08 N09 sends only the event name to Account 
   for (const value of ['   ','王'.repeat(201),'王\u0001明','\ufeff王','王\u202e明','\t王明']){
     fireEvent.change(input,{target:{value}});
     expect(input).toHaveValue(value);
+    fireEvent.blur(input);
     expect(input).toHaveAttribute('aria-invalid','true');
     expect(confirm).toBeDisabled();
   }
@@ -4629,7 +4591,6 @@ it.each(['editable', 'inherited', 'locked'])('keeps the activity deadline indepe
   fireEvent.click(await screen.findByText('報名'));
   const activity = (await screen.findByText('活動資料')).closest('fieldset')!;
   expect(within(activity).getByText('報名後可修改至 2099/03/31')).toBeVisible();
-  if (mode !== 'locked') await stayTab();
   if (mode === 'editable') {
     const hint = await screen.findByText('報名後可修改至 2099/02/28');
     expect(hint.closest('fieldset')?.querySelector('legend')).toHaveTextContent('住宿安排');
@@ -4647,7 +4608,9 @@ it('points to the incomplete passport before the last activity question', async 
   expect(await screen.findByLabelText('填寫')).toBeChecked();
   fillEmergency();
   fireEvent.click(screen.getByRole('button', {name:/請先填寫.*護照/}));
-  expect(document.activeElement?.closest('fieldset')?.textContent).toContain('護照');
+  expect(screen.getByLabelText(surname)).toHaveFocus();
+  expect(screen.getByLabelText(surname)).toHaveAttribute('aria-invalid','true');
+  expect(screen.getByLabelText('護照號碼')).not.toHaveAttribute('aria-invalid','true');
 });
 
 it('never accepts an invitation as a side effect of signup',async()=>{
@@ -4920,10 +4883,8 @@ it.each(['empty','unavailable','blocked','stale','locked'] as const)('A12 A13 C0
 it('takes a blocked signup to the invitation input and reviews only the current accommodation intent', async () => {
   const {review, submit} = addFamilyFixture('signup');
   fireEvent.click(await screen.findByText('報名'));
-  await stayTab();
   fireEvent.click(await screen.findByLabelText('自行找同住人'));
   fireEvent.click(screen.getByLabelText('我有邀請碼'));
-  registrationTab();
   fireEvent.click(screen.getByLabelText('是'));
   deferPassports();
   acknowledge();
@@ -4933,14 +4894,13 @@ it('takes a blocked signup to the invitation input and reviews only the current 
   await waitFor(()=>expect(screen.getByLabelText('同房邀請碼')).toHaveFocus());
   fireEvent.change(screen.getByLabelText('同房邀請碼'), {target: {value: 'ABCDEFGHIJKLMNOP'}});
   fireEvent.click(screen.getByLabelText('稍後決定'));
-  registrationTab();
   const summary = screen.getByRole('region', {name: '送出前核對'});
   expect(summary).toHaveTextContent('同房意願 · 稍後決定');
+  expect(screen.getByText(getMessages('zh-Hant').registrations.room.preference)).toBeVisible();
   expect(summary).toHaveTextContent('護照後補');
   expect(summary).not.toHaveTextContent(/ABCDEFGHIJKLMNOP|合成聯絡人|已報名/);
   fireEvent.click(within(summary).getByRole('button', {name: /同房意願/}));
   await waitFor(()=>expect(screen.getByLabelText('自行找同住人')).toHaveFocus());
-  registrationTab();
   expect(screen.getByText('確認報名')).toBeEnabled();
   expect(review).not.toHaveBeenCalled();
   expect(submit).not.toHaveBeenCalled();
@@ -4983,9 +4943,9 @@ it('A01 B12 N01 allows both same-name guests, keeping first signup lodging separ
   expect((await screen.findAllByText(getMessages('zh-Hant').registrations.familyAdd.firstStay))[0]).toBeVisible();
   const child = screen.getByRole('navigation',{name:'報名人資料'}).querySelector('[aria-current="step"]');
   expect(child).toHaveTextContent('同姓名');
-  await stayTab();
-  expect(child).not.toBeVisible();
-  fireEvent.click(screen.getByRole('button',{name:'回到報名'}));
+  expect(screen.queryByRole('tablist')).toBeNull();
+  fireEvent.click(screen.getByLabelText('自行找同住人'));
+  expect(child).toBeVisible();
   expect(child).toHaveAttribute('aria-current','step');
   fireEvent.click(open);
   expect(await screen.findAllByRole('button',{name:/同姓名.*帶入/})).toHaveLength(1);
@@ -6080,7 +6040,6 @@ it('rechecks inherited accommodation before staging photos, preserving the form 
   fireEvent.click(screen.getByText('確認報名'));
   expect(await screen.findByText(/由合成發起人選擇全家同住/)).toBeVisible();
   expect(screen.getByText(getMessages('zh-Hant').registrations.stayChanged)).toBeVisible();
-  registrationTab();
   expect(send.mock.calls.some(([b])=>b.action==='annual_photo_stage')).toBe(false);
   expect(submit).not.toHaveBeenCalled();
   const consent = screen.getByRole('checkbox', {name:/我已閱讀並同意/});
@@ -6240,9 +6199,11 @@ it('rejects future birthdays for the applicant and guest before review', async (
   fireEvent.click(await screen.findByText('報名'));
   fireEvent.click(await screen.findByLabelText('是'));
   await enterDate('生日', '2098-01-01');
+  fireEvent.blur(dateSegments('生日')[2]);
   fireEvent.click(screen.getByRole('button', {name:/新增家屬/}));
   fireEvent.change(screen.getAllByLabelText('姓名')[1], {target:{value:'合成孩子'}});
   await enterDate('生日', '2098-01-01', 1);
+  fireEvent.blur(dateSegments('生日', 1)[2]);
   fireEvent.click(screen.getAllByLabelText('男')[1]);
   fireEvent.click(screen.getAllByLabelText('是')[1]);
   deferPassports();
@@ -6431,7 +6392,6 @@ it('saves and restores only the family stay selection without another edit', asy
   const {requests} = protectedStore();
   vi.mocked(api.client().me.stay).mockResolvedValue(familyData);
   fireEvent.click(await screen.findByText('報名'));
-  await stayTab();
   fireEvent.click(await screen.findByLabelText('與家人同住'));
   fireEvent.click(await screen.findByLabelText(peerB.name));
   await waitFor(() => expect(requests.find(q => q.task === 'draftSave')?.data)
@@ -6487,7 +6447,7 @@ it('checks room status after an append conflict without losing the new person',a
   await waitFor(()=>expect(submit).toHaveBeenCalledOnce());
 });
 
-it.each(['different','matching','unreadable','keep','delayed'])('checks a restored child document against a new photo (%s)',async mode=>{
+it.each(['different','matching','unreadable','keep','delayed','edit-before-restore'])('checks a restored child document against a new photo (%s)',async mode=>{
   scanFixture.real=true;
   sessionStorage.clear();
   const {lookup, review, submit, page, subjectId} = addFamilyFixture('empty');
@@ -6501,7 +6461,7 @@ it.each(['different','matching','unreadable','keep','delayed'])('checks a restor
       confirmedContactEnabled: true, eventPhotoEnabled: true, eventPhotoRequired: true};
     return fallback(body, auth, signal);
   });
-  const {requests}=protectedStore();
+  const {requests,delay}=protectedStore();
   const panel = await openFamilyPanel();
   fireEvent.click(await panel.findByText('＋ 手動新增'));
   await screen.findByLabelText('姓名');
@@ -6520,13 +6480,35 @@ it.each(['different','matching','unreadable','keep','delayed'])('checks a restor
   choose(1);
   fireEvent.click(await screen.findByText('傳送辨識'));
   await screen.findByDisplayValue('TEST1111');
-  await waitFor(()=>expect(requests.some(q=>q.task==='draftSave'&&JSON.stringify(q.data).includes('TEST1111'))).toBe(true),{timeout:4000});
+  const saved = await waitFor(()=>{
+    const draft = requests.find(q=>q.task==='draftSave'&&JSON.stringify(q.data).includes('TEST1111'));
+    if (!draft) throw new Error('Waiting for child passport draft save');
+    return draft;
+  },{timeout:4000});
   page.unmount();
   history.replaceState(null,'',location.pathname);
+  const read = Promise.withResolvers<void>();
+  delay(read.promise);
   render(directory());
   const panel2=await openFamilyPanel();
   fireEvent.click(await panel2.findByText('＋ 手動新增'));
-  await screen.findByDisplayValue('TEST1111');
+  // Wait for this saved draft's request, then release its response inside React's act.
+  await waitFor(()=>expect(requests).toContainEqual(expect.objectContaining({
+    task:'draftLoad',operationId:saved.operationId,stamp:saved.stamp,
+  })),{timeout:4000});
+  expect(screen.queryByDisplayValue('TEST1111')).toBeNull();
+  if(mode==='edit-before-restore') {
+    fireEvent.change(screen.getByLabelText('姓名'),{target:{value:'新輸入的姓名'}});
+    await act(async()=>read.resolve());
+    expect(screen.getByLabelText('姓名')).toHaveValue('新輸入的姓名');
+    expect(screen.queryByDisplayValue('TEST1111')).toBeNull();
+    expectNoDraftUI();
+    sessionStorage.clear();
+    return;
+  }
+  await act(async()=>read.resolve());
+  expectRestoredDraftBar();
+  expect(screen.getByLabelText('護照號碼')).toHaveValue('TEST1111');
   choose(2);
   fireEvent.click(await screen.findByText('傳送辨識'));
   await waitFor(()=>expect(scanFixture.scan).toHaveBeenCalledTimes(2));
@@ -6913,30 +6895,24 @@ async function stayTab(){
 function registrationTab(){
   fireEvent.click(screen.getByRole('tab',{name:'報名'}));
 }
-it('switches real annual panels by keyboard without a household, preserving edits and never submitting from lodging', async()=>{
+it('keeps signup and lodging in one form without tabs or implicit submission from the invitation code', async()=>{
   const {submit}=start(undefined,vi.fn().mockResolvedValue(familyData));
   fireEvent.click(await screen.findByText('報名'));
   const passport=await screen.findByLabelText('護照號碼');
+  expect(screen.queryByRole('tablist')).toBeNull();
+  expect(screen.queryByRole('tabpanel')).toBeNull();
   fireEvent.change(passport,{target:{value:'DRAFT'}});
-  const mine=screen.getByRole('tab',{name:'報名',selected:true});
-  expect(screen.getAllByRole('tab')).toHaveLength(2);
-  fireEvent.keyDown(mine,{key:'ArrowRight'});
-  const tab=screen.getByRole('tab',{name:'住宿',selected:true});
-  expect(tab).toHaveFocus();
-  expect(screen.getByRole('tabpanel')).toHaveAttribute('id',tab.getAttribute('aria-controls'));
-  expect(passport).not.toBeVisible();
-  expect(screen.queryByRole('button',{name:'確認報名'})).toBeNull();
   fireEvent.click(await screen.findByLabelText('自行找同住人'));
   fireEvent.click(screen.getByLabelText('我有邀請碼'));
   const code=screen.getByLabelText('同房邀請碼');
   fireEvent.change(code,{target:{value:'TEST'}});
-  fireEvent.keyDown(code,{key:'Enter'});
-  expect(mine.closest('main')?.querySelectorAll('form')).toHaveLength(1);
-  fireEvent.click(screen.getByRole('button',{name:'回到報名'}));
+  expect(fireEvent.keyDown(code,{key:'Enter'})).toBe(false);
+  expect(code.closest('form')).toBe(passport.closest('form'));
+  expect(screen.getByRole('button',{name:'確認報名'})).toBeVisible();
+  expect(screen.queryByRole('button',{name:'回到報名'})).toBeNull();
   expect(passport).toBeVisible();
   expect(passport).toHaveValue('DRAFT');
-  expect(code).not.toBeVisible();
-  await stayTab();
+  expect(code).toBeVisible();
   expect(code).toHaveValue('TEST');
   expect(submit).not.toHaveBeenCalled();
 });
@@ -6974,11 +6950,9 @@ it('allows a first applicant to opt out of inherited lodging only when authorize
   const stay=vi.fn().mockResolvedValue({...familyData,familyLocked:true,canLeaveFamily:true,suggestFamily:true});
   const {submit}=start(undefined,stay);
   fireEvent.click(await screen.findByText('報名'));
-  await stayTab();
   await waitFor(()=>expect(screen.getByLabelText('與家人同住')).toBeChecked());
   fireEvent.click(screen.getByLabelText('由辦公室安排'));
-  expect(within(screen.getByRole('tabpanel')).getByText(/本屆不再自動加入家人的同房組/)).toBeVisible();
-  registrationTab();
+  expect(screen.getByText(/本屆不再自動加入家人的同房組/)).toBeVisible();
   fireEvent.click(screen.getByLabelText('是'));
   deferPassports();
   acknowledge();
@@ -7049,11 +7023,10 @@ it.each(['', '2020-01-01'])('requires a known adult birthday before offering fir
   vi.mocked(annualRequest).mockImplementation((b,auth,signal)=>b.action==='annual_review'
     ? Promise.resolve({...source,editable:{...source.editable,birthDate}}):fallback(b,auth,signal));
   fireEvent.click(await screen.findByText('報名'));
-  await stayTab();
   await waitFor(()=>expect(screen.getByLabelText('與家人同住')).toBeChecked());
   expect(screen.getByLabelText('由辦公室安排')).toBeDisabled();
 });
-it('does not restart an in-flight passport scan, stage photos or renew withdrawn consent on a panel switch',async()=>{
+it('does not restart an in-flight passport scan, stage photos or renew withdrawn consent when changing lodging',async()=>{
   scanFixture.real=true;
   const {submit}=start(undefined,vi.fn().mockResolvedValue(familyData));
   const fallback=vi.mocked(annualRequest).getMockImplementation()!;
@@ -7073,10 +7046,16 @@ it('does not restart an in-flight passport scan, stage photos or renew withdrawn
   fireEvent.change(input,{target:{files:[file]}});
   fireEvent.click(await screen.findByText('傳送辨識'));
   await waitFor(()=>expect(scanFixture.scan).toHaveBeenCalledOnce());
-  await stayTab();
+  expect(document.querySelector('[data-passport-fields] [aria-invalid=true]')).toBeNull();
+  const next = new RegExp('請先填寫.*護照姓氏');
+  expect(screen.queryByRole('button',{name:next})).toBeNull();
+  fireEvent.click(screen.getByLabelText('自行找同住人'));
   await act(async()=>result.resolve({number:'TEST1111'}));
-  registrationTab();
   expect(await screen.findByDisplayValue('TEST1111')).toBeVisible();
+  expect(document.querySelector('[data-passport-fields] [aria-invalid=true]')).toBeNull();
+  fireEvent.click(await screen.findByRole('button',{name:next}));
+  expect(screen.getByLabelText(surname)).toHaveFocus();
+  expect(screen.getByLabelText('護照號碼')).not.toHaveAttribute('aria-invalid','true');
   expect(scanFixture.scan).toHaveBeenCalledOnce();
   expect(consent).not.toBeChecked();
   expect(request.mock.calls.some(([q])=>q.action==='annual_photo_stage')).toBe(false);
@@ -7139,26 +7118,22 @@ it.each(['review','submit'] as const)('requires a fresh preview of the same code
   deferPassports();
   acknowledge();
   const confirm = screen.getByRole('button',{name:'確認報名'});
-  await stayTab();
   fireEvent.click(await screen.findByLabelText('自行找同住人'));
   fireEvent.click(screen.getByLabelText('我有邀請碼'));
   fireEvent.change(screen.getByLabelText('同房邀請碼'),{target:{value:code}});
   fireEvent.click(screen.getByText('確認邀請碼'));
   await screen.findByText(/同房組目前有 1 人/);
-  registrationTab();
   fireEvent.click(confirm);
   const messages = getMessages('zh-Hant').registrations;
   await screen.findByText(phase === 'review' ? messages.stayChanged : messages.submitConflict);
   fireEvent.click(screen.getByRole('checkbox',{name:/我已閱讀並同意/}));
   expect(confirm).toBeDisabled();
-  await stayTab();
   expect(screen.getByLabelText('同房邀請碼')).toHaveValue(code);
   expect(screen.queryByText(/同房組目前有 1 人/)).toBeNull();
   fireEvent.click(screen.getByText('確認邀請碼'));
   await screen.findByText(/同房組目前有 2 人/);
   expect(preview).toHaveBeenLastCalledWith({action:'preview',code});
   expect(submit).toHaveBeenCalledTimes(phase === 'review' ? 0 : 1);
-  registrationTab();
   fireEvent.click(confirm);
   expect(await screen.findByText('報名已送出')).toBeVisible();
   expect(rejected.mock.calls.map(([body])=>body.stay.previewRevision)).toEqual([previewRevision,nextRevision]);
@@ -7264,4 +7239,126 @@ it.each([true,false])('shows a service pause without loading stale passport or f
   fireEvent.click(screen.getByRole('button',{name:'重新整理'}));
   await waitFor(()=>expect(screen.queryByRole('heading',{name:'活動暫停服務'})).toBeNull());
   expect(screen.getByRole('heading',{name:'年會'})).toBeVisible();
+});
+it.each([true, false])('shows only registered flight details and ticket amounts with stay enabled %s', async enabled=>{
+  const {participants}=stayEntry('owner',false,undefined,enabled);
+  const leg={direction:'out',flight:'HH 955',route:'TPE → KUL',date:'2027-07-11',time:'07:10',zone:'Asia/Taipei',
+    platform:'PRIVATE-PLATFORM',bookingCode:'PRIVATE-CODE',ticketNumber:'PRIVATE-NUMBER'};
+  Object.assign(participants[0],{ticketInfo:{legs:[{...leg,direction:'back',flight:'HH 956'},leg],amountTwd:12700}});
+  Object.assign(participants[1],{ticketInfo:{legs:[],amountTwd:0}});
+  fireEvent.click(await screen.findByText('管理'));
+  const travel=await screen.findByRole('tab',{name:'交通'});
+  expect(screen.getAllByRole('tab')).toHaveLength(enabled?5:4);
+  fireEvent.click(travel);
+  const panel=()=>screen.getByRole('tabpanel');
+  await within(panel()).findByText('HH 955');
+  expect(panel()).toHaveTextContent(/去程.*HH 955.*回程.*HH 956/);
+  expect(within(panel()).getAllByTitle('Asia/Taipei')).toHaveLength(2);
+  expect(panel()).not.toHaveTextContent(/PRIVATE|12,700/);
+  fireEvent.keyDown(travel,{key:'ArrowRight'});
+  expect(panel()).toHaveTextContent('即將推出');
+  fireEvent.keyDown(screen.getByRole('tab',{name:'行程'}),{key:'End'});
+  expect(screen.getByRole('tab',{name:'費用'})).toHaveFocus();
+  expect(panel()).toHaveTextContent('機票原價');
+  expect(panel()).not.toHaveTextContent('本人已代墊');
+  expect(panel()).toHaveTextContent('NT$ 12,700');
+  expect(panel()).not.toHaveTextContent(/PRIVATE|結算|應補|應退|均攤|NT\$ 0|HH 955|合成1/);
+  fireEvent.keyDown(screen.getByRole('tab',{name:'費用'}),{key:'ArrowRight'});
+  expect(screen.getByRole('tab',{name:'報名',selected:true})).toHaveFocus();
+});
+
+it('keeps only the authorized dependent fare and drops it after a household revocation',async()=>{
+  const {participants,stop,calls}=sharedFixture(1,2);
+  Object.assign(participants[0],{ticketInfo:{legs:[],amountTwd:11000}});
+  Object.assign(participants[1],{ticketInfo:{legs:[],amountTwd:7200}});
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByRole('tab',{name:'費用'}));
+  const panel=()=>screen.getByRole('tabpanel');
+  await within(panel()).findByText('NT$ 7,200');
+  expect(panel()).toHaveTextContent('另一組1');
+  expect(panel()).not.toHaveTextContent(/11,000|另一組0/);
+  registrationTab();
+  stop();
+  const assistance=within(screen.getByRole('region',{name:'查看家人與停止協助'}));
+  fireEvent.click(assistance.getByText(getMessages('zh-Hant').registrations.co.active));
+  fireEvent.click(assistance.getByText(getMessages('zh-Hant').registrations.retry));
+  await waitFor(()=>expect(screen.queryByText('另一組1')).toBeNull());
+  fireEvent.click(screen.getByRole('tab',{name:'費用'}));
+  expect(panel()).not.toHaveTextContent(/NT\$|另一組/);
+  expect(calls.some(c=>c.task==='change')).toBe(false);
+});
+
+it.each(['list','read'])('allows retrying a failed family %s inside the fare tab',async(task)=>{
+  const {participants}=sharedFixture(1,2);
+  Object.assign(participants[1],{ticketInfo:{legs:[],amountTwd:7200}});
+  const request=vi.mocked(annualRequest);
+  const prior=request.getMockImplementation()!;
+  let failed=false;
+  request.mockImplementation(async (...args)=>{
+    const [body]=args;
+    if(!failed && body.action==='annual_household' && (body.command as {task:string}).task===task){
+      failed=true;
+      throw {status:503};
+    }
+    return prior(...args);
+  });
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByRole('tab',{name:'費用'}));
+  const panel=within(screen.getByRole('tabpanel'));
+  fireEvent.click(await panel.findByRole('button',{name:getMessages('zh-Hant').registrations.retry}));
+  expect(await panel.findByText('NT$ 7,200')).toBeVisible();
+});
+
+it.each([false,true])('shows delegated fares while signup is open with stay enabled %s',async(stayEnabled)=>{
+  const subjectId=crypto.randomUUID();
+  api.query.mockResolvedValue({rows:[{...event,stayEnabled,myTicketAdvanceTwd:22000,delegations:[{
+    subjectId,entryId:crypto.randomUUID(),agentVersion:crypto.randomUUID(),revision:crypto.randomUUID(),
+    state:'active',firstTime:true,choice:'independent',ticketInfo:{legs:[],amountTwd:8000},
+  }]}]});
+  vi.mocked(annualRequest).mockImplementation(async body=>{
+    if(body.action==='annual_self') return {subjectId:id};
+    if(body.action==='annual_people') return {people:[{subjectId,kind:'child',name:'合成孩子'}]};
+    throw Error();
+  });
+  render(directory());
+  fireEvent.click(await screen.findByText('我的報名'));
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByRole('tab',{name:'費用'}));
+  expect(await within(screen.getByRole('tabpanel')).findByText('NT$ 8,000')).toBeVisible();
+  expect(screen.getByRole('tabpanel')).not.toHaveTextContent(/本人已代墊|22,000/);
+  expect(screen.queryByRole('button',{name:'合成孩子'})).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+  registrationTab();
+  expect(await screen.findByRole('button',{name:'合成孩子'})).toBeVisible();
+});
+
+it.each([22000,0,-1,20.5,1e12])('shows the applicant advance %s separately from passenger fares',async amount=>{
+  const {participants}=stayEntry('owner',false,undefined,true,amount);
+  Object.assign(participants[0],{ticketInfo:{legs:[],amountTwd:8000,payer:'PRIVATE-PAYER'}});
+  Object.assign(participants[1],{ticketInfo:{legs:[],amountTwd:6000,myTicketAdvanceTwd:9999}});
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByRole('tab',{name:'費用'}));
+  const panel=screen.getByRole('tabpanel');
+  await within(panel).findByText('NT$ 6,000');
+  expect(panel).toHaveTextContent(/合成0.*8,000.*合成1.*6,000/);
+  expect(panel).not.toHaveTextContent(/PRIVATE|9,999|14,000|應退|應補|合成2/);
+  if(amount===22000) {
+    expect(within(panel).getByText('本人已代墊').nextElementSibling).toHaveTextContent('NT$ 22,000');
+  } else expect(panel).not.toHaveTextContent('本人已代墊');
+  fireEvent.click(screen.getByRole('tab',{name:'交通'}));
+  expect(screen.getByRole('tabpanel')).not.toHaveTextContent(/代墊|NT\$/);
+});
+
+it('keeps a payer-only amount without inventing a fare, then masks it on suspension',async()=>{
+  stayEntry('owner',false,undefined,false,14000);
+  fireEvent.click(await screen.findByText('管理'));
+  fireEvent.click(await screen.findByRole('tab',{name:'費用'}));
+  const panel=screen.getByRole('tabpanel');
+  expect(await within(panel).findByText('NT$ 14,000')).toBeVisible();
+  expect(panel).not.toHaveTextContent(/合成|NT\$ 0/);
+  const hidden=vi.spyOn(document,'hidden','get').mockReturnValue(true);
+  try {
+    fireEvent(document,new Event('visibilitychange'));
+    expect(screen.queryByText('NT$ 14,000')).toBeNull();
+  } finally { hidden.mockRestore(); }
 });

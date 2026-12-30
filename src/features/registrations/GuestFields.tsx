@@ -1,8 +1,9 @@
+import {RegistrationInput} from './RegistrationFeedback';
 import type {Locale} from '@/i18n/locales';
 import type {FamilyAccess} from './household';
 import {GuestMembershipHint} from './GuestMembershipHint';
 import {awaitingChoice,invalidGuestAge,category,guestLabel,guestPolicy,selectType,type GuestType} from './GuestPolicy';
-import {Checkbox, Input} from '@hallelujahhomechurch/ui';
+import {Checkbox} from '@hallelujahhomechurch/ui';
 import {useContext, useRef} from 'react';
 import {Choices, RegistrationDate, RegistrationGender, RegistrationMasked} from './RegistrationControls';
 import {NameFields} from './NameFields';
@@ -41,7 +42,6 @@ export function GuestFields({
   const selected = types.find(t=>t.typeId===category(p));
   const missing = p.profile.missingFields;
   const badBirthday = !!p.guest?.birthDate && !validBirthday(p.guest.birthDate);
-  const badEmail = !!p.guest?.email && !validGuestEmail(p.guest.email);
   const ageError = invalidGuestAge(p, selected?.rule);
   const enteringName = useRef(false);
   const set = (field: 'birthDate' | 'gender' | 'email', value: string) => {
@@ -77,8 +77,8 @@ export function GuestFields({
       {(p.local || missing?.includes('birthday')) && (
         <div className="col-span-full min-w-0 sm:col-span-1">
           <RegistrationDate labels={t} label={t.profileFields.birthday} value={p.guest?.birthDate}
+            error={ageError && !badBirthday ? t.party.adultOnly : t.invalidBirthday}
             invalid={!p.guest?.birthDate || badBirthday || ageError} disabled={disabled} onChange={(date) => set('birthDate', date)} />
-          {(badBirthday || ageError) && <p role="alert">{badBirthday ? t.invalidBirthday : t.party.adultOnly}</p>}
         </div>
       )}
       {(p.local || missing?.includes('gender')) && (
@@ -109,18 +109,11 @@ export function GuestFields({
             <RegistrationPhone labels={t} disabled={disabled} value={p.guest.mobile} draft={p.guestPhone}
               change={(guestPhone, mobile) => change({guestPhone, guest: {...p.guest, mobile}})} />
           </div>
-          <label className="col-span-full grid min-w-0 content-start gap-1.5 text-sm font-semibold text-muted">
-            {t.party.contact}
-            <Input
-              type="email"
-              required
-              autoComplete="off"
-              aria-invalid={badEmail}
-              value={p.guest.email}
-              onChange={(e) => set('email', e.target.value)}
-            />
-            {badEmail && <span role="alert">{t.invalidGuestEmail}</span>}
-          </label>
+          <div className="col-span-full">
+            <RegistrationInput label={t.party.contact} type="email" value={p.guest.email ?? ''} disabled={disabled}
+              invalid={!validGuestEmail(p.guest.email)} error={p.guest.email ? t.invalidGuestEmail : t.validation.required}
+              onChange={e => set('email', e.target.value)} />
+          </div>
         </>
       )}
       {p.profile.kind === 'eventGuest' && <>

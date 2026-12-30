@@ -190,7 +190,7 @@ export function SupplementPhoto({locale,t,auth,eventId,entryId,subjectId,subject
     {failed && <p role="alert" className="reg-callout reg-callout--danger">
       {failed === 'unconfirmed' ? t.saveUnconfirmed : t.party.reconnect + ' · ' + t.checkWithOffice}
     </p>}
-    <div className="grid grid-cols-2 gap-3 border-t border-line pt-3 sm:ms-auto sm:max-w-64">
+    <div className="reg-action-pair">
       <Button variant="outline" isDisabled={locked} onPress={close}>{t.cancelEdit}</Button>
       <Button isDisabled={!canSave} onPress={()=>void save()}>
         {saving ? (

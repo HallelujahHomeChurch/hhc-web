@@ -1,18 +1,28 @@
+import {PassportStage, RegistrationProgress, useCheckField, useFieldFeedback} from './RegistrationFeedback';
 import {Checkbox, Field} from '@hallelujahhomechurch/ui';
-import {useContext} from 'react';
+import {useContext, useRef, useState} from 'react';
 import type {getMessages} from '@/i18n/messages';
 import type {Locale} from '@/i18n/locales';
-import {nameIssue, passportAliasIssue, passportBlankPart, passportIssue, passportNeedsRenewal, type Passport} from './passport';
+import {nameIssue, passportAliasIssue, passportBlankPart, passportDetails, passportPartIssue, passportIssue, passportNeedsRenewal, type Passport} from './passport';
 import {PassportCountrySelect} from './PassportCountrySelect';
 import {RegistrationDate, RegistrationMasked} from './RegistrationControls';
 
 export type Labels = ReturnType<typeof getMessages>['registrations'];
+function PassportInput({invalid, error, ...props}: React.ComponentProps<typeof Field> & {
+  invalid: boolean; error: string;
+}) {
+  const feedback = useFieldFeedback(invalid, !!props.value, props.isDisabled);
+  return <Field {...props} {...feedback.props} errorMessage={feedback.show ? error : undefined} />;
+}
+
 export function PassportFields({
   locale,
   labels: t,
   minimumExpiry,
   renewalBlocked,
   optional = false,
+  followUp = false,
+  compact = false,
   disabled,
   value,
   change,
@@ -22,58 +32,76 @@ export function PassportFields({
   minimumExpiry?: string;
   renewalBlocked?: boolean;
   optional?: boolean;
+  followUp?: boolean;
+  compact?: boolean;
   disabled?: boolean;
   value: Passport;
   change: (p: Passport) => void;
 }) {
   const masked = useContext(RegistrationMasked);
+  const [showAlias, setShowAlias] = useState(false);
   const renewal = passportNeedsRenewal(value, minimumExpiry);
   const blank = passportBlankPart(value);
   const invalidName = nameIssue(blank ? {...value, passportNameBlank: blank} : value);
-  const confirmBlank = blank && !invalidName;
-  const showError = !!(value.passportFamilyName || value.passportGivenName) && invalidName;
+  const confirmBlank = !!blank && !invalidName;
+  const stage = useContext(PassportStage);
+  const group = useRef<HTMLDivElement>(null);
+  const check = useCheckField();
+  const partIssue = (key: 'passportFamilyName' | 'passportGivenName') => {
+    if (!blank) return passportPartIssue(value[key]);
+    const empty = blank === (key === 'passportFamilyName' ? 'family' : 'given');
+    return empty ? !invalidName && value.passportNameBlank !== blank : invalidName;
+  };
+  const next = partIssue('passportFamilyName') ? 'passportFamilyName'
+    : partIssue('passportGivenName') ? 'passportGivenName'
+    : passportDetails.find(key => passportIssue(key, value[key])) ??
+      (passportAliasIssue(value.passportAlias) ? 'passportAlias' : undefined);
+  const alias = <PassportInput
+    label={t.passportAlias}
+    autoFocus={compact && showAlias && !value.passportAlias}
+    maxLength={128}
+    autoComplete="off"
+    value={value.passportAlias ?? ''}
+    isDisabled={disabled}
+    invalid={passportAliasIssue(value.passportAlias)} error={t.validation.alias}
+    onChange={passportAlias => change({...value, passportAlias})}
+  />;
   return (
-    <div data-passport-fields="" className="grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 sm:gap-4">
+    <div ref={group} data-passport-fields="" className={compact
+      ? 'grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,max(8.75rem,40%)),1fr))] items-start gap-3 [&_label]:whitespace-pre-line [&_label]:text-balance'
+      : 'grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 sm:gap-4'}>
       {(['passportFamilyName', 'passportGivenName'] as const).map(key =>
-        <Field key={key} label={t[key]} autoComplete="off"
+        <PassportInput key={key} label={compact ? t[key].replace(/ ?([（(])/, '\n$1') : t[key]} autoComplete="off"
           value={value[key] ?? ''}
           isDisabled={disabled}
-          isInvalid={!optional && invalidName}
+          invalid={!optional && partIssue(key)}
+          error={value[key] ? t.passportNameError : confirmBlank ? t.validation.single : t.validation.required}
           onChange={text => change({...value, passportNameBlank: '', [key]: text})} />
       )}
-      {!disabled && (confirmBlank || showError) && (
+      {!disabled && confirmBlank && (
         <div className="col-span-full space-y-1">
-          {confirmBlank && <label className="flex min-h-11 items-center gap-3 text-sm font-semibold">
+          <label className="flex min-h-11 items-center gap-3 text-sm font-semibold">
             <Checkbox checked={value.passportNameBlank === blank}
               onChange={event => change({...value, passportNameBlank: event.target.checked ? blank : ''})} />
             {t.passportBlankConfirm.replace('{field}', blank === 'family' ? t.passportFamilyName : t.passportGivenName)}
-          </label>}
-          {showError && (
-            <p role="alert" className="text-sm text-danger">{t.passportNameError}</p>
-          )}
+          </label>
         </div>
       )}
-      <Field
-        label={t.passportAlias}
-        maxLength={128}
-        autoComplete="off"
-        value={value.passportAlias ?? ''}
-        isDisabled={disabled}
-        isInvalid={passportAliasIssue(value.passportAlias)}
-        onChange={passportAlias => change({...value, passportAlias})}
-      />
-      <Field
+      <PassportInput
         label={t.passportNumber}
         autoComplete="off"
         value={value.passportNumber ?? ''}
         isDisabled={disabled}
         isRequired={!optional}
-        isInvalid={!optional && passportIssue('passportNumber', value.passportNumber)}
+        invalid={!optional && passportIssue('passportNumber', value.passportNumber)}
+        error={!value.passportNumber ? t.validation.required
+          : value.passportNumber.trim() !== value.passportNumber ? t.validation.spaces : t.validation.number}
         onChange={(passportNumber) => change({...value, passportNumber})}
       />
       <RegistrationDate
         labels={t}
         label={t.passportExpiry}
+        error={t.validation.expiry}
         value={value.passportExpiry}
         required={!optional}
         invalid={!optional && passportIssue('passportExpiry', value.passportExpiry)}
@@ -87,7 +115,7 @@ export function PassportFields({
         </p>
       )}
       {!masked &&
-        <div className="col-span-full grid min-w-0 gap-3 min-[390px]:grid-cols-2 sm:gap-4">
+        <div className={compact ? 'col-span-full grid min-w-0 grid-cols-subgrid gap-3' : 'col-span-full grid min-w-0 gap-3 min-[390px]:grid-cols-2 sm:gap-4'}>
           {(['nationality', 'issuingCountry'] as const).map((key) => (
             <PassportCountrySelect
               key={key}
@@ -100,6 +128,18 @@ export function PassportFields({
               onChange={(id) => change({...value, [key]: id})}
             />
           ))}
+        </div>}
+      <div className="col-span-full">
+        {!compact || showAlias || value.passportAlias ? alias : (
+          <button type="button" disabled={disabled} className="min-h-11 text-start text-sm font-semibold text-primary"
+            onClick={() => setShowAlias(true)}>＋ {t.passportAlias}</button>
+        )}
+      </div>
+      {!disabled && !optional && next && (stage === 'review' || (followUp && stage !== 'reading')) &&
+        <div className="col-span-full">
+          <RegistrationProgress onClick={() => check(group.current?.querySelector('[data-registration-invalid="true"]'))}>
+            {t.completeFirst} · {t[next]}
+          </RegistrationProgress>
         </div>}
     </div>
   );

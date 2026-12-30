@@ -1,5 +1,7 @@
 'use client';
 
+import {PassportValidation, RegistrationValidation} from './RegistrationFeedback';
+
 import {createRegistrationRefresh, registrationRefresh} from '@hallelujahhomechurch/operations-client';
 import {useReleaseHold} from '@/lib/use-release-hold';
 import {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react';
@@ -549,6 +551,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const editorNotice = edit !== undefined && editMode === 'details' && (notice === c.saved || notice === c.error || notice === c.shortExpiry)
     ? notice : '';
   return (
+    <RegistrationValidation>
     <main
       data-registration-page
       className={'sentry-block mx-auto grid w-full gap-5 px-4 py-8 sm:py-10 [overflow-wrap:anywhere] ' +
@@ -811,6 +814,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
         </>
       )}
     </main>
+    </RegistrationValidation>
   );
 }
 type FormProps = Props & {
@@ -1551,7 +1555,6 @@ function Editor({
           disabled={locked}
           onChange={date => identity('birthDate', date)}
         /></div>
-        {b.birthDate && !validBirthday(b.birthDate) && <p role="alert">{t.invalidBirthday}</p>}
         {(changedAgeGroup || p?.CareReview) && <p role="status" className="text-sm text-muted">{t.careReview}</p>}
         <label className="text-sm font-semibold text-muted">
           {t.profileFields.gender}
@@ -1705,6 +1708,7 @@ function Editor({
           {c.passport}
         </label>
       )}
+      <PassportValidation>
       {provide && <div className="contents" data-document><PassportFields minimumExpiry={minExpiry} renewalBlocked={shortExpiry} labels={t} locale={locale} value={doc} change={passport} disabled={busy || expiredEdit} /></div>}
       {shortExpiry && <p role="alert">{c.minExpiry.replace('{date}', minExpiry ?? '')}</p>}
       {!provide && !p && page.PhotoRequired && !image && <p role="status">{memberPhotoCopy[locale].deferred}</p>}
@@ -1724,6 +1728,7 @@ function Editor({
             }} />
         </div>
       )}
+      </PassportValidation>
       <p>{t.eventPassportConsent}</p>
       <label data-consent>
         <input type="checkbox" disabled={busy} checked={consent} onChange={(e) => agree(e.target.checked)} />{' '}

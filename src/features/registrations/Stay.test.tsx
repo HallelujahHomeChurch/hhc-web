@@ -246,9 +246,16 @@ it('preserves input and defers status refresh during manual edits', async () => 
   fireEvent.click(await screen.findByText('輸入邀請碼'));
   const input = await screen.findByLabelText('同房邀請碼');
   fireEvent.change(input, {target: {value: 'ABCDEFG'}});
+  expect(input).not.toHaveAttribute('aria-invalid', 'true');
+  fireEvent.blur(input);
+  expect(input).toHaveAttribute('aria-invalid', 'true');
+  expect(input).toHaveAccessibleDescription(labels.validation.code);
   const count = stay.mock.calls.length;
   await act(async () => reload());
   expect(input).toHaveValue('ABCDEFG');
+  fireEvent.change(input, {target:{value:newCode}});
+  expect(input).not.toHaveAttribute('aria-invalid', 'true');
+  expect(screen.queryByText(labels.validation.code)).toBeNull();
   expect(stay).toHaveBeenCalledTimes(count);
 });
 

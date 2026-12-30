@@ -1,4 +1,6 @@
+import {PassportValidation, RegistrationProgress, useCheckField} from './RegistrationFeedback';
 import {minimumPassportExpiry} from './deadlineDate';
+import {useMediaQuery} from '@/lib/use-media-query';
 import {useReleaseHold} from '@/lib/use-release-hold';
 import {useProtectedDraft} from './ProtectedDraft';
 import {useBeforeUnload} from './useBeforeUnload';
@@ -27,7 +29,6 @@ import {SectionDeadline} from './SectionDeadline';
 import {NeedsField, participantCardClass, ParticipantForm} from './ParticipantForm';
 import {Choices} from './RegistrationControls';
 import {GuestFields, guestName, newGuest} from './GuestFields';
-import {panelProps,type AnnualPanel} from './AnnualTabs';
 import {useStaySelection, StayFields, stayRequest, type Selection} from './Stay';
 import {type Ref, useImperativeHandle, useEffect, useEffectEvent, useLayoutEffect, useRef, useState} from 'react';
 import type {
@@ -99,9 +100,6 @@ const receiptFound = {
 };
 
 type Props = {
-  selected?:AnnualPanel;
-  selectPanel:(panel:AnnualPanel)=>void;
-  delegatedRoomTarget?:(target: HTMLDivElement|null)=>void;
   family:FamilyAccess;
   appendMode?:AppendChoice;
   onAppendStored?: (expiresAt: number, position?: number) => void;
@@ -144,7 +142,7 @@ const pill =
   'flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-line px-3 py-2 text-[0.9375rem] accent-primary-solid has-checked:border-primary has-checked:bg-primary-soft';
 
 export function AnnualRegistration({
-  selected,selectPanel,delegatedRoomTarget,family,appendMode,appendStay,onAppendStored,returnToEntry,beforeReturn,leaving,
+  family,appendMode,appendStay,onAppendStored,returnToEntry,beforeReturn,leaving,
   locale,
   append,
   resume,
@@ -159,6 +157,8 @@ export function AnnualRegistration({
   setBusy,
 }: Props) {
   const {eventId, eventVersion, programRevision, surfaceRevision} = row;
+  const phone = useMediaQuery('(width < 40rem)');
+  const compactPassport = phone && !append;
   const minimumExpiry = minimumPassportExpiry(row);
   const photoLabels = memberPhotoCopy[locale];
   const [dataUseConsent, consent] = useState(false);
@@ -207,6 +207,7 @@ export function AnnualRegistration({
   const choices = optionsFor();
   const canAdd = directory?.guestEnabled && choices.length>0;
   const ruleFor = (p:Person) => policy.types.find(t=>t.typeId===category(p))?.rule;
+  const checkField = useCheckField();
   const form = useRef<HTMLFormElement>(null);
   const focusAfterChange = useRef<number | null>(null);
   const [selectedSubject, selectSubject] = useState<string>();
@@ -225,10 +226,24 @@ export function AnnualRegistration({
     afterSwitch.current = null;
     focus?.();
   }, [activePerson]);
+  useLayoutEffect(() => {
+    const current = form.current?.querySelector<HTMLElement>('nav [aria-current="step"]');
+    const strip = current?.parentElement;
+    if (!current || !strip) return;
+    const center = () => {
+      if (strip.scrollWidth > strip.clientWidth)
+        strip.scrollLeft = current.offsetLeft - (strip.clientWidth - current.offsetWidth) / 2;
+    };
+    center();
+    if (typeof ResizeObserver === 'undefined') return;
+    const resize = new ResizeObserver(center);
+    resize.observe(strip);
+    resize.observe(current);
+    return () => resize.disconnect();
+  }, [activePerson, party.length]);
   const reviewRef = useRef<HTMLDivElement>(null);
   const stayRef = useRef<HTMLDivElement>(null);
   function showRoom(selector?: string) {
-    selectPanel('stay');
     requestAnimationFrame(() => jumpTo((selector && stayRef.current?.querySelector<HTMLElement>(selector)) || stayRef.current));
   }
   function jumpTo(element: HTMLElement | null) {
@@ -238,10 +253,10 @@ export function AnnualRegistration({
   function revisit(index: number) {
     activate(index, () => jumpTo(form.current?.querySelector<HTMLElement>(`[data-annual-person="${index}"]`) ?? null));
   }
-  function focusPerson(id: number) {
-    activate(id, () => focusField(id));
+  function focusPerson(id: number, review = false) {
+    activate(id, () => focusField(id, review));
   }
-  function focusField(id: number) {
+  function focusField(id: number, review = false) {
     const section = form.current?.querySelector<HTMLElement>('[data-annual-person="' + id + '"]');
     if (!section) return;
     if (typeof missingFields[id] === 'object') {
@@ -256,16 +271,15 @@ export function AnnualRegistration({
     // Use the visible field's validation state and focus its first interactive control.
     const fields = section.querySelectorAll<HTMLElement>('input, [data-registration-invalid], a[href]');
     const target = Array.from(fields).find((field) => {
+      if (field.dataset.registrationInvalid === 'true') return true;
       if (field instanceof HTMLInputElement) {
         return !field.closest('[data-registration-invalid]') &&
           (field.getAttribute('aria-invalid') === 'true' || !field.validity.valid);
       }
-      return field.tagName === 'A' || field.dataset.registrationInvalid === 'true';
+      return field.tagName === 'A';
     }) ?? ((!party[id]?.firstTime && section.querySelector<HTMLInputElement>('[data-survey-person] input')) || section);
-    const control = target === section ? null : target.querySelector<HTMLElement>('[role="spinbutton"], button') ??
-      target.querySelector<HTMLElement>('input:checked') ?? target.querySelector<HTMLElement>('input');
-    (control ?? target).focus();
-    target?.scrollIntoView?.({block: 'center'});
+    if (target === section) return jumpTo(section);
+    checkField(target, review);
   }
   function addPerson(p: Person) {
     beginFilling();
@@ -1238,10 +1252,10 @@ export function AnnualRegistration({
     : stay.choice !== 'friends' ? t.party[stay.choice]
     : stay.create ? t.party.create : stay.checked ? t.signupReview.join : stay.code!==undefined ? t.party.joinFirst : t.party.later;
   const stayPrompt = stayBlocked && !familyUI.loading && (
-    <button type="button" disabled={busy} className={link}
+    <RegistrationProgress disabled={busy}
       onClick={() => showRoom(familyUI.unavailable ? '[role="alert"] button' : 'input[autocapitalize="characters"]')}>
       {t.party.stay} · {familyUI.unavailable ? t.retry : t.party.joinFirst}
-    </button>
+    </RegistrationProgress>
   );
   const familyOptions = (
       <div className="flex flex-wrap gap-2">
@@ -1268,6 +1282,7 @@ export function AnnualRegistration({
         )}
       </div>
   );
+  const columns = !append && (family.enabled || showStay);
   const content = (
     <form
       ref={form}
@@ -1275,7 +1290,7 @@ export function AnnualRegistration({
       hidden={hideForm}
       className="min-w-0 wrap-anywhere [&_input]:scroll-mt-24 [&_textarea]:scroll-mt-24"
       onKeyDown={event => {
-        if (selected === 'stay' && event.key === 'Enter' && event.target instanceof HTMLInputElement)
+        if (event.key === 'Enter' && event.target instanceof HTMLInputElement && stayRef.current?.contains(event.target))
           event.preventDefault();
       }}
       onInvalidCapture={event => {
@@ -1283,16 +1298,15 @@ export function AnnualRegistration({
         const card = input.closest<HTMLElement>('[data-annual-person]');
         if (stayRef.current?.contains(input)) {
           event.preventDefault();
-          selectPanel('stay');
           requestAnimationFrame(()=>jumpTo(input));
         } else if (card?.hidden) activate(Number(card.dataset.annualPerson), () => jumpTo(input));
       }}
       onSubmit={(e) => {
         e.preventDefault();
-        if (selected !== 'stay') void submit();
+        void submit();
       }}
     >
-      <div {...panelProps('mine',selected)} className={(family.enabled || selected) && !append ?
+      <div className={columns ?
         'grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:gap-7' : 'space-y-5'}>
       {recovery.restored && (
         <div role="status" className="reg-callout reg-callout--info col-span-full flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
@@ -1307,16 +1321,15 @@ export function AnnualRegistration({
           </button>
         </div>
       )}
-      <div className={family.enabled && !append ? "flex min-w-0 flex-col gap-4" : "min-w-0 space-y-4"}>
-      {family.enabled && !append && <div className="contents flex-wrap items-center justify-between gap-3 lg:flex">
+      {family.enabled && !append && <div className="col-span-full flex min-w-0 flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 lg:flex-1 lg:basis-40">
           <h2 className="text-lg font-bold">{t.applicant}{party.length > 1 && ` · ${party.length} ${t.party.count}`}</h2>
           {reviewing && <button type="button" className={link} disabled={busy} onClick={() => jumpTo(reviewRef.current)}>
             {t.signupReview.jump} <ArrowRight size={16} aria-hidden="true" className="inline" />
           </button>}
           {party.length === 1 && missingPerson === 0 && (
-            <button type="button" onClick={() => focusPerson(0)}
-              className="flex min-h-11 cursor-pointer items-center gap-2 text-start text-sm font-semibold text-primary hover:underline">
+            <button type="button" onClick={() => focusPerson(0, true)}
+              className="flex min-h-11 cursor-pointer items-center gap-2 text-start text-sm font-medium text-muted hover:underline">
               {progressLabel(0)} <ArrowRight size={16} aria-hidden="true" className="shrink-0" />
             </button>
           )}
@@ -1342,6 +1355,7 @@ export function AnnualRegistration({
           </AddFamily>
         </div>
       </div>}
+      <div className={family.enabled && !append ? "flex min-w-0 flex-col gap-4" : "min-w-0 space-y-4"}>
       {append && (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -1367,19 +1381,19 @@ export function AnnualRegistration({
       )}
       {!append && party.length > 1 && (
         <nav aria-label={t.applicant} className="reg-card p-3">
-          <div className="reg-scrollbar-none relative flex items-stretch gap-2 overflow-x-auto pb-0.5">
+          <div className="reg-person-strip reg-scrollbar-none relative flex items-stretch gap-2 overflow-x-auto pb-0.5">
             {party.map((p, i) => {
               const isCurrent = switching && activePerson === i;
               const isMissing = !!missingFields[i];
               return (
                 <button type="button" key={p.profile.subjectId} onClick={() => focusPerson(i)}
                   aria-current={isCurrent ? 'step' : undefined}
-                  className={'flex min-h-14 min-w-[10.5rem] max-w-[16rem] shrink-0 cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 text-start transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ' +
+                  className={'flex min-h-14 min-w-[min(10.5rem,100%)] max-w-[min(16rem,100%)] shrink-0 cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 text-start transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ' +
                     (isCurrent ? 'border-primary bg-primary-soft' : 'border-line bg-paper hover:bg-primary-soft/50')}>
                   <MemberMark name={nameOf(p,i)} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-bold text-ink">{i + 1} · {nameOf(p, i)}<span className="sr-only"> · </span></span>
-                    <span className={'block truncate text-xs font-semibold ' + (isMissing ? 'text-primary' : 'text-muted')}>
+                    <span className="block truncate text-xs font-medium text-muted">
                       {isMissing ? progressLabel(i) : p.ticket === 'pending' ? t.passportLater : t.signupReview.ready}
                     </span>
                   </span>
@@ -1388,14 +1402,6 @@ export function AnnualRegistration({
             })}
           </div>
         </nav>
-      )}
-      {switching && activePerson !== 0 && showStay && (
-        <div className="reg-callout reg-callout--primary flex flex-wrap items-center justify-between gap-2">
-          <p>{stayClosed ? t.stayClosed : familyUI.locked ? t.party.familyLocked : t.familyAdd.firstStay}</p>
-          <button type="button" className="reg-btn-outline min-h-11 text-sm" onClick={() => showRoom()}>
-            {t.party.stay} · {t.party[stay.choice]}
-          </button>
-        </div>
       )}
       {party.map((p, index) => {
         if (append && index === 0) return null;
@@ -1434,6 +1440,25 @@ export function AnnualRegistration({
         const sourceSelected = index === 0 && reusablePhoto;
         const memberPhotoVersion = index === 0 && savedPhotoDocument && validId(sync?.photoVersion) &&
           validId(p.profile.travelVersion) ? sync.photoVersion : undefined;
+        const passportInputs = savedWithoutValues ? (
+          <>
+            <p className="text-sm text-muted">{t.familyPassportPrivate}</p>
+            <button type="button" className={link} onClick={() => update({ticket: 'manual', passport: {}})}>
+              {t.amendPassport}
+            </button>
+          </>
+        ) : <PassportFields key="passport-inputs" compact={compactPassport} minimumExpiry={minimumExpiry}
+          disabled={busy}
+          locale={locale}
+          labels={t}
+          value={documentFields ?? {}}
+          optional={false}
+          change={(passport) =>
+            update(
+              passportEdit(passport, original, !!p.profile.travelVersion, index === 0 && !!photo),
+            )
+          }
+        />;
         return (
           <fieldset
             disabled={busy}
@@ -1554,6 +1579,7 @@ export function AnnualRegistration({
               }
               passport={
                 p.ticket !== 'unselected' && (
+                  <PassportValidation>
                   <fieldset className="min-w-0 space-y-3 border-t border-line pt-4">
                     {cutoffPassed(p) ? <p>{t.passportTitle} · {t.passportClosed}</p> :
                       <Choices question={{
@@ -1669,25 +1695,7 @@ export function AnnualRegistration({
                     {p.independent && <p className="text-sm text-muted">{t.eventPassportConsent}</p>}
                     {p.ticket === 'manual' && !p.passport && original && !p.profile.travelVersion && <p role="alert">{t.passportNotUsed}</p>}
                     {p.ticket !== 'pending' || cutoffPassed(p) ? <>
-                    {savedWithoutValues ? (
-                      <>
-                         <p className="text-sm text-muted">{t.familyPassportPrivate}</p>
-                        <button type="button" className={link} onClick={() => update({ticket: 'manual', passport: {}})}>
-                          {t.amendPassport}
-                        </button>
-                      </>
-                    ) : <PassportFields minimumExpiry={minimumExpiry}
-                      disabled={busy}
-                      locale={locale}
-                      labels={t}
-                      value={documentFields ?? {}}
-                      optional={false}
-                      change={(passport) =>
-                        update(
-                          passportEdit(passport, original, !!p.profile.travelVersion, index === 0 && !!photo),
-                        )
-                      }
-                    />}
+                    {!compactPassport && passportInputs}
                     {!eventPhotos && index === 0 && syncableName && sync?.photoUpload && (
                       <div hidden={!assisted}><PassportScan scope={scanScope} scanConsent={dataUseConsent} hidden={!assisted}
                         key={scanKey}
@@ -1716,6 +1724,7 @@ export function AnnualRegistration({
                         }
                       />
                     )}
+                    {compactPassport && passportInputs}
                     <div className="flex flex-wrap items-center gap-x-4 text-sm">
                       {p.ticket !== 'saved' && p.profile.travelVersion && (
                         <button
@@ -1731,9 +1740,6 @@ export function AnnualRegistration({
                           {t.usePassport}
                         </button>
                       )}
-                      {p.ticket === 'manual' && p.passport && !completePassportInput(p.passport) && (
-                        <p role="alert">{t.party.incomplete}</p>
-                      )}
                       {index === 0 && confirmPassport ? (
                         <p className="text-muted">{t.confirmPassportHint}</p>
                       ) : (
@@ -1743,6 +1749,7 @@ export function AnnualRegistration({
                     </div>
                     </> : null}
                   </fieldset>
+                  </PassportValidation>
                 )
               }
             />
@@ -1793,12 +1800,27 @@ export function AnnualRegistration({
         </>
       )}
       </div>
-      <div className={(family.enabled || selected) && !append ? 'reg-card min-w-0 space-y-4 p-4 sm:p-5' : 'space-y-4 empty:hidden'}>
-      {stay.leaveFamily && <p className="reg-callout reg-callout--warning">{t.room.leave}</p>}
-      {showStay && !reviewing && !(switching && activePerson !== 0) &&
-        <button type="button" className="reg-btn-outline min-h-11" onClick={()=>showRoom()}>
-          {t.room.view} · {preference}
-        </button>}
+      <div className="min-w-0 space-y-4">
+      {showStay && (
+        <div ref={stayRef} inert={busy || waiting} tabIndex={-1} onChangeCapture={beginFilling} className="reg-card min-w-0 scroll-mt-24 space-y-3 p-4 sm:p-5">
+          <StayFields
+            signupDeadline={
+              <SectionDeadline labels={t} locale={locale} until={stayDeadlineOf(row) ?? row.activityUntil} signup />
+            }
+            eventId={eventId}
+            api={api}
+            labels={t}
+            value={stay}
+            change={changeStay}
+            familyUI={familyUI}
+            names={party.map(nameOf)}
+          />
+          <p className="text-sm text-muted">{party.length > 1
+            ? stayClosed ? t.stayClosed : familyUI.locked ? t.party.familyLocked : t.familyAdd.firstStay
+            : t.room.preference}</p>
+        </div>
+      )}
+      <div className={columns ? 'reg-card min-w-0 space-y-4 p-4 sm:p-5' : 'space-y-4 empty:hidden'}>
       {intakeClosed && row.mode==='live' && <p role="status" className="reg-callout reg-callout--info">{t.closed}</p>}
       {!append && row.stayEnabled && locked && <p className="reg-callout reg-callout--info">{t.party.locked}</p>}
       {(!append || party.length > 1) && (
@@ -1904,7 +1926,7 @@ export function AnnualRegistration({
           </label>
         </div>
       )}
-      {selected!=='stay' && (appendIssue || notice) && <p role="alert" className="reg-callout reg-callout--danger">{appendIssue || notice}</p>}
+      {(appendIssue || notice) && <p role="alert" className="reg-callout reg-callout--danger">{appendIssue || notice}</p>}
       {waiting && retryAt && (
         <p role="status" className="reg-callout reg-callout--info">
           {t.retrySubmission.replace('{time}', new Date(retryAt).toLocaleTimeString(locale))}{' '}
@@ -1913,15 +1935,14 @@ export function AnnualRegistration({
       )}
       {missingPerson < 0 && (familyUI.loading ? <p role="status">{t.loading}</p> : stayPrompt)}
       {missingPerson >= 0 && (
-        <button className="reg-callout reg-callout--warning flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 text-start font-semibold text-ink hover:opacity-90" type="button" onClick={() => focusPerson(missingPerson)}>
+        <RegistrationProgress onClick={() => focusPerson(missingPerson, true)}>
           <span>
             {typeof firstMissing === 'string' && t.completeFirst + ' · '}
             {!append && party.length > 1 && (missingPerson + 1) + ' · '}
             {nameOf(party[missingPerson], missingPerson)} ·{' '}
             {typeof firstMissing === 'string' ? firstMissing : firstMissing?.prompt}
           </span>
-          <ArrowRight size={16} aria-hidden="true" className="shrink-0 text-primary" />
-        </button>
+        </RegistrationProgress>
       )}
       {busy && slowSubmit && (
         <p role="status" className="reg-callout reg-callout--info flex items-center gap-2 font-semibold text-ink">
@@ -1953,34 +1974,7 @@ export function AnnualRegistration({
       )}
       </div>
       </div>
-      {showStay && <div {...panelProps('stay',selected)} className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:gap-7">
-        <div ref={stayRef} inert={busy || waiting} tabIndex={-1} onChangeCapture={beginFilling} className="reg-card min-w-0 scroll-mt-24 space-y-3 p-4 sm:p-5">
-          <StayFields
-            signupDeadline={
-              <SectionDeadline labels={t} locale={locale} until={stayDeadlineOf(row) ?? row.activityUntil} signup />
-            }
-            eventId={eventId}
-            api={api}
-            labels={t}
-            value={stay}
-            change={changeStay}
-            familyUI={familyUI}
-            names={party.map(nameOf)}
-          />
-        </div>
-        <aside className="reg-card min-w-0 space-y-3 p-4 sm:p-5">
-          {selected==='stay' && notice && <p role="alert" className="reg-callout reg-callout--warning">{notice}</p>}
-          <h3 className="font-bold">{t.party.applicant} · {nameOf(party[0],0)}</h3>
-          <p>{preference}</p>
-          {party.length>1 && <p>{stayClosed ? t.stayClosed : familyUI.locked ? t.party.familyLocked : t.familyAdd.firstStay}</p>}
-          {(party.length===1 || stayClosed || familyUI.locked) && <p className="text-sm text-muted">{t.room.preference}</p>}
-          <button type="button" className="reg-btn-outline min-h-11" onClick={()=>{
-            selectPanel('mine');
-            document.getElementById('annual-tab-mine')?.focus({preventScroll:true});
-          }}>{t.room.back}</button>
-        </aside>
-        {delegatedRoomTarget && <div ref={delegatedRoomTarget} className="col-span-full min-w-0 space-y-4 empty:hidden"/>}
-      </div>}
+      </div>
     </form>
   );
   return (
