@@ -2,6 +2,7 @@ import type {Locale} from '@/i18n/locales';
 const copy = {
   'zh-Hant': {
     title: '海外團體報名',
+    missingLink: '這個連結不完整，請重新開啟辦公室提供的完整邀請連結。',
     password: '負責人密碼',
     login: '進入團體',
     logout: '登出',
@@ -82,6 +83,7 @@ const copy = {
   },
   'zh-Hans': {
     title: '海外团体报名',
+    missingLink: '这个链接不完整，请重新打开办公室提供的完整邀请链接。',
     password: '负责人密码',
     login: '进入团体',
     logout: '退出',
@@ -162,6 +164,7 @@ const copy = {
   },
   en: {
     title: 'Overseas registration',
+    missingLink: 'Please reopen the complete invitation link from the office.',
     password: 'Organizer password',
     login: 'Open group',
     logout: 'Sign out',
@@ -242,6 +245,7 @@ const copy = {
   },
   ja: {
     title: '海外団体申込',
+    missingLink: '事務局から届いた招待リンクを省略せずに開き直してください。',
     password: '代表者パスワード',
     login: '団体を開く',
     logout: 'ログアウト',
@@ -322,6 +326,7 @@ const copy = {
   },
   ko: {
     title: '해외 단체 신청',
+    missingLink: '사무실에서 받은 초대 링크 전체를 다시 열어 주세요.',
     password: '담당자 비밀번호',
     login: '단체 열기',
     logout: '로그아웃',

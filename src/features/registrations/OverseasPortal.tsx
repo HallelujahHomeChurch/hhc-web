@@ -2,7 +2,7 @@
 
 import {createRegistrationRefresh, registrationRefresh} from '@hallelujahhomechurch/operations-client';
 import {useReleaseHold} from '@/lib/use-release-hold';
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {Button, SearchInput, type PhoneDraft} from '@hallelujahhomechurch/ui';
 import {BedDouble, IdCard, Loader2, Lock, Phone, Plane, PlaneLanding, PlaneTakeoff, UserRound} from 'lucide-react';
 import {AnnualTabs, panelProps, type AnnualPanel} from './AnnualTabs';
@@ -175,8 +175,14 @@ function canRetry(before: Page, next: Page, person: Person | null, kind: Review[
     (!rotated || validId(person.Revision)) && samePerson(person, matches[0]);
 }
 
+function subscribeGroupLink(changed: () => void) {
+  window.addEventListener('hashchange', changed);
+  return () => window.removeEventListener('hashchange', changed);
+}
+
 export function OverseasPortal({locale, labels: t}: Props) {
   const c = overseasCopy(locale);
+  const missingLink = useSyncExternalStore(subscribeGroupLink, () => !validId(location.hash.slice(1)), () => undefined);
   const [page, setPage] = useState<Page>();
   const [latest, setLatest] = useState<Page>();
   const [background] = useState(createRegistrationRefresh);
@@ -555,7 +561,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
           {notice}
         </p>
       )}
-      {!page ? (
+      {missingLink === undefined ? null : missingLink ? <p role="alert" className={card}>{c.missingLink}</p> : !page ? (
         <form
           className={card + ' mx-auto w-full max-w-md'}
           onSubmit={(e) => {

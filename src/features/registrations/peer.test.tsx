@@ -24,3 +24,12 @@ it('shows adult follow-up without document details or a task action',async()=>{
   expect(screen.getByText(/護照待補，請由本人辦理/)).toBeVisible();
   expect(screen.queryByRole('button')).toBeNull();
 });
+
+it('keeps two named grants on the same order separate in the progress summary',()=>{
+  const labels=getMessages('zh-Hant').registrations;
+  const family={data:{items:['a','b'].map(scopeId=>({scopeId,state:'active',entries:['same'],dependentOnly:true}))}} as FamilyAccess;
+  const report={total:1,waiting:0,uncertain:false};
+  render(<FamilyProgress entry="self" family={family} labels={labels} busy={false}
+    reports={{self:report,'a/same':report,'b/same':{...report,waiting:1,nextLabel:'第二位待補件'}}}/>);
+  expect(screen.getByText('第二位待補件')).toBeVisible();
+});

@@ -286,12 +286,11 @@ export function EventRegistration({
   const effectiveCount=lodging?.effective && !lodging.awaitingHost && !lodging.invitationInvalid &&
     lodging.groupId && lodging.groupId===stayStatus?.groupId && lodging.choice===stayStatus.choice && lodging.people===stayStatus.people &&
     Number.isSafeInteger(lodging.people) && lodging.people;
-  const sharedIds = family.data?.items.flatMap(i=>i.state==='active' ? (i.entries ?? []).filter(id=>id!==saved?.entryId) : []) ?? [];
+  const sharedIds = family.data?.items.flatMap(i=>i.state==='active' ? (i.entries ?? []).filter(id=>id!==saved?.entryId).map(id=>i.scopeId+'/'+id) : []) ?? [];
   const sharedReady = !family.enabled || (!!family.data && sharedIds.every(id=>sharedRooms[id]?.generation===family.data));
   const loadingPeople = manageLayout && (!currentPeople || currentPeople.status === 'loading');
-  const invites = family.enabled && (!append || !mayAppend(family.data)) && <div tabIndex={-1} id="annual-manage" className="scroll-mt-24">
-    <FamilyInvites busy={busy} family={family} labels={t} locale={locale}/>
-  </div>;
+  const invites = family.enabled && (!append || !mayAppend(family.data)) && <FamilyInvites busy={busy} family={family} labels={t} locale={locale}
+    inviteOnly={!saved&&!signup}/>;
   const intakeClosed=useStayDeadline(row.closesAt);
   const hasAppendPending=participants?.some(p=>p.state==='append_pending');
   const appendPending = stayPending ? t.familyAdd.stayPending : hasAppendPending ? t.familyAdd.appendPending : undefined;

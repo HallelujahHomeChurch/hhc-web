@@ -123,7 +123,7 @@ export function useStaySelection(
         required: false,
         selected:
           current?.familySubjects?.includes(p.subjectId) ??
-          (current?.choice === 'family' ? p.selected : undefined),
+          (current?.choice === 'family' || (!current && family?.suggestFamily) ? p.selected : undefined),
       })),
   ].map((p) => ({
     ...p,
@@ -152,6 +152,8 @@ export function useStaySelection(
         signal.throwIfAborted();
         if (!latest) return false; // Preserve the server-verified fallback on a directory outage.
         const changed = latest.familyLocked !== inherited ||
+          (!current && !manual && !Object.keys(overrides).length && !!family &&
+            (latest.suggestFamily !== family.suggestFamily || latest.suggestFamily && latest.members.find(p=>p.selected)?.subjectId!==family.members.find(p=>p.selected)?.subjectId)) ||
           (inherited && (latest.familyHostName !== family?.familyHostName ||
             latest.canLeaveFamily !== family?.canLeaveFamily)) ||
           stay.familySubjects?.some(id => !household.some(p => p.subjectId === id) &&
@@ -191,6 +193,7 @@ export function StayFields({
   familyUI,
   currentGroup,
   personal = false,
+  canReturn = false,
   codeOnly = false,
   previewStatus,
   flexible = false,
@@ -204,6 +207,7 @@ export function StayFields({
   familyUI?: ReturnType<typeof useStaySelection>['familyUI'];
   currentGroup?: string;
   personal?: boolean;
+  canReturn?: boolean;
   codeOnly?: boolean;
   previewStatus?: string;
   flexible?:boolean;
@@ -278,7 +282,7 @@ export function StayFields({
       {!familyUI?.locked && !familyUI?.loading && !familyUI?.unavailable && signupDeadline}
       {!showCode && familyStatus}
       {!codeOnly && <ChoiceTiles roomOptions required={false} value={familyUI?.loading || (familyUI?.unavailable&&!familyUI.officeSelected) ? undefined : value.choice}
-        items={(['office', 'family', 'friends'] as const).filter(id => !personal || id !== 'family').map(id => ({id, label: t[id],disabled:(familyUI?.unavailable&&id!=='office') || (familyUI?.familyOnly&&id!=='family')}))}
+        items={(['office', 'family', 'friends'] as const).filter(id => !personal || canReturn || id !== 'family').map(id => ({id, label: t[id],disabled:(familyUI?.unavailable&&id!=='office') || (familyUI?.familyOnly&&id!=='family')}))}
         change={id => {
           const choice = id as Selection['choice'];
           update(familyInvitation && choice==='friends' ? {choice,code:invitation} :

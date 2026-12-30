@@ -339,13 +339,13 @@ export async function saveParticipant({
       );
       if (!validId(result.revision) || result.revision === stayStatus.revision) throw Error();
     } else {
-      if (!validId(rev) || room.choice === 'family') throw Error();
+      if (!validId(rev) || (room.choice === 'family' && (member.position===1 || !!member.agentVersion || !validId(draft.roomVersion) || draft.roomVersion!==stayStatus?.revision))) throw Error();
       report?.('stay', false);
       await change(
         {
           eventId,
           entryId,
-          person: {subjectId, revision: rev, action: 'stay', ...agent, ...stayRequest(room)},
+          person: {subjectId, revision: rev, action: 'stay', ...agent, ...stayRequest(room), ...(room.choice==='family'&&{previewRevision:draft.roomVersion})},
         },
         signal,
       );

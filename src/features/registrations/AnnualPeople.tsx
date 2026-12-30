@@ -30,6 +30,7 @@ export function nameScope(entryId: string, members: Person[], resume: number) {
   return JSON.stringify([entryId, resume, members.map((p) => [p.subjectId, p.agentVersion, p.state, p.ticketProgress])]);
 }
 export type AnnualPeopleProps = {
+  reportKey?:string;
   locale: import('@/i18n/locales').Locale;
   resume: number;
   members: Person[];
@@ -231,7 +232,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const scopeMasked = failed || props.masked || checkedOrder!==peerOrder || !people || lastScope !== permissions;
   const masked = scopeMasked || reloading;
   const loading = masked || members.some((p) => ticketStates[p.subjectId] === 'loading');
-  useReportCounts(entryId, !loading && !failed && !props.delegated && !namesOnly, {
+  useReportCounts(props.reportKey ?? entryId, !loading && !failed && !props.delegated && !namesOnly, {
     total: members.filter(p => p.state !== 'canceled' && p.state !== 'rejected').length,
     waiting, nextAt, nextLabel, ownerFollowUp: !!ownerFollowUp,
     uncertain: members.some(p => (p.contactPending && !canConfirm(p)) || ticketStates[p.subjectId] === 'failed' || !people?.some(person => person.subjectId === p.subjectId && person.passportStatus !== 'unverified')),
@@ -364,7 +365,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
             {deadline(nextAt, pendingTasks.length > 1 ? t.earliestDeadline : t.deadline)}
           </span>}
         </summary>
-        <nav id={props.delegated ? undefined : 'waiting-'+entryId} aria-label={t.pendingJump} className="divide-y divide-line border-t border-line px-4">
+        <nav id={props.delegated ? undefined : 'waiting-'+(props.reportKey ?? entryId)} aria-label={t.pendingJump} className="divide-y divide-line border-t border-line px-4">
           {pendingTasks.map(({subject, target, name, label, at}, index) => (
             <button key={subject + target} type="button" aria-label={`${name} · ${label}`}
               aria-describedby={Number.isFinite(at) ? `${deadlinePrefix}-${index}` : undefined}

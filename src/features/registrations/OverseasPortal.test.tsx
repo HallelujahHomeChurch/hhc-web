@@ -1582,3 +1582,12 @@ it('suspends overseas checks while hidden and ignores a late response after a ma
     expect(screen.getByText(/AB999/)).toBeVisible();
   } finally { hidden.mockRestore(); vi.useRealTimers(); }
 });
+
+it('asks for the entire invitation before showing a password field when the group is missing', async()=>{
+  history.replaceState(null, '', '#');
+  const previous=vi.mocked(overseasRequest).mock.calls.length;
+  render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
+  expect(await screen.findByText(overseasCopy('zh-Hant').missingLink)).toBeVisible();
+  expect(screen.queryByLabelText(overseasCopy('zh-Hant').password)).toBeNull();
+  expect(vi.mocked(overseasRequest).mock.calls).toHaveLength(previous);
+});
