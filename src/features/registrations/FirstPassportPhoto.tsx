@@ -1,6 +1,7 @@
 import {useRef, useState} from 'react';
 import type {Locale} from '@/i18n/locales';
-import {validId, type Auth, type Passport} from './annual';
+import {validId, type Auth} from './annual';
+import {type Passport} from './passport';
 import {annualRequest} from './annualTransport';
 import {photoCopy} from './annualPhotoCopy';
 import {PhotoPreview} from './AnnualPhotoControls';

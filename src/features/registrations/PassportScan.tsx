@@ -5,7 +5,7 @@ import {base64url} from 'jose';
 import {PassportPhotoField, PassportScanReview} from '@hallelujahhomechurch/ui/passport';
 import {useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import type {ProductLocale} from '@/i18n/locales';
-import {keepScannedName, passportInputKeys, passportNameKeys, samePassport, type Passport} from './annual';
+import {keepScannedName, passportInputKeys, passportNameKeys, samePassport, type Passport} from './passport';
 import type {Labels} from './PassportFields';
 import {preparePassportPhoto} from './ocr/prepare-passport-photo';
 import type {PassportLighting, ScanScope} from './ocr/passport-scan';

@@ -1,7 +1,7 @@
 import {familyRequest,type AnnualScope} from './household';
 import {validId,type Auth} from './annual';
 import type {Person,Snapshot} from './participantChanges';
-import type {Status} from './PassportFields';
+import type {Status} from './PassportFollowUp';
 import type {RegistrationWindowMember} from '@hallelujahhomechurch/operations-client';
 
 type Receipt=NonNullable<RegistrationWindowMember['receipt']>;

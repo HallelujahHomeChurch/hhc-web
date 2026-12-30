@@ -357,6 +357,8 @@
     "updatePassport": "旅券情報を追加",
     "passportPending": "旅券情報の提出待ち",
     "passportValidity": "イベント開始日から6か月以上有効な旅券が必要です。",
+    "passportRenewalPending": "旅券の更新が必要です",
+    "passportRenewalHint": "現在の旅券情報と写真を先に提出できます。補足書類の期限までに旅券を更新してください。",
     "passportPhotoRequired": "旅券の写真を追加してください。",
     "passportOverdue": "旅券情報の提出期限超過",
     "passportProvided": "パスポート情報は提出済みです",

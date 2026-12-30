@@ -5,8 +5,9 @@ import type {
 } from '@hallelujahhomechurch/operations-client';
 import {basicChange} from './basicChange';
 import type {EmergencyContact} from './EmergencyFields';
-import type {TicketDraft, TicketSave} from './PassportFields';
-import {independentFlights, office, splitFlights, self, validId, type Editable, type Auth, type Passport} from './annual';
+import type {TicketDraft, TicketSave} from './PassportFollowUp';
+import {independentFlights, office, splitFlights, self, validId, type Editable, type Auth} from './annual';
+import {type Passport} from './passport';
 import {annualRequest} from './annualTransport';
 import {deadlinePassed} from './stayDeadline';
 import {mayLeaveFamily, stayRequest, type Selection} from './Stay';
@@ -88,7 +89,7 @@ export type Snapshot = {
   eventPassportProvided?: boolean;
   eventPassportUnverified?: boolean;
   canEditEventPassport?: boolean;
-  peerTicket?: import('./PassportFields').Status;
+  peerTicket?: import('./PassportFollowUp').Status;
   basic?: Omit<Editable, 'email'> & {needs: string};
   registrationEmail?: string;
   registrationContactSource?: 'participant' | 'applicant';

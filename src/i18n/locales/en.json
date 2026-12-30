@@ -357,6 +357,8 @@
     "updatePassport": "Add passport details",
     "passportPending": "Passport details pending",
     "passportValidity": "Your passport must be valid for at least six months from the event start date.",
+    "passportRenewalPending": "Passport renewal required",
+    "passportRenewalHint": "You can provide your current passport details and photo now. Please update your passport before the supplement deadline.",
     "passportPhotoRequired": "Please add a photo of your passport.",
     "passportOverdue": "Passport details overdue",
     "passportProvided": "Passport details provided",

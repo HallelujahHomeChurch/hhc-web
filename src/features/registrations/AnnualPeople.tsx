@@ -1,4 +1,4 @@
-import {onlyPassportPhotoMissing, photoSupplementReason} from './passportIssues';
+import {onlyPassportPhotoMissing, needsPassportRenewal, photoSupplementReason} from './passportIssues';
 import {ArrowRight} from 'lucide-react';
 import {LoadingBlock} from '@/components/ui/ContentLoading';
 import {useReportCounts} from './FamilyProgress';
@@ -139,7 +139,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
     if ((!peer || p.joint) && (person.passportStatus || ((officeBooking(p) || person.passportMode === 'event') && p.ticketChange !== 'pending')) && (state === 'missing' || state === 'overdue' || state === 'returned')) {
       const photoOnly = onlyPassportPhotoMissing(person.passportMissing);
       const label = state === 'overdue' ? [t.passportOverdue, photoOnly && t.passportPhotoPending].filter(Boolean).join(' · ') :
-        state === 'returned' ? t.party.returned : photoOnly ? t.passportPhotoPending :
+        state === 'returned' ? t.party.returned : photoOnly ? t.passportPhotoPending : needsPassportRenewal(person.passportMissing) ? t.passportRenewalPending :
           t.passportTitle + ' · ' + t.party.missingDocument;
       const actionablePhoto = person.canSupplementPhoto && validId(person.supplementPassportVersion);
       actions.push({target: 'ticket', label: photoOnly && !actionablePhoto ?

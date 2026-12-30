@@ -357,6 +357,8 @@
     "updatePassport": "補填護照資料",
     "passportPending": "護照待補件",
     "passportValidity": "護照效期須至少到活動開始日後六個月。",
+    "passportRenewalPending": "護照待更新",
+    "passportRenewalHint": "可先提供目前的護照資料及照片，請在補件期限前更新護照。",
     "passportPhotoRequired": "請補上護照照片。",
     "passportOverdue": "護照補件已逾期",
     "passportProvided": "護照已提供",

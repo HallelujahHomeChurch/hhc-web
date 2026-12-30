@@ -37,7 +37,8 @@ import type {
   RegistrationStayResult,
 } from '@hallelujahhomechurch/operations-client';
 import {
-  answers,validId,
+  answers,
+  validId,
   canApply,
   currentWindow,
   allocateGuests,
@@ -49,8 +50,6 @@ import {
   validGuestEmail,
   validMobile,
   approval,
-  complete,
-  completeSplitPassport,
   first,
   flight,
   office,
@@ -59,6 +58,15 @@ import {
   splitFlights,
   type IndependentFlight,
   person,
+  profiles,
+  saveProfile,
+  type Editable,
+  type Auth,
+  type Person,
+} from './annual';
+import {
+  completePassportInput,
+  completeCurrentSplitPassport,
   passportEdit,
   samePassport,
   passportKeys,
@@ -68,13 +76,9 @@ import {
   passportNameKeys,
   isPassportDraft,
   keepScannedName,
-  profiles,
-  saveProfile,
-  type Editable,
-  type Auth,
-  type Person,
+  passportNeedsRenewal,
   type Passport,
-} from './annual';
+} from './passport';
 import {annualRequest} from './annualTransport';
 import {annualStep} from './annualStep';
 import {PassportFields, type Labels} from './PassportFields';
@@ -155,6 +159,7 @@ export function AnnualRegistration({
   setBusy,
 }: Props) {
   const {eventId, eventVersion, programRevision, surfaceRevision} = row;
+  const minimumExpiry = minimumPassportExpiry(row);
   const photoLabels = memberPhotoCopy[locale];
   const [dataUseConsent, consent] = useState(false);
   const locked = 'stayLocked' in row && row.stayLocked === true;
@@ -353,12 +358,12 @@ export function AnnualRegistration({
   const reusablePhoto = eventPhotos && !!sourcePhoto && sourcePhoto === sync?.photoVersion && savedPhotoDocument && !!applicant?.profile.travelVersion;
   // A saved version alone does not mean the person has seen the document.
   const confirmPassport = !append && !applicant?.independent && applicant?.profile.kind === 'self' && (
-    (applicant.ticket === 'saved' && completeSplitPassport(directory?.passport)) ||
-    (applicant.ticket === 'manual' && completeSplitPassport(applicant.passport))
+    (applicant.ticket === 'saved' && completeCurrentSplitPassport(directory?.passport, minimumExpiry)) ||
+    (applicant.ticket === 'manual' && completeCurrentSplitPassport(applicant.passport, minimumExpiry))
   );
   const syncableName = !sync?.version || (!!directory?.passport && !nameIssue(directory.passport));
   const syncTravel = !!sync && syncableName && !append && !applicant?.independent && applicant?.ticket === 'manual' &&
-    completeSplitPassport(applicant.passport) && (!sameSavedDocument || !!photo);
+    completeCurrentSplitPassport(applicant.passport) && (!sameSavedDocument || !!photo);
   const clearPhoto = () => {
     recognized.current = {};
     setPhoto(undefined);
@@ -514,7 +519,7 @@ export function AnnualRegistration({
     ? firstApplicantIssue(fields, t) ?? (!verifiedEmail ? t.profileFields.email : undefined)
     : undefined;
   const incompletePassport = (p: Person) =>
-    p.ticket === 'manual' ? !complete(p.passport) : p.ticket === 'pending' && cutoffPassed(p);
+    p.ticket === 'manual' ? !completePassportInput(p.passport) : p.ticket === 'pending' && cutoffPassed(p);
   const photoChecks = party.map((p, index) => {
     if (!needsPhotoCheck(p, index)) return;
     const values = p.passport ?? (index === 0 ? directory?.passport : undefined);
@@ -1662,7 +1667,7 @@ export function AnnualRegistration({
                       </label>
                     )}
                     {p.independent && <p className="text-sm text-muted">{t.eventPassportConsent}</p>}
-                    {p.ticket === 'manual' && !p.passport && original && !complete(original) && <p role="alert">{t.passportNotUsed}</p>}
+                    {p.ticket === 'manual' && !p.passport && original && !p.profile.travelVersion && <p role="alert">{t.passportNotUsed}</p>}
                     {p.ticket !== 'pending' || cutoffPassed(p) ? <>
                     {savedWithoutValues ? (
                       <>
@@ -1671,7 +1676,7 @@ export function AnnualRegistration({
                           {t.amendPassport}
                         </button>
                       </>
-                    ) : <PassportFields minimumExpiry={minimumPassportExpiry(row)}
+                    ) : <PassportFields minimumExpiry={minimumExpiry}
                       disabled={busy}
                       locale={locale}
                       labels={t}
@@ -1726,14 +1731,14 @@ export function AnnualRegistration({
                           {t.usePassport}
                         </button>
                       )}
-                      {p.ticket === 'manual' && p.passport && !complete(p.passport) && (
+                      {p.ticket === 'manual' && p.passport && !completePassportInput(p.passport) && (
                         <p role="alert">{t.party.incomplete}</p>
                       )}
                       {index === 0 && confirmPassport ? (
                         <p className="text-muted">{t.confirmPassportHint}</p>
                       ) : (
                         p.ticket === 'manual' &&
-                         complete(p.passport) && <span className="text-muted">{t.confirmTravel}</span>
+                         completePassportInput(p.passport) && !passportNeedsRenewal(p.passport, minimumExpiry) && <span className="text-muted">{t.confirmTravel}</span>
                       )}
                     </div>
                     </> : null}

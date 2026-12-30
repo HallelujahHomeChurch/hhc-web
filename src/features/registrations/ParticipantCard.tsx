@@ -2,7 +2,7 @@ import {FirstPassportPhoto, stageFirstPhoto, useFirstPhoto} from './FirstPasspor
 import {minimumPassportExpiry} from './deadlineDate';
 import {BedDouble, CalendarDays, Check, ChevronDown, Loader2, Phone, Plane, UserRound} from 'lucide-react';
 import {MemberMark} from './AnnualVisuals';
-import {onlyPassportPhotoMissing, passportReasons, photoSupplementReason} from './passportIssues';
+import {onlyPassportPhotoMissing, needsPassportRenewal, passportReasons, photoSupplementReason} from './passportIssues';
 import {createPortal} from 'react-dom';
 import {RoomCode,RoomNavigation,roomSectionId} from './PersonalRoom';
 import {SectionDeadline} from './SectionDeadline';
@@ -23,11 +23,13 @@ import {CancellationDialog, dangerButton} from './CancellationDialog';
 import {savedType, guestLabel} from './GuestPolicy';
 import {useEditor, EditScope} from './RegistrationField';
 import {deadlinePassed, stayDeadlineOf, useStayDeadline} from './stayDeadline';
-import {complete, passportWire, isPassportDraft, receiptLabel, samePassport, self, validId} from './annual';
+import {receiptLabel, self, validId} from './annual';
+import {completePassportInput, passportWire, isPassportDraft, samePassport} from './passport';
 import {StayFields, useStaySelection, sameStay, familyNotice, mayLeaveFamily, waitLabel} from './Stay';
 import {annualRequest} from './annualTransport';
 import {PhotoPreview, SupplementPhoto} from './AnnualPhotoControls';
-import {PassportFields, PassportFollowUp, PassportHeading, type TicketSave, type TicketViewSnapshot, type Labels} from './PassportFields';
+import {PassportFields, type Labels} from './PassportFields';
+import {PassportFollowUp, PassportHeading, type TicketSave, type TicketViewSnapshot} from './PassportFollowUp';
 import {
   saveParticipant,
   currentFlight,
@@ -369,7 +371,7 @@ export function ParticipantCard({
     person.passportStatus === 'unverified' ? t.passportUnavailable :
     person.passportStatus === 'overdue' ? t.passportOverdue :
     person.passportStatus === 'missing' ? eventClosed ? t.passportOverdue :
-      onlyPassportPhotoMissing(person.passportMissing) ? t.passportPhotoPending : t.passportPending
+      onlyPassportPhotoMissing(person.passportMissing) ? t.passportPhotoPending : needsPassportRenewal(person.passportMissing) ? t.passportRenewalPending : t.passportPending
       : undefined;
   const passportIssues = !masked && passportLabel !== t.passportPhotoPending && person.passportStatus !== 'unverified'
     ? passportReasons(t, person.passportMissing).map(reason => <p className="text-sm" key={reason}>{reason}</p>)
@@ -608,7 +610,7 @@ export function ParticipantCard({
     scanBusy || (passportEdit && person.firstPhotoRequired && !firstPhoto.ready) ||
     saveError === t.partialSave ||
     (ticketChanged &&
-      (!showPassport || (eventOnly && !eventEditable) || flightChanged || (!!manualPassport && !complete(manualPassport)))) ||
+      (!showPassport || (eventOnly && !eventEditable) || flightChanged || (!!manualPassport && !completePassportInput(manualPassport)))) ||
     (flightChanged && target === 'assisted' && ((flightClosed || member.canDelegateFlight === false) || !draft?.delegate)) ||
     (stayChanged &&
       ((shared && (needsSelection || familyUI.locked)) ||
@@ -798,7 +800,7 @@ export function ParticipantCard({
       return;
     }
     const ticket = ticketChanged ? (eventOnly ? {
-      ready: !!eventEditable && !!manualPassport && complete(manualPassport),
+      ready: !!eventEditable && !!manualPassport && completePassportInput(manualPassport),
       submit: async () => {
         const pair = person.firstPhotoRequired ? await stageFirstPhoto({auth,subjectId,eventId,entryId,peer},firstPhoto,{passport:passportWire(manualPassport)},signal) : {};
         if (peer) return (await peer.update('eventPassport', subjectId, {

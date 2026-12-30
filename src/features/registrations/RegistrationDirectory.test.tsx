@@ -634,6 +634,41 @@ it.each(['child','elder'])('appends a %s without a passport or photo before the 
   ]);
 });
 
+it('allows an expired saved passport with its required photo and no ticket confirmation', async () => {
+  const travelVersion = crypto.randomUUID();
+  const photoVersion = crypto.randomUUID();
+  const attachmentVersion = crypto.randomUUID();
+  const {submit} = start(travelVersion);
+  const expired = {...examplePassport, passportExpiry: '2000-01-01'};
+  vi.mocked(annualRequest).mockImplementation(async body => {
+    if (body.action === 'annual_self') return {subjectId: id};
+    if (body.action === 'annual_review') return {...source, travelVersion, passport: expired,
+      passportSync: {version: travelVersion, photoVersion}, eventPhotoEnabled: true, eventPhotoRequired: true};
+    if (body.action === 'annual_photo_source_preview') return {version: photoVersion, imageBase64: '_9j_2Q'};
+    if (body.action === 'annual_photo_stage') return {attachmentVersion};
+    if (body.action === 'annual_authorize') return {operationId: (body.submission as {operationId: string}).operationId, expiresAt: newExpiry()};
+    throw Error('unexpected command');
+  });
+  fireEvent.click(await screen.findByText('報名'));
+  fireEvent.click(await screen.findByLabelText('是'));
+  acknowledge();
+  expect(screen.getByText(new RegExp(getMessages('zh-Hant').registrations.passportRenewalHint))).toBeVisible();
+  const confirm = screen.getByRole('button', {name: '確認報名'});
+  expect(confirm).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', {name: '預覽會員照片'}));
+  fireEvent.load(await screen.findByRole('img', {name: '預覽護照照片'}));
+  fireEvent.click(await screen.findByRole('button', {name: '確認沿用'}));
+  expect(confirm).toBeEnabled();
+  fireEvent.click(confirm);
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  const calls = vi.mocked(annualRequest).mock.calls;
+  expect(calls.find(([body]) => body.action === 'annual_photo_stage')?.[0]).toMatchObject({sourcePhotoVersion: photoVersion, travelVersion});
+  const [participant] = calls.find(([body]) => body.action === 'annual_authorize')![0].participants as Record<string, unknown>[];
+  expect(participant).toMatchObject({travelVersion, attachmentVersion, choice: 'office'});
+  expect(participant).not.toHaveProperty('passportConfirmed');
+  expect(participant).not.toHaveProperty('updatePassport');
+});
+
 it('adds an event alias to the same saved passport and reuses its confirmed photo', async () => {
   const travelVersion = crypto.randomUUID();
   const photoVersion = crypto.randomUUID();

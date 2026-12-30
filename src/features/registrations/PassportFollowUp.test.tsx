@@ -4,7 +4,8 @@ import {getMessages} from '@/i18n/messages';
 import {annualRequest} from './annualTransport';
 import {minimumPassportExpiry} from './deadlineDate';
 import {RegistrationMasked} from './RegistrationControls';
-import {PassportFields, PassportFollowUp} from './PassportFields';
+import {PassportFields} from './PassportFields';
+import {PassportFollowUp} from './PassportFollowUp';
 
 vi.mock('./annualTransport', () => ({annualRequest: vi.fn()}));
 vi.mock('./PassportScan', () => ({
@@ -55,6 +56,24 @@ it('shows the six current fields and opens correction directly without a confirm
   expect(screen.getByText(labels.emergency.save)).toBeDisabled();
   fireEvent.click(screen.getByText(labels.party.back));
   expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('shows an expired receipt for renewal without requesting ticket confirmation', async () => {
+  const expired = {...passport, passportExpiry: '2000-01-01'};
+  request.mockResolvedValueOnce({subjectId}).mockResolvedValueOnce(status)
+    .mockResolvedValueOnce({...documentView, passport: expired})
+    .mockResolvedValueOnce({entryId, revision: crypto.randomUUID(), state: 'review'});
+  render(<PassportFollowUp {...props} />);
+  await screen.findByText('2000-01-01');
+  fireEvent.click(screen.getByText(labels.party.edit));
+  expect(screen.getByLabelText(labels.passportNumber)).toHaveValue(expired.passportNumber);
+  expect(screen.getByText(new RegExp(labels.passportRenewalHint))).toBeVisible();
+  fireEvent.change(screen.getByLabelText(labels.passportNumber), {target: {value: 'OLD-2'}});
+  fireEvent.click(screen.getByText(labels.emergency.save));
+  await waitFor(() => expect(request.mock.calls.some(([body]) => body.action === 'annual_ticket_manual')).toBe(true));
+  const write = request.mock.calls.find(([body]) => body.action === 'annual_ticket_manual')![0];
+  expect(write).toMatchObject({passport: {...expired, passportNumber: 'OLD-2'}, revision, ...scope});
+  expect(write).not.toHaveProperty('passportConfirmed');
 });
 
 it('rejects an unchanged revision after a correction and discards hidden data until the next valid status', async () => {
@@ -109,7 +128,7 @@ it.each(['passportName','passportUnsplitName'])('requires new name fields when t
 
 it.each([
   {passport: {...passport, issuingCountry: ''}},
-  {passport: {...passport, passportExpiry: '2020-01-01'}},
+  {passport: {...passport, passportExpiry: '2020-02-31'}},
   {passport: {...passport, passportNumber: 100}},
   {passport: {...passport, passportFamilyName: undefined}},
   {eventId: crypto.randomUUID()},

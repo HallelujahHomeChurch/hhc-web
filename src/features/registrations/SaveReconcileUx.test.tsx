@@ -5,7 +5,7 @@ import {preparePassportPhoto} from './ocr/prepare-passport-photo';
 import {getMessages} from '@/i18n/messages';
 import {AnnualPeople, type AnnualPeopleProps} from './AnnualPeople';
 import {CancellationDialog} from './CancellationDialog';
-import {PassportFollowUp} from './PassportFields';
+import {PassportFollowUp} from './PassportFollowUp';
 import {annualRequest} from './annualTransport';
 import {flightOptions} from './participantChanges';
 
