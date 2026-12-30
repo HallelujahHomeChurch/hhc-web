@@ -322,6 +322,8 @@ export function ParticipantCard({
   );
   const details=member.stay;
   const flexible=!peer && !delegated && details?.canInvite===true;
+  const returnGroup = !isFirst && !peer && !delegated && stayStatus?.choice==='family' &&
+    validId(stayStatus.groupId) && member.stay?.groupId!==stayStatus.groupId ? stayStatus.groupId : undefined;
   const personalAllowed = canEditStay && !solo;
   const shared = draft?.touchedStay ? draft.shared : sharedAllowed && (!personalAllowed || !!draft?.shared);
   const {stay, changeStay, needsSelection, familyUI, reset} = useStaySelection(
@@ -427,7 +429,7 @@ export function ParticipantCard({
     stayEdit &&
     draft?.touchedStay &&
     room &&
-    (shared ? !sameStay(room, stayStatus) : room.choice !== member.stay?.choice || room.code !== undefined || !!room.create || (flexible && !!member.stay?.groupId && !room.keepGroup))
+    (shared ? !sameStay(room, stayStatus) : (room.choice==='family' && !!returnGroup && room.previewGroupId===returnGroup) || room.choice !== member.stay?.choice || room.code !== undefined || !!room.create || (flexible && !!member.stay?.groupId && !room.keepGroup))
   );
   const dirty =
     firstChanged || flightChanged || basicChanged || contactChanged || ticketChanged || stayChanged;
@@ -627,7 +629,7 @@ export function ParticipantCard({
       ...(section==='emergency'?{contact:draft.contact}:{}),
       ...(passportEdit&&draft.ticket.passport?{ticket:{version:draft.ticket.version,passport:draft.ticket.passport}}:{}),
       ...(section==='flight'?{target:draft.target}:{}),
-      ...(stayEdit&&room&&room.choice!=='friends'?{room:{choice:room.choice,familySubjects:room.familySubjects},shared,touchedStay:true}:{}),
+      ...(stayEdit&&room&&room.choice!=='friends'?{room:{choice:room.choice,familySubjects:room.familySubjects,previewGroupId:room.previewGroupId},shared,touchedStay:true}:{}),
     }}:undefined,
     restore({section:key,values}){
       if(section!==key||touched.current||pending.current||confirmation)return null;
@@ -1419,7 +1421,8 @@ export function ParticipantCard({
                     names={[]}
                     inline
                     personal={!shared}
-                    canReturn={!isFirst&&!peer&&!delegated&&stayStatus?.choice==='family'&&member.stay.choice!=='family'}
+                    canReturn={!!returnGroup}
+                    separateFamily={!!returnGroup && member.stay.choice==='family'}
                     flexible={flexible}
                     confirmed={confirmed}
                     currentGroup={shared ? stayStatus?.choice==='friends'?stayStatus.groupId:undefined : member.stay.choice==='friends'?member.stay.groupId:undefined}
@@ -1431,7 +1434,7 @@ export function ParticipantCard({
                     }
                     change={(next) => {
                       if (shared) changeStay(next);
-                      patch({room: next, touchedStay: true, shared});
+                      patch({room: !shared && next.choice==='family' ? {...next,previewGroupId:returnGroup} : next, touchedStay: true, shared});
                     }}
                     familyUI={
                       shared
