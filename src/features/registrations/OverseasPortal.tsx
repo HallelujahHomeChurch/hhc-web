@@ -1371,7 +1371,8 @@ function Editor({
   const provide = optionalPassport || (!p && !canEditPassport);
   const [doc, passport] = useState<Passport>({});
   const minExpiry = page.MinimumPassportExpiry;
-  const shortExpiry = !canEditPassport && passportNeedsRenewal(doc, minExpiry);
+  const needsRenewal = passportNeedsRenewal(doc, minExpiry);
+  const shortExpiry = !canEditPassport && needsRenewal;
   const [image, photo] = useState<string>();
   const [picking, pick] = useState(false);
   const [scanning, scan] = useState(false);
@@ -1492,7 +1493,7 @@ function Editor({
     const key = JSON.stringify({data, image});
     confirm(false);
     if (review?.kind === 'conflict' || operation.current?.key !== key) operation.current = {key, id: crypto.randomUUID()};
-    const needsOpenPassport = p ? provide : !provide || belowMinimum;
+    const needsOpenPassport = p ? provide : !provide || needsRenewal;
     const writeUntil = Math.min(
       changedBasic ? Date.parse(page.BasicUntil) : Infinity,
       changedActivity || (!p && validId(selectedGuardian?.Room)) ? Date.parse(page.ActivityUntil) : Infinity,
