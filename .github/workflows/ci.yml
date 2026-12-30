@@ -111,6 +111,12 @@ jobs:
           echo "$RUNNER_TEMP/banner-font-tools/bin" >> "$GITHUB_PATH"
       - run: corepack pnpm test:run
         if: steps.changes.outputs.docs_only != 'true'
+      - name: Check annual registration layout in Chromium
+        if: steps.changes.outputs.docs_only != 'true'
+        run: |
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          corepack pnpm exec playwright install --only-shell chromium
+          corepack pnpm test:annual-layout
       - run: corepack pnpm lint
         if: steps.changes.outputs.docs_only != 'true'
       - name: Build controlled live-load artifact

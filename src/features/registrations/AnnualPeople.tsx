@@ -1,4 +1,6 @@
 import {onlyPassportPhotoMissing, needsPassportRenewal, photoSupplementReason} from './passportIssues';
+import {createPortal} from 'react-dom';
+import {AnnualTickets, TicketFeedback} from './AnnualTickets';
 import {ArrowRight} from 'lucide-react';
 import {LoadingBlock} from '@/components/ui/ContentLoading';
 import {useReportCounts} from './FamilyProgress';
@@ -48,6 +50,7 @@ export type AnnualPeopleProps = {
   reportCancel?:import('./household').FamilyAccess['report'];
   delegated?: boolean;
   compactFamily?: boolean;
+  headerTarget?: HTMLDivElement | null;
   invitationOnly?: boolean;
   canCancelAll?: boolean;
   household?: Household;
@@ -96,8 +99,10 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const [reloading, setReloading] = useState(false);
   const [lastScope, setLastScope] = useState(permissions);
   const [people, setPeople] = useState<Snapshot[]>();
-  const [failedScope, setFailedScope] = useState<string>();
-  const failed = failedScope === permissions;
+  const [attempt, retry] = useState(0);
+  const [failedScope, setFailedScope] = useState<{permissions:string; attempt:number}>();
+  const blocked = failedScope?.permissions === permissions;
+  const failed = blocked && failedScope.attempt === attempt;
   const [ticketStates, setTicketStates] = useState<Record<string, string>>({});
   const [ticketEnds, setTicketEnds] = useState<Record<string,string|undefined>>({});
   const onTicket = useCallback(
@@ -169,7 +174,6 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   const [savedSection, setSavedSection] = useState<ReceiptSection>();
   const [reloadCount, setReloadCount] = useState(0);
   const announceUpdate = useRef(false);
-  const [attempt, retry] = useState(0);
   const isReloading = useEffectEvent(() => reloading);
   const sameScope = useEffectEvent(() => lastScope === permissions && checkedOrder === peerOrder);
   const namesOnly = props.invitationOnly;
@@ -220,7 +224,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       const retryable = status && (status >= 500 || [408, 409, 412, 429].includes(status));
       if (status === 401 || status === 403 || status === 410 ||
         (!isReloading() && !(check && sameScope() && retryable))) setPeople(undefined);
-      setFailedScope(permissions);
+      setFailedScope({permissions,attempt});
     }
     const deadline = isReloading() ? window.setTimeout(fail, 30_000) : undefined;
     load().catch(fail).finally(() => window.clearTimeout(deadline));
@@ -229,7 +233,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       controller.abort();
     };
   }, [auth, peer, peerOrder, props.masked, keys, activeKeys, eventId, entryId, attempt, props.namesAttempt, resume, permissions, namesOnly, check, hidden]);
-  const scopeMasked = failed || props.masked || checkedOrder!==peerOrder || !people || lastScope !== permissions;
+  const scopeMasked = blocked || props.masked || checkedOrder!==peerOrder || !people || lastScope !== permissions;
   const masked = scopeMasked || reloading;
   const loading = masked || members.some((p) => ticketStates[p.subjectId] === 'loading');
   useReportCounts(props.reportKey ?? entryId, !loading && !failed && !props.delegated && !namesOnly, {
@@ -270,10 +274,8 @@ export function AnnualPeople(props: AnnualPeopleProps) {
         {!refreshingSave ? t.failed : request ? t.requestSubmitted + ' · ' + t.failed : t.basicSavedReload}{' '}
         <button
           className="min-h-11 font-semibold text-primary underline"
-          onClick={() => {
-            setFailedScope(undefined);
-            retry((n) => n + 1);
-          }}
+          type="button"
+          onClick={() => retry((n) => n + 1)}
         >
           {t.retry}
         </button>
@@ -303,18 +305,14 @@ export function AnnualPeople(props: AnnualPeopleProps) {
       ))}
     </div>
   ));
-  if (!people) return placeholder;
   if (props.invitationOnly) return placeholder;
-  const source=people.find(p=>p.kind==='self')?.emergencyContact;
-  const cards = (
-    <div
-      className={(props.compactFamily ? 'space-y-2' : 'space-y-3') + (reloading && !hideCards ? ' opacity-85 transition-opacity' : '')}
-      hidden={hideCards}
-      inert={reloading && !hideCards ? true : undefined}
-      aria-busy={reloading || undefined}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 aria-live="polite" className={props.row.annualHousehold && !props.compactFamily && !props.delegated && !peer && members.length === 1 ? 'sr-only' : 'font-bold text-lg'}>
+  const tickets=!hidden && !props.masked && (masked || !people
+    ? <TicketFeedback labels={t} failure={failure}/>
+    : <AnnualTickets group={props} people={people}/>);
+  if (!people) return <>{placeholder}{tickets}</>;
+  const summary=(
+      <div inert={reloading} className="flex flex-wrap items-center justify-between gap-2">
+        <h2 aria-live="polite" className={!props.headerTarget && props.row.annualHousehold && !props.compactFamily && !props.delegated && !peer && members.length === 1 ? 'sr-only' : 'font-bold text-lg'}>
           {heading} ·{' '}
           {(props.delegated||peer) && <span className="text-sm">{entryId.slice(0, 8).toUpperCase()} · </span>}
           {members.filter((p) => p.state !== 'canceled' && p.state !== 'rejected').length} {t.party.count}
@@ -337,6 +335,16 @@ export function AnnualPeople(props: AnnualPeopleProps) {
           </Button>
         )}
       </div>
+  );
+  const source=people.find(p=>p.kind==='self')?.emergencyContact;
+  const cards = (
+    <div
+      className={(props.compactFamily ? 'space-y-2' : 'space-y-3') + (reloading && !hideCards ? ' opacity-85 transition-opacity' : '')}
+      hidden={hideCards}
+      inert={reloading && !hideCards ? true : undefined}
+      aria-busy={reloading || undefined}
+    >
+      {props.headerTarget ? !hideCards && createPortal(summary,props.headerTarget) : summary}
       {source && !props.delegated &&
         <EmergencyBatch labels={t} source={source} key={permissions+attempt}
           targets={members.flatMap((member, index) => {
@@ -448,6 +456,7 @@ export function AnnualPeople(props: AnnualPeopleProps) {
   return (
     <>
       {placeholder}
+      {tickets}
       {peer?<RegistrationMasked value={!!scopeMasked}>{cards}</RegistrationMasked>:cards}
     </>
   );

@@ -24,28 +24,19 @@ beforeEach(() => {
   vi.resetAllMocks();
 });
 
-it('hides technical international phone hint when valid and blurred, showing it only while focused or invalid', () => {
-  render(
-    <RegistrationPhone
-      labels={t}
-      value="+819012345678"
-      draft={{region: 'TW', raw: '+819012345678'}}
-      change={vi.fn()}
-    />,
-  );
-
-  expect(screen.queryByText(t.internationalPhone.internationalHint)).toBeNull();
-
-  const input = screen.getByLabelText(t.profileFields.phone);
-  act(() => {
-    input.focus();
-  });
+it('keeps a valid international number stable on blur and explains incomplete prefixes', () => {
+  const phone = (raw: string) => <RegistrationPhone labels={t} value={raw}
+    draft={{region: 'TW', raw}} change={vi.fn()} />;
+  const {rerender} = render(phone('+81'));
   expect(screen.getByText(t.internationalPhone.internationalHint)).toBeVisible();
-
-  act(() => {
-    input.blur();
-  });
+  const input = screen.getByLabelText(t.profileFields.phone);
+  act(() => input.focus());
+  rerender(phone('+819012345678'));
   expect(screen.queryByText(t.internationalPhone.internationalHint)).toBeNull();
+  expect(screen.getByText('+819012345678')).toBeVisible();
+  act(() => input.blur());
+  expect(screen.queryByText(t.internationalPhone.internationalHint)).toBeNull();
+  expect(screen.getByText('+819012345678')).toBeVisible();
 });
 
 it('allows collapsing an expanded clean applicant profile card', () => {

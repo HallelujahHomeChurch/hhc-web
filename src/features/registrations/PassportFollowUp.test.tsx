@@ -68,6 +68,8 @@ it('shows an expired receipt for renewal without requesting ticket confirmation'
   fireEvent.click(screen.getByText(labels.party.edit));
   expect(screen.getByLabelText(labels.passportNumber)).toHaveValue(expired.passportNumber);
   expect(screen.getByText(new RegExp(labels.passportRenewalHint))).toBeVisible();
+  expect(document.querySelector('[data-passport-fields] [aria-invalid=true]')).toBeNull();
+  expect(screen.queryByText(labels.validation.expiry)).toBeNull();
   fireEvent.change(screen.getByLabelText(labels.passportNumber), {target: {value: 'OLD-2'}});
   fireEvent.click(screen.getByText(labels.emergency.save));
   await waitFor(() => expect(request.mock.calls.some(([body]) => body.action === 'annual_ticket_manual')).toBe(true));
@@ -492,6 +494,22 @@ it.each(['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'] as const)('labels both passport
 });
 
 
+it('exposes a restored alias but only validates it on blur in compact signup', () => {
+  const form = (alias: string) => <PassportFields compact locale="zh-Hant" labels={labels}
+    change={vi.fn()} value={{...passport, passportAlias:alias}} />;
+  const {rerender} = render(form(''));
+  expect(screen.queryByLabelText(labels.passportAlias)).toBeNull();
+  expect(screen.getByLabelText(labels.passportNumber)).toBeVisible();
+  rerender(form('SAMPLE'));
+  expect(screen.getByLabelText(labels.passportAlias)).toHaveValue('SAMPLE');
+  rerender(form('A'.repeat(129)));
+  const alias = screen.getByLabelText(labels.passportAlias);
+  expect(alias).not.toHaveAttribute('aria-invalid','true');
+  fireEvent.focus(alias);
+  fireEvent.blur(alias);
+  expect(alias).toHaveAttribute('aria-invalid','true');
+});
+
 it('warns for short validity using the event date in Taipei, without preventing a later supplement', () => {
   const minimumExpiry = minimumPassportExpiry({startsAt: '2027-08-30T16:00:00Z'});
   expect(minimumExpiry).toBe('2028-02-29');
@@ -524,4 +542,22 @@ it.each([false,true])('stages the first photo before the booking write (saved=%s
   expect(stage).toMatchObject({...scope,action:'annual_photo_supplement',imageBase64:'SyntheticImage',...(saved ? {travelVersion} : {passport})});
   expect(request.mock.calls[3][0]).toMatchObject({...scope,action:saved?'annual_ticket_amend':'annual_ticket_manual',
     firstPhoto:{operationId:stage.operationId,attachmentVersion}});
+});
+
+it('keeps untouched passport fields neutral and reports a format error only after blur', () => {
+  const form = (passportNumber = '') => <PassportFields locale="zh-Hant" labels={labels} change={vi.fn()} value={{passportNumber}} />;
+  const {container, rerender} = render(form());
+  expect(container.querySelector('[aria-invalid=true]')).toBeNull();
+  const number = screen.getByLabelText(labels.passportNumber);
+  fireEvent.focus(number);
+  rerender(form(' TEST'));
+  expect(number).not.toHaveAttribute('aria-invalid','true');
+  fireEvent.blur(number);
+  expect(number).toHaveAttribute('aria-invalid','true');
+  expect(screen.getByText(labels.validation.spaces)).toBeVisible();
+  rerender(form('A'.repeat(65)));
+  expect(screen.getByText(labels.validation.number)).toBeVisible();
+  expect(screen.getByLabelText(labels.passportFamilyName)).not.toHaveAttribute('aria-invalid','true');
+  rerender(form('TEST'));
+  expect(number).not.toHaveAttribute('aria-invalid','true');
 });

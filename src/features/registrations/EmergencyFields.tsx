@@ -1,4 +1,4 @@
-import {Input} from '@hallelujahhomechurch/ui';
+import {RegistrationInput} from './RegistrationFeedback';
 import type {Labels} from './PassportFields';
 import {RegistrationPhone} from './RegistrationPhone';
 import {resolvePhone, type PhoneDraft} from '@hallelujahhomechurch/ui';
@@ -33,17 +33,9 @@ export function EmergencyFields({
   return (
     <fieldset data-emergency aria-label={t.emergency.title} disabled={disabled} className="scroll-mt-24 min-w-0">
       <div className="grid min-w-0 items-start gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <label className="grid min-w-0 content-start gap-1.5 text-sm font-semibold text-muted">
-          {t.emergency.name}
-          <Input
-            required
-            autoComplete="off"
-            placeholder={disabled?"—":undefined}
-            value={value.name}
-            aria-invalid={!!value.name && !validName(value.name)}
-            onChange={(e) => change({...value, name: e.target.value})}
-          />
-        </label>
+        <RegistrationInput label={t.emergency.name} disabled={disabled} placeholder={disabled ? '—' : undefined}
+          value={value.name} invalid={!validName(value.name)} error={value.name ? t.validation.contact : t.validation.required}
+          onChange={e => change({...value, name: e.target.value})}/>
         <RegistrationPhone labels={t} value={value.phone} draft={value.draft} emergency disabled={disabled}
           change={(draft, phone) => change({...value, draft, phone})} />
       </div>

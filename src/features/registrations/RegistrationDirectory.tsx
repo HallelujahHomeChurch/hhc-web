@@ -16,7 +16,6 @@ import {
 } from '@/components/layout/AccountControl';
 import {sameOrigin} from './memberClient';
 import {RegistrationTasks} from './RegistrationTasks';
-import {SettlementNotices} from './SettlementNotices';
 import {EventArtwork} from './EventArtwork';
 import type {getMessages} from '@/i18n/messages';
 import type {Locale} from '@/i18n/locales';
@@ -109,7 +108,6 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
       },
     };
   }, [api, resume]);
-  const [hasNotices, setHasNotices] = useState(false);
   const [mine, setMine] = useState(false);
   const [fromMine, setFromMine] = useState(false);
   const origin = useRef<string | undefined>(undefined);
@@ -472,10 +470,6 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
           </button>
         </div>
       )}
-      {/* Discard details on every window refresh. Requery only the list. */}
-      {mine && member && api && !masked && !selected && (
-        <SettlementNotices key={revision} api={api} locale={locale} labels={t} onListed={setHasNotices}/>
-      )}
       {recovery ? recovery : !events ? (
         <p role="status">{t.loading}</p>
       ) : !rows.length ? (
@@ -588,7 +582,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
           setPage={setHistoryPage}
           windows={windows}
           loading={t.loading}
-          empty={rows.length || hasNotices ? undefined : t.noReceipts}
+          empty={rows.length ? undefined : t.noReceipts}
           refresh={refreshDirectory}
         />
       )}

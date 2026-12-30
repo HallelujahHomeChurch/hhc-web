@@ -58,7 +58,6 @@ export function SignupReview({labels: t, rows, preference, revisit, revisitStay,
             {t.party.edit}<ChevronRight size={15} aria-hidden="true" />
           </span>
         </button> : <p><strong>{copy.stay}</strong> · {preference}</p>}
-        <p className="text-xs text-muted">{t.room.preference}</p>
       </div>}
     </section>
   );

@@ -1,3 +1,4 @@
+import {RegistrationProgress, useCheckField} from './RegistrationFeedback';
 import type {Locale} from '@/i18n/locales';
 
 export const saveCopy = {
@@ -10,21 +11,13 @@ export const saveCopy = {
 
 export function OverseasSaveHint({locale, issue}: {locale: Locale; issue: {label: string; field?: string}}) {
   const {field, label} = issue;
-  return <div role="status" className="text-sm">
-    {field ? <button type="button" className="min-h-11 font-semibold text-primary underline" onClick={event => {
+  const check = useCheckField();
+  return <div role="status" className="text-sm text-muted">
+    {field ? <RegistrationProgress onClick={event => {
       const group = event.currentTarget.closest('section')?.querySelector<HTMLElement>(field);
       if (!group) return;
-      let target = group.querySelector<HTMLElement>(
-        '[data-registration-invalid="true"], input[aria-invalid="true"], input[type=checkbox]:not(:checked)',
-      ) ?? group;
-      if (group.hasAttribute('data-emergency')) {
-        const name = group.querySelector<HTMLInputElement>('input[required]');
-        if (name) target = !name.value || name.getAttribute('aria-invalid') === 'true'
-          ? name : group.querySelector<HTMLElement>('input[type=tel]') ?? group;
-      }
-      const control = target.querySelector<HTMLElement>('[role=spinbutton], input[type=tel], select, button, input:not([type=hidden]):not([type=file])') ?? target;
-      control.focus({preventScroll:true});
-      control.scrollIntoView?.({block:'center'});
-    }}>{saveCopy[locale].check} · {label}</button> : label}
+      const target = group.querySelector<HTMLElement>('[data-registration-invalid=true], input[type=checkbox]:not(:checked)') ?? group;
+      check(target.closest<HTMLElement>('[data-check-id]') ?? target);
+    }}>{saveCopy[locale].check} · {label}</RegistrationProgress> : label}
   </div>;
 }

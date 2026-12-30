@@ -1,3 +1,4 @@
+import {PassportValidation} from './RegistrationFeedback';
 import {FirstPassportPhoto, stageFirstPhoto, useFirstPhoto} from './FirstPassportPhoto';
 import {SectionDeadline} from './SectionDeadline';
 import {Check, IdCard, Loader2} from 'lucide-react';
@@ -555,6 +556,7 @@ function Ticket({
   }
 
   return (
+    <PassportValidation>
     <section
       hidden={hidden}
       data-sentry-block
@@ -657,7 +659,7 @@ function Ticket({
               {!card.draft.useSaved && (
                 <>
                   {canChange && !hidden && (
-                    <PassportFields minimumExpiry={minimumExpiry}
+                    <PassportFields followUp minimumExpiry={minimumExpiry}
                       disabled={card.busy || busy || stale}
                       locale={locale}
                       labels={t}
@@ -680,7 +682,6 @@ function Ticket({
                     onFields={(fields) => changeDocument({...(correction ?? passport), ...fields})}
                   />}
                   {correction && <p className="text-sm text-muted">{t.passportSaveHint}</p>}
-                  {correction && !completePassportInput(correction) && <p role="alert">{t.party.incomplete}</p>}
                 </>
               )}
             </>
@@ -725,7 +726,7 @@ function Ticket({
               onFields={(fields) => changeDocument({...(manual ?? passport), ...fields})}
             />}
             {canChange && !hidden && (
-              <PassportFields minimumExpiry={minimumExpiry}
+              <PassportFields followUp minimumExpiry={minimumExpiry}
                 disabled={busy}
                 locale={locale}
                 labels={t}
@@ -734,7 +735,6 @@ function Ticket({
                 change={changeDocument}
               />
             )}
-            {manual && !completePassportInput(manual) && <p role="alert">{t.party.incomplete.split(/[。.!]/)[0]}</p>}
             {manual && <p className="w-full">{t.passportSaveHint}</p>}
             <button
               className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-full bg-primary-solid px-4 font-semibold text-primary-foreground disabled:opacity-50"
@@ -756,5 +756,6 @@ function Ticket({
         </form>
       )}
     </section>
+    </PassportValidation>
   );
 }

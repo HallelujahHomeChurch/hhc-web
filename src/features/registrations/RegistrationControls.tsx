@@ -1,3 +1,4 @@
+import {useFieldFeedback} from './RegistrationFeedback';
 import {createRegistrationRefresh} from '@hallelujahhomechurch/operations-client';
 import {DatePicker, Radio} from '@hallelujahhomechurch/ui';
 import {createContext, useContext, useId, type ReactNode} from 'react';
@@ -67,17 +68,20 @@ export function RegistrationDate({
   disabled,
   required = true,
   invalid = required && !value,
+  error = labels.invalidBirthday,
 }: FieldProps & {
   label: string;
   required?: boolean;
   invalid?: boolean;
+  error?: string;
 }) {
+  const feedback = useFieldFeedback(invalid, !!value, disabled);
   if (useContext(RegistrationMasked)) return null;
   return (
     <div
       className="group/date relative min-w-0 aria-invalid:[&_.hhc-date-picker__group]:border-red-600"
-      data-registration-invalid={invalid}
-      aria-invalid={invalid}
+      {...feedback.props}
+      aria-invalid={feedback.show}
     >
       <DatePicker
         quickNavigation
@@ -88,19 +92,21 @@ export function RegistrationDate({
         labels={{calendar: label, previous: labels.previousMonth, next: labels.nextMonth}}
         onChange={(date) => onChange(date ?? '')}
       />
+      {feedback.show && <p role="alert" className="text-sm text-danger">{value ? error : labels.validation.required}</p>}
     </div>
   );
 }
 
 export function RegistrationGender({labels: t, value, onChange, disabled, original}: FieldProps & {original?: string}) {
   // Offer the saved value only to its owner, even after changing the selection.
+  const feedback = useFieldFeedback(!value, false, disabled);
   const retained = original === 'other' ? [{id: original, label: t.otherGender}]
     : original === 'prefer_not_to_say' ? [{id: original, label: t.privateGender}] : [];
   if (useContext(RegistrationMasked)) return null;
   return (
     <div
-      data-registration-invalid={!value}
-      aria-invalid={!value}
+      {...feedback.props}
+      aria-invalid={feedback.show}
       className="min-w-0 aria-invalid:[&_label]:border-red-600"
     >
       <Choices question={{
@@ -116,6 +122,7 @@ export function RegistrationGender({labels: t, value, onChange, disabled, origin
           ...retained,
         ],
       }} />
+      {feedback.show && <p role="alert" className="text-sm text-danger">{t.validation.required}</p>}
     </div>
   );
 }

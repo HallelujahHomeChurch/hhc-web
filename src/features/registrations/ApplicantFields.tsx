@@ -83,7 +83,6 @@ export function ApplicantFields({
           disabled={disabled || identityLocked}
           onChange={(date) => set('birthDate', date)}
         />
-        {badBirthday && <p role="alert">{t.invalidBirthday}</p>}
       </div>
       <div className="col-span-full min-w-0 sm:col-span-1">
         <RegistrationGender

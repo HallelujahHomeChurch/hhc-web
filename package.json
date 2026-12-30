@@ -36,6 +36,7 @@
     "lint": "eslint",
     "perf:static": "node scripts/check-static-budgets.mjs",
     "test": "vitest",
+    "test:annual-layout": "node scripts/check-annual-layout.mjs",
     "test:run": "node --test scripts/retain-static.node-test.mjs scripts/internal-ingress.node-test.mjs scripts/check-static-budgets.node-test.mjs scripts/verify-weekly-template-assets.node-test.mjs scripts/diagnose-dapr-port.node-test.mjs && node scripts/verify-weekly-template-assets.mjs --base-ref origin/main && vitest run"
   },
   "dependencies": {
@@ -70,6 +71,7 @@
     "fake-indexeddb": "6.2.5",
     "jsdom": "29.1.1",
     "msw": "^2.14.6",
+    "playwright": "1.63.0",
     "tailwindcss": "4.3.2",
     "typescript": "6.0.3",
     "vite": "8.1.7",

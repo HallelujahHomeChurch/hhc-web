@@ -2,7 +2,7 @@ import type {Person} from './annual';
 
 const passportNameParts = ['passportFamilyName', 'passportGivenName'] as const;
 export const passportNameKeys = [...passportNameParts, 'passportNameBlank'] as const;
-const passportDetails = [
+export const passportDetails = [
   'passportNumber',
   'passportExpiry',
   'nationality',
@@ -56,6 +56,10 @@ export function passportIssue(key: (typeof passportDetails)[number], value?: str
     (key === 'passportNumber' ? 64 : key === 'nationality' || key === 'issuingCountry' ? 96 : 128)
   );
 }
+export function passportPartIssue(value = '') {
+  const part = value.trim();
+  return !part || [...part].length > 128 || invalidPassportNameText.test(value);
+}
 export function nameIssue(p: Passport) {
   const family = p.passportFamilyName?.trim(), given = p.passportGivenName?.trim();
   if (p.passportNameBlank) {
@@ -64,8 +68,7 @@ export function nameIssue(p: Passport) {
     const limit = p.passportNameBlank === 'family' ? 257 : 128;
     return [...text].length > limit || !/\p{L}/u.test(text) || invalidPassportNameText.test(text);
   }
-  if (!family || !given || [...family].length > 128 || [...given].length > 128) return true;
-  return invalidPassportNameText.test(`${p.passportFamilyName} ${p.passportGivenName}`);
+  return passportPartIssue(p.passportFamilyName) || passportPartIssue(p.passportGivenName);
 }
 export function passportAliasIssue(value?: string) {
   const alias = value?.trim() ?? '';

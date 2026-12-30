@@ -84,6 +84,15 @@ corepack pnpm build
 docker build --secret id=npmrc,src="$HOME/.npmrc" -t hhc-web:local .
 ```
 
+The annual registration layout check uses the real React components and styles
+with synthetic data in Chromium. No running application or API is required.
+Install the matching headless shell once after adding or updating Playwright.
+
+```sh
+corepack pnpm exec playwright install --only-shell chromium
+corepack pnpm test:annual-layout
+```
+
 The image includes an optional internal HTTPS receiving listener on port 10001.
 ACA terminates TLS before this listener. It forwards streamed HTTP to the
 unchanged Next/Dapr app port 10000. The receiving listener stays inactive unless
@@ -793,6 +802,12 @@ text automatically. Previewing its photo remains a separate action. Closing
 the view, returning to summary, switching accounts or leaving the foreground
 clears the document. Recheck the scope and fetch fresh fields on return.
 
+Initial signup uses one form with lodging before consent and submission.
+Only management of existing registrations uses tabs.
+Use RegistrationFeedback for field errors and missing-field links. Keep empty
+fields neutral, check filled values on blur, and highlight only the requested
+field when jumping to a missing answer. Suppress passport errors during scanning.
+Submission checks apply independently of visible feedback.
 Household signup keeps each participant's input mounted while only the
 selected person is visible. The original applicant owns the shared lodging
 choice. Review and missing-field links must select the right subject before
@@ -806,9 +821,9 @@ secret. Reopen the original invitation to recover an unsubmitted code.
 After a partial save the submitted sections stay frozen until the record is
 read again. Distinguish acknowledged, uncertain and unsent changes.
 
-### Annual registration details and fee notices
+### Annual registration details and fares
 
-Deploy Operations with the booking status and settlement queries, then Account
+Deploy Operations with the booking status and member ticket details, then Account
 with contactOnly corrections and namesOnly invitations, before this build.
 Checking a passport alone permits identity corrections when Account has
 verified that the booking has not started and no download has occurred.
@@ -818,9 +833,9 @@ participant list requires an explicit request for the applicant's own details.
 Invitations with lodging request namesOnly and never retry a rejected request
 with broader scope.
 
-My Registrations requests the published notice list via the SDK's member
-windows query even after registration ends. Opening an item requests the
-applicant's own amounts for that publication. Acknowledgement requires a
-separate explicit action and records no payment. Refreshing the directory
-discards expanded details. Verify with synthetic data including an expired
-or changed publication, a hidden tab and a lost acknowledgement.
+My Registrations uses the authorized ticketInfo on each participant.
+Transportation shows flight details. Fees lists each authorized passenger's
+original fare in TWD. Only the verified applicant gets the optional positive
+myTicketAdvanceTwd from the member window. Never sum visible fares to infer
+the payer's advance. Shared orders may include passengers in other accounts.
+Exercise both views and the no-ticket case with pnpm test:annual-layout.

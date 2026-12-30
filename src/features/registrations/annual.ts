@@ -327,6 +327,7 @@ export function checkAnnualAuthorization(result:{operationId:string;expiresAt:nu
 // issued on the applicant's original order only, never for a shared order.
 export type AnnualOwnerRow = Omit<RegistrationWindowMember, 'participants'> & {
   annualOperationId?: string;
+  myTicketAdvanceTwd?: number;
   participants?: (NonNullable<RegistrationWindowMember['participants']>[number] & {appendOperationId?: string; ticketProgress?: import('./participantChanges').TicketProgress})[];
 };
 

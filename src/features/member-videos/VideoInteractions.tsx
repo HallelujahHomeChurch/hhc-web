@@ -11,7 +11,7 @@ import type {createMemberVideoApi} from './api';
 import {VideoShareDialog} from './VideoShareDialog';
 import {VideoComments} from './VideoComments';
 import {VideoInformation} from './VideoInformation';
-import {useMediaQuery} from './use-media-query';
+import {useMediaQuery} from '@/lib/use-media-query';
 import {videoLabels} from './video-labels';
 import styles from './VideoInteractions.module.css';
 import {LoadingBlock, LoadingStatus} from '@/components/ui/ContentLoading';

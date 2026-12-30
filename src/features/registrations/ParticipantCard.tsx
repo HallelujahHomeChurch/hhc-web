@@ -1,3 +1,4 @@
+import {PassportValidation, useCheckField} from './RegistrationFeedback';
 import {FirstPassportPhoto, stageFirstPhoto, useFirstPhoto} from './FirstPassportPhoto';
 import {minimumPassportExpiry} from './deadlineDate';
 import {BedDouble, CalendarDays, Check, ChevronDown, Loader2, Phone, Plane, UserRound} from 'lucide-react';
@@ -295,6 +296,7 @@ export function ParticipantCard({
           : row.receipt && !delegated
             ? t[receiptLabel(row, row.receipt.state)]
             : '';
+  const checkField = useCheckField();
   const cardRef = useRef<HTMLFieldSetElement>(null);
   const section = draft?.section;
   const passportEdit = section === 'passport';
@@ -697,7 +699,8 @@ export function ParticipantCard({
   function start(action: PersonAction) {
     if (editor.start() && confirm !== action) setConfirm({action, version});
   }
-  const rooms = useContext(RoomNavigation);
+  const roomView = useContext(RoomNavigation);
+  const rooms = roomView?.target;
   const roomId = roomSectionId(entryId,subjectId);
   function findSection(key: string) {
     return key === 'stay' && rooms ? document.getElementById(roomId) :
@@ -780,22 +783,14 @@ export function ParticipantCard({
       if (issue) {
         setSaveError(issue + ' · ' + t.invalidBasic);
         const section = basicSection.current;
-        const input = section?.querySelector<HTMLInputElement>('input[aria-invalid=true]:not(:disabled)');
-        input?.focus();
-        (input ?? section)?.scrollIntoView?.({block: 'center'});
+        checkField(section?.querySelector<HTMLElement>('[data-registration-invalid=true]') ?? section);
         return;
       }
     }
     const contact = emergencyValue(draft.contact, draft.source.emergencyContact?.phone);
     if (contactChanged && !contact) {
       const section = cardRef.current?.querySelector<HTMLElement>('[data-emergency]');
-      const input =
-        section?.querySelector<HTMLInputElement>('input[aria-invalid=true]') ??
-        Array.from(section?.querySelectorAll<HTMLInputElement>('input') ?? []).find(
-          (field) => !field.value.trim(),
-        );
-      input?.focus();
-      (input ?? section)?.scrollIntoView?.({block: 'center'});
+      checkField(section?.querySelector<HTMLElement>('[data-registration-invalid=true]') ?? section);
       setSaveError(t.emergency.hint);
       return;
     }
@@ -950,7 +945,7 @@ export function ParticipantCard({
           )}
         </div>
       )}
-      <div className="grid grid-cols-2 gap-3 border-t border-line pt-3 sm:ms-auto sm:max-w-64">
+      <div className="reg-action-pair">
         <Button
           variant="outline"
           isDisabled={busy || scanBusy || !!reconciling}
@@ -1031,6 +1026,7 @@ export function ParticipantCard({
   }
   function area(key: ReceiptSection, title: string, action: string | undefined, content: ReactNode) {
     const current = section === key;
+    const compactRoom = key === 'stay' && roomView?.compact;
     const Icon = {basic: UserRound, emergency: Phone, flight: Plane, activity: CalendarDays, stay: BedDouble, passport: null}[key];
     return (
       <section
@@ -1043,7 +1039,7 @@ export function ParticipantCard({
         onKeyDownCapture={current ? event => {if(event.key!=='Tab')touchEditor();} : undefined}
         tabIndex={-1}
         aria-label={person.name + ' · ' + title}
-        className={'min-w-0 scroll-mt-24 space-y-3 border-t border-line pt-4 wrap-anywhere focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ' + (current ? 'reg-edit-surface mt-2 border-t-0' : '')}
+        className={'min-w-0 scroll-mt-24 wrap-anywhere focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ' + (compactRoom ? 'space-y-2 ' : 'space-y-3 border-t border-line pt-4 ') + (current ? 'reg-edit-surface mt-2 border-t-0' : '')}
       >
         {key === 'basic' && person.profileSyncStatus === 'rejected' && (
           <p role="status" className="text-sm text-muted">{t.profileSyncRejected}</p>
@@ -1054,10 +1050,10 @@ export function ParticipantCard({
         {key !== 'passport' && (
           <div className="space-y-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                <h4 className="text-base font-bold sm:text-lg">
+              <div className={'flex min-w-0 flex-1 flex-wrap items-center gap-2 ' + (compactRoom ? 'basis-40' : '')}>
+                {compactRoom ? roomHeading : <h4 className="text-base font-bold sm:text-lg">
                   <span className="inline-flex items-center gap-2.5">{Icon && <span className="reg-sec-icon"><Icon aria-hidden="true" size={16} /></span>}<span>{title}</span></span>
-                </h4>
+                </h4>}
                 {sectionBadge(key)}
               </div>
               {current ? (
@@ -1090,15 +1086,21 @@ export function ParticipantCard({
     if (!rooms) return content;
     if (!active || masked) return null;
     return createPortal(
-      <fieldset aria-label={person.name + ' · ' + position} disabled={busy || reloading} className="reg-card min-w-0 space-y-3 p-4 sm:p-5">
-        <h3 className="flex flex-wrap items-center gap-2 font-bold wrap-anywhere">
-          <MemberMark name={person.name} /><bdi>{person.name} · {position}</bdi>
-        </h3>
+      <fieldset aria-label={person.name + ' · ' + position} disabled={busy || reloading}
+        data-room-care={member.requiresCare || undefined}
+        className={roomView?.compact ? 'min-w-0 px-4 py-3' : 'reg-card min-w-0 space-y-3 p-4 sm:p-5'}>
+        {!roomView?.compact && roomHeading}
         {content}
       </fieldset>, rooms, roomId);
   }
   const positionId = 'position-' + entryId + '-' + subjectId;
   const position = entryId.slice(0, 8).toUpperCase() + ' · ' + (member.position ?? members.indexOf(member) + 1);
+  const roomHeading = rooms && <h3 className="flex min-w-0 items-center gap-2 font-bold wrap-anywhere">
+    <MemberMark name={person.name} />
+    <bdi className="min-w-0">{person.name}{roomView?.compact
+      ? <span className="block text-xs font-normal tabular-nums text-muted">{position}</span>
+      : ' · ' + position}</bdi>
+  </h3>;
   const snapshot = savedType(member);
   const identity = delegated
     ? undefined
@@ -1117,7 +1119,7 @@ export function ParticipantCard({
       disabled={busy}
       className={'scroll-mt-24 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ' + (compactFamily&&!expanded?'reg-card min-w-0 px-3.5 py-2.5 [&_[data-participant-form]]:hidden':participantCardClass)}
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="reg-person-header flex flex-wrap items-center gap-2">
         {compactFamily || delegated || members.length > 1 ? (
           <button
             type="button"
@@ -1133,7 +1135,7 @@ export function ParticipantCard({
             <MemberMark name={person.name} />
             <span className="min-w-0 flex-1">
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span id={positionId + '-name'} className={'min-w-0 text-base font-bold text-ink sm:text-lg wrap-anywhere' + (expanded ? '' : ' line-clamp-2')}>
+                <span id={positionId + '-name'} className={'min-w-[2em] text-base font-bold text-ink sm:text-lg wrap-anywhere' + (expanded ? '' : ' line-clamp-2')}>
                   {person.name}
                 </span>
                 {identity && <span id={positionId + '-role'} className="reg-pill reg-pill--muted">{identity}
@@ -1340,16 +1342,16 @@ export function ParticipantCard({
                   locale={locale} labels={t} closedLabel={t.passportClosed}
                   label={!eventProvided || passportLabel === t.passportPhotoPending ? t.due : undefined} />}
                 {eventEditable && passportEdit && (
-                  <>
+                  <PassportValidation>
                     {person.firstPhotoRequired && <FirstPassportPhoto auth={auth} subjectId={subjectId} eventId={eventId} entryId={entryId} peer={peer}
                       locale={locale} photo={firstPhoto} onBehalf={person.kind !== 'self' || !!peer} hidden={!!masked} disabled={busy}
                       onBusy={setScanBusy} onPicking={setPhotoPicking} value={draft?.ticket.passport}
                       onFields={fields=>patch({ticket:{passport:{...draft?.ticket.passport,...fields}}})} />}
-                    <PassportFields minimumExpiry={minimumPassportExpiry(row)} locale={locale} labels={t} disabled={busy}
+                    <PassportFields followUp minimumExpiry={minimumPassportExpiry(row)} locale={locale} labels={t} disabled={busy}
                       value={draft?.ticket.passport ?? {}}
                       change={(passport) => patch({ticket: {passport}})} />
                     <p className="text-sm text-muted">{t.eventPassportConsent}</p>
-                  </>
+                  </PassportValidation>
                 )}
               </div>
             ) : !showPassport ? <>
@@ -1504,7 +1506,7 @@ export function ParticipantCard({
                   )}
                 </p>
               )}
-              {member.requiresCare && <p>{t.party.childStay}</p>}
+              {member.requiresCare && !roomView?.compact && <p>{t.party.childStay}</p>}
             </section>,
           ))}
       />

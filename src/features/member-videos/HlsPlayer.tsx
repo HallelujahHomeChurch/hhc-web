@@ -5,7 +5,7 @@ import {useState} from 'react';
 import {HlsPlayer as SharedHlsPlayer, type HlsPlayerProps} from '@hallelujahhomechurch/ui/player';
 import '@hallelujahhomechurch/ui/player.css';
 import {createPlayerDiagnosticReporter} from '@/lib/player-observability';
-import {useMediaQuery} from './use-media-query';
+import {useMediaQuery} from '@/lib/use-media-query';
 export type {PlayerLabels} from '@hallelujahhomechurch/ui/player';
 
 export function HlsPlayer(props:HlsPlayerProps) {

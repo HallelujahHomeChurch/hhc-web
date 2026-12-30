@@ -1,6 +1,7 @@
 import {DirectoryCheck, RegistrationMasked} from './RegistrationControls';
 import {useContext,useEffect,useMemo,useState,useLayoutEffect} from 'react';
 import {AnnualPeople,nameScope,type AnnualPeopleProps,type ParticipantRead} from './AnnualPeople';
+import {TicketFeedback} from './AnnualTickets';
 import {peerClient,type SharedOrder} from './peer';
 import {familyIssue,type FamilyAccess} from './household';
 
@@ -59,19 +60,26 @@ function SharedEntry({scopeId,entryId,dependentOnly,row,auth,family,reportRooms,
     });
   },[scopeId,entryId,failed,generation,masked,peopleRead,order,props.resume,reportRooms]);
   const failure=failed && <p role="alert">{t.co[failed]} <button type="button" className="min-h-11 text-primary" onClick={family.refresh}>{t.retry}</button></p>;
-  if(!order)return failure || <p role="status">{t.loading}</p>;
+  const feedback=generation && !masked && (failed || order?.generation!==generation)
+    ? <TicketFeedback labels={t} failure={failure}/> : null;
+  if(!order)return <>{feedback}{failure || <p role="status">{t.loading}</p>}</>;
   const target={...row,receipt:order.receipt,participants:order.participants,
     dependentTicketSubjects:undefined,ticketFollowUp:false,delegations:undefined,splitAuthority:false};
   const checking=!!failed||masked||!generation||order.generation!==generation;
-  return <>{failure}<RegistrationMasked value={checking}><section hidden={checking} inert={checking} className="space-y-3" aria-label={t.number+' '+entryId.slice(0,8).toUpperCase()}>
+  return <>{feedback}{failure}<RegistrationMasked value={checking}><section hidden={checking} inert={checking} className="space-y-3" aria-label={t.number+' '+entryId.slice(0,8).toUpperCase()}>
     <AnnualPeople reportKey={dependentOnly?scopeId+'/'+entryId:entryId} compactFamily {...props} auth={auth} labels={t} entryId={entryId} row={target} peer={peer} peerOrder={order} peerCheck={verified} masked={checking} reportCancel={family.report}
       onPeople={setPeopleRead} members={order.participants} refresh={family.refresh}/>
   </section></RegistrationMasked></>;
 }
 
 export function SharedEntries(props:Props){
-  const {family,row}=props;
-  return family.retained?.items.filter(i=>i.state==='active').flatMap(i=>
+  const {family,row,labels:t}=props;
+  return <>
+    {!family.data && <TicketFeedback labels={t} failure={family.failed && <p role="alert">
+      {family.issue ? t.co[family.issue] : t.failed} <button type="button" className="min-h-11 text-primary" onClick={family.refresh}>{t.retry}</button>
+    </p>}/>}
+    {family.retained?.items.filter(i=>i.state==='active').flatMap(i=>
     i.entries?.filter(id=>id!==row.receipt?.entryId).map(id=>
-      <SharedEntry key={[i.scopeId,id].join('/')} {...props} scopeId={i.scopeId} dependentOnly={i.dependentOnly} entryId={id}/>)??[]);
+      <SharedEntry key={[i.scopeId,id].join('/')} {...props} scopeId={i.scopeId} dependentOnly={i.dependentOnly} entryId={id}/>)??[])}
+  </>;
 }
