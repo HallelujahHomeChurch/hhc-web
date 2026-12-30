@@ -7362,3 +7362,11 @@ it('keeps a payer-only amount without inventing a fare, then masks it on suspens
     expect(screen.queryByText('NT$ 14,000')).toBeNull();
   } finally { hidden.mockRestore(); }
 });
+
+it('shows a personal intake deadline without changing the general deadline',async()=>{
+  api.query.mockResolvedValue({rows:[{...event,closesAt:'2000-01-01T00:00:00Z',endsAt:'2099-04-09T00:00:00Z',
+    lateRegistration:{revision:crypto.randomUUID(),until:'2099-01-05T16:00:00Z'}}]});
+  render(directory());
+  expect(await screen.findByText(/您可報名至.*2099.*01.*05.*23:59/)).toBeVisible();
+  expect(screen.getByRole('button',{name:'報名'})).toBeVisible();
+});

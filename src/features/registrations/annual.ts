@@ -418,7 +418,17 @@ export function currentWindow(row: RegistrationWindowMember) {
   return (row.mode === 'live' || row.mode === 'none') && (!row.receipt || row.receipt.mode === 'live');
 }
 
+export function personalIntake(row: RegistrationWindowMember) {
+  if (!('lateRegistration' in row) || row.receipt || !isAnnualWindow(row)) return;
+  const grant = row.lateRegistration;
+  if (!grant || typeof grant !== 'object' || !('revision' in grant) || !validId(grant.revision) ||
+      !('until' in grant) || typeof grant.until !== 'string') return;
+  const until = Date.parse(grant.until);
+  if (Date.parse(row.closesAt) < until && until <= Date.parse(row.endsAt)) return grant.until;
+}
+
 export function canApply(row: RegistrationWindowMember) {
+  if ('lateRegistration' in row && !(Date.now() < Date.parse(personalIntake(row) ?? ''))) return false;
   return row.mode === 'live' && row.phase === 'open' &&
     !('guestPolicyUnavailable' in row && row.guestPolicyUnavailable === true);
 }

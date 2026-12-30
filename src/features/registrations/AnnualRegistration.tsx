@@ -40,7 +40,7 @@ import type {
 import {
   answers,
   validId,
-  canApply,
+  canApply, personalIntake,
   currentWindow,
   allocateGuests,
   checkAnnualAuthorization,
@@ -163,7 +163,8 @@ export function AnnualRegistration({
   const photoLabels = memberPhotoCopy[locale];
   const [dataUseConsent, consent] = useState(false);
   const locked = 'stayLocked' in row && row.stayLocked === true;
-  const showStay = !append && canApply(row) && !!row.stayEnabled && !locked;
+  const lateStayClosed=useStayDeadline(personalIntake(row) ? stayDeadlineOf(row) : undefined);
+  const showStay = !append && canApply(row) && !!row.stayEnabled && !locked && !lateStayClosed;
   const [directory, setDirectory] = useState<Awaited<ReturnType<typeof profiles>>>();
   const basicClosed = useStayDeadline(row.basicUntil);
   const otherClosed = useStayDeadline(eventPassportDeadline(row));
@@ -571,7 +572,8 @@ export function AnnualRegistration({
     const field = missingFields[index];
     return typeof field === 'string' ? t.missingAnswer + ' · ' + field : field?.prompt;
   };
-  const intakeClosed=useStayDeadline(row.closesAt);
+  const intakeUntil=personalIntake(row) ?? row.closesAt;
+  const intakeClosed=useStayDeadline(intakeUntil);
   const stayClosed=useStayDeadline(stayDeadlineOf(appendStay)??stayDeadlineOf(row)??row.activityUntil);
   const familyRetry = directory?.familyUnavailable && (party.length > 1 || !!appendMode);
   const rechecking = resume !== verifiedResume || attempt !== checkedAttempt;
@@ -599,7 +601,7 @@ export function AnnualRegistration({
     subjectId:profile.subjectId,...(profile.kind!=='self'&&{registrationName}),local,typeId,guest,guestPhone,needs,firstTime,emergencyContact,ticket,independent,passport,
   }));
   type SavedSignup={inputs:typeof inputs;fields?:Editable;stay?:Selection};
-  const draftVersion=[programRevision,surfaceRevision,row.receipt?.entryVersion,row.closesAt,policy.revision,locked,
+  const draftVersion=[programRevision,surfaceRevision,row.receipt?.entryVersion,intakeUntil,policy.revision,locked,
     directory?.family.map(f=>[f.subjectId,f.basicVersion,f.additionalVersion,f.travelVersion,f.kind,f.missingFields]),
     sync?.version,sync?.photoVersion,directory?.guestEnabled,directory?.needsEnabled];
   const recovery=useProtectedDraft<SavedSignup>({
@@ -1822,6 +1824,7 @@ export function AnnualRegistration({
       )}
       <div className={columns ? 'reg-card min-w-0 space-y-4 p-4 sm:p-5' : 'space-y-4 empty:hidden'}>
       {intakeClosed && row.mode==='live' && <p role="status" className="reg-callout reg-callout--info">{t.closed}</p>}
+      {!append && row.stayEnabled && lateStayClosed && !locked && <p className="reg-callout reg-callout--info">{t.stayClosed}</p>}
       {!append && row.stayEnabled && locked && <p className="reg-callout reg-callout--info">{t.party.locked}</p>}
       {(!append || party.length > 1) && (
         <div ref={reviewRef} tabIndex={-1} className="scroll-mt-24 space-y-3">
