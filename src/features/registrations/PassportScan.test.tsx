@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import type {Passport} from './annual';
+import type {Passport} from './passport';
 import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {beforeEach, onTestFinished, expect, it, vi} from 'vitest';

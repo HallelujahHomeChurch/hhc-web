@@ -18,7 +18,7 @@ import {ticketProgress, ticketProgressLabel, type Snapshot} from './participantC
 import {stayDeadlineOf, useStayDeadline} from './stayDeadline';
 import {annualForm, isAnnualWindow, currentWindow, canApply, receiptLabel, validId, type AnnualOwnerRow} from './annual';
 import {GeneralRegistration} from './GeneralRegistration';
-import {PassportFollowUp} from './PassportFields';
+import {PassportFollowUp} from './PassportFollowUp';
 import {useAccountAuthorization} from '@/components/layout/AccountControl';
 import {useCallback, useContext, useState, useEffect, useLayoutEffect, useRef, useMemo, useImperativeHandle, type Ref} from 'react';
 import {AddFamily,FamilyInvites} from './FamilyInvites';

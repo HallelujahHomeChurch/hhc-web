@@ -4,6 +4,11 @@ export function onlyPassportPhotoMissing(missing?: string[]) {
   return missing?.length === 1 && missing[0] === 'passportPhoto';
 }
 
+export function needsPassportRenewal(missing?: string[]) {
+  return !!missing?.length && missing.some(key => key === 'passportExpiry' || key === 'shortValidity') &&
+    missing.every(key => key === 'passportExpiry' || key === 'shortValidity' || key === 'passportPhoto');
+}
+
 export function passportReasons(t: Labels, missing?: string[]) {
   const reasons: Record<string,string> = {
     passportName: `${t.passportFamilyName} / ${t.passportGivenName}`, passportAlias:t.passportAlias, passportNumber:t.passportNumber,

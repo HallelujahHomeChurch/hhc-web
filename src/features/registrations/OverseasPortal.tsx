@@ -21,12 +21,13 @@ import {SectionDeadline} from './SectionDeadline';
 import {PassportScan} from './PassportScan';
 import {PhotoPreview} from './AnnualPhotoControls';
 import {memberPhotoCopy, photoCopy} from './annualPhotoCopy';
-import {onlyPassportPhotoMissing, passportReasons, photoSupplementReason} from './passportIssues';
+import {onlyPassportPhotoMissing, needsPassportRenewal, passportReasons, photoSupplementReason} from './passportIssues';
 import {PassportFields, type Labels} from './PassportFields';
 import {OverseasSaveHint, saveCopy} from './OverseasSaveHint';
 import {NameFields} from './NameFields';
 import {validRegistrationName} from './registrationName';
-import {complete, passportWire, validBirthday, type Passport} from './annual';
+import {validBirthday} from './annual';
+import {completePassportInput, passportWire, passportNeedsRenewal, type Passport} from './passport';
 import {overseasCopy} from './overseasCopy';
 import {availableNewGuardian, frozenRooms, fullName, independentRoomMember, minor, partition, requiresCare, roomNumbers, type Page, type Person} from './overseas';
 import {useBeforeUnload} from './useBeforeUnload';
@@ -59,7 +60,7 @@ function PassportStatus({person, until, labels: t, badge}: {person?: Person | nu
     label = t.passportPhotoPending;
     tone = 'info';
   } else if (person?.PassportMissing) {
-    label = [label, ...passportReasons(t, person.PassportMissing)].join(' · ');
+    label = [needsPassportRenewal(person.PassportMissing) ? t.passportRenewalPending : label, ...passportReasons(t, person.PassportMissing)].join(' · ');
   }
   return badge ? <span className={'reg-pill reg-pill--' + tone}>{label}</span> : label;
 }
@@ -1369,9 +1370,9 @@ function Editor({
   const expiredEdit = !!p && optionalPassport && !canEditPassport;
   const provide = optionalPassport || (!p && !canEditPassport);
   const [doc, passport] = useState<Passport>({});
-  const minExpiry = !p ? page.MinimumPassportExpiry : undefined;
-  const belowMinimum = minExpiry && doc.passportExpiry && doc.passportExpiry < minExpiry;
-  const shortExpiry = !canEditPassport && belowMinimum;
+  const minExpiry = page.MinimumPassportExpiry;
+  const needsRenewal = passportNeedsRenewal(doc, minExpiry);
+  const shortExpiry = !canEditPassport && needsRenewal;
   const [image, photo] = useState<string>();
   const [picking, pick] = useState(false);
   const [scanning, scan] = useState(false);
@@ -1439,7 +1440,7 @@ function Editor({
       validRegistrationName(b.registrationName, p?.Basic.registrationName) && validBirthday(b.birthDate) &&
       b.mobile && b.gender && normalizedContact && (p || !child || !!selectedGuardian))) &&
     first &&
-    (!provide || complete(doc)) && !shortExpiry &&
+    (!provide || completePassportInput(doc)) && !shortExpiry &&
     (!imageRequired || !!image) && !picking && !scanning &&
     consent;
   function firstIssue() {
@@ -1459,7 +1460,7 @@ function Editor({
     if (!p && child && !selectedGuardian) return {label:c.guardian, field:'[data-guardian]'};
     if (!normalizedContact) return {label:t.emergency.title, field:'[data-emergency]'};
     if (!first) return {label:c.first, field:'[data-first]'};
-    if (provide && !complete(doc)) return {label:t.passportTitle, field:'[data-document]'};
+    if (provide && !completePassportInput(doc)) return {label:t.passportTitle, field:'[data-document]'};
     if (shortExpiry) return {label:t.passportExpiry, field:'[data-document] [role=spinbutton]'};
     if (imageRequired && !image) return page.PhotoEnabled
       ? {label:photoCopy[locale][3], field:'[data-photo]'} : {label:t.photoUnavailable};
@@ -1492,7 +1493,7 @@ function Editor({
     const key = JSON.stringify({data, image});
     confirm(false);
     if (review?.kind === 'conflict' || operation.current?.key !== key) operation.current = {key, id: crypto.randomUUID()};
-    const needsOpenPassport = p ? provide : !provide || belowMinimum;
+    const needsOpenPassport = p ? provide : !provide || needsRenewal;
     const writeUntil = Math.min(
       changedBasic ? Date.parse(page.BasicUntil) : Infinity,
       changedActivity || (!p && validId(selectedGuardian?.Room)) ? Date.parse(page.ActivityUntil) : Infinity,
@@ -1704,8 +1705,8 @@ function Editor({
           {c.passport}
         </label>
       )}
-      {provide && <div className="contents" data-document><PassportFields labels={t} locale={locale} value={doc} change={passport} disabled={busy || expiredEdit} /></div>}
-      {shortExpiry && <p role="alert">{c.minExpiry.replace('{date}', minExpiry)}</p>}
+      {provide && <div className="contents" data-document><PassportFields minimumExpiry={minExpiry} renewalBlocked={shortExpiry} labels={t} locale={locale} value={doc} change={passport} disabled={busy || expiredEdit} /></div>}
+      {shortExpiry && <p role="alert">{c.minExpiry.replace('{date}', minExpiry ?? '')}</p>}
       {!provide && !p && page.PhotoRequired && !image && <p role="status">{memberPhotoCopy[locale].deferred}</p>}
       {imageRequired && !page.PhotoEnabled && <p role="alert">{!p && canEditPassport ? t.photoUnavailable : t.profileFailed}</p>}
       {page.PhotoEnabled && provide && (

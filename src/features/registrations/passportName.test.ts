@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest';
-import {complete, isPassportDocument, isPassportDraft, passportWire, readPassport, samePassport} from './annual';
+import {completePassportInput, completeCurrentSplitPassport, passportNeedsRenewal, isPassportDocument, isPassportDraft, passportWire, readPassport, samePassport} from './passport';
 
 const saved = {
   passportFamilyName: ' DE LA CRUZ ', passportGivenName: ' YI-EN ', passportNumber: 'SYNTH',
@@ -18,7 +18,7 @@ it.each(['passportName', 'passportUnsplitName'])('ignores %s in server responses
   expect(isPassportDraft(response)).toBe(false);
   const passport = readPassport(response);
   expect(passport).toEqual(emptyNames);
-  expect(complete(passport)).toBe(false);
+  expect(completePassportInput(passport)).toBe(false);
   expect(() => passportWire(passport)).toThrow();
   expect(readPassport({...saved, [key]:'ORIGINAL NAME'})).toEqual(saved);
 });
@@ -36,14 +36,14 @@ it('accepts the full-name length under given names when the surname is confirmed
   const full = '𠮷'.repeat(257);
   const value = {...saved, passportFamilyName:'', passportGivenName:full, passportNameBlank:'family' as const};
   expect(passportWire(value)).toEqual(value);
-  expect(complete({...value, passportGivenName:full+'X'})).toBe(false);
-  expect(complete({...saved, passportGivenName:full})).toBe(false);
+  expect(completePassportInput({...value, passportGivenName:full+'X'})).toBe(false);
+  expect(completePassportInput({...saved, passportGivenName:full})).toBe(false);
 });
 
 it('never sends partial name data, controls or overlong text', () => {
   for (const passportGivenName of [' ', 'SAMPLE\n', 'A\uFFFE', 'A\uFFFF', 'A_X003c_', 'X'.repeat(129)]) {
     const value = {...saved, passportGivenName};
-    expect(complete(value)).toBe(false);
+    expect(completePassportInput(value)).toBe(false);
     expect(() => passportWire(value)).toThrow();
   }
 });
@@ -68,6 +68,22 @@ it('keeps the optional event passport alias through draft, read and wire without
   expect(readPassport(wire)).toEqual(wire);
   expect(samePassport(wire, saved)).toBe(false);
   expect(passportWire({...saved, passportAlias:' '})).not.toHaveProperty('passportAlias');
-  expect(complete({...saved, passportAlias:'A\nB'})).toBe(false);
-  expect(complete({...saved, passportAlias:'X'.repeat(129)})).toBe(false);
+  expect(completePassportInput({...saved, passportAlias:'A\nB'})).toBe(false);
+  expect(completePassportInput({...saved, passportAlias:'X'.repeat(129)})).toBe(false);
+});
+
+it('separates registration input from passport renewal and rejects malformed dates', () => {
+  const now = Date.parse('2027-01-01T00:00:00Z');
+  const past = {...saved, passportExpiry: '2000-01-01'};
+  expect(completePassportInput(past)).toBe(true);
+  expect(passportWire(past).passportExpiry).toBe('2000-01-01');
+  expect(completeCurrentSplitPassport(past)).toBe(false);
+  expect(passportNeedsRenewal(past, '2027-10-03', now)).toBe(true);
+  expect(passportNeedsRenewal({...saved, passportExpiry: '2027-10-02'}, '2027-10-03', now)).toBe(true);
+  expect(passportNeedsRenewal({...saved, passportExpiry: '2027-10-03'}, '2027-10-03', now)).toBe(false);
+  for (const expiry of ['', '0000-01-01', '2027-02-29', '2027-04-31']) {
+    const invalid = {...saved, passportExpiry: expiry};
+    expect(completePassportInput(invalid)).toBe(false);
+    expect(() => passportWire(invalid)).toThrow();
+  }
 });
