@@ -4429,7 +4429,7 @@ it('reports each emergency update and never resends after an ambiguous result',a
 });
 
 const sharedDates={annualHousehold:true,passportUntil:'2099-02-15T16:00:00Z',basicUntil:'2099-01-31T16:00:00Z',activityUntil:'2099-03-31T16:00:00Z'};
-function familyFixture(existing=false,match=false,unsupported=false,failure=0,state='pending'){
+function familyFixture(existing=false,match=false,unsupported=false,failure=0,state='pending',intakePaused=false){
   const scopeId=crypto.randomUUID();
   const member={scopeId,state,confirmationId:'version-1',direction:'received',relationship:'grandson',name:'測試家人',memberCount:2,linkResult:'pending',expiresAt:'2098-12-20T16:00:00Z'};
   const calls:Record<string,unknown>[]=[];
@@ -4439,7 +4439,7 @@ function familyFixture(existing=false,match=false,unsupported=false,failure=0,st
   const submit=vi.fn(async ()=>({entryId,entryVersion:crypto.randomUUID(),mode:'live',state:'pending'}));
   api.client.mockReturnValue({me:{query:api.query,review,submit}});
   const view={...event,...sharedDates,annualConsent:true,form:extendedForm,
-    ...(existing&&{mode:'none',phase:'closed',form:undefined,participants:people,receipt:{entryId,entryVersion:crypto.randomUUID(),mode:'live',state:'confirmed'}})};
+    ...(existing&&{mode:'none',phase:intakePaused?'paused':'closed',intakePaused,stayEnabled:intakePaused,form:undefined,participants:people,receipt:{entryId,entryVersion:crypto.randomUUID(),mode:'live',state:'confirmed'}})};
   api.query.mockResolvedValue({rows:[view]});
   let decided=false;
   vi.mocked(annualRequest).mockImplementation(async b=>{
@@ -4503,8 +4503,8 @@ it('jumps from the single signup summary to the first missing field without subm
   expect(submit).not.toHaveBeenCalled();
 });
 
-it('keeps the confirmed annual label on the list and receipt after intake removes the form', async () => {
-  familyFixture(true);
+it.each([true,false])('keeps the confirmed annual label and management after intake removes the form (paused %s)', async intakePaused => {
+  familyFixture(true,false,false,0,'pending',intakePaused);
   expect(await screen.findByText('已報名')).toBeVisible();
   fireEvent.click(screen.getByText('管理'));
   expect(await screen.findByRole('heading', {name: '已報名'})).toBeVisible();
@@ -7212,4 +7212,21 @@ it.each([['read',503],['read',409],['person',412]] as const)('keeps the peer edi
     expect(scan).toBeVisible();
     expect(screen.getByLabelText('護照號碼')).toHaveValue('SYNTH');
   } finally {timers.mockRestore();}
+});
+
+it.each([true,false])('shows a service pause without loading stale passport or family controls (intake %s)',async intakePaused=>{
+  const paused={...row, phase:'paused', mode:'none', stayEnabled:true, intakePaused,
+    receipt:{state:'confirmed',mode:'live',entryId:crypto.randomUUID()}};
+  api.query.mockResolvedValue({rows:[paused]});
+  if(intakePaused) history.replaceState(null,'','#event-'+row.eventId+'/TESTONLY');
+  render(directory());
+  if(!intakePaused) fireEvent.click(await screen.findByRole('button',{name:'活動暫停服務'}));
+  expect(await screen.findByRole('heading',{name:'活動暫停服務'})).toHaveFocus();
+  expect(location.hash).not.toContain('TESTONLY');
+  expect(screen.queryByText(/暫時無法載入活動|暫時讀不到本次護照/)).toBeNull();
+  expect(api.group).not.toHaveBeenCalled();
+  api.query.mockResolvedValue({rows:[row]});
+  fireEvent.click(screen.getByRole('button',{name:'重新整理'}));
+  await waitFor(()=>expect(screen.queryByRole('heading',{name:'活動暫停服務'})).toBeNull());
+  expect(screen.getByRole('heading',{name:'年會'})).toBeVisible();
 });

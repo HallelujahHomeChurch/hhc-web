@@ -3,7 +3,7 @@ import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import type {createRegistrationWindowsClient, RegistrationStayResult} from '@hallelujahhomechurch/operations-client';
 import {getMessages} from '@/i18n/messages';
-import {stayRequest, StayFields, StayInvitationDraft, StayRecord, useStaySelection} from './Stay';
+import {sameStay, stayRequest, StayFields, StayInvitationDraft, StayRecord, useStaySelection} from './Stay';
 
 const eventId = crypto.randomUUID();
 const entryId = crypto.randomUUID();
@@ -523,4 +523,10 @@ it.each(['organizer','inherited','solo','blocked','agent'])('keeps a family invi
     .toEqual([{action:'change',revision:status.revision,choice:'friends',leaveFamily:true,code:newCode,previewRevision}]));
   expect(person).not.toHaveBeenCalled();
   expect(refresh).toHaveBeenCalledWith(undefined,true);
+});
+
+it('requires the selected group for a personal return to family',()=>{
+  const request = {choice:'family' as const,previewGroupId:groupId};
+  expect(sameStay(request,{choice:'family',groupId:crypto.randomUUID()})).toBe(false);
+  expect(sameStay(request,{choice:'family',groupId})).toBe(true);
 });

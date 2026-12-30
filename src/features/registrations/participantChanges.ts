@@ -339,7 +339,7 @@ export async function saveParticipant({
       );
       if (!validId(result.revision) || result.revision === stayStatus.revision) throw Error();
     } else {
-      if (!validId(rev) || (room.choice === 'family' && (member.position===1 || !!member.agentVersion || !validId(draft.roomVersion) || draft.roomVersion!==stayStatus?.revision))) throw Error();
+      if (!validId(rev) || (room.choice === 'family' && (member.position===1 || !!member.agentVersion || !validId(draft.roomVersion) || draft.roomVersion!==stayStatus?.revision || (room.previewGroupId && room.previewGroupId!==stayStatus?.groupId)))) throw Error();
       report?.('stay', false);
       await change(
         {

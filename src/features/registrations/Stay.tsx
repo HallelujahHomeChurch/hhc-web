@@ -194,6 +194,7 @@ export function StayFields({
   currentGroup,
   personal = false,
   canReturn = false,
+  separateFamily = false,
   codeOnly = false,
   previewStatus,
   flexible = false,
@@ -208,6 +209,7 @@ export function StayFields({
   currentGroup?: string;
   personal?: boolean;
   canReturn?: boolean;
+  separateFamily?: boolean;
   codeOnly?: boolean;
   previewStatus?: string;
   flexible?:boolean;
@@ -281,7 +283,7 @@ export function StayFields({
       <legend className={inline?"sr-only":"pb-2 text-lg font-bold"}><BedDouble aria-hidden="true" size={19} className="me-2 inline text-primary" />{t.stay}</legend>
       {!familyUI?.locked && !familyUI?.loading && !familyUI?.unavailable && signupDeadline}
       {!showCode && familyStatus}
-      {!codeOnly && <ChoiceTiles roomOptions required={false} value={familyUI?.loading || (familyUI?.unavailable&&!familyUI.officeSelected) ? undefined : value.choice}
+      {!codeOnly && <ChoiceTiles roomOptions required={false} value={(separateFamily && value.choice==='family' && !value.previewGroupId) || familyUI?.loading || (familyUI?.unavailable&&!familyUI.officeSelected) ? undefined : value.choice}
         items={(['office', 'family', 'friends'] as const).filter(id => !personal || canReturn || id !== 'family').map(id => ({id, label: t[id],disabled:(familyUI?.unavailable&&id!=='office') || (familyUI?.familyOnly&&id!=='family')}))}
         change={id => {
           const choice = id as Selection['choice'];
@@ -806,6 +808,7 @@ export function StayRecord({
 export function sameStay(selection: Selection, current?: Pick<RegistrationStayResult, 'choice' | 'familySubjects' | 'groupId'> & Pick<RoomInfo, 'create' | 'invitationInvalid'>) {
   if (selection.choice !== current?.choice) return false;
   if (selection.choice === 'office') return true;
+  if (selection.choice === 'family' && selection.previewGroupId) return selection.previewGroupId===current.groupId;
   if (selection.choice === 'family') return (
     (selection.familySubjects?.length ?? 0) === (current.familySubjects?.length ?? 0) &&
     (selection.familySubjects ?? []).every((id) => current.familySubjects?.includes(id))

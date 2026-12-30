@@ -2,8 +2,8 @@
 
 import {CancellationContext, noActivePeople, resultMessage, useCancellationChecks} from './cancellation';
 import dynamic from 'next/dynamic';
-import {useCallback, useEffect, useState, useRef, useMemo} from 'react';
-import {CalendarDays, Loader2, MapPin} from 'lucide-react';
+import {useLayoutEffect, useCallback, useEffect, useState, useRef, useMemo} from 'react';
+import {CalendarDays, PauseCircle, Loader2, MapPin} from 'lucide-react';
 import {
   createRegistrationRefresh, registrationRefresh, createRegistrationWindowsClient,
   type RegistrationWindowMember,
@@ -26,6 +26,13 @@ import {EventRegistration, type InvitationGuard} from './EventRegistration';
 import {annualForm, currentWindow, canApply, isAnnualWindow, receiptLabel} from './annual';
 import {publicClient} from './client';
 import {eventDates, formatDeadlineDate} from './deadlineDate';
+
+// The annual service projection is withheld on a full pause. Intake-only
+// pauses retain annualHousehold (even when false) and the edit deadlines.
+function servicePaused(row?: RegistrationWindowMember) {
+  return row?.phase === 'paused' && row.stayEnabled === true &&
+    row.annualHousehold === undefined && !row.basicUntil;
+}
 
 const RegistrationHistory = dynamic(() => import('./RegistrationHistory'));
 
@@ -117,6 +124,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
       const editor = invitationGuard.current;
       // A same-tab invitation can change only the fragment. Reinitialize the
       // detail without putting its code in keys, history state or storage.
+      if (eventId && !editor && hash.length > ('#event-' + eventId + '/').length) discardDraft((n) => n + 1);
       if (eventId && hash.length > ('#event-' + eventId + '/').length && editor) {
         if (!editor.release()) {
           window.history.replaceState(window.history.state, '', editor.returnHash);
@@ -283,7 +291,17 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
   const [historyPosition, setHistory] = useState<{key: string; page: number}>();
   const setHistoryPage = useCallback((page: number) => setHistory({key: historyKey, page}), [historyKey]);
   const active = selected && rows.find((e) => e.member?.eventId === selected)?.member;
-  const showDetail = active && (active.receipt || active.delegations?.length || canApply(active));
+  const paused = servicePaused(active || undefined);
+  const pauseHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (paused && !masked && !document.hidden) pauseHeading.current?.focus();
+  }, [paused, masked, selected]);
+  useLayoutEffect(() => {
+    if (!paused || !active) return;
+    const hash = '#event-' + active.eventId;
+    if (location.hash.startsWith(hash + '/')) history.replaceState(history.state, '', hash + '/stay');
+  }, [paused, active, detailGeneration]);
+  const showDetail = active && (paused || active.receipt || active.delegations?.length || canApply(active));
   useEffect(() => {
     if (masked || showDetail || !origin.current) return;
     const trigger = document.getElementById('register-' + origin.current);
@@ -349,6 +367,22 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
     </p>;
   });
   if (active && owner && api && showDetail) {
+    if (paused) return (
+      <div ref={detail} className="shell py-6" aria-busy={masked}>
+        {recovery}
+        <div hidden={masked} className="reg-card mx-auto max-w-xl space-y-4 p-5 sm:p-8">
+          <p className="text-sm text-muted">{active.title}</p>
+          <h1 ref={pauseHeading} tabIndex={-1} className="flex items-center gap-2 text-xl font-bold text-ink">
+            <PauseCircle aria-hidden="true" />{t.servicePaused}
+          </h1>
+          <p role="status">{t.pauseDetail}</p>
+          <div className="flex flex-wrap gap-3">
+            <button type="button" className={primary + ' min-h-11'} onClick={refreshDirectory}>{t.retry}</button>
+            <button type="button" className="min-h-11 px-3 underline" onClick={() => choose(false)}>{t.list}</button>
+          </div>
+        </div>
+      </div>
+    );
     const checkingAnnual = availability === 'checking' && isAnnualWindow(active);
     const showCheckingPill = checkingAnnual && slowCheckRevision === revision;
     return (
@@ -498,11 +532,12 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
                         )}
                       </p>
                     )}
-                    {row && !masked && (receipt || delegated) && (
+                    {servicePaused(row) && <p className="text-sm text-muted">{t.pauseDetail}</p>}
+                    {row && !servicePaused(row) && !masked && (receipt || delegated) && (
                       <RegistrationTasks key={resume} row={row} auth={authorization} labels={t}/>
                     )}
                     {policyUnavailable && <p role="alert" className="reg-callout reg-callout--danger">{t.guestPolicyUnavailable}</p>}
-                    {row && !receipt && !policyUnavailable && (
+                    {row && !servicePaused(row) && !receipt && !policyUnavailable && (
                       <p className="text-sm text-muted">
                         {canRegister ? (
                           <span className="reg-pill reg-pill--primary tabular-nums">
@@ -521,7 +556,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
                       </p>
                     )}
                   </div>
-                  {row && (receipt || delegated || canRegister) && (
+                  {row && (servicePaused(row) || receipt || delegated || canRegister) && (
                     <button
                       type="button"
                       id={'register-' + row.eventId}
@@ -535,7 +570,7 @@ function Directory({locale, labels: t, owner}: Props & {owner: string | null}) {
                         select(row.eventId);
                       }}
                     >
-                      {receipt?.state === 'canceled' && !delegated ? t.viewRecord :
+                      {servicePaused(row) ? t.servicePaused : receipt?.state === 'canceled' && !delegated ? t.viewRecord :
                         receipt || delegated ? t.manageShort : t.register}
                     </button>
                   )}
