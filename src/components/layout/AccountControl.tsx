@@ -1,10 +1,13 @@
 'use client';
+import {labels as transferLabels} from '@/features/secure-transfer/labels';
+import {retryInterruptedRead} from '@/lib/retry-interrupted-read';
+import {onRecovery} from '@/lib/site-worker';
 
 import {PrivateCoverProvider} from '@/lib/use-private-cover';
 import {privateCoverCache} from '@/lib/private-cover-cache';
 
-import {createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode} from 'react';
-import {UserRound} from 'lucide-react';
+import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
+import {LoaderCircle, RotateCw, UserRound} from 'lucide-react';
 import {
   createBrowserAccountAuthRuntime,
   createNavigationPresentation,
@@ -15,14 +18,14 @@ import {
   type BrowserOAuthConfig
 } from '@hallelujahhomechurch/account-client';
 import {canAccessAdmin} from '@hallelujahhomechurch/account-client/admin-access';
-import {createOperationsClient} from '@hallelujahhomechurch/operations-client';
+import {createOperationsClient, resolveAdminAccess} from '@hallelujahhomechurch/operations-client';
 import {bulletinEditions, type BulletinEdition} from '@hallelujahhomechurch/preferences';
-import {AccountMenu, Toast} from '@hallelujahhomechurch/ui';
+import {Button, Dialog, IconButton, ProductAccountMenu} from '@hallelujahhomechurch/ui';
 import {captureHandledError} from '@/lib/observability';
 import {recordAccountAuthEvent} from '@/lib/account-observability';
 import {getSharedAccountSessionClient} from '@/lib/browser-bootstrap';
-import {accountAuthorizeBaseUrlForBrowser, accountSessionBaseUrlForBrowser, accountSiteUrlForBrowser} from '@/lib/account-origin';
-import {siteConfig} from '@/lib/site';
+import {accountAuthorizeBaseUrlForBrowser, accountSessionBaseUrlForBrowser, accountSiteUrlForBrowser, adminSiteUrlForBrowser, bookingSiteUrlForBrowser} from '@/lib/account-origin';
+import {defaultLocale, type Locale} from '@/i18n/locales';
 import {isWeeklyReaderEnabled} from '@/features/weekly-reader/enabled';
 
 export const accountStateEventName = 'hhc:account-state';
@@ -30,15 +33,26 @@ export const webPassiveSsoAttemptKey = 'hhc_web_passive_sso_attempted';
 
 type AccountControlLabels = {
   menu: string;
-  projectionSystem: string;
-  projectionWindowLabel: string;
-  projectionPopupBlocked: string;
+  website: string;
+  booking: string;
   adminManagement: string;
   manageAccount: string;
   organizationManagement: string;
+  checking: string;
+  retry: string;
+  retrySession: string;
+  retryAccess: string;
+  sessionError: string;
+  accessError: string;
+  signInError: string;
+  storageError: string;
+  retrySignOut: string;
+  close: string;
+  hideSignOut: string;
   signIn: string;
   signOut: string;
   signOutError: string;
+  signOutBlocked: string;
   unsyncedWarning: string;
 };
 
@@ -62,6 +76,8 @@ type AccountControlContextValue = {
   accountSiteUrl: string;
   auth: AccountAuthState;
   navigation: NavigationPresentation;
+  canOpenAdmin: boolean;
+  transferAccess: OrganizationsAccess | 'refreshing';
   organizationsAccess: OrganizationsAccess;
   retryOperationsAccess: () => void;
   bulletinAccess: BulletinAccess;
@@ -81,9 +97,17 @@ const unavailableBulletinAuthorization = {
 };
 const entitlementByEdition = new Map(bulletinEditions.map(({series, locale}) => [`${series}/${locale}`, `bulletin.${series}.${locale}.access`]));
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
 export function useAccountIdentity() {
   const account = useContext(AccountControlContext);
   return account?.auth.status === 'authenticated' ? account.auth.session.user.id : null;
+}
+
+export function useTransferAccess() {
+  return useContext(AccountControlContext)?.transferAccess ?? 'loading';
 }
 
 export function useAccountSignIn() {
@@ -120,22 +144,33 @@ export function useAccountAuthorization() {
 
 export const useBulletinAuthorization = useAccountAuthorization;
 
+export function useMemberAccessRetry() {
+  return useContext(AccountControlContext)?.retryOperationsAccess;
+}
+
 export function useOrganizationsAccess() {
   const context = useContext(AccountControlContext);
   return {status: context?.organizationsAccess ?? 'loading', retry: context?.retryOperationsAccess};
 }
 
-export function BulletinAccessGate({children, messages, loadingFallback}: {children: ReactNode; loadingFallback?: ReactNode; messages?: {title: string; loading: string; signInRequired: string; signIn: string; unavailable: string}}) {
+export function BulletinAccessGate({children, messages, loadingFallback, embedded = false}: {embedded?: boolean; children: ReactNode; loadingFallback?: ReactNode; messages?: {title: string; loading: string; signInRequired: string; signIn: string; unavailable: string}}) {
   const access = useBulletinAccess();
   const auth = useAccountAuth();
+  const account = useContext(AccountControlContext);
   const signIn = useAccountSignIn();
   if (access.status === 'available' && access.editions.length) return children;
   const checking = auth.status === 'checking' || access.status === 'loading';
   if (checking && loadingFallback !== undefined) return loadingFallback;
   if (!messages) return null;
-  return <div className="shell py-16"><section className="rounded-2xl border border-panel-border bg-paper p-8 text-center" role="status">
-    <h1 className="text-2xl font-semibold">{messages.title}</h1>
-    <p className="mt-4 text-muted">{checking ? messages.loading : auth.status === 'anonymous' ? messages.signInRequired : messages.unavailable}</p>
+  const retry = auth.status === 'unavailable' ? account?.labels.retrySession
+    : access.status === 'unavailable' ? account?.labels.retryAccess : undefined;
+  const explanation = auth.status === 'unavailable' ? account?.labels.sessionError
+    : access.status === 'unavailable' ? account?.labels.accessError : messages.unavailable;
+  const Heading = embedded ? 'h2' : 'h1';
+  return <div className={embedded ? 'shell max-sm:[&>section]:py-2.5 max-sm:[&>section>*+*]:mt-1.5' : 'shell py-16'}><section className="rounded-2xl border border-panel-border bg-paper p-5 text-center md:p-8" role="status">
+    <Heading className="text-2xl font-semibold">{messages.title}</Heading>
+    <p className="mt-4 text-muted">{checking ? messages.loading : auth.status === 'anonymous' ? messages.signInRequired : explanation}</p>
+    {retry ? <Button className="mt-5" onPress={account?.retryOperationsAccess}>{retry}</Button> : null}
     {!checking && auth.status === 'anonymous' ? <button type="button" className="mt-5 min-h-11 rounded-full bg-primary-solid px-5 font-semibold text-primary-foreground" onClick={() => void signIn?.()}>{messages.signIn}</button> : null}
   </section></div>;
 }
@@ -152,6 +187,23 @@ export function AccountControlSlot(props: AccountControlProps) {
   return useContext(AccountControlContext) ? <AccountControlView /> : <AccountControl {...props} />;
 }
 
+// Defer access to the actual browser store. A denied getter must not prevent
+// rendering public pages, and OAuth must never use a nonpersistent substitute.
+const accountStorage = {
+  getItem: (key: string) => window.sessionStorage.getItem(key),
+  setItem: (key: string, value: string) => window.sessionStorage.setItem(key, value),
+  removeItem(key: string) {
+    try {
+      window.sessionStorage.removeItem(key);
+    } catch (error) {
+      // Clearing an optional retry hint must not interrupt a confirmed logout.
+      if (key !== 'hhc:account-access-token-retry-at') throw error;
+    }
+  }
+};
+
+type AccountFeedback = 'signInError' | 'storageError' | 'signOutBlocked' | 'signOutError';
+
 export function AccountControlProvider({
   accountSiteUrl = accountSiteUrlForBrowser(),
   children,
@@ -163,7 +215,13 @@ export function AccountControlProvider({
   const resolvedOAuth = useMemo(() => oauth ?? webOAuthConfigForBrowser(), [oauth]);
   const presentation = useMemo(() => createNavigationPresentation({key: 'hhc:navigation:www-web', allowedIds: ['account', 'admin', 'literature-ministry', 'member-videos', 'organizations']}), []);
   const navigation = useSyncExternalStore(presentation.subscribe, presentation.getSnapshot, () => emptyNavigationPresentation);
-  const authRuntime = useMemo(() => createBrowserAccountAuthRuntime({client: sessionClient, oauth: resolvedOAuth, presentation, onEvent: recordAccountAuthEvent}), [resolvedOAuth, sessionClient, presentation]);
+  // account-client 1.1.80 still retains A's token across A → unavailable → B.
+  // Retire that runtime without emitting a cross-tab sign-out.
+  const [generation, setGeneration] = useState(0);
+  const {authRuntime, deferStart} = useMemo(() => ({
+    authRuntime: createBrowserAccountAuthRuntime({client: sessionClient, oauth: resolvedOAuth, presentation, storage: accountStorage, onEvent: recordAccountAuthEvent}),
+    deferStart: generation > 0
+  }), [resolvedOAuth, sessionClient, presentation, generation]);
   const operationsClient = useMemo(() => createOperationsClient({
     baseUrl: '',
     getAccessToken: authRuntime.getAccessToken,
@@ -173,17 +231,67 @@ export function AccountControlProvider({
   const [bulletinProjection, setBulletinProjection] = useState<{subject: string; access: BulletinAccess} | null>(null);
   const [videoProjection, setVideoProjection] = useState<{subject: string; access: VideoAccess} | null>(null);
   const [managedProjection, setManagedProjection] = useState<{subject: string; status: OrganizationsAccess} | null>(null);
-  const [accessRevision, setAccessRevision] = useState(0);
-  const refreshOperationsAccess = useCallback(() => { setAccessRevision(value => value + 1); }, []);
+  const [member, setMember] = useState<{auth: AccountAuthState; access: OrganizationsAccess}>();
+  const [scopedAdminAccessFor, setScopedAdminAccessFor] = useState<AccountAuthState | null>(null);
+  const [revalidatingAccessFor, setRevalidatingAccessFor] = useState<AccountAuthState | null>(null);
+  const signInPending = useRef(false);
+  const sessionCheck = useRef<Promise<AccountAuthState> | null>(null);
   const retryOperationsAccess = useCallback(() => {
-    void authRuntime.revalidate().finally(refreshOperationsAccess);
-  }, [authRuntime, refreshOperationsAccess]);
+    setRevalidatingAccessFor(authRuntime.getSnapshot());
+    const check = authRuntime.getSnapshot().status === 'checking' ? authRuntime.start() : authRuntime.revalidate();
+    sessionCheck.current = check;
+    void check.finally(() => {
+      if (sessionCheck.current === check) sessionCheck.current = null;
+    });
+  }, [authRuntime]);
   useEffect(() => {
-    const visible = () => { if (document.visibilityState === 'visible') refreshOperationsAccess(); };
-    window.addEventListener('focus', refreshOperationsAccess); document.addEventListener('visibilitychange', visible);
-    return () => { window.removeEventListener('focus', refreshOperationsAccess); document.removeEventListener('visibilitychange', visible); };
-  }, [refreshOperationsAccess]);
-  const [logoutError, setLogoutError] = useState('');
+    const visible = () => {
+      if (document.visibilityState === 'visible') retryOperationsAccess();
+    };
+    // Only a continuously visible editor can stay open through a focus check.
+    const conceal = () => setMember(undefined);
+    const visibility = () => {
+      if (document.hidden) conceal();
+      else visible();
+    };
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) signInPending.current = false;
+      visible();
+    };
+    const online = () => {
+      if (auth.status === 'unavailable' && auth.error.status === 0) visible();
+    };
+    window.addEventListener('online', online);
+    window.addEventListener('focus', visible);
+    window.addEventListener('pageshow', restored);
+    window.addEventListener('pagehide', conceal);
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      window.removeEventListener('online', online);
+      window.removeEventListener('focus', visible);
+      window.removeEventListener('pageshow', restored);
+      window.removeEventListener('pagehide', conceal);
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, [auth, retryOperationsAccess]);
+  const sessionRetryUsed = useRef(false);
+  useEffect(() => {
+    if (auth.status !== 'unavailable') {
+      sessionRetryUsed.current = false;
+      return;
+    }
+    const {status, code} = auth.error;
+    if (sessionRetryUsed.current || !(status === 0 || (status === 200 && code === 'INVALID_RESPONSE') || [502, 503, 504].includes(status))) return;
+    const current = authRuntime.getSnapshot();
+    return onRecovery(() => {
+      if (authRuntime.getSnapshot() !== current) return;
+      sessionRetryUsed.current = true;
+      retryOperationsAccess();
+    });
+  }, [auth, authRuntime, retryOperationsAccess]);
+  const logoutPending = useRef<{subject: string} | null>(null);
+  const suppressPassiveSso = useRef(false);
+  const [feedback, setFeedback] = useState<AccountFeedback | null>(null);
   const readerAccountId = auth.status === 'authenticated' ? auth.session.user.id : null;
   useEffect(() => {
     if (!isWeeklyReaderEnabled()) return;
@@ -192,7 +300,14 @@ export function AccountControlProvider({
     void import('@/features/weekly-reader/offline-session').then(async offline => {
       if (disposed) return;
       stop = offline.watchOfflineAccount(accountId => {
-        if (readerAccountId && accountId !== readerAccountId) authRuntime.clear();
+        if (!readerAccountId || accountId === readerAccountId) return;
+        if (accountId === null) {
+          // Reader cleanup precedes account revocation. Let the account runtime
+          // invalidate the session, without echoing an early logout to the sender.
+          suppressPassiveSso.current = true;
+          return;
+        }
+        authRuntime.clear();
       }, true);
       if (readerAccountId) await offline.prepareOfflineAccount(readerAccountId);
     }).catch(() => { /* Online access remains available when local storage is unavailable. */ });
@@ -210,20 +325,49 @@ export function AccountControlProvider({
     : auth.status === 'unavailable' || (auth.status === 'authenticated' && auth.session.permissionAvailability.status === 'unavailable') ? 'unavailable'
       : auth.status === 'authenticated' && managedProjection?.subject === auth.session.user.id ? managedProjection.status : 'loading';
 
+  const canOpenAdmin = auth.status === 'authenticated' && auth.session.permissionAvailability.status === 'available'
+    && (canAccessAdmin(auth.session.permissions) || (scopedAdminAccessFor === auth && revalidatingAccessFor !== auth));
+
   useEffect(() => {
+    let owner: string | null = null;
     const unsubscribe = authRuntime.subscribe(() => {
       const next = authRuntime.getSnapshot();
+      const subject = next.status === 'authenticated' ? next.session.user.id : null;
+      if (owner && next.status === 'unavailable') setGeneration(value => value + 1);
+      if (owner !== subject) {
+        setMember(undefined);
+        signInPending.current = false;
+        logoutPending.current = null;
+        setFeedback(null);
+        owner = subject;
+      }
       if (next.status === 'authenticated' && next.session.permissionAvailability.status === 'available') {
         presentation.capture(next.session.user.id)('account', ['account', ...(canAccessAdmin(next.session.permissions) ? ['admin'] : [])]);
       }
-      setManagedProjection(previous => next.status === 'authenticated'
-        && next.session.permissionAvailability.status === 'available'
-        && previous?.subject === next.session.user.id ? previous : null);
+      const verified = next.status === 'authenticated' && next.session.permissionAvailability.status === 'available';
+      setManagedProjection(previous => verified && previous?.subject === subject ? previous : null);
+      setBulletinProjection(previous => verified && previous?.subject === subject ? previous : null);
+      setVideoProjection(previous => verified && previous?.subject === subject ? previous : null);
       setAuth(next);
     });
-    void authRuntime.start();
-    return () => { unsubscribe(); authRuntime.dispose(); };
-  }, [authRuntime, presentation]);
+    const start = () => {
+      if (document.visibilityState !== 'visible') return;
+      document.removeEventListener('visibilitychange', start);
+      void authRuntime.start();
+    };
+    // After a transient failure, wait for a normal recovery signal or user retry.
+    if (!deferStart) {
+      document.addEventListener('visibilitychange', start);
+      start();
+    }
+    return () => {
+      document.removeEventListener('visibilitychange', start);
+      logoutPending.current = null;
+      sessionCheck.current = null;
+      unsubscribe();
+      authRuntime.dispose();
+    };
+  }, [authRuntime, deferStart, presentation]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -235,13 +379,23 @@ export function AccountControlProvider({
     }
 
     const commitNavigation = presentation.capture(auth.session.user.id);
-    void operationsClient.getMyAccess(controller.signal)
+    void retryInterruptedRead(() => operationsClient.getMyAccess(controller.signal), controller.signal)
       .then((snapshot) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || authRuntime.getSnapshot() !== auth) return;
         const entitlements = new Set(snapshot.entitlements.map(({entitlementCode}) => entitlementCode));
         const editions = bulletinEditions.filter(({series, locale}) => entitlements.has(entitlementByEdition.get(`${series}/${locale}`)!));
         const canReadOrganizations = Boolean(snapshot.churchMembership && (snapshot.responsibilities.length > 0 || snapshot.memberships.some(({orgUnit}) => orgUnit.kind === 'small_group')));
         if (!commitNavigation('operations', [...(editions.length ? ['literature-ministry'] : []), ...(entitlements.has('video.meeting-recordings.access') ? ['member-videos'] : []), ...(canReadOrganizations ? ['organizations'] : [])])) return;
+        const validAdminGrants = Array.isArray(snapshot.responsibilities)
+          && snapshot.responsibilities.every(grant => isNonEmptyString(grant?.responsibilityId) && isNonEmptyString(grant.orgUnit?.id))
+          && Array.isArray(snapshot.orgRoles)
+          && snapshot.orgRoles.every(grant => isNonEmptyString(grant?.role) && isNonEmptyString(grant.assignmentId) && isNonEmptyString(grant.orgUnit?.id));
+        const adminAccess = validAdminGrants
+          ? resolveAdminAccess([], {status: 'available', snapshot})
+          : null;
+        const eligible = isNonEmptyString(snapshot.churchMembership?.membershipId);
+        if (!eligible || !document.hidden) setMember({auth, access: eligible ? 'allowed' : 'denied'});
+        setScopedAdminAccessFor(adminAccess?.status === 'available' && adminAccess.destinations.length ? auth : null);
         setManagedProjection({subject: auth.session.user.id, status: canReadOrganizations ? 'allowed' : 'denied'});
         setBulletinProjection({
           subject: auth.session.user.id,
@@ -253,58 +407,129 @@ export function AccountControlProvider({
         setVideoProjection({subject: auth.session.user.id, access: entitlements.has('video.meeting-recordings.access') ? 'available' : 'denied'});
       })
       .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || authRuntime.getSnapshot() !== auth) return;
         captureHandledError(error, {operation: 'operations.access'});
+        setMember({auth, access: 'unavailable'});
+        setScopedAdminAccessFor(null);
         setManagedProjection({subject: auth.session.user.id, status: 'unavailable'});
         setBulletinProjection({subject: auth.session.user.id, access: {status: 'unavailable', editions: []}});
         setVideoProjection({subject: auth.session.user.id, access: 'unavailable'});
       });
     return () => controller.abort();
-  }, [auth, operationsClient, presentation, accessRevision]);
+  }, [auth, authRuntime, operationsClient, presentation]);
 
-  const beginAuthorization = useCallback(async (prompt?: 'none') => {
+  const beginSignIn = useCallback(async (prompt?: 'none') => {
+    if (signInPending.current) return;
+    signInPending.current = true;
     try {
-      await authRuntime.beginSignIn(`${window.location.pathname}${window.location.search}${window.location.hash}`, {prompt});
+      const returnTo = unsubscribeLocale() ?? `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      await authRuntime.beginSignIn(returnTo, {prompt});
     } catch (error) {
+      signInPending.current = false;
       captureHandledError(error, {operation: 'oauth.start'});
+      return error instanceof DOMException && ['SecurityError', 'QuotaExceededError'].includes(error.name) ? 'storageError' : 'signInError';
     }
   }, [authRuntime]);
 
+  const beginAuthorization = useCallback(async () => {
+    const error = await beginSignIn();
+    if (error) setFeedback(error);
+  }, [beginSignIn]);
+
   useEffect(() => {
-    if (auth.status === 'authenticated') {
-      sessionStorage.removeItem(webPassiveSsoAttemptKey);
+    try {
+      if (auth.status === 'authenticated') {
+        suppressPassiveSso.current = false;
+        sessionStorage.removeItem(webPassiveSsoAttemptKey);
+        return;
+      }
+      if (auth.status !== 'anonymous' || logoutPending.current || suppressPassiveSso.current || !shouldAttemptPassiveSso()) return;
+      sessionStorage.setItem(webPassiveSsoAttemptKey, '1');
+    } catch {
+      // Skip silent sign-in if we cannot reliably remember the attempt.
       return;
     }
-    if (auth.status !== 'anonymous' || !shouldAttemptPassiveSso()) return;
-    sessionStorage.setItem(webPassiveSsoAttemptKey, '1');
-    void beginAuthorization('none');
-  }, [auth.status, beginAuthorization]);
+    void beginSignIn('none');
+  }, [auth.status, beginSignIn]);
 
   const signOut = useCallback(async () => {
-    setLogoutError('');
+    if (!readerAccountId || logoutPending.current) return false;
+    const attempt = {subject: readerAccountId};
+    logoutPending.current = attempt;
+    const isCurrent = () => {
+      const current = authRuntime.getSnapshot();
+      return logoutPending.current === attempt && current.status === 'authenticated' && current.session.user.id === attempt.subject;
+    };
+    let stopWatching: (() => void) | undefined;
+    setFeedback(null);
     try {
-      if (isWeeklyReaderEnabled() && readerAccountId) {
-        const {hasPendingReaderWrites} = await import('@/features/weekly-reader/offline-store');
-        if (await hasPendingReaderWrites(readerAccountId) && !window.confirm(labels.unsyncedWarning)) return false;
+      if (isWeeklyReaderEnabled()) {
+        const {hasPendingReaderWrites, watchReaderStorageBlocked} = await import('@/features/weekly-reader/offline-store');
+        if (!isCurrent()) return false;
+        stopWatching = watchReaderStorageBlocked(blocked => {
+          if (isCurrent()) setFeedback(blocked ? 'signOutBlocked' : null);
+        });
+        const pendingWrites = await hasPendingReaderWrites(readerAccountId);
+        if (!isCurrent() || (pendingWrites && !window.confirm(labels.unsyncedWarning))) return false;
         const offline = await import('@/features/weekly-reader/offline-session');
+        if (!isCurrent()) return false;
         await offline.forgetOfflineAccount(readerAccountId);
+        if (!isCurrent()) return false;
+        // The cookie may have changed while storage was blocked. Join any pending
+        // session check before clearing shared covers or starting cookie-based logout.
+        await authRuntime.revalidate();
+      } else if (sessionCheck.current) {
+        await sessionCheck.current;
       }
+      if (!isCurrent()) return false;
       await privateCoverCache.setAccount(null);
+      // A focus event during IndexedDB cleanup may have started a new check.
+      // SDK signOut would discard its result, so wait before checking ownership.
+      if (sessionCheck.current) await sessionCheck.current;
+      if (!isCurrent()) return false;
+      // A stale shared SSO hint must not restart OAuth after an explicit sign-out.
+      suppressPassiveSso.current = true;
       await authRuntime.signOut();
       notifyAccountStateChange('sign-out');
       return true;
     } catch (error) {
       captureHandledError(error, {operation: 'account.signout'});
-      setLogoutError(labels.signOutError);
+      if (isCurrent()) {
+        // The SDK already cleared navigation. Rebuild from a verified session.
+        setBulletinProjection(null);
+        setVideoProjection(null);
+        setManagedProjection(null);
+        setScopedAdminAccessFor(null);
+        await authRuntime.revalidate();
+        if (isCurrent()) setFeedback('signOutError');
+      }
       return false;
+    } finally {
+      stopWatching?.();
+      if (logoutPending.current === attempt) {
+        logoutPending.current = null;
+        setFeedback(message => message === 'signOutBlocked' ? null : message);
+      }
     }
-  }, [authRuntime, labels.signOutError, labels.unsyncedWarning, readerAccountId]);
+  }, [authRuntime, labels.unsyncedWarning, readerAccountId]);
 
+  function transferAccess(): OrganizationsAccess | 'refreshing' {
+    if (auth.status !== 'authenticated' || auth.session.permissionAvailability.status !== 'available') return 'unavailable';
+    if (member?.auth === auth && revalidatingAccessFor !== auth) return member.access;
+    if (member?.access === 'allowed' && member.auth.status === 'authenticated'
+      && member.auth.session.user.id === auth.session.user.id) return 'refreshing';
+    return 'loading';
+  }
+
+  const blocked = feedback === 'signOutBlocked';
+  const loggingOut = blocked || feedback === 'signOutError';
   return (
     <AccountControlContext.Provider value={{
       accountSiteUrl,
       auth,
       navigation,
+      canOpenAdmin,
+      transferAccess: transferAccess(),
       organizationsAccess,
       retryOperationsAccess,
       bulletinAccess,
@@ -316,44 +541,60 @@ export function AccountControlProvider({
       signOut
     }}>
       <PrivateCoverProvider accountId={auth.status==='anonymous'||videoAccess==='denied'?null:auth.status==='authenticated'&&videoAccess==='available'?auth.session.user.id:undefined}>{children}</PrivateCoverProvider>
-      {logoutError ? <div className="fixed right-6 top-20 z-50 max-w-[min(360px,calc(100vw-32px))]"><Toast tone="danger">{logoutError}</Toast></div> : null}
+      {feedback ? <Dialog isOpen title={loggingOut ? labels.signOut : labels.signIn}
+        closeLabel={labels.close} onOpenChange={open => {if (!open) setFeedback(null);}}>
+        <p data-account-feedback="">{labels[feedback]}</p>
+        <div className="hhc-dialog__actions">
+          {blocked ? <Button variant="secondary" onPress={() => setFeedback(null)}>{labels.hideSignOut}</Button>
+            : loggingOut ? <Button variant="danger" onPress={() => void signOut()}>{labels.retrySignOut}</Button>
+              : <Button onPress={() => {setFeedback(null); void beginAuthorization();}}>{labels.retry}</Button>}
+        </div>
+      </Dialog> : null}
     </AccountControlContext.Provider>
   );
 }
 
-export function AccountControlView({menuLabel}: {menuLabel?: string} = {}) {
+export function AccountControlView({locale = defaultLocale, menuLabel}: {locale?: Locale; menuLabel?: string} = {}) {
   const context = useContext(AccountControlContext);
   if (!context) throw new Error('AccountControlView must be used inside AccountControlProvider.');
 
-  const {accountSiteUrl, auth, navigation, beginAuthorization, labels, signOut} = context;
-  if ((auth.status === 'checking' || auth.status === 'unavailable') && !navigation.subjectId) {
-    return <span className="inline-block size-10 shrink-0" aria-hidden="true" />;
+  const {accountSiteUrl, auth, canOpenAdmin, beginAuthorization, labels, signOut, retryOperationsAccess} = context;
+  if (auth.status === 'checking') {
+    return <button type="button" disabled aria-busy="true" aria-label={labels.checking}
+      className="hhc-icon-button inline-grid size-11 place-items-center text-muted">
+      <LoaderCircle className="motion-safe:animate-spin" size={21} aria-hidden="true" />
+    </button>;
+  }
+  if (auth.status === 'unavailable') {
+    return <IconButton aria-label={labels.retrySession} variant="ghost" onPress={retryOperationsAccess}
+      icon={<RotateCw size={21} aria-hidden="true" />}/>;
   }
   if (auth.status === 'anonymous') {
-    return (
-      <a
-        className="grid size-10 shrink-0 place-items-center rounded-full text-ink hover:bg-primary-soft hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        href={`${accountSiteUrl}/login`}
-        aria-label={menuLabel ?? labels.signIn}
-        onClick={(event) => { event.preventDefault(); void beginAuthorization(); }}
-      >
-        <UserRound size={21} aria-hidden="true" />
-      </a>
-    );
+    return <IconButton
+      aria-label={labels.signIn}
+      variant="ghost"
+      icon={<UserRound size={21} aria-hidden="true" />}
+      onPress={() => void beginAuthorization()}
+    />;
   }
 
-  const user = auth.status === 'authenticated' ? auth.session.user : null;
-  const displayName = user ? user.display_name || user.email.split('@')[0] || user.email : '';
-  const canOpenAdmin = auth.status === 'authenticated' && auth.session.permissionAvailability.status === 'available' && canAccessAdmin(auth.session.permissions);
+  const user = auth.session.user;
+  const displayName = user.display_name || user.email.split('@')[0] || user.email;
+  const bookingUrl = bookingSiteUrlForBrowser();
+  const adminUrl = canOpenAdmin ? adminSiteUrlForBrowser() : null;
   return (
-    <AccountMenu
-      labels={{menu: menuLabel ?? labels.menu, greeting: displayName ? `Hi ${displayName}` : labels.manageAccount, manageAccount: labels.manageAccount, signOut: labels.signOut}}
-      links={[
-        {id: 'manage', label: labels.manageAccount, href: `${accountSiteUrl}/profile`},
-        ...(canOpenAdmin ? [{id: 'admin', label: labels.adminManagement, href: siteConfig.apps.admin}] : [])
-      ]}
+    <ProductAccountMenu key={user.id}
+      labels={{menu: menuLabel ?? labels.menu, greeting: displayName || labels.manageAccount, manageAccount: labels.manageAccount, signOut: labels.signOut}}
+      destinations={{
+        website: {label: labels.website, href: `/${locale}`},
+        account: {label: labels.manageAccount, href: `${accountSiteUrl}/profile`},
+        booking: bookingUrl ? {label: labels.booking, href: bookingUrl} : undefined,
+        ...(process.env.NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK?.trim() && context.transferAccess === 'allowed'
+          ? {secureTransfer: {label: transferLabels[locale].title, href: `/${locale}/secure`}} : {}),
+        admin: adminUrl ? {label: labels.adminManagement, href: adminUrl} : undefined
+      }}
       onSignOut={() => void signOut()}
-      user={{name: displayName, email: user?.email ?? '', avatarUrl: user ? user.avatar_url : '/assets/brand/account-placeholder.svg'}}
+      user={{name: displayName, email: user.email, avatarUrl: user.avatar_url}}
     />
   );
 }
@@ -366,7 +607,14 @@ export function notifyAccountStateChange(type: 'profile-changed' | 'sign-out') {
   channel.close();
 }
 
+// The opaque unsubscribe link is only valid on that page, never as an OAuth return URL.
+function unsubscribeLocale() {
+  const match = /^\/(zh-Hant|zh-Hans|en|ja|ko)\/newsletter\/unsubscribe\/?$/.exec(window.location.pathname);
+  return match ? '/' + match[1] : null;
+}
+
 function shouldAttemptPassiveSso() {
+  if (unsubscribeLocale()) return false;
   return document.cookie.split(';').some((cookie) => cookie.trim() === 'hhc_sso_hint=1')
     && sessionStorage.getItem(webPassiveSsoAttemptKey) !== '1';
 }

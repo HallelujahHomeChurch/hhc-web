@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import test from 'node:test';
+import {randomBytes} from 'node:crypto';
 
 const checker = path.resolve('scripts/check-static-budgets.mjs');
 
@@ -27,8 +28,8 @@ async function fixture({bodyFontPreload = false, cssBytes = 0, displayFontPreloa
   return root;
 }
 
-function run(root) {
-  return spawnSync(process.execPath, [checker], {
+function run(root, ...args) {
+  return spawnSync(process.execPath, [checker, ...args], {
     cwd: path.resolve('.'),
     encoding: 'utf8',
     env: {...process.env, HHC_STATIC_BUDGET_ROOT: root}
@@ -102,4 +103,81 @@ test('rejects generated CSS over 400 KiB after a production build', async (t) =>
 
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /generated css exceeds 400 KiB/i);
+});
+
+test('bounds the lazy DOCX chunk in both raw and gzip bytes', async (t) => {
+  const root = await fixture();
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const chunks = path.join(root, '.next/static/chunks');
+  await mkdir(chunks, {recursive: true});
+  const filename = path.join(chunks, 'export.js');
+  await writeFile(filename, 'docProps/core.xml');
+  assert.equal(run(root).status, 0);
+  for (const content of ['docProps/core.xml' + 'x'.repeat(512 * 1024), 'docProps/core.xml' + randomBytes(180 * 1024).toString('base64')]) {
+    await writeFile(filename, content);
+    const result = run(root);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /DOCX export exceeds 512 KiB raw \/ 160 KiB gzip/);
+  }
+  await writeFile(filename, 'unrelated application chunk');
+  assert.match(run(root).stderr, /DOCX export chunk missing/);
+});
+
+
+test('image verification requires compiled JavaScript and its DOCX export', async (t) => {
+  const root = await fixture();
+  t.after(() => rm(root, {recursive: true, force: true}));
+  assert.notEqual(run(root, '--require-build').status, 0);
+  assert.match(run(root, '--require-build').stderr, /Production JavaScript chunks missing/);
+  const chunks = path.join(root, '.next/static/chunks');
+  await mkdir(chunks, {recursive: true});
+  await writeFile(path.join(chunks, 'app.js'), 'application');
+  assert.match(run(root, '--require-build').stderr, /DOCX export chunk missing/);
+  await writeFile(path.join(chunks, 'export.js'), 'docProps/core.xml');
+  assert.equal(run(root, '--require-build').status, 0);
+});
+
+test('rejects a client chunk that bundles several locale catalogs', async (t) => {
+  const root = await fixture();
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const locales = path.join(root, 'src/i18n/locales');
+  const chunks = path.join(root, '.next/static/chunks');
+  await mkdir(locales, {recursive: true});
+  await mkdir(chunks, {recursive: true});
+  const catalog = (prefix) => ({site: Object.fromEntries(Array.from({length: 12}, (_, index) => [`key${index}`, `${prefix} catalog phrase number ${index}`]))});
+  await writeFile(path.join(locales, 'en.json'), JSON.stringify(catalog('English')));
+  await writeFile(path.join(locales, 'ja.json'), JSON.stringify(catalog('Japanese')));
+  await writeFile(path.join(chunks, 'export.js'), 'docProps/core.xml');
+  const phrases = (prefix) => Object.values(catalog(prefix).site).join('|');
+  await writeFile(path.join(chunks, 'page.js'), phrases('English'));
+  assert.equal(run(root).status, 0, run(root).stderr);
+  await writeFile(path.join(chunks, 'page.js'), `${phrases('English')}${phrases('Japanese')}`);
+  const result = run(root);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Client chunk page\.js bundles 2 locale catalogs \(en, ja\)/);
+});
+
+test('rejects prerendered HTML that baked in CMS fallback content', async (t) => {
+  const root = await fixture();
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const pages = path.join(root, '.next/server/app/en');
+  await mkdir(pages, {recursive: true});
+  await writeFile(path.join(pages, 'maintenance.html'), '<main>ok</main>');
+  assert.equal(run(root).status, 0);
+  await writeFile(path.join(pages, 'about.html'), '<main data-cms-fallback="about"></main>');
+  const result = run(root);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Prerendered en\/about\.html contains CMS fallback content/);
+});
+
+test('only current chunks contribute to delivery budgets, and old chunks cannot satisfy them', async t => {
+  const root = await fixture({cssBytes: 300_000});
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const chunks = path.join(root, '.next/static/chunks');
+  await writeFile(path.join(chunks, 'old.css'), Buffer.alloc(300_000));
+  await writeFile(path.join(chunks, 'old.js'), 'docProps/core.xml');
+  await writeFile(path.join(root, 'retained-static.json'), JSON.stringify(['chunks/old.css', 'chunks/old.js']));
+  assert.match(run(root, '--require-build').stderr, /Production JavaScript chunks missing/);
+  await writeFile(path.join(chunks, 'current.js'), 'docProps/core.xml');
+  assert.equal(run(root, '--require-build').status, 0);
 });

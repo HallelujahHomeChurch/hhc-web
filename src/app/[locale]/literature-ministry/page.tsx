@@ -13,10 +13,13 @@ import {isLocale, type Locale} from '@/i18n/locales';
 import {getMessages} from '@/i18n/messages';
 import {getAlternates, getLocalizedPath, getOpenGraphLocale} from '@/lib/seo';
 import {siteConfig} from '@/lib/site';
+import {onDemandLocaleParams} from '@/lib/on-demand-locale-params';
 
 type LiteratureMinistryPageProps = {
   params: Promise<{locale: string}>;
 };
+
+export const generateStaticParams = onDemandLocaleParams;
 
 async function getLocale(params: Promise<{locale: string}>): Promise<Locale> {
   const {locale} = await params;
@@ -66,10 +69,10 @@ export default async function LiteratureMinistryPage({params}: LiteratureMinistr
   return (
     <>
       <SiteHeaderServer locale={locale} pathname={`/${locale}/literature-ministry`} />
-      <main>
+      <main data-weekly-landing>
         <AboutHero imageUrl={layout.bannerImageUrl} locale={locale} title={messages.literatureMinistry.heroTitle} subtitle={messages.literatureMinistry.heroSubtitle} />
-        <div className="bg-[image:var(--hhc-page-gradient)] py-10 pb-14">
-          <BulletinAccessGate messages={messages.weeklyReader} loadingFallback={<WeeklyLandingSkeleton label={messages.literatureMinistry.loading}/>}><Suspense fallback={<WeeklyLandingSkeleton label={messages.literatureMinistry.loading}/>}>
+        <div className="bg-[image:var(--hhc-page-gradient)] pt-2.5 pb-14 sm:pt-4 md:pt-6">
+          <BulletinAccessGate embedded messages={messages.weeklyReader} loadingFallback={<WeeklyLandingSkeleton label={messages.literatureMinistry.loading}/>}><Suspense fallback={<WeeklyLandingSkeleton label={messages.literatureMinistry.loading}/>}>
             <WeeklyArchive locale={locale} messages={messages.literatureMinistry} />
           </Suspense></BulletinAccessGate>
         </div>

@@ -1,11 +1,14 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {renderToStaticMarkup} from 'react-dom/server';
-import RootLayout, {generateMetadata} from './layout';
+import RootLayout from './layout';
+import {generateMetadata} from './[locale]/layout';
 
-const navigation = vi.hoisted(() => ({pathname: '/ja/about'}));
+vi.mock('next-intl/server', () => ({setRequestLocale: vi.fn()}));
 
-vi.mock('next/navigation', () => ({usePathname: () => navigation.pathname}));
+const navigation = vi.hoisted(() => ({pathname: '/ja/about', locale: undefined as string | undefined}));
+
+vi.mock('next/navigation', () => ({usePathname: () => navigation.pathname, useParams: () => ({locale: navigation.locale})}));
 vi.mock('@/features/site-layout/api', () => ({getSiteLayout: async () => ({
   locale: 'zh-Hant',
   siteName: 'CMS 中文站',
@@ -28,10 +31,21 @@ vi.mock('@/features/site-layout/api', () => ({getSiteLayout: async () => ({
 describe('RootLayout', () => {
   beforeEach(() => {
     navigation.pathname = '/ja/about';
+    navigation.locale = undefined;
   });
 
   it('sets the document language from the localized route', () => {
     expect(renderToStaticMarkup(<RootLayout><main /></RootLayout>)).toContain('<html lang="ja"');
+  });
+
+  it('sets the language for the standalone handoff route', () => {
+    navigation.pathname = '/line-browser/ko';
+    expect(renderToStaticMarkup(<RootLayout><main /></RootLayout>)).toContain('<html lang="ko"');
+  });
+
+  it('uses the resolved route locale for a rewritten canonical video', () => {
+    navigation.pathname = '/video/FA0AoBO02uU'; navigation.locale = 'ko';
+    expect(renderToStaticMarkup(<RootLayout><main /></RootLayout>)).toContain('<html lang="ko"');
   });
 
   it('leaves the language undetermined on the neutral root route', () => {

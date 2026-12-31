@@ -10,10 +10,11 @@ export function OrganizationsSearch({onExpandedChange}: {onExpandedChange: (expa
   const search = useOrganizationsSearch()
   const t = useTranslations('site.search')
   const [expanded, setExpanded] = useState(false)
+  if (!search?.available) return null
   return <div className="organization-header-search">
-    {search?.query.trim() && !expanded ? <div className="organization-search-applied"><span>{search.query}</span><Button size="sm" variant="ghost" aria-label={t('clear')} onPress={() => search.setQuery('')}>×</Button></div> : null}
+    {search.query.trim() && !expanded ? <div className="organization-search-applied"><span>{search.query}</span><Button size="sm" variant="ghost" aria-label={t('clear')} onPress={() => search.setQuery('')}>×</Button></div> : null}
     <ExpandableSearchField label={t('members')} placeholder={t('members')} submitLabel={t('submit')} clearLabel={t('clear')} closeLabel={t('close')}
-      value={search?.query ?? ''} isDisabled={!search?.available} onChange={query => { if (search?.available) search.setQuery(query) }}
+      value={search.query} onChange={search.setQuery}
       onExpandedChange={open => {setExpanded(open); onExpandedChange(open)}} />
   </div>
 }

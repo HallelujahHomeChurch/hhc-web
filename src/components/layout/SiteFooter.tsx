@@ -16,15 +16,18 @@ export type SiteFooterProps = {
   layout: SiteLayout;
   locale: Locale;
   pathname: string;
+  home?: boolean;
 };
 
-export function SiteFooter({layout, locale, pathname}: SiteFooterProps) {
+export function SiteFooter({layout, locale, pathname, home = false}: SiteFooterProps) {
   const t = useTranslations('site');
   const statement = useStatement();
+  const publicLinks = layout.header.filter(item => item.visible && (item.key === 'about' || item.key === 'news'));
+  const legalLinks = layout.legal.filter(item => item.visible);
   const year = new Date().getFullYear();
 
   return (
-    <footer className="border-t border-line bg-[var(--hhc-footer)]">
+    <footer className="site-footer border-t border-line bg-[var(--hhc-footer)]">
       <div className="shell grid gap-5 py-6">
         <div className="flex items-center justify-between gap-6 max-[620px]:flex-col max-[620px]:items-start">
           <Link href={`/${locale}`} className="relative inline-flex items-center gap-2.5">
@@ -42,7 +45,7 @@ export function SiteFooter({layout, locale, pathname}: SiteFooterProps) {
               <LanguageSwitcher locale={locale} pathname={pathname} label={t('language')} />
               <WebPushControl
                 locale={locale}
-                autoPrompt={!statement?.statement && pathname === `/${locale}`}
+                autoPrompt={home && !statement?.statement}
                 labels={{
                   enable: t('notifications.enable'),
                   disable: t('notifications.disable'),
@@ -71,19 +74,19 @@ export function SiteFooter({layout, locale, pathname}: SiteFooterProps) {
             </div>
           </div>
         </div>
-        <nav className="flex flex-wrap gap-x-6 gap-y-2 text-sm" aria-label={t('nav.public')}>
-          {layout.header.filter(item => item.visible && (item.key === 'about' || item.key === 'news')).map(item => <Link key={item.key} href={item.href} className="relative inline-flex min-h-11 items-center hover:text-primary">{item.label}{item.href.startsWith('/')&&!item.href.startsWith('//')?<NavigationPendingIndicator/>:null}</Link>)}
-        </nav>
+        {publicLinks.length > 0 && <nav className="flex flex-wrap gap-x-6 gap-y-2 text-sm" aria-label={t('nav.public')}>
+          {publicLinks.map(item => <Link key={item.key} href={item.href} className="relative inline-flex min-h-11 items-center hover:text-primary">{item.label}{item.href.startsWith('/')&&!item.href.startsWith('//')?<NavigationPendingIndicator/>:null}</Link>)}
+        </nav>}
         <div className="flex items-center justify-between gap-4 border-t border-line pt-4 text-xs font-medium text-muted max-[620px]:flex-col max-[620px]:items-start">
           <p>© {year} {layout.copyrightHolder}. {layout.allRightsReserved}</p>
-          <nav className="flex items-center gap-[7px]" aria-label={t('legalNavigation')}>
-            {layout.legal.filter(({visible}) => visible).map((item, index) => (
+          {legalLinks.length > 0 && <nav className="footer-legal flex items-center gap-[7px]" aria-label={t('legalNavigation')}>
+            {legalLinks.map((item, index) => (
               <Fragment key={item.key}>
                 {index > 0 ? <span aria-hidden="true">/</span> : null}
                 <Link href={item.href} className="relative hover:text-primary">{item.label}{item.href.startsWith('/')&&!item.href.startsWith('//')?<NavigationPendingIndicator/>:null}</Link>
               </Fragment>
             ))}
-          </nav>
+          </nav>}
         </div>
       </div>
     </footer>

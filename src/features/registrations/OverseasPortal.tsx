@@ -1,0 +1,1798 @@
+'use client';
+
+import {PassportValidation, RegistrationValidation} from './RegistrationFeedback';
+
+import {createRegistrationRefresh, registrationRefresh} from '@hallelujahhomechurch/operations-client';
+import {useReleaseHold} from '@/lib/use-release-hold';
+import {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {Button, SearchInput, type PhoneDraft} from '@hallelujahhomechurch/ui';
+import {BedDouble, IdCard, Loader2, Lock, Phone, Plane, PlaneLanding, PlaneTakeoff, UserRound} from 'lucide-react';
+import {AnnualTabs, panelProps, type AnnualPanel} from './AnnualTabs';
+import {MemberMark} from './AnnualVisuals';
+import type {Locale} from '@/i18n/locales';
+import type {GroupLeg} from './overseas';
+import {validId} from './registrationId';
+import {ticketProgressLabel} from './participantChanges';
+import {annualStep} from './annualStep';
+import {AnnualTransportError, overseasRequest} from './annualTransport';
+import {Choices, RegistrationDate} from './RegistrationControls';
+import {EmergencyFields, emergencyValue, type EmergencyContact} from './EmergencyFields';
+import {RegistrationPhone} from './RegistrationPhone';
+import {deadlinePassed, useStayDeadline} from './stayDeadline';
+import {SectionDeadline} from './SectionDeadline';
+import {PassportScan} from './PassportScan';
+import {PhotoPreview} from './AnnualPhotoControls';
+import {memberPhotoCopy, photoCopy} from './annualPhotoCopy';
+import {onlyPassportPhotoMissing, needsPassportRenewal, passportReasons, photoSupplementReason} from './passportIssues';
+import {PassportFields, type Labels} from './PassportFields';
+import {OverseasSaveHint, saveCopy} from './OverseasSaveHint';
+import {NameFields} from './NameFields';
+import {validRegistrationName} from './registrationName';
+import {validBirthday} from './annual';
+import {completePassportInput, passportWire, passportNeedsRenewal, type Passport} from './passport';
+import {overseasCopy} from './overseasCopy';
+import {availableNewGuardian, frozenRooms, fullName, independentRoomMember, minor, partition, requiresCare, roomNumbers, type Page, type Person} from './overseas';
+import {useBeforeUnload} from './useBeforeUnload';
+type Props = {locale: Locale; labels: Labels};
+const card = 'reg-card grid min-w-0 gap-4 p-5 sm:p-7';
+const select = 'mt-1 block min-h-11 w-full rounded-xl border border-line bg-paper px-3 py-2.5 text-ink';
+const normalize = (v: string) => v.replace(/\s/g, '').normalize('NFKC').toLowerCase();
+function rosterName(person: Person, people: Person[], birthYear?: string) {
+  const name = fullName(person);
+  const key = normalize(name);
+  if (!people.some(p => p.Entry !== person.Entry && normalize(fullName(p)) === key)) return name;
+  return ['#' + (people.indexOf(person) + 1), name, birthYear].filter(Boolean).join(' · ');
+}
+
+function PassportStatus({person, until, labels: t, badge}: {person?: Person | null; until: string; labels: Labels; badge?: boolean}) {
+  const closed = useStayDeadline(until) || person?.PassportStatus === 'overdue';
+  const photoOnly = onlyPassportPhotoMissing(person?.PassportMissing);
+  let label = t.passportPending;
+  let tone = 'warning';
+  if (person?.PassportStatus === 'unverified') {
+    label = t.passportUnavailable;
+    tone = 'muted';
+  } else if (person && !needsPassport(person)) {
+    label = t.passportProvided;
+    tone = 'success';
+  } else if (person && closed) {
+    label = [t.passportOverdue, ...passportReasons(t, person.PassportMissing)].join(' · ');
+    tone = 'danger';
+  } else if (photoOnly) {
+    label = t.passportPhotoPending;
+    tone = 'info';
+  } else if (person?.PassportMissing) {
+    label = [needsPassportRenewal(person.PassportMissing) ? t.passportRenewalPending : label, ...passportReasons(t, person.PassportMissing)].join(' · ');
+  }
+  return badge ? <span className={'reg-pill reg-pill--' + tone}>{label}</span> : label;
+}
+function needsPassport(p: Person) {
+  return p.PassportStatus ? p.PassportStatus === 'missing' || p.PassportStatus === 'overdue' : !p.Provided;
+}
+
+function identityLocked(person: Person) {
+  return person.IdentityLocked || (person.TicketProgress === 'purchased' && needsPassport(person) &&
+    onlyPassportPhotoMissing(person.PassportMissing));
+}
+
+function PersonEdit({person, page, busy, open, labels}: {
+  person: Person; page: Page; busy: boolean; open: () => void; labels: Labels;
+}) {
+  const basicClosed = useStayDeadline(page.BasicUntil);
+  const activityClosed = useStayDeadline(page.ActivityUntil);
+  const passportClosed = useStayDeadline(person.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil);
+  const canActivity = (person.TicketProgress ? person.CanEditActivity === true : page.EditActivity) && !activityClosed;
+  const allowed = !identityLocked(person) && ((page.EditBasic && !basicClosed) || (person.EditPassport && !passportClosed)) ||
+    canActivity && (!identityLocked(person) || !!person.TicketProgress);
+  if (!allowed) return null;
+  return <Button variant="ghost" isDisabled={busy} onPress={open}>{labels.editPerson}</Button>;
+}
+
+function PhotoAction({person, page, busy, open, labels: t, locale}: {
+  person: Person; page: Page; busy: boolean; open: () => void; labels: Labels; locale: Locale;
+}) {
+  const until = person.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil;
+  const closed = useStayDeadline(until) || person.PassportStatus === 'overdue';
+  if (person.CanSupplementPhoto && validId(person.SupplementPassportVersion) && !closed)
+    return <div className="space-y-1">
+      {person.TicketProgress === 'purchased' && onlyPassportPhotoMissing(person.PassportMissing) &&
+        <p className="text-sm text-muted">{t.bookedPhotoHint}</p>}
+      <Button variant="secondary" isDisabled={busy} onPress={open}>{photoCopy[locale][1]}</Button>
+    </div>;
+  if (person.PassportMissing?.includes('passportPhoto'))
+    return <p className="text-sm text-muted">{photoSupplementReason(t, person.PhotoSupplementBlockedReason, closed)}</p>;
+  return null;
+}
+
+type Review = {kind: 'conflict' | 'uncertain'; state: 'pending' | 'blocked' | 'retry'} |
+  {kind: 'renew'; state: 'blocked'};
+type EditMode = 'details' | 'photo' | 'care' | 'emergency';
+const nilEntry = '00000000-0000-0000-0000-000000000000';
+
+function careCandidates(person: Person, page: Page) {
+  const allowed = new Set(person.CaregiverEntries ?? []);
+  return page.People.filter(candidate => candidate.Entry !== person.Entry && validId(candidate.Entry) &&
+    allowed.has(candidate.Entry) && independentRoomMember(candidate));
+}
+
+function canReleaseCare(person: Person) {
+  return person.CareRequired === false && (validId(person.Guardian) || person.CarePending === true);
+}
+
+function careActionLabel(person: Person, c: ReturnType<typeof overseasCopy>) {
+  if (!canReleaseCare(person)) return c.careAssign;
+  return validId(person.Guardian) ? c.careRelease : c.careResolveAdult;
+}
+
+function canConfirmCare(person: Person, page: Page) {
+  return person.CanConfirmCare === true &&
+    (canReleaseCare(person) || (requiresCare(person) && careCandidates(person, page).length > 0));
+}
+
+function canRetry(before: Page, next: Page, person: Person | null, kind: Review['kind'], mode: EditMode = 'details') {
+  const rotated = before.Revision !== next.Revision;
+  // An uncertain add/edit may already have committed. Only replay its exact request.
+  if (rotated && kind === 'uncertain') return false;
+  if (mode === 'care' && person) {
+    const matches = next.People.filter(row => row.Entry === person.Entry);
+    return kind === 'renew' && !rotated && matches.length === 1 && canConfirmCare(matches[0], next) &&
+      JSON.stringify(matches[0]) === JSON.stringify(person);
+  }
+  if (mode === 'emergency' && person) {
+    const matches = next.People.filter(row => row.Entry === person.Entry);
+    return matches.length === 1 && matches[0].CanEditEmergency === true &&
+      JSON.stringify(matches[0].Emergency) === JSON.stringify(person.Emergency) &&
+      before.BasicUntil === next.BasicUntil && !deadlinePassed(Date.parse(next.BasicUntil));
+  }
+  if (mode === 'photo' && person) {
+    const matches = next.People.filter(row => row.Entry === person.Entry);
+    const until = person.PassportUntil ?? before.PassportUntil ?? before.ActivityUntil;
+    return matches.length === 1 && matches[0].CanSupplementPhoto === true &&
+      validId(person.SupplementPassportVersion) && matches[0].SupplementPassportVersion === person.SupplementPassportVersion &&
+      matches[0].Revision === person.Revision &&
+      (matches[0].PassportUntil ?? next.PassportUntil ?? next.ActivityUntil) === until &&
+      !deadlinePassed(Date.parse(until));
+  }
+  // On renewal only, a scheduled cutoff can close a section without changing its data.
+  const closed = (until: string) => kind === 'renew' && !rotated && Date.now() >= Date.parse(until);
+  const sameAccess = (was: boolean | undefined, now: boolean | undefined, until: string) =>
+    was === now || (was && now === false && closed(until));
+  if (!sameAccess(before.EditBasic, next.EditBasic, before.BasicUntil) ||
+      !sameAccess(before.EditActivity, next.EditActivity, before.ActivityUntil) ||
+      !sameAccess(before.EditPassport, next.EditPassport, before.PassportUntil ?? before.ActivityUntil) ||
+      before.MinimumPassportExpiry !== next.MinimumPassportExpiry || before.PhotoEnabled !== next.PhotoEnabled ||
+      before.PhotoRequired !== next.PhotoRequired || before.BasicUntil !== next.BasicUntil ||
+      before.ActivityUntil !== next.ActivityUntil || before.PassportUntil !== next.PassportUntil) return false;
+  function samePerson(prior: Person, current: Person) {
+    const until = prior.PassportUntil ?? before.PassportUntil ?? before.ActivityUntil;
+    if (!sameAccess(prior.EditPassport, current.EditPassport, until)) return false;
+    const overdue = closed(until) && prior.PassportStatus === 'missing' && current.PassportStatus === 'overdue';
+    return JSON.stringify({...prior, EditPassport: current.EditPassport,
+      PassportStatus: overdue ? 'overdue' : prior.PassportStatus}) === JSON.stringify(current);
+  }
+  if (!person) return next.Create && before.People.length === next.People.length &&
+    before.People.every((row, i) => samePerson(row, next.People[i]));
+  const matches = next.People.filter(row => row.Entry === person.Entry);
+  // The per-person revision covers passport and photo changes that aren't visible in the roster.
+  return matches.length === 1 && (!matches[0].IdentityLocked || !!matches[0].TicketProgress) &&
+    (!rotated || validId(person.Revision)) && samePerson(person, matches[0]);
+}
+
+function subscribeGroupLink(changed: () => void) {
+  window.addEventListener('hashchange', changed);
+  return () => window.removeEventListener('hashchange', changed);
+}
+
+export function OverseasPortal({locale, labels: t}: Props) {
+  const c = overseasCopy(locale);
+  const missingLink = useSyncExternalStore(subscribeGroupLink, () => !validId(location.hash.slice(1)), () => undefined);
+  const [page, setPage] = useState<Page>();
+  const [latest, setLatest] = useState<Page>();
+  const [background] = useState(createRegistrationRefresh);
+  const [edit, setEdit] = useState<Person | null>();
+  const [editMode, setEditMode] = useState<EditMode>('details');
+  const photoOnly = editMode === 'photo';
+  const careOnly = editMode === 'care';
+  const emergencyOnly = editMode === 'emergency';
+  const [panel, setPanel] = useState<AnnualPanel>('mine');
+  const [rooms, setRooms] = useState(false);
+  const [flights, setFlights] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<string>();
+  const [savingAgain, setSavingAgain] = useState(false);
+  const [review, setReview] = useState<Review>();
+  const [editorKey, setEditorKey] = useState(0);
+  useReleaseHold(busy || edit !== undefined || rooms || flights);
+  useBeforeUnload(!busy && (edit !== undefined || rooms || flights));
+  const [search, query] = useState('');
+  const [missing, filter] = useState(false);
+  const [notice, tell] = useState('');
+  const active = useRef<AbortController | null>(null);
+  const staged = useRef(new Map<string, string>());
+  const until = useRef(0);
+  const [renewable, setRenewable] = useState(false);
+  const [minutes, setMinutes] = useState(0);
+  const outcome = useRef<'pending' | 'saved' | null>(null);
+  const [refreshOnly, refresh] = useState(false);
+  const dismiss = useCallback(() => {
+    setLatest(undefined);
+    setReview(undefined);
+    staged.current.clear();
+    setEdit(undefined);
+    setEditMode('details');
+    setRooms(false);
+    setFlights(false);
+  }, []);
+  const clear = useCallback(() => {
+    background.clear();
+    until.current = 0;
+    setMinutes(0);
+    query('');
+    filter(false);
+    refresh(false);
+    active.current?.abort();
+    active.current = null;
+    setBusy(false);
+    setBusyAction(undefined);
+    setSavingAgain(false);
+    setPage(undefined);
+    setPanel('mine');
+    dismiss();
+    tell('');
+  }, [dismiss, background]);
+  const checkSession = useCallback(() => {
+    if (!until.current) return;
+    const left = until.current - Date.now();
+    if (left > 0) {
+      setMinutes(left <= 300000 ? Math.ceil(left / 60000) : 0);
+      return;
+    }
+    clear();
+    tell(outcome.current === 'saved' ? c.saved + ' · ' + c.sessionExpired :
+      outcome.current === 'pending' ? c.sessionExpired + ' ' + c.checkRoster : c.sessionExpired);
+  }, [clear, c.checkRoster, c.saved, c.sessionExpired]);
+  useEffect(() => {
+    const leave = () => {
+      clear();
+      location.reload();
+    };
+    const interval = setInterval(checkSession, 1000);
+    document.addEventListener('visibilitychange', checkSession);
+    window.addEventListener('hashchange', leave);
+    window.addEventListener('pagehide', clear);
+    return () => {
+      active.current?.abort();
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', checkSession);
+      window.removeEventListener('hashchange', leave);
+      window.removeEventListener('pagehide', clear);
+    };
+  }, [checkSession, clear]);
+  const idle = edit === undefined && !rooms && !flights;
+  const displayed = latest ?? page;
+  const cancel = () => {
+    if (latest) setPage(latest);
+    dismiss();
+  };
+  useEffect(() => {
+    const version = displayed?.ReadRevision;
+    if (!page || !version || busy || refreshOnly) return;
+    const original = page;
+    const Group = location.hash.slice(1);
+    if (!validId(Group)) return;
+    let failures = 0;
+    const schedule = () => background.schedule('group',
+      failures ? Math.max(registrationRefresh.stableMs, registrationRefresh.delay(failures)) : registrationRefresh.stableMs, sync);
+    async function sync(signal: AbortSignal) {
+      if (active.current || document.hidden) return;
+      const read = <T,>(Action: string) => annualStep(signal,
+        step => overseasRequest<T>({Group, Action}, step));
+      try {
+        if (until.current <= Date.now()) return checkSession();
+        const progress = await read<{ReadRevision: string}>('progress');
+        signal.throwIfAborted();
+        if (until.current <= Date.now()) return checkSession();
+        if (typeof progress.ReadRevision !== 'string' || !progress.ReadRevision) throw Error();
+        if (progress.ReadRevision === version) {
+          failures = 0;
+          return;
+        }
+        const next = await read<Page>('list');
+        signal.throwIfAborted();
+        if (until.current <= Date.now()) return checkSession();
+        if (!(Date.parse(next.Expires) > Date.now())) throw new AnnualTransportError(403);
+        if (!validId(next.Revision) || !Array.isArray(next.People) ||
+          typeof next.ReadRevision !== 'string' || !next.ReadRevision) throw Error();
+        until.current = Math.min(until.current, Date.parse(next.Expires));
+        // Preserve the original Expected and the editor's person and journey revisions.
+        if (idle) setPage(next);
+        else {
+          setLatest(next);
+          if (edit !== undefined && !review &&
+            (original.Revision !== next.Revision || !canRetry(original, next, edit, 'renew', editMode))) {
+            setReview({kind:'renew', state:'blocked'});
+          }
+        }
+        failures = 0;
+      } catch (error) {
+        if (signal.aborted) return;
+        if (error instanceof AnnualTransportError && [401,403,410].includes(error.status)) {
+          clear();
+          tell(c.denied);
+        } else failures++;
+      } finally {
+        if (!signal.aborted && !document.hidden) schedule();
+      }
+    }
+    const visibility = () => {
+      if (document.hidden) background.clear();
+      else void background.run('group', sync);
+    };
+    if (!document.hidden) schedule();
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      background.clear();
+    };
+  }, [displayed, page, busy, refreshOnly, idle, edit, editMode, review, clear, checkSession, c.denied, background]);
+
+  async function run(Action: string, details?: object, again = false, image?: string, writeUntil = Infinity) {
+    if (active.current) return;
+    background.clear();
+    if (page && until.current <= Date.now()) {
+      checkSession();
+      return;
+    }
+    const renewing = Action === 'login' && !!page;
+    if (Action === 'logout') {
+      outcome.current = null;
+      clear();
+    }
+    let saved = false;
+    let renewalDenied = false;
+    let careRejected = false;
+    const request = new AbortController();
+    active.current = request;
+    setBusy(true);
+    setBusyAction(Action);
+    setSavingAgain(again);
+    tell('');
+    const Group = location.hash.slice(1);
+    const call = <T,>(action: string, data?: object, photo = false) => {
+      const body = {Action: action, Group, ...data};
+      if (action === 'rooms' || action === 'journeys' || action === 'logout') return overseasRequest<T>(body, request.signal);
+      return annualStep(request.signal, signal => overseasRequest<T>(body, signal, photo));
+    };
+    let check = Action === 'list' && review?.kind !== 'renew' ? review : undefined;
+    try {
+      if (!validId(Group)) throw new AnnualTransportError(403);
+      if (Action === 'add' || Action === 'edit' || Action === 'photoSupplement' || Action === 'care') {
+        const data = details as {Operation: string; Entry?: string; Passport?: object; Consent: boolean; PassportVersion?: string};
+        try {
+          if (deadlinePassed(writeUntil)) return;
+          let attachment = staged.current.get(data.Operation);
+          if (image && !attachment) {
+            const result = await call<{attachmentVersion: string}>(Action, {
+              Expected: page?.Revision, Operation: data.Operation, Entry: data.Entry,
+              ...(Action === 'photoSupplement' ? {PassportVersion: data.PassportVersion} : {Passport: data.Passport}),
+              Consent: data.Consent, ImageBase64: image,
+            }, true);
+            if (request.signal.aborted) return;
+            if (!validId(result.attachmentVersion)) throw new AnnualTransportError();
+            attachment = result.attachmentVersion;
+            staged.current.set(data.Operation, attachment);
+          }
+          if (until.current <= Date.now()) {
+            checkSession();
+            return;
+          }
+          // Upload may finish after a section closes. Leave its changes for explicit discard.
+          if (deadlinePassed(writeUntil)) return;
+          outcome.current = 'pending';
+          const result = await call<{saved: boolean}>(Action, {
+            Expected: page?.Revision, ...data, ...(attachment ? {AttachmentVersion: attachment} : {}),
+          });
+          if (result?.saved !== true) throw new AnnualTransportError();
+        } catch (error) {
+          if (request.signal.aborted) return;
+          const status = error instanceof AnnualTransportError ? error.status : 0;
+          careRejected = Action === 'care' && [400, 403, 422].includes(status);
+          const conflict = status === 409 || ((Action === 'photoSupplement' || Action === 'care') && status === 412) || careRejected;
+          if (status && status < 500 && status !== 408) {
+            outcome.current = null;
+            if (!conflict) throw error;
+          }
+          if (conflict) staged.current.delete(data.Operation);
+          check = {kind: conflict ? 'conflict' : 'uncertain', state: 'pending'};
+          setReview(check);
+        }
+      } else if (renewing) {
+        try {
+          await call('login', details);
+        } catch (e) {
+          // A mistyped password does not revoke the old cookie. Check it before retaining the editor.
+          if (!(e instanceof AnnualTransportError) || e.status !== 403) throw e;
+          renewalDenied = true;
+        }
+      } else if (Action === 'rooms') {
+        if (!page?.EditStay || deadlinePassed(Date.parse(page.ActivityUntil))) return;
+        outcome.current = 'pending';
+        const result = await call<{saved: boolean}>(Action, {Expected: page.Revision, ...details});
+        if (result?.saved !== true) throw new AnnualTransportError();
+      } else if (Action !== 'list') {
+        await call(Action, {Expected: page?.Revision, ...details});
+      }
+      if (request.signal.aborted) return;
+      if (Action === 'logout') {
+        clear();
+        return;
+      }
+      const loginDeadline = Action === 'login' && !renewalDenied ? Date.now() + 29 * 60000 : until.current;
+      if (Action !== 'list' && Action !== 'login' && !check) {
+        dismiss();
+        saved = true;
+        outcome.current = 'saved';
+      }
+      const next = await call<Page>('list');
+      if (request.signal.aborted) return;
+      if (!(Date.parse(next.Expires) > Date.now())) throw new AnnualTransportError(403);
+      if (!validId(next.Revision) || !Array.isArray(next.People)) throw new AnnualTransportError();
+      if (page && until.current <= Date.now()) {
+        checkSession();
+        return;
+      }
+      setRenewable(loginDeadline < Date.parse(next.Expires));
+      until.current = Math.min(loginDeadline, Date.parse(next.Expires));
+      checkSession();
+      refresh(false);
+      setLatest(undefined);
+      setPage(next);
+      if (renewing && edit !== undefined) {
+        if (renewalDenied) tell(c.denied);
+        // A fresh login must not silently rebase edits onto a changed participant.
+        if (!canRetry(page, next, edit, 'renew', editMode)) setReview({kind: 'renew', state: 'blocked'});
+        else if (edit) setEdit(next.People.find(row => row.Entry === edit.Entry));
+        return;
+      }
+      if (Action === 'login' && outcome.current === 'pending') tell(c.checkRoster);
+      if (!check) outcome.current = null;
+      if (check && page && edit !== undefined) {
+        if (careOnly && edit) {
+          const matches = next.People.filter(person => person.Entry === edit.Entry);
+          outcome.current = null;
+          dismiss();
+          filter(false);
+          query('');
+          tell(careRejected ? c.careInvalid : matches.length === 1 && !matches[0].CarePending ? c.careCurrent : c.careRefresh);
+          return;
+        }
+        if (photoOnly && edit) {
+          const matches = next.People.filter(person => person.Entry === edit.Entry);
+          if (matches.length === 1 && matches[0].PhotoProvided && !matches[0].PassportMissing?.includes('passportPhoto')) {
+            // A fresh roster establishes the current attachment, regardless of which device supplied it.
+            outcome.current = null;
+            dismiss();
+            filter(false);
+            query('');
+            tell(t.currentPhotoProvided);
+            return;
+          }
+        }
+        const retry = canRetry(page, next, edit, check.kind, editMode);
+        setReview({...check, state: retry ? 'retry' : 'blocked'});
+        return;
+      }
+      dismiss();
+      if (saved && again && next.Create) {
+        setEditorKey(key => key + 1);
+        setEdit(null);
+      }
+      if (Action !== 'login' && Action !== 'list') tell(c.saved);
+    } catch (e) {
+      if (request.signal.aborted) return;
+      if (Action === 'logout') {
+        tell(c.logoutError);
+        return;
+      }
+      if (renewalDenied || (e instanceof AnnualTransportError && (e.status === 403 || e.status === 401))) {
+        clear();
+        tell(saved ? c.saved + ' · ' + c.denied : outcome.current === 'pending' ? c.denied + ' ' + c.checkRoster : c.denied);
+        return;
+      }
+      if (saved) {
+        refresh(true);
+        tell(c.saved + ' · ' + c.refresh);
+        return;
+      }
+      if (Action === 'rooms') {
+        dismiss();
+        refresh(true);
+        tell(c.checkRoster);
+        return;
+      }
+      if (check) {
+        setPanel('mine');
+        refresh(true);
+        return;
+      }
+      tell(e instanceof AnnualTransportError && e.status === 422 && Action === 'add' ? c.shortExpiry : c.error);
+    } finally {
+      if (active.current === request) {
+        active.current = null;
+        setBusy(false);
+        setBusyAction(undefined);
+        setSavingAgain(false);
+      }
+    }
+  }
+  function login(form: HTMLFormElement) {
+    const Password = new FormData(form).get('password');
+    form.reset();
+    void run('login', {Password});
+  }
+  const shown =
+    page?.People.filter(
+      (p) => (!missing || needsPassport(p)) && normalize(fullName(p)).includes(normalize(search)),
+    ) ?? [];
+  const roommates = new Map<string,string[]>();
+  if (page) for (const person of page.People) {
+    if (!validId(person.Room)) continue;
+    if (!roommates.has(person.Room)) roommates.set(person.Room, []);
+    roommates.get(person.Room)!.push(rosterName(person, page.People));
+  }
+  const stayClosed = useStayDeadline(page?.ActivityUntil);
+  const carePending = page?.People.some(person => person.CarePending);
+  const frozen = frozenRooms(page?.People ?? []);
+  const roomsBlocked = page?.People.some(person => person.CarePending && !person.Locked && validId(person.Room));
+  const canGroup = page?.EditStay && !stayClosed;
+  const canChangeRooms = canGroup && page.People.some(p => availableNewGuardian(p, true, frozen)) &&
+    page.People.every(p => p.Locked || p.CarePending || frozen.has(p.Room) || independentRoomMember(p) ||
+      page.People.some(x => x.Entry === p.Guardian && x.Room === p.Room && availableNewGuardian(x, true, frozen)));
+  const editorNotice = edit !== undefined && editMode === 'details' && (notice === c.saved || notice === c.error || notice === c.shortExpiry)
+    ? notice : '';
+  return (
+    <RegistrationValidation>
+    <main
+      data-registration-page
+      className={'sentry-block mx-auto grid w-full gap-5 px-4 py-8 sm:py-10 [overflow-wrap:anywhere] ' +
+        (panel === 'stay' ? 'max-w-6xl' : 'max-w-4xl')}
+      data-sentry-block=""
+      aria-busy={busy}
+    >
+      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{c.title}</h1>
+      {notice && !editorNotice && (
+        <p role="status" className="reg-callout reg-callout--primary font-semibold">
+          {notice}
+        </p>
+      )}
+      {missingLink === undefined ? null : missingLink ? <p role="alert" className={card}>{c.missingLink}</p> : !page ? (
+        <form
+          className={card + ' mx-auto w-full max-w-md'}
+          onSubmit={(e) => {
+            e.preventDefault();
+            login(e.currentTarget);
+          }}
+        >
+          <div className="flex items-center gap-2.5 border-b border-line pb-3">
+            <span className="reg-sec-icon"><Lock size={16} aria-hidden="true" /></span>
+            <span className="text-base font-bold">{c.title}</span>
+          </div>
+          <label className="text-sm font-semibold text-muted">
+            {c.password}
+            <input
+              className={select}
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              required
+            />
+          </label>
+          <Button type="submit" isDisabled={busy}>
+            {busy && busyAction === 'login' ? (
+              <>
+                <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                {t.submittingRequest}
+              </>
+            ) : (
+              c.login
+            )}
+          </Button>
+        </form>
+      ) : (
+        <>
+          {minutes > 0 && (
+            <div className="reg-callout reg-callout--warning sticky top-2 z-10 grid gap-2 text-sm">
+              <p role="alert">{c.sessionWarning.replace('{n}', String(minutes))}</p>
+              {edit !== undefined && !review && renewable && (
+                <form className="flex flex-wrap items-end gap-2" onSubmit={e => {e.preventDefault(); login(e.currentTarget);}}>
+                  <label className="min-w-0 flex-1">{c.password}
+                    <input className={select} name="password" type="password" autoComplete="current-password" disabled={busy} required />
+                  </label>
+                  <Button type="submit" isDisabled={busy}>{c.renew}</Button>
+                </form>
+              )}
+            </div>
+          )}
+          <header className={card}>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xl font-bold">
+                  {displayed!.Label} · {displayed!.People.length}
+                </h2>
+                <span className="reg-pill reg-pill--warning">
+                  {c.missing} · {displayed!.People.filter(needsPassport).length}
+                </span>
+              </div>
+              <Button variant="ghost" isDisabled={busy} onPress={() => void run('logout')}>
+                {c.logout}
+              </Button>
+            </div>
+            <p className="reg-callout reg-callout--info text-sm">{c.info}</p>
+            <div className="grid gap-1.5 border-t border-line pt-3 text-xs sm:grid-cols-2 sm:text-sm">
+              {(
+                [
+                  [c.expires, page.Expires],
+                  [c.basic, page.BasicUntil],
+                  [t.annualDates.passport, page.PassportUntil ?? page.ActivityUntil],
+                  [t.annualDates.survey, page.ActivityUntil],
+                ] as const
+              ).map(([label, until]) => (
+                <SectionDeadline
+                  key={label}
+                  label={label}
+                  closedLabel={label + ' · ' + c.locked}
+                  until={until}
+                  labels={t}
+                  locale={locale}
+                />
+              ))}
+            </div>
+          </header>
+          {refreshOnly && !review && (
+            <Button isDisabled={busy} onPress={() => void run('list')}>
+              {busy && busyAction === 'list' ? (
+                <>
+                  <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                  {t.loading}
+                </>
+              ) : (
+                c.refresh
+              )}
+            </Button>
+          )}
+          {!refreshOnly && <AnnualTabs title={page.Label} labels={t} selected={panel} select={setPanel}
+            minePending={!!carePending || (!idle && !rooms)} stayPending={rooms} />}
+          <div {...panelProps('mine', panel)} className="min-w-0 space-y-4">
+          {rooms && <p role="status">{c.returnEditor}</p>}
+          {(idle || rooms) && !refreshOnly && (
+            <>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {page.Create && (
+                  <Button
+                    isDisabled={busy || rooms}
+                    onPress={() => {
+                      tell('');
+                      setEdit(null);
+                    }}
+                  >
+                    ＋ {c.add}
+                  </Button>
+                )}
+                {page.People.some(p => p.Journey) && (
+                  <Button variant="secondary" isDisabled={busy || rooms} onPress={() => { tell(''); setFlights(true); }}>
+                    <Plane size={16} aria-hidden="true" />
+                    {flightCopy[locale][0]}
+                  </Button>
+                )}
+                <Button variant="ghost" isDisabled={busy || rooms} onPress={() => void run('list')}>
+                  {busy && busyAction === 'list' ? (
+                    <>
+                      <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                      {t.loading}
+                    </>
+                  ) : (
+                    c.refresh
+                  )}
+                </Button>
+              </div>
+              {panel === 'mine' && carePending && page.EditStay && !stayClosed &&
+                <p role="status" className="reg-callout reg-callout--warning text-sm">{roomsBlocked ? c.careRoomsBlocked : c.careRoomsPendingOffice}</p>}
+              {page.Create && !page.People.some(p => availableNewGuardian(p, canGroup, frozen)) && <p className="text-sm text-muted">{c.guardianHint}</p>}
+              {page.People.length > 0 && (
+                <div className="reg-inset flex flex-wrap items-end gap-4 p-3.5">
+                  <div className="min-w-0 grow basis-48">
+                    <SearchInput label={c.search} clearLabel={c.clearSearch} value={search} onChange={query} />
+                  </div>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-line bg-paper px-3.5 text-sm font-semibold">
+                    <input type="checkbox" className="size-4 accent-primary-solid" checked={missing} onChange={(e) => filter(e.target.checked)} />
+                    <span>{c.missingOnly}</span>
+                  </label>
+                  <span role="status" className="flex min-h-11 items-center text-sm text-muted">
+                    {c.shown.replace('{shown}', String(shown.length)).replace('{total}', String(page.People.length))}
+                  </span>
+                  {!shown.length && <Button variant="outline" onPress={() => {query(''); filter(false);}}>
+                    {c.clearFilters}
+                  </Button>}
+                </div>
+              )}
+              <div className="space-y-3">
+                {shown.map((p) => {
+                  const caregiver = page.People.find(person => person.Entry === p.Guardian);
+                  const canCare = canConfirmCare(p, page) && (p.CarePending || canReleaseCare(p));
+                  return <article key={p.Entry} className="reg-card flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
+                    <div className="flex min-w-0 grow basis-56 flex-wrap items-start gap-3">
+                      <MemberMark name={fullName(p)} />
+                      <div className="min-w-0 grow basis-36 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-base font-bold sm:text-lg">{rosterName(p, page.People)}</h2>
+                          <PassportStatus badge person={p} until={p.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil} labels={t} />
+                          <span className="reg-pill reg-pill--muted">
+                            {validId(p.Room) ? c.group + ' · ' + roommates.get(p.Room)?.join('、') : c.office}
+                          </span>
+                          {p.Journey && (
+                            <span className={'reg-pill ' + (p.Journey.Legs.length === 1 && !p.Journey.OneWay ? 'reg-pill--warning' : p.Journey.Legs.length ? 'reg-pill--success' : 'reg-pill--muted')}>
+                              <Plane size={13} aria-hidden="true" />
+                              {tripLabel(p.Journey, locale)}
+                            </span>
+                          )}
+                          {p.TicketProgress && <span className={'reg-pill ' + (p.TicketProgress === 'purchased' ? 'reg-pill--success' : 'reg-pill--muted')}>{ticketProgressLabel({ticketProgress:p.TicketProgress}, t)}</span>}
+                          {p.Locked && <span className="reg-pill reg-pill--muted">{c.locked}</span>}
+                        </div>
+                        {identityLocked(p) && <p className="text-sm text-muted">{c.identityLocked}</p>}
+                        {caregiver && <p className="text-sm text-muted">{c.careGuardian} · {rosterName(caregiver, page.People, caregiver.Basic.birthDate.slice(0, 4))}</p>}
+                        {p.CarePending ? <p role="status" className="text-sm font-semibold">{c.carePending}</p> :
+                          p.CareReview && <p role="status" className="text-sm text-muted">{p.CareRequired === undefined ? t.careReview : c.careHistory}</p>}
+                        {(p.CarePending || canReleaseCare(p)) && !canCare && <p className="text-sm text-muted">{c.careOffice}</p>}
+                        {p.PassportUntil && p.PassportUntil !== page.PassportUntil && (
+                          <SectionDeadline labels={t} locale={locale} until={p.PassportUntil} label={t.due} closedLabel={t.passportClosed} />
+                        )}
+                      </div>
+                    </div>
+                    <PhotoAction person={p} page={page} busy={busy || rooms} labels={t} locale={locale} open={() => {
+                      tell('');
+                      setEditMode('photo');
+                      setEdit(p);
+                    }} />
+                    {canCare && <Button variant="secondary" isDisabled={busy || rooms} onPress={() => {
+                      tell('');
+                      setEditMode('care');
+                      setEdit(p);
+                    }}>{careActionLabel(p, c)}</Button>}
+                    {p.CanEditEmergency && <EmergencyAction person={p} page={page} labels={t} busy={busy || rooms} open={() => {
+                      tell('');
+                      setEditMode('emergency');
+                      setEdit(p);
+                    }} />}
+                    <PersonEdit person={p} page={page} busy={busy || rooms} labels={t} open={() => {
+                      tell('');
+                      setEdit(p);
+                    }} />
+                  </article>;
+                })}
+              </div>
+            </>
+          )}
+          {flights && <Flights page={page} latest={latest} locale={locale} labels={t} busy={busy} cancel={cancel}
+            save={Journeys => void run('journeys', {Journeys, Operation: crypto.randomUUID()})} />}
+          {edit && photoOnly && <PhotoEditor page={page} person={edit} locale={locale} labels={t}
+            busy={busy} cancel={cancel} review={review} reload={() => void run('list')}
+            save={(data, again, image, writeUntil) => void run('photoSupplement', data, again, image, writeUntil)} />}
+          {edit && careOnly && <CareEditor page={page} person={edit} locale={locale} labels={t}
+            busy={busy} cancel={cancel} review={review} reload={() => void run('list')}
+            save={(data, again, image, writeUntil) => void run('care', data, again, image, writeUntil)} />}
+          {edit && emergencyOnly && <EmergencyEditor page={page} person={edit} locale={locale} labels={t}
+            busy={busy} cancel={cancel} review={review} reload={() => void run('list')}
+            save={(data, again, image, writeUntil) => void run('edit', data, again, image, writeUntil)} />}
+          {edit !== undefined && editMode === 'details' && (
+            <Editor
+              page={page}
+              person={edit}
+              locale={locale}
+              labels={t}
+              busy={busy}
+              savingAgain={savingAgain}
+              notice={editorNotice}
+              cancel={() => { tell(''); cancel(); }}
+              key={editorKey}
+              review={review}
+              reload={() => void run('list')}
+              save={(data, again, image, writeUntil) => void run(edit ? 'edit' : 'add', data, again, image, writeUntil)}
+            />
+          )}
+          </div>
+          {!refreshOnly && <div {...panelProps('stay',panel)} className="min-w-0 space-y-4">
+            <SectionDeadline label={c.stayUntil} closedLabel={t.stayClosed} until={page.ActivityUntil} labels={t} locale={locale} />
+            {!idle && !rooms && <p role="status">{c.returnEditor}</p>}
+            {panel === 'stay' && carePending && <p role="status" className="reg-callout reg-callout--warning text-sm">{roomsBlocked ? c.careRoomsBlocked : c.careRoomsPendingOffice}</p>}
+            {rooms && stayClosed && <Button onPress={cancel}>{t.cancelEdit}</Button>}
+            {!rooms && canChangeRooms && <Button variant="outline" isDisabled={busy || !idle}
+              onPress={() => {tell('');setRooms(true);}}>{c.rooms}</Button>}
+            {!canChangeRooms && !stayClosed && <p role="status">{c.stayUnavailable}</p>}
+            {(panel === 'stay' || rooms) && <Rooms latest={latest} key={String(rooms)} editing={rooms && !stayClosed} page={page} locale={locale} labels={t}
+              busy={busy} cancel={cancel} save={Rooms => void run('rooms', {Rooms})} />}
+          </div>}
+        </>
+      )}
+    </main>
+    </RegistrationValidation>
+  );
+}
+type FormProps = Props & {
+  latest?: Page;
+  page: Page;
+  busy: boolean;
+  cancel: () => void;
+  save: (data: object, again?: boolean, image?: string, writeUntil?: number) => void;
+};
+const flightCopy = {
+  'zh-Hant': ['登記或編輯機票','同班機的團員可一起勾選（最多 50 人）。已有行程請單獨編輯。','去程','回程','航班號碼','航線','當地日期','起飛時間','起飛地時區','訂位代號','機票號碼'],
+  'zh-Hans': ['登记或编辑机票','同一航班的团员可一起勾选（最多 50 人）。已有行程请单独编辑。','去程','回程','航班号','航线','当地日期','起飞时间','出发地时区','订位代号','机票号码'],
+  en: ['Register or edit flights','Select up to 50 people sharing flights. Edit existing trips individually.','Outbound','Return','Flight number','Route','Local date','Departure time','Departure time zone','Booking code','Ticket number'],
+  ja: ['航空券の登録・編集','同じ便の方を最大50人選択できます。登録済みの旅程は個別に編集してください。','往路','復路','便名','区間','現地日付','出発時刻','出発地のタイムゾーン','予約番号','航空券番号'],
+  ko: ['항공권 등록 및 수정','같은 항공편을 이용하는 일행을 최대 50명까지 선택하세요. 등록된 일정은 개별 수정하세요.','가는 편','오는 편','항공편 번호','구간','현지 날짜','출발 시간','출발지 시간대','예약 번호','항공권 번호'],
+};
+
+const flightExtraCopy = {
+  'zh-Hant': {unregistered: '未登記機票', selectUnregistered: '全選未登記', clear: '清除選取', members: '選擇團員', selectedCount: '已選', collapse: '收合團員名單', expand: '展開團員名單'},
+  'zh-Hans': {unregistered: '未登记机票', selectUnregistered: '全选未登记', clear: '清除选择', members: '选择团员', selectedCount: '已选', collapse: '收合团员名单', expand: '展开团员名单'},
+  en: {unregistered: 'No flight yet', selectUnregistered: 'Select unregistered', clear: 'Clear', members: 'Select members', selectedCount: 'Selected', collapse: 'Hide member list', expand: 'Show member list'},
+  ja: {unregistered: '未登録', selectUnregistered: '未登録を全選択', clear: '選択解除', members: 'メンバーを選択', selectedCount: '選択中', collapse: 'メンバー一覧を閉じる', expand: 'メンバー一覧を開く'},
+  ko: {unregistered: '항공권 미등록', selectUnregistered: '미등록 전체 선택', clear: '선택 해제', members: '일행 선택', selectedCount: '선택됨', collapse: '일행 명단 접기', expand: '일행 명단 펼치기'},
+};
+
+const tripCopy = {
+  'zh-Hant': ['確定只需要單程', '登記中，待補', '再選', '尚未選取'],
+  'zh-Hans': ['确定只需要单程', '登记中，待补', '再选', '尚未选取'],
+  en: ['One-way trip only', 'Pending segment:', 'Add', 'Unselected'],
+  ja: ['片道のみ', '登録中・未入力', '追加選択', '未選択'],
+  ko: ['편도만 필요', '등록 중 · 미입력', '추가 선택', '미선택'],
+};
+
+function tripLabel(trip: NonNullable<Person['Journey']>, locale: Locale) {
+  const summary = trip.Legs.map(l => l.flight + ' ' + l.date).join(' / ');
+  if (!summary) return flightExtraCopy[locale].unregistered;
+  if (trip.Legs.length !== 1) return summary;
+  const direction = flightCopy[locale][trip.Legs[0].direction === 'out' ? 3 : 2];
+  return summary + ' · ' + (trip.OneWay ? tripCopy[locale][0] : tripCopy[locale][1] + ' ' + direction);
+}
+
+function Flights({page, latest, locale, labels: t, busy, cancel, save}: FormProps) {
+  const [title, hint, out, back, ...fields] = flightCopy[locale];
+  const extra = flightExtraCopy[locale];
+  const [selected, select] = useState<Person[]>([]);
+  const [legs, setLegs] = useState<GroupLeg[]>([]);
+  const [oneWay, setOneWay] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [single, pending, add, left] = tripCopy[locale];
+  const existing = selected[0]?.Journey;
+  const blank = (direction: GroupLeg['direction']): GroupLeg => ({
+    direction, flight: '', route: '', date: '', time: '', zone: Intl.DateTimeFormat().resolvedOptions().timeZone
+  });
+  const changed = (leg: GroupLeg) => {
+    const prior = existing?.Legs.find(l => l.direction === leg.direction) ?? blank(leg.direction);
+    return (Object.keys(leg) as (keyof GroupLeg)[]).some(k => (leg[k] ?? '') !== (prior[k] ?? ''));
+  };
+  const dirty = oneWay || legs.some(changed);
+  const discard = () => !dirty || window.confirm(t.party.discard);
+  useEffect(() => {
+    if (!dirty || busy) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty, busy]);
+  const changedTarget = latest && selected.length > 0 && (page.Revision !== latest.Revision || selected.some(person => {
+    const row = latest.People.find(p => p.Entry === person.Entry);
+    return !row?.Journey || row.Journey.Revision !== person.Journey?.Revision ||
+      row.Locked !== person.Locked || row.TicketProgress !== person.TicketProgress;
+  }));
+  const eligiblePeople = (latest ?? page).People.filter((p) => p.Journey)
+    .map(p => selected.find(s => s.Entry === p.Entry) ?? p);
+  const unregistered = eligiblePeople.filter((p) => !p.Journey?.Legs.length && !selected.includes(p));
+  const additions = unregistered.slice(0, 50 - selected.length);
+  const canBulkSelect = additions.length > 0 && !existing?.Legs.length && !legs.some((l) => l.ticketNumber || l.bookingCode);
+  return (
+    <form
+      className="reg-card space-y-5 p-5 sm:p-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (busy || changedTarget || !selected.length || !legs.length) return;
+        save(selected.map((p) => ({Entry: p.Entry, Revision: p.Journey!.Revision, Legs: legs, OneWay: legs.length === 1 && (existing?.OneWay || oneWay)})));
+      }}
+    >
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-lg font-bold">
+            <Plane size={18} aria-hidden="true" />
+            {title}
+          </h2>
+          <span className="reg-pill reg-pill--muted">
+            {extra.selectedCount} {selected.length} / 50
+          </span>
+        </div>
+        <p className="text-sm text-muted">{hint}</p>
+      </div>
+
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold">{extra.members}</h3>
+          <div className="flex items-center gap-2">
+            {!existing?.Legs.length && <small>{left} {unregistered.length}</small>}
+            {canBulkSelect && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                isDisabled={busy}
+                onPress={() => {
+                  if (!selected.length) setLegs([blank('out'), blank('back')]);
+                  select([...selected, ...additions]);
+                }}
+              >
+                {additions.length === unregistered.length && !selected.length ? extra.selectUnregistered : add} {additions.length}
+              </Button>
+            )}
+            {selected.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                isDisabled={busy}
+                onPress={() => {
+                  if (!discard()) return;
+                  setOneWay(false);
+                  setCollapsed(false);
+                  select([]);
+                  setLegs([]);
+                }}
+              >
+                {extra.clear}
+              </Button>
+            )}
+          </div>
+        </div>
+        {selected.length > 0 && (
+          <Button type="button" variant="secondary" className="w-full" aria-expanded={!collapsed}
+            onPress={() => setCollapsed(!collapsed)}>
+            {collapsed ? extra.expand : extra.collapse}
+          </Button>
+        )}
+        <fieldset disabled={busy} hidden={collapsed} className={collapsed ? 'hidden' : 'grid gap-2.5 sm:grid-cols-2'}>
+          {eligiblePeople.map((p) => {
+            const trip = p.Journey!;
+            const checked = selected.includes(p);
+            const isDisabled =
+              !checked &&
+              (selected.length >= 50 ||
+                !!existing?.Legs.length ||
+                (!!trip.Legs.length && !!selected.length) ||
+                legs.some((l) => l.ticketNumber || l.bookingCode));
+            return (
+              <label
+                key={p.Entry}
+                className={
+                  'flex items-center justify-between gap-3 rounded-xl border p-3 text-sm transition ' +
+                  (checked
+                    ? 'border-primary-solid bg-primary-soft/30'
+                    : isDisabled
+                      ? 'cursor-not-allowed border-line bg-paper/50 opacity-55'
+                      : 'cursor-pointer border-line bg-paper hover:border-primary-solid/50')
+                }
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    className="size-4 shrink-0 accent-primary-solid"
+                    checked={checked}
+                    disabled={isDisabled}
+                    onChange={() => {
+                      if (checked && selected.length === 1) {
+                        if (!discard()) return;
+                        setOneWay(false);
+                      }
+                      if (!selected.length) setLegs(trip.Legs.length ? trip.Legs : [blank('out'), blank('back')]);
+                      select(checked ? selected.filter((x) => x !== p) : [...selected, p]);
+                      if (checked && selected.length === 1) setLegs([]);
+                    }}
+                  />
+                  <span className="truncate font-medium">{fullName(p)}</span>
+                </span>
+                <span className={'reg-pill shrink-0 ' + (trip.Legs.length ? 'reg-pill--success' : 'reg-pill--muted')}>
+                  {tripLabel(trip, locale)}
+                </span>
+              </label>
+            );
+          })}
+        </fieldset>
+      </section>
+
+      {!!selected.length && (
+        <div className="grid gap-4">
+          {legs.length === 1 && !existing?.OneWay && <div className="space-y-2">
+            {!existing?.Legs.length && <label className="flex min-h-11 items-center gap-2">
+              <input type="checkbox" checked={oneWay} disabled={busy} onChange={e => setOneWay(e.target.checked)} />
+              {single}
+            </label>}
+            {!oneWay && <p role="status">{pending} {legs[0].direction === 'out' ? back : out}</p>}
+          </div>}
+          {(['out', 'back'] as const).map((direction) => {
+            const leg = legs.find((l) => l.direction === direction);
+            const Icon = direction === 'out' ? PlaneTakeoff : PlaneLanding;
+            return (
+              <fieldset key={direction} disabled={busy} className="reg-inset space-y-3 rounded-xl p-4">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-base font-semibold">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-primary-solid"
+                    checked={!!leg}
+                    disabled={
+                      !!existing?.OneWay ||
+                      !!existing?.Legs.some((l) => l.direction === direction) ||
+                      (!!leg && legs.length === 1)
+                    }
+                    onChange={() => {
+                      if (leg && changed(leg) && !window.confirm(t.party.discard)) return;
+                      setOneWay(false);
+                      setLegs(leg ? legs.filter(l => l !== leg) : [...legs, blank(direction)]);
+                    }}
+                  />
+                  <Icon size={16} aria-hidden="true" />
+                  <span>{direction === 'out' ? out : back}</span>
+                </label>
+                {leg && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {(['flight', 'route', 'date', 'time', 'zone', 'bookingCode', 'ticketNumber'] as const).map(
+                      (key, i) =>
+                        i >= 5 && selected.length > 1 ? null : (
+                          <label key={key} className={'grid gap-1 text-sm ' + (key === 'zone' ? 'sm:col-span-2' : '')}>
+                            <span className="font-medium">{fields[i]}</span>
+                            <input
+                              className="min-h-11 rounded-xl border border-line bg-paper px-3 py-2 text-sm"
+                              type={key === 'date' || key === 'time' ? key : 'text'}
+                              list={key === 'zone' ? 'flight-zones' : undefined}
+                              required={i < 5}
+                              maxLength={i < 5 ? 80 : 64}
+                              value={leg[key] ?? ''}
+                              onChange={(e) =>
+                                setLegs(legs.map((l) => (l === leg ? {...l, [key]: e.target.value} : l)))
+                              }
+                            />
+                          </label>
+                        ),
+                    )}
+                  </div>
+                )}
+              </fieldset>
+            );
+          })}
+          <datalist id="flight-zones">
+            {Intl.supportedValuesOf('timeZone').map((zone) => (
+              <option key={zone} value={zone} />
+            ))}
+          </datalist>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-line pt-4">
+        <Button type="button" variant="ghost" isDisabled={busy} onPress={() => { if (discard()) cancel(); }}>
+          {t.cancelEdit}
+        </Button>
+        {changedTarget && <p role="alert">{overseasCopy(locale).renewBlocked}</p>}
+        <Button type="submit" isDisabled={busy || changedTarget || !selected.length}>
+          {busy ? (
+            <>
+              <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+              {t.savingChanges}
+            </>
+          ) : (
+            `${t.saveChanges} · ${selected.length}`
+          )}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function Rooms({page, latest, locale, labels: t, busy, cancel, save, editing}: FormProps & {editing: boolean}) {
+  const c = overseasCopy(locale);
+  const people = page.People;
+  const before = roomNumbers(people);
+  const [choices, change] = useState(before);
+  const [remaining, markRemaining] = useState<string[]>([]);
+  const [selected, selectMembers] = useState<string[]>([]);
+  const [search, query] = useState('');
+  const roster = (p: Page) => p.People.map(({Entry,Room,Locked,Guardian,CarePending,Adult,CareRequired}) =>
+    [Entry,Room,Locked,Guardian,CarePending,Adult,CareRequired]);
+  const stale = latest && (!latest.EditStay || page.Revision !== latest.Revision ||
+    latest.ActivityUntil !== page.ActivityUntil || JSON.stringify(roster(page)) !== JSON.stringify(roster(latest)));
+  const frozen = frozenRooms(people);
+  const names = new Map(people.map(p => [p.Entry, rosterName(p, people)]));
+  const list = (ids: string[]) => ids.map(id => names.get(id)).join('、');
+  const current = new Map<number, string[]>();
+  for (const p of people) {
+    const n = before[p.Entry];
+    if (!current.has(n)) current.set(n, []);
+    current.get(n)!.push(p.Entry);
+  }
+  function summary(ids: string[], office: boolean, locked = false) {
+    return ids.length ? <p key={ids[0]} className="reg-inset p-3 text-sm">
+      {office ? c.office : c.group} · {list(ids)} ({ids.length}){locked && ' · ' + c.locked}
+    </p> : null;
+  }
+  const held = new Set(people.filter(p => p.Locked || frozen.has(p.Room)).map(p => p.Entry));
+  const fixed = [...current].map(([n,ids]) => summary(ids.filter(id => held.has(id)),n===0,true));
+  if (!editing) return <section className={card}>
+    <h2 className="text-lg font-bold">{c.group}</h2>
+    <p className="text-sm text-muted">{t.room.preference}</p>
+    {[...current].map(([n,ids]) => summary(ids.filter(id => !held.has(id)),n===0))}
+    {fixed}
+  </section>;
+
+  const groups = partition(people, choices);
+  // Partition follows roster order even when the user selects a group in reverse.
+  const original = partition(people, before);
+  const changed = JSON.stringify(groups.slice(1)) !== JSON.stringify(original.slice(1));
+  function cancelRooms() {
+    if (!changed || window.confirm(t.party.discard)) cancel();
+  }
+  const units = people.filter(p => availableNewGuardian(p,true,frozen)).map(p => ({
+    person: p, ids: [p.Entry, ...people.filter(x => !x.CarePending && !x.Locked && x.Guardian === p.Entry).map(x => x.Entry)],
+  }));
+  const moving = units.filter(u => selected.includes(u.person.Entry)).flatMap(u => u.ids);
+  function move(n: number) {
+    if (busy || !selected.length) return;
+    const next = {...choices};
+    for (const id of moving) next[id] = n;
+    // Commit singletons to office in the local draft too. A later move must
+    // not accidentally reunite them with a newly created group.
+    const office = partition(people,next)[0];
+    markRemaining(office.filter(id => !!next[id] || remaining.includes(id)));
+    for (const id of office) next[id] = 0;
+    change(next);
+    selectMembers([]);
+  }
+  return <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2">
+    <section className={card}>
+      <h2 className="flex items-center gap-2 text-lg font-bold"><BedDouble size={16} aria-hidden="true" />{c.rooms}</h2>
+      <p className="text-sm text-muted">{c.hint}</p>
+      <button type="button" className="min-h-11 text-sm font-semibold underline lg:hidden" onClick={() =>
+        document.getElementById('overseas-preview')?.focus()}>{c.preview}</button>
+      <SearchInput label={c.search} clearLabel={c.clearSearch} value={search} onChange={query} />
+      <div className="space-y-2 lg:max-h-[45vh] lg:overflow-y-auto">
+        {units.filter(u => normalize(list(u.ids)).includes(normalize(search))).map(({person,ids}) =>
+          <label key={person.Entry} className="reg-inset flex min-h-11 cursor-pointer items-start gap-3 p-3">
+            <input className="mt-1 size-4 shrink-0 accent-primary-solid" type="checkbox" disabled={busy}
+              checked={selected.includes(person.Entry)}
+              onChange={e => selectMembers(e.target.checked ? [...selected,person.Entry] : selected.filter(id => id !== person.Entry))} />
+            <span className="min-w-0 font-semibold">{list(ids)}
+              <span className="block text-sm font-normal text-muted">{c.before} · {before[person.Entry] ? list(current.get(before[person.Entry])!) : c.office}</span>
+            </span>
+          </label>)}
+      </div>
+      {moving.length > 0 && <p role="status">{flightExtraCopy[locale].selectedCount} · {list(moving)}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" isDisabled={busy || moving.length < 2}
+          onPress={() => move(Math.max(...Object.values(choices),0)+1)}>{c.newGroup}</Button>
+        <Button variant="outline" isDisabled={busy || !moving.length} onPress={() => move(0)}>{c.office}</Button>
+      </div>
+      {groups.length > 1 && <label className="font-semibold">{c.moveGroup}
+        <select className={select} disabled={busy || !moving.length} value="" onChange={e => move(Number(e.target.value))}>
+          <option value="" disabled>{c.choose}</option>
+          {groups.slice(1).map(ids => <option key={ids[0]} value={choices[ids[0]]}>{list(ids)}</option>)}
+        </select>
+      </label>}
+    </section>
+    <section className={card}>
+      <h2 tabIndex={-1} id="overseas-preview" className="scroll-mt-24 text-lg font-bold">{c.preview} · {people.length}</h2>
+      <p className="text-sm text-muted">{t.room.preference}</p>
+      {groups.map((ids,n) => summary(ids,n===0))}
+      {fixed}
+      {changed && remaining.length > 0 && <p role="status">{c.singleton} · {list(remaining)}</p>}
+      <div className="flex flex-wrap gap-2">
+        {stale && <p role="alert">{c.renewBlocked}</p>}
+        <Button isDisabled={busy || !!stale || !changed || !!selected.length} onPress={() => save(groups)}>
+          {busy ? t.savingChanges : t.saveChanges}
+        </Button>
+        <Button variant="ghost" isDisabled={busy} onPress={cancelRooms}>{t.cancelEdit}</Button>
+      </div>
+    </section>
+  </div>;
+}
+
+function CareEditor({page, person, locale, labels: t, busy, cancel, save, review, reload}:
+  FormProps & {person: Person; review?: Review; reload: () => void}) {
+  const c = overseasCopy(locale);
+  const release = canReleaseCare(person);
+  const candidates = careCandidates(person, page);
+  const [guardian, selectGuardian] = useState('');
+  const [consent, agree] = useState(false);
+  const unavailable = !canConfirmCare(person, page);
+  const valid = !busy && !review && !unavailable && consent && (release || candidates.some(p => p.Entry === guardian));
+  const currentGuardian = page.People.find(p => p.Entry === person.Guardian);
+  const resolvesAdult = release && !validId(person.Guardian);
+  function submit() {
+    if (!valid) return;
+    save({Entry: person.Entry, Guardian: release ? nilEntry : guardian, Operation: crypto.randomUUID(), Consent: true});
+  }
+  return <section className={card}>
+    <h2 className="text-xl font-bold">{fullName(person)} · {careActionLabel(person, c)}</h2>
+    {currentGuardian && <p>{c.careGuardian} · {rosterName(currentGuardian, page.People, currentGuardian.Basic.birthDate.slice(0, 4))}</p>}
+    <p>{resolvesAdult ? c.careResolveAdultHint : release ? c.careReleaseHint : c.careHint}</p>
+    {!release && <label className="text-sm font-semibold">
+      {c.careAssign}
+      <select className={select} value={guardian} disabled={busy || unavailable || !!review} onChange={e => {
+        selectGuardian(e.target.value);
+        agree(false);
+      }}>
+        <option value="">{c.choose}</option>
+        {candidates.map(p => <option key={p.Entry} value={p.Entry}>{rosterName(p, page.People, p.Basic.birthDate.slice(0, 4))}</option>)}
+      </select>
+    </label>}
+    {unavailable && <p role="status" className="text-sm text-muted">{c.careOffice}</p>}
+    <label className="flex min-h-11 items-center gap-2">
+      <input type="checkbox" checked={consent} disabled={busy || unavailable || !!review || (!release && !guardian)} onChange={e => agree(e.target.checked)} />
+      {resolvesAdult ? c.careResolveConsent : c.careConsent}
+    </label>
+    {review && <div role="status" className="reg-callout reg-callout--warning grid gap-2">
+      <p>{review.kind === 'renew' ? c.renewBlocked : <>{c[review.kind]} {review.state === 'blocked' && c.blocked}</>}</p>
+      {review.state === 'pending' && <Button isDisabled={busy} onPress={reload}>{busy ? t.loading : c.refresh}</Button>}
+    </div>}
+    <div className="flex flex-wrap justify-end gap-2">
+      <Button variant="ghost" isDisabled={busy} onPress={cancel}>{t.cancelEdit}</Button>
+      <Button isDisabled={!valid} onPress={submit}>{busy ? t.savingChanges : t.saveChanges}</Button>
+    </div>
+  </section>;
+}
+
+function EmergencyAction({person, page, labels: t, busy, open}: {person: Person; page: Page; labels: Labels; busy: boolean; open: () => void}) {
+  const closed = useStayDeadline(page.BasicUntil);
+  if (closed || !person.CanEditEmergency) return null;
+  return <Button variant="secondary" isDisabled={busy} aria-label={`${t.party.edit} · ${fullName(person)} · ${t.emergency.title}`} onPress={open}>{t.emergency.title}</Button>;
+}
+
+function EmergencyEditor({page, person, locale, labels: t, busy, cancel, save, review, reload}:
+  FormProps & {person: Person; review?: Review; reload: () => void}) {
+  const c = overseasCopy(locale);
+  const [contact, setContact] = useState<EmergencyContact>(person.Emergency);
+  const [consent, setConsent] = useState(false);
+  const [confirmed, confirm] = useState(false);
+  const operation = useRef(crypto.randomUUID());
+  const closed = useStayDeadline(page.BasicUntil);
+  const value = emergencyValue(contact, person.Emergency.phone);
+  const changed = !!value && (value.name !== person.Emergency.name || value.phone !== person.Emergency.phone);
+  const disabled = busy || closed || !person.CanEditEmergency || !!review;
+  const valid = !busy && !closed && person.CanEditEmergency && changed && consent && (!review || (review.state === 'retry' && confirmed));
+  function submit() {
+    if (!valid || !value) return;
+    if (review?.kind === 'conflict') operation.current = crypto.randomUUID();
+    confirm(false);
+    save({Entry: person.Entry, Operation: operation.current, Consent: true, Emergency: value}, false, undefined, Date.parse(page.BasicUntil));
+  }
+  return <section className={card}>
+    <h2 className="text-xl font-bold">{fullName(person)} · {t.emergency.title}</h2>
+    <SectionDeadline labels={t} locale={locale} until={page.BasicUntil} label={t.due} />
+    <EmergencyFields labels={t} value={contact} disabled={disabled} change={next => {
+      setContact(next); setConsent(false); operation.current = crypto.randomUUID();
+    }} />
+    <label className="flex min-h-11 items-center gap-2">
+      <input type="checkbox" disabled={disabled} checked={consent} onChange={e => setConsent(e.target.checked)} />{c.consent}
+    </label>
+    {review && <div role="status" className="reg-callout reg-callout--warning grid gap-2">
+      <p>{review.kind === 'renew' ? c.renewBlocked : <>{c[review.kind]} {review.state === 'blocked' && c.blocked}</>}</p>
+      {review.state === 'pending' && <Button isDisabled={busy} onPress={reload}>{c.refresh}</Button>}
+      {review.state === 'retry' && <label><input type="checkbox" checked={confirmed} disabled={busy || closed} onChange={e => confirm(e.target.checked)} /> {c.confirmRetry}</label>}
+    </div>}
+    <div className="flex flex-wrap justify-end gap-2">
+      <Button variant="ghost" isDisabled={busy} onPress={() => {if (!changed || window.confirm(t.party.discard)) cancel();}}>{t.cancelEdit}</Button>
+      <Button isDisabled={!valid} onPress={submit}>{busy ? t.savingChanges : t.saveChanges}</Button>
+    </div>
+  </section>;
+}
+
+function PhotoEditor({page, person, locale, labels: t, busy, cancel, save, review, reload}:
+  FormProps & {person: Person; review?: Review; reload: () => void}) {
+  const c = overseasCopy(locale);
+  const [image, select] = useState<string>();
+  const [picking, pick] = useState(false);
+  const [scanning, scan] = useState(false);
+  const [consent, agree] = useState(false);
+  const [confirmed, confirm] = useState(false);
+  const operation = useRef(crypto.randomUUID());
+  const until = person.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil;
+  const closed = useStayDeadline(until);
+  const disabled = busy || closed || !!review;
+  const valid = !busy && !closed && !picking && !scanning && consent && image &&
+    person.CanSupplementPhoto && validId(person.SupplementPassportVersion) &&
+    (!review || (review.state === 'retry' && confirmed));
+  function submit() {
+    if (!valid) return;
+    if (review?.kind === 'conflict') operation.current = crypto.randomUUID();
+    confirm(false);
+    save({Entry: person.Entry, Operation: operation.current, PassportVersion: person.SupplementPassportVersion,
+      Consent: true}, false, image, Date.parse(until));
+  }
+  return <section className={card}>
+    <h2 className="text-xl font-bold">{fullName(person)} · {photoCopy[locale][1]}</h2>
+    <SectionDeadline labels={t} locale={locale} until={until} label={t.due} closedLabel={t.passportClosed} />
+    <p>{photoCopy[locale][2]}</p>
+    <PassportScan locale={locale} eventPhoto photoOnly disabled={disabled}
+      photoActions={image && !busy && !picking ? <PhotoPreview locale={locale} subjectLabel={fullName(person)} imageBase64={image} origin="local" /> : undefined}
+      onSelected={() => {
+        if (disabled) return false;
+        agree(false);
+        confirm(false);
+        return true;
+      }} onPicking={pick} onBusy={scan} onPhoto={data => {
+        select(data); agree(false); operation.current = crypto.randomUUID();
+      }} />
+    <p>{t.eventPassportConsent}</p>
+    <label className="flex min-h-11 items-center gap-2">
+      <input type="checkbox" disabled={disabled || !image} checked={consent} onChange={e => agree(e.target.checked)} />
+      {c.consent} {photoCopy[locale][5]}
+    </label>
+    {review && <div role="status" className="reg-callout reg-callout--warning grid gap-2">
+      <p>{review.kind === 'renew' ? c.renewBlocked : <>{c[review.kind]} {review.state === 'blocked' && c.blocked}</>}</p>
+      {review.state === 'pending' && <Button isDisabled={busy} onPress={reload}>{busy ? t.loading : c.refresh}</Button>}
+      {review.state === 'retry' && <label>
+        <input type="checkbox" checked={confirmed} disabled={busy || closed} onChange={e => confirm(e.target.checked)} />{' '}{c.confirmRetry}
+      </label>}
+    </div>}
+    <div className="flex flex-wrap justify-end gap-2">
+      <Button variant="ghost" isDisabled={busy} onPress={cancel}>{t.cancelEdit}</Button>
+      <Button isDisabled={!valid} onPress={submit}>{busy ? t.savingChanges : t.saveChanges}</Button>
+    </div>
+  </section>;
+}
+
+function Editor({
+  page,
+  person: p,
+  locale,
+  labels: t,
+  busy: submitting,
+  review,
+  reload,
+  savingAgain = false,
+  notice,
+  cancel,
+  save,
+}: FormProps & {person: Person | null; notice: string; savingAgain?: boolean; review?: Review; reload: () => void}) {
+  const busy = submitting || (!!review && (review.state !== 'retry' || review.kind === 'uncertain'));
+  const [confirmed, confirm] = useState(false);
+  const c = overseasCopy(locale);
+  const [b, update] = useState(
+    p?.Basic ?? {registrationName: '', gender: '', mobile: '', birthDate: '', needs: ''},
+  );
+  const [emergency, contact] = useState<EmergencyContact>(p?.Emergency ?? {name: '', phone: ''});
+  const [mobile, phone] = useState<PhoneDraft>();
+  const normalizedContact = p?.TicketProgress ? p.Emergency : emergencyValue(emergency, p?.Emergency.phone);
+  const [first, setFirst] = useState(p ? String(p.First) : '');
+  const [guardian, care] = useState(p?.Guardian ?? '');
+  const until = p?.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil;
+  const closed = useStayDeadline(until);
+  const canEditPassport = (!p || !identityLocked(p)) && !closed && (p?.EditPassport ?? page.EditPassport ?? page.EditActivity);
+  const [optionalPassport, toggle] = useState(!p);
+  const expiredEdit = !!p && optionalPassport && !canEditPassport;
+  const provide = optionalPassport || (!p && !canEditPassport);
+  const [doc, passport] = useState<Passport>({});
+  const minExpiry = page.MinimumPassportExpiry;
+  const needsRenewal = passportNeedsRenewal(doc, minExpiry);
+  const shortExpiry = !canEditPassport && needsRenewal;
+  const [image, photo] = useState<string>();
+  const [picking, pick] = useState(false);
+  const [scanning, scan] = useState(false);
+  const imageRequired = page.PhotoRequired && provide;
+  const [consent, agree] = useState(false);
+  const operation = useRef<{key: string; id: string} | null>(null);
+  const basicClosed = useStayDeadline(page.BasicUntil);
+  const activityClosed = useStayDeadline(page.ActivityUntil);
+  const locked = busy || (!!p && (identityLocked(p) || !page.EditBasic || basicClosed));
+  const activity = busy || (!!p && (!(p.TicketProgress ? p.CanEditActivity === true : page.EditActivity) || activityClosed));
+  const changedBasic = p && (normalizedContact?.name !== p.Emergency.name || normalizedContact.phone !== p.Emergency.phone ||
+    b.registrationName !== p.Basic.registrationName || b.mobile !== p.Basic.mobile ||
+    b.gender !== p.Basic.gender || b.birthDate !== p.Basic.birthDate);
+  const changedActivity = p && (first !== String(p.First) || b.needs !== p.Basic.needs);
+  const activityOnly = !!p?.TicketProgress && changedActivity && !changedBasic && !provide;
+  const staleBasic = basicClosed && changedBasic;
+  const staleActivity = activityClosed && changedActivity;
+  const child = p ? requiresCare(p) || validId(p.Guardian) : minor(b.birthDate);
+  const frozen = frozenRooms(page.People);
+  const guardians = child ? page.People.filter(x => availableNewGuardian(x, page.EditStay && !activityClosed, frozen) || (p && x.Entry === guardian)) : [];
+  const selectedGuardian = guardians.find(x => x.Entry === guardian);
+  function guardianDestination(person: Person) {
+    const name = rosterName(person, page.People, person.Basic.birthDate.slice(0, 4));
+    const group = validId(person.Room)
+      ? page.People.filter(other => other.Room === person.Room).map(other => rosterName(other, page.People)).join('、')
+      : c.office;
+    return name + ' · ' + group;
+  }
+  const changedAgeGroup = p && b.birthDate !== p.Basic.birthDate && validBirthday(b.birthDate) &&
+    minor(b.birthDate) !== requiresCare(p);
+  const [distinct, verify] = useState('');
+  const enteringName = useRef(false);
+  const [scanKey, resetScan] = useState(0);
+  function identity(field: 'registrationName' | 'birthDate' | 'gender', value: string) {
+    const prior = b[field].trim();
+    if (!p && prior !== value.trim()) {
+      const initialName = field === 'registrationName' && enteringName.current && value.trim();
+      if (prior && !initialName && (picking || scanning || image || Object.values(doc).some(Boolean))) {
+        if (!window.confirm(t.discardPassport)) return;
+        // Remount to abort the previous person's file preparation and pending OCR.
+        resetScan(key => key + 1);
+        pick(false);
+        photo(undefined);
+        passport({});
+      }
+      agree(false);
+      verify('');
+      confirm(false);
+    }
+    update({...b, [field]: value});
+  }
+  const same = page.People.find(
+    (x) =>
+      x.Entry !== p?.Entry &&
+      b.birthDate &&
+      x.Basic.birthDate === b.birthDate &&
+      fullName(x).normalize('NFKC').toLowerCase() ===
+        b.registrationName.trim().normalize('NFKC').toLowerCase(),
+  );
+  const valid =
+    (!review || (review.state === 'retry' && confirmed)) &&
+    (!p || changedBasic || changedActivity || provide) &&
+    !staleBasic && !staleActivity && !expiredEdit &&
+    (activityOnly || ((!same || distinct === same.Entry) &&
+      validRegistrationName(b.registrationName, p?.Basic.registrationName) && validBirthday(b.birthDate) &&
+      b.mobile && b.gender && normalizedContact && (p || !child || !!selectedGuardian))) &&
+    first &&
+    (!provide || completePassportInput(doc)) && !shortExpiry &&
+    (!imageRequired || !!image) && !picking && !scanning &&
+    consent;
+  function firstIssue() {
+    const copy = saveCopy[locale];
+    if (staleBasic) return {label:c.discardBasic, field:'[data-discard-basic]'};
+    if (staleActivity) return {label:c.discardActivity, field:'[data-discard-activity]'};
+    if (expiredEdit) return {label:c.discardPassport, field:'[data-discard-passport]'};
+    if (picking || scanning) return {label:copy.scan};
+    if (p && !changedBasic && !changedActivity && !provide)
+      return {label:locked && activity && !canEditPassport ? c.locked : copy.unchanged};
+    if (activityOnly) return !consent ? {label:c.consent, field:'[data-consent]'} : undefined;
+    if (same && distinct !== same.Entry) return {label:c.distinct, field:'[data-distinct]'};
+    if (!validRegistrationName(b.registrationName, p?.Basic.registrationName)) return {label:t.profileFields.name, field:'[data-name]'};
+    if (!validBirthday(b.birthDate)) return {label:t.profileFields.birthday, field:'[data-birthday]'};
+    if (!b.gender) return {label:t.profileFields.gender, field:'[data-gender]'};
+    if (!b.mobile) return {label:t.profileFields.phone, field:'[data-mobile] input[type=tel]'};
+    if (!p && child && !selectedGuardian) return {label:c.guardian, field:'[data-guardian]'};
+    if (!normalizedContact) return {label:t.emergency.title, field:'[data-emergency]'};
+    if (!first) return {label:c.first, field:'[data-first]'};
+    if (provide && !completePassportInput(doc)) return {label:t.passportTitle, field:'[data-document]'};
+    if (shortExpiry) return {label:t.passportExpiry, field:'[data-document] [role=spinbutton]'};
+    if (imageRequired && !image) return page.PhotoEnabled
+      ? {label:photoCopy[locale][3], field:'[data-photo]'} : {label:t.photoUnavailable};
+    if (!consent) return {label:c.consent, field:'[data-consent]'};
+  }
+  const issue = valid || (review && (review.state !== 'retry' || !confirmed)) ? undefined : firstIssue();
+  function submit(again: boolean) {
+    if (!valid) return;
+    const travel = provide ? passportWire(doc) : undefined;
+    const data = activityOnly ? {Entry:p?.Entry, Consent:consent, First:first === 'true', Needs:b.needs} : {
+      Entry: p?.Entry,
+      Basic: b,
+      Emergency: normalizedContact,
+      Consent: consent,
+      First: first === 'true',
+      Guardian: p ? p.Guardian || undefined : child ? guardian : undefined,
+      Passport: travel
+        ? {
+            ...(travel.passportNameBlank ? {NameBlank: travel.passportNameBlank} : {}),
+            Family: travel.passportFamilyName,
+            Given: travel.passportGivenName,
+            ...(travel.passportAlias && {PassportAlias: travel.passportAlias}),
+            Nationality: travel.nationality,
+            IssuingCountry: travel.issuingCountry,
+            Number: travel.passportNumber,
+            Expiry: travel.passportExpiry,
+          }
+        : undefined,
+    };
+    const key = JSON.stringify({data, image});
+    confirm(false);
+    if (review?.kind === 'conflict' || operation.current?.key !== key) operation.current = {key, id: crypto.randomUUID()};
+    const needsOpenPassport = p ? provide : !provide || needsRenewal;
+    const writeUntil = Math.min(
+      changedBasic ? Date.parse(page.BasicUntil) : Infinity,
+      changedActivity || (!p && validId(selectedGuardian?.Room)) ? Date.parse(page.ActivityUntil) : Infinity,
+      needsOpenPassport ? Date.parse(until) : Infinity,
+    );
+    save({...data, Operation: operation.current.id}, again, provide ? image : undefined, writeUntil);
+  }
+  const heading = useRef<HTMLHeadingElement>(null);
+  const nextPerson = !p && notice === c.saved;
+  const focusHeading = !!p || nextPerson;
+  useEffect(() => {
+    if (!focusHeading) return;
+    heading.current?.focus({preventScroll: true});
+    heading.current?.scrollIntoView?.({block: 'start'});
+  }, [focusHeading]);
+  function choosePassport(fill: boolean) {
+    if (fill === provide) return;
+    if (!fill && (image || Object.values(doc).some(Boolean)) && !window.confirm(t.discardPassport)) return;
+    toggle(fill);
+    photo(undefined);
+    passport({});
+  }
+  function cancelEdit() {
+    const changed = p ? changedBasic || changedActivity || guardian !== (p.Guardian ?? '')
+      : Object.values(b).some(Boolean) || first || guardian || emergency.name || emergency.phone;
+    const unsaved = changed || consent || picking || scanning || image || Object.values(doc).some(Boolean) ||
+      optionalPassport !== !p || (!p && (mobile?.raw || emergency.draft?.raw));
+    if (!unsaved || window.confirm(t.party.discard)) cancel();
+  }
+  return (
+    <section className={card} onMouseDown={e => {
+      // WebKit can move the next control between press and click when the international phone hint collapses.
+      if (e.button !== 0 || !document.activeElement?.matches('[data-international="true"] input[type="tel"]')) return;
+      const target = e.target as Element;
+      if (target.closest('button') || target.closest('label')?.querySelector('input[type=radio], input[type=checkbox]'))
+        e.preventDefault();
+    }}>
+      <div className="flex items-center gap-2.5 border-b border-line pb-3">
+        <span className="reg-sec-icon"><UserRound size={16} aria-hidden="true" /></span>
+        <h2 ref={heading} tabIndex={-1} className="scroll-mt-24 text-xl font-bold">{p ? fullName(p) : c.add}</h2>
+        {nextPerson && <span role="status" className="reg-pill reg-pill--primary">{notice}</span>}
+      </div>
+      {!p && (basicClosed || activityClosed || !page.EditBasic || !page.EditActivity || !canEditPassport) && <p className="reg-callout reg-callout--warning">{c.late}</p>}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div data-name className="contents" onFocus={() => { enteringName.current = !b.registrationName.trim(); }}
+          onBlur={() => { enteringName.current = false; }}>
+          <NameFields labels={t} disabled={locked} original={p?.Basic.registrationName}
+            value={b.registrationName} change={name => identity('registrationName', name)} />
+        </div>
+        <div className="contents" data-birthday><RegistrationDate
+          labels={t}
+          label={t.profileFields.birthday}
+          value={b.birthDate}
+          invalid={!validBirthday(b.birthDate)}
+          disabled={locked}
+          onChange={date => identity('birthDate', date)}
+        /></div>
+        {(changedAgeGroup || p?.CareReview) && <p role="status" className="text-sm text-muted">{t.careReview}</p>}
+        <label className="text-sm font-semibold text-muted">
+          {t.profileFields.gender}
+          <select data-gender
+            className={select}
+            value={b.gender}
+            disabled={locked}
+            onChange={e => identity('gender', e.target.value)}
+          >
+            <option value="">{c.choose}</option>
+            <option value="prefer_not_to_say">{t.privateGender}</option>
+            <option value="male">{t.male}</option>
+            <option value="female">{t.female}</option>
+            <option value="other">{t.otherGender}</option>
+          </select>
+        </label>
+        <div data-mobile className="sm:col-span-2">
+          <RegistrationPhone
+            labels={t}
+            draft={mobile}
+            value={b.mobile}
+            disabled={locked}
+            change={(d, mobile) => {
+              phone(d);
+              update({...b, mobile});
+            }}
+          />
+        </div>
+        {child && !p && !guardians.length ? (
+          <p data-guardian tabIndex={-1} role="alert" className="reg-callout reg-callout--warning sm:col-span-2">{c.cancelGuardian}</p>
+        ) : child && (
+          <label data-guardian className="reg-inset p-3.5 text-sm font-semibold text-muted sm:col-span-2">
+            {c.guardian}
+            <select
+              className={select}
+              value={guardian}
+              disabled={busy || !!p}
+              onChange={(e) => care(e.target.value)}
+            >
+              <option value="">{c.choose}</option>
+              {guardians.map((x) => (
+                <option key={x.Entry} value={x.Entry}>{guardianDestination(x)}</option>
+              ))}
+            </select>
+            {selectedGuardian && (
+              <span aria-hidden="true" className="mt-2 block wrap-anywhere text-ink">
+                {guardianDestination(selectedGuardian)}
+              </span>
+            )}
+          </label>
+        )}
+      </div>
+      <h3 className="flex items-center gap-2.5 border-t border-line pt-4 text-base font-bold">
+        <span className="reg-sec-icon"><Phone size={16} aria-hidden="true" /></span>
+        <span>{t.emergency.title}</span>
+      </h3>
+      {!p && !emergency.name && !emergency.phone && !emergency.draft?.raw && page.People.length > 0 && (
+        <label>
+          {c.copy}
+          <select
+            className={select}
+            disabled={busy}
+            value=""
+            onChange={(e) => {
+              const from = page.People.find((x) => x.Entry === e.target.value);
+              if (from) contact({...from.Emergency});
+            }}
+          >
+            <option value="">{c.choose}</option>
+            {page.People.map((x) => (
+              <option key={x.Entry} value={x.Entry}>
+                {fullName(x)} · {x.Emergency.name} · …{x.Emergency.phone.slice(-4)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <EmergencyFields labels={t} disabled={locked || !!p?.TicketProgress} value={emergency} change={contact} />
+      <label data-first>
+        {c.first}
+        <select
+          className={select}
+          disabled={activity}
+          value={first}
+          onChange={(e) => setFirst(e.target.value)}
+        >
+          <option value="">{c.choose}</option>
+          <option value="true">{c.yes}</option>
+          <option value="false">{c.no}</option>
+        </select>
+      </label>
+      <label>
+        {c.needs}
+        <textarea
+          className={select}
+          maxLength={500}
+          disabled={activity}
+          value={b.needs}
+          onChange={(e) => update({...b, needs: e.target.value})}
+        />
+      </label>
+      <h3 className="flex items-center gap-2.5 border-t border-line pt-4 text-base font-bold">
+        <span className="reg-sec-icon"><IdCard size={16} aria-hidden="true" /></span>
+        <PassportStatus person={p} until={until} labels={t} />
+      </h3>
+      {canEditPassport && <SectionDeadline labels={t} locale={locale} until={until} label={t.due} />}
+      {p && staleBasic && <div data-discard-basic role="alert">
+        <p>{t.expiredBasic}</p>
+        <Button variant="outline" isDisabled={busy} onPress={() => {
+          update({...p.Basic, needs: b.needs});
+          phone(undefined);
+          contact(p.Emergency);
+          verify('');
+          confirm(false);
+        }}>{c.discardBasic}</Button>
+      </div>}
+      {p && staleActivity && <div data-discard-activity role="alert">
+        <p>{t.annualDates.survey} · {t.closed}</p>
+        <Button variant="outline" isDisabled={busy} onPress={() => {
+          update({...b, needs: p.Basic.needs});
+          setFirst(String(p.First));
+          confirm(false);
+        }}>{c.discardActivity}</Button>
+      </div>}
+      {expiredEdit && <div data-discard-passport role="alert">
+        <p>{t.passportClosed}</p>
+        <Button variant="outline" isDisabled={busy} onPress={() => {
+          if (!window.confirm(t.discardPassport)) return;
+          toggle(false);
+          photo(undefined);
+          passport({});
+          pick(false);
+          scan(false);
+          operation.current = null;
+          confirm(false);
+        }}>{c.discardPassport}</Button>
+      </div>}
+      {!p && canEditPassport && <Choices question={{
+        title:t.passportTitle,disabled:busy || picking || scanning,value:provide?'fill':'later',
+        items:[{id:'fill',label:t.fillPassport},{id:'later',label:t.deferPassport}],
+        change: id => choosePassport(id === 'fill'),
+      }}/>}
+      {p && canEditPassport && (
+        <label>
+          <input
+            type="checkbox"
+            disabled={busy || picking || scanning}
+            checked={provide}
+            onChange={(e) => choosePassport(e.target.checked)}
+          />{' '}
+          {c.passport}
+        </label>
+      )}
+      <PassportValidation>
+      {provide && <div className="contents" data-document><PassportFields minimumExpiry={minExpiry} renewalBlocked={shortExpiry} labels={t} locale={locale} value={doc} change={passport} disabled={busy || expiredEdit} /></div>}
+      {shortExpiry && <p role="alert">{c.minExpiry.replace('{date}', minExpiry ?? '')}</p>}
+      {!provide && !p && page.PhotoRequired && !image && <p role="status">{memberPhotoCopy[locale].deferred}</p>}
+      {imageRequired && !page.PhotoEnabled && <p role="alert">{!p && canEditPassport ? t.photoUnavailable : t.profileFailed}</p>}
+      {page.PhotoEnabled && provide && (
+        <div data-photo>
+          {imageRequired && !image && <p role="status">{photoCopy[locale][3]}</p>}
+          <PassportScan key={scanKey} locale={locale} eventPhoto value={doc}
+            scope={{Group: location.hash.slice(1), Expected: page.Revision, Entry: p?.Entry}} onBehalf scanConsent={consent}
+            photoActions={image && !busy && !picking && !expiredEdit ?
+              <PhotoPreview locale={locale} subjectLabel={b.registrationName.trim() || (p ? fullName(p) : undefined)} imageBase64={image} origin="local" /> : undefined}
+            disabled={busy || expiredEdit} onSelected={() => !busy && !expiredEdit}
+            onRemoveFields={passport}
+            onPicking={pick} onBusy={scan} onPhoto={(data, recognized) => {
+              photo(data);
+              if (recognized) passport(current => ({...current, ...recognized}));
+            }} />
+        </div>
+      )}
+      </PassportValidation>
+      <p>{t.eventPassportConsent}</p>
+      <label data-consent>
+        <input type="checkbox" disabled={busy} checked={consent} onChange={(e) => agree(e.target.checked)} />{' '}
+        {c.consent}
+      </label>
+      {same && (
+        <label data-distinct>
+          {c.duplicate}
+          <input
+            type="checkbox"
+            disabled={busy}
+            checked={distinct === same.Entry}
+            onChange={(e) => verify(e.target.checked ? same.Entry : '')}
+          />{' '}
+          {c.distinct}
+        </label>
+      )}
+      {review && (
+        <div role="status" className="reg-callout reg-callout--warning grid gap-2">
+          {review.kind === 'renew' ? <p>{c.renewBlocked}</p> : <p>{c[review.kind]} {review.state === 'blocked' && c.blocked}
+            {review.state === 'pending' && !submitting && c.reloadRoster}
+          </p>}
+          {review.state === 'pending' && (
+            <Button isDisabled={submitting} onPress={reload}>{submitting ? t.loading : c.refresh}</Button>
+          )}
+          {review.state === 'retry' && (
+            <label>
+              <input type="checkbox" checked={confirmed} disabled={submitting} onChange={e => confirm(e.target.checked)} />{' '}
+              {c.confirmRetry}
+            </label>
+          )}
+        </div>
+      )}
+      {notice && !nextPerson && <p role="alert" className="reg-callout reg-callout--warning">{notice}</p>}
+      {!submitting && issue && <OverseasSaveHint locale={locale} issue={issue} />}
+      <div className="reg-card-footer -mx-5 -mb-5 mt-2 sm:-mx-7 sm:-mb-7">
+        <Button variant="ghost" isDisabled={submitting} onPress={cancelEdit}>
+          {t.cancelEdit}
+        </Button>
+        <div className="flex flex-wrap gap-2">
+          {!p && (
+            <Button variant="outline" isDisabled={submitting || !valid} onPress={() => submit(true)}>
+              {submitting && savingAgain ? (
+                <>
+                  <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                  {t.savingChanges}
+                </>
+              ) : (
+                c.again
+              )}
+            </Button>
+          )}
+          <Button isDisabled={submitting || !valid} onPress={() => submit(false)}>
+            {submitting && !savingAgain ? (
+              <>
+                <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+                {t.savingChanges}
+              </>
+            ) : (
+              t.saveChanges
+            )}
+          </Button>
+        </div>
+      </div>
+    </section>
+  );
+}

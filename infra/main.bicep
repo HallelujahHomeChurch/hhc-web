@@ -5,9 +5,16 @@ param containerAppEnvironmentName string = 'alive-env'
 param containerRegistryName string = 'alive'
 @minLength(1)
 param image string
-param provisionPermissions bool = true
-
-var acrPullRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
+param enableInternalIngress bool = true
+param enableDapr bool = true
+param enableHistoryPrivateHttps bool = false
+param enableAboutPrivateHttps bool = false
+param enableNewsPrivateHttps bool = false
+@secure()
+param internalGatewayToken string = ''
+@description('Server trace probability; release validates 0 through 0.1. Zero disables trace export.')
+param sentryTracesSampleRate string = '0.01'
+param runtimeEnv object = loadJsonContent('runtime-env.json').resources['hhc-web']
 
 resource environment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
   name: containerAppEnvironmentName
@@ -17,20 +24,50 @@ resource registry 'Microsoft.ContainerRegistry/registries@2023-07-01' existing =
   name: containerRegistryName
 }
 
-resource identity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+resource identity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' existing = {
   name: 'hhc-web-identity'
-  location: location
 }
 
-resource acrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (provisionPermissions) {
-  name: guid(registry.id, identity.id, 'acr-pull')
-  scope: registry
-  properties: {
-    principalId: identity.properties.principalId
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: acrPullRole
+var defaultRuntimeEnv = [
+  {
+    name: 'SENTRY_TRACES_SAMPLE_RATE'
+    value: sentryTracesSampleRate
   }
-}
+  {
+    name: 'HHC_WEB_API_BASE_URL'
+    value: enableDapr
+      ? 'http://127.0.0.1:3500/v1.0/invoke/hhc-web-api/method/api'
+      : 'https://hhc-web-api.internal.${environment.properties.defaultDomain}/api'
+  }
+  ...(enableHistoryPrivateHttps ? [
+    {
+      name: 'HHC_WEB_HISTORY_API_BASE_URL'
+      value: 'https://hhc-web-api.internal.${environment.properties.defaultDomain}/api'
+    }
+  ] : [])
+  ...(enableAboutPrivateHttps ? [
+    {
+      name: 'HHC_WEB_ABOUT_API_BASE_URL'
+      value: 'https://hhc-web-api.internal.${environment.properties.defaultDomain}/api'
+    }
+  ] : [])
+  ...(enableNewsPrivateHttps ? [
+    {
+      name: 'HHC_WEB_NEWS_API_BASE_URL'
+      value: 'https://hhc-web-api.internal.${environment.properties.defaultDomain}/api'
+    }
+  ] : [])
+  ...(enableInternalIngress ? [
+    {
+      name: 'HHC_WEB_INGRESS_AUTH'
+      value: 'true'
+    }
+    {
+      name: 'HHC_WEB_GATEWAY_TOKEN'
+      secretRef: 'hhc-web-gateway-token'
+    }
+  ] : [])
+]
 
 resource app 'Microsoft.App/containerApps@2025-01-01' = {
   name: 'hhc-web'
@@ -46,8 +83,20 @@ resource app 'Microsoft.App/containerApps@2025-01-01' = {
     workloadProfileName: 'Consumption'
     configuration: {
       activeRevisionsMode: 'Single'
+      ingress: enableInternalIngress ? {
+        external: false
+        targetPort: 10001
+        transport: 'auto'
+        allowInsecure: false
+      } : null
+      secrets: enableInternalIngress ? [
+        {
+          name: 'hhc-web-gateway-token'
+          value: internalGatewayToken
+        }
+      ] : []
       dapr: {
-        enabled: true
+        enabled: enableDapr
         appId: 'hhc-web'
         appPort: 10000
         appProtocol: 'http'
@@ -65,12 +114,7 @@ resource app 'Microsoft.App/containerApps@2025-01-01' = {
         {
           name: 'hhc-web'
           image: image
-          env: [
-            {
-              name: 'HHC_WEB_API_BASE_URL'
-              value: 'http://127.0.0.1:3500/v1.0/invoke/hhc-web-api/method/api'
-            }
-          ]
+          env: concat(filter(defaultRuntimeEnv, entry => !contains(runtimeEnv, entry.name)), map(filter(items(runtimeEnv), entry => entry.value != null), entry => union({ name: entry.key }, entry.value)))
           resources: {
             cpu: json('0.5')
             memory: '1Gi'
@@ -94,8 +138,7 @@ resource app 'Microsoft.App/containerApps@2025-01-01' = {
             }
             {
               type: 'Readiness'
-              // Dapr must accept incoming invocation before the revision becomes ready.
-              httpGet: { path: '/v1.0/healthz', port: 3501 }
+              httpGet: { path: '/health', port: enableInternalIngress ? 10001 : 10000 }
               initialDelaySeconds: 20
               periodSeconds: 10
               timeoutSeconds: 3
@@ -106,13 +149,32 @@ resource app 'Microsoft.App/containerApps@2025-01-01' = {
       ]
       scale: {
         minReplicas: 1
-        maxReplicas: 3
+        maxReplicas: 8
+        rules: [
+          {
+            name: 'cpu-scaler'
+            custom: {
+              type: 'cpu'
+              metadata: {
+                type: 'Utilization'
+                value: '50'
+              }
+            }
+          }
+          {
+            name: 'http-scaler'
+            http: {
+              metadata: {
+                concurrentRequests: '20'
+              }
+            }
+          }
+        ]
+        cooldownPeriod: 300
+        pollingInterval: 30
       }
     }
   }
-  dependsOn: [
-    acrPull
-  ]
 }
 
 output appName string = app.name

@@ -1,3 +1,4 @@
+vi.mock('next/server', async original => ({...await original<typeof import('next/server')>(), after: vi.fn()}));
 import type {SiteLayout} from '@/features/site-layout/types';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
@@ -83,7 +84,11 @@ describe('localized route metadata site layout', () => {
     const metadata = await generate();
 
     expect(metadata.title).toBe(title);
-    expect(mocks.getSiteLayout).toHaveBeenCalledWith('ja');
+    if (_name === 'home') {
+      expect(mocks.getSiteLayout).toHaveBeenCalledWith('ja', undefined, {allowFallback: false});
+    } else {
+      expect(mocks.getSiteLayout).toHaveBeenCalledWith('ja');
+    }
     if (metadata.openGraph) expect(metadata.openGraph).toMatchObject({siteName: 'CMS 公開サイト名'});
   });
 

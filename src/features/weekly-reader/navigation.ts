@@ -40,11 +40,21 @@ export function swipeDirection({dx, dy, multiplePointers, zoomed, hasSelection}:
 }
 
 export function keyboardPageDelta(event: {key: string; target: EventTarget | null; ctrlKey: boolean; metaKey: boolean; altKey: boolean}, hasSelection: boolean) {
-  if (hasSelection || event.ctrlKey || event.metaKey || event.altKey || event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')) return 0;
+  if (hasSelection || event.ctrlKey || event.metaKey || event.altKey || event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="button"]')) return 0;
   return ['ArrowRight', 'PageDown'].includes(event.key) ? 1 : ['ArrowLeft', 'PageUp'].includes(event.key) ? -1 : 0;
 }
 
 export type ReadingAnchor = {kind: 'sentence' | 'component'; id: string; start?: number; page: number};
+
+export function renderedAnchorElement(root: HTMLElement | null | undefined, anchor: Omit<ReadingAnchor, 'page'>) {
+  const attribute = `data-${anchor.kind}-id`;
+  const candidates = Array.from(root?.querySelectorAll<HTMLElement>(`[${attribute}]`) ?? []).filter(element =>
+    element.getAttribute(attribute) === anchor.id && !element.closest('[hidden], [inert], [aria-hidden="true"]'));
+  const offset = anchor.kind === 'sentence' ? anchor.start : undefined;
+  return (offset === undefined
+    ? undefined
+    : candidates.find(element => Number(element.dataset.fragmentStart) <= offset && offset < Number(element.dataset.fragmentEnd))) ?? candidates[0];
+}
 
 /** Keep the source fragment when a sentence spans several paper pages. */
 export function resolveReadingAnchor(document: MemberOnlineDocument['content'], anchor: ReadingAnchor, excluded: ReadonlySet<string> = new Set()): {anchor: ReadingAnchor; fallback: boolean} | null {

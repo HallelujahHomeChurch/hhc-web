@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {AccountControlView} from '@/components/layout/AccountControl';
 import LocaleLayout, {generateStaticParams} from './layout';
 
+vi.mock('next/navigation', async importOriginal => ({...await importOriginal<typeof import('next/navigation')>(), useRouter: () => ({push: vi.fn()})}));
 vi.mock('next-intl/server', () => ({setRequestLocale: vi.fn()}));
 vi.mock('@/lib/browser-bootstrap', () => ({
   clearSharedAccountSession: vi.fn(),
@@ -46,7 +47,7 @@ describe('LocaleLayout', () => {
       params: Promise.resolve({locale: 'zh-Hant'})
     }));
 
-    expect(await screen.findByRole('link', {name: '登入'})).toBeInTheDocument();
+    expect(await screen.findByRole('button', {name: '登入'})).toBeInTheDocument();
   });
 
   it('does not add a global loading page', () => {

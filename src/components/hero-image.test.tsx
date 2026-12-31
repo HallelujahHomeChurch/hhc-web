@@ -44,3 +44,13 @@ describe('HomeHero mobile bounds', () => {
     expect(title).toHaveClass('max-[620px]:whitespace-normal');
   });
 });
+
+describe('AboutHero section banners', () => {
+  it('keeps the display font on both lines without forcing the subtitle onto one line', () => {
+    const {container} = render(<AboutHero locale="zh-Hant" title="最新消息" subtitle="教會最新消息與活動資訊" />);
+    expect(container.querySelector('h1')).toHaveClass('mock-font-class');
+    expect(container.querySelector('p')).toHaveClass('mock-font-class');
+    expect(container.querySelector('p')?.style.whiteSpace).toBe('');
+    expect(container.querySelector('section')).toHaveAttribute('data-task-hero');
+  });
+});

@@ -1,5 +1,7 @@
+import {existsSync} from 'node:fs';
 import createNextIntlPlugin from 'next-intl/plugin';
 import type {NextConfig} from 'next';
+import {HTML_LIMITED_BOT_UA_RE} from 'next/dist/shared/lib/router/utils/html-bots';
 import {accountProxyRewrites} from './src/lib/account-proxy';
 import {getContentSecurityPolicy} from './src/lib/csp';
 import weeklyTemplate from './public/assets/weekly/v1/manifest.json';
@@ -12,8 +14,16 @@ const uploadSourceMaps = Boolean(
   process.env.SENTRY_AUTH_TOKEN && process.env.SENTRY_ORG && process.env.SENTRY_PROJECT
 );
 
+const hasTransferSdk = existsSync('node_modules/@hallelujahhomechurch/operations-client/dist/secure-transfer/index.js');
+if (!hasTransferSdk && process.env.NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK?.trim()) {
+  throw new Error('Secure transfer requires a published Operations SDK with secure-transfer support.');
+}
+
 const nextConfig: NextConfig = {
   output: 'standalone',
+  deploymentId: process.env.NEXT_PUBLIC_HHC_RELEASE_ID || process.env.NEXT_PUBLIC_SENTRY_RELEASE || undefined,
+  // LINE's isolated handoff must retain its video metadata in the initial head.
+  htmlLimitedBots: new RegExp(`${HTML_LIMITED_BOT_UA_RE.source}|\\bLINE/\\d`, HTML_LIMITED_BOT_UA_RE.flags),
   productionBrowserSourceMaps: uploadSourceMaps,
   poweredByHeader: false,
   allowedDevOrigins: ['www.hhc.test'],
@@ -26,6 +36,19 @@ const nextConfig: NextConfig = {
     ]
   },
   headers: async () => [
+    {source: '/:locale/secure', headers: [
+      {key: 'Cache-Control', value: 'private, no-store'},
+      {key: 'Referrer-Policy', value: 'strict-origin'},
+      {key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive'}
+    ]},
+    {source: '/registrations/:locale', headers: [
+      {key: 'Cache-Control', value: 'private, no-store'},
+      {key: 'Referrer-Policy', value: 'no-referrer'},
+      {key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive'}
+    ]},
+    {source: '/video/:id', headers: [{key: 'Cache-Control', value: 'private, no-store'}, {key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive'}]},
+    {source: '/:locale/video/:id', headers: [{key: 'Cache-Control', value: 'private, no-store'}, {key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive'}]},
+    {source: '/:locale/member-videos/:id', headers: [{key: 'Cache-Control', value: 'private, no-store'}, {key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive'}]},
     {source: '/:locale/organizations/:path*', headers: [{key: 'Cache-Control', value: 'private, no-store'}, {key: 'X-Robots-Tag', value: 'noindex, nofollow'}]},
     {source: '/:locale/literature-ministry/offline/reader-shell', headers: [{key: 'X-HHC-Reader-Shell', value: 'public'}, {key: 'X-Robots-Tag', value: 'noindex, nofollow'}]},
     ...weeklyTemplate.assets.map(asset => ({source: asset.url, headers: [{key: 'Cache-Control', value: 'public, max-age=31536000, immutable'}]})),

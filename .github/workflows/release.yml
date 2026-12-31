@@ -2,6 +2,8 @@ name: Production Release
 
 on:
   push:
+    paths-ignore:
+      - '**/*.md'
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -17,59 +19,224 @@ permissions:
 concurrency:
   group: hhc-web-production
   cancel-in-progress: false
+  queue: max
 
 jobs:
-  verify:
+  agent_docs:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      docs_only: ${{ steps.diff.outputs.docs_only }}
+      config_only: ${{ steps.runtime.outputs.config_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify runtime configuration
+        id: runtime
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: python3 scripts/runtime-env.py classify "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+      - name: Test documentation classification
+        if: steps.runtime.outputs.config_only != 'true'
+        run: python3 .github/scripts/test-ci-agent-docs.py
+      - name: Classify proven human documentation
+        id: diff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: python3 .github/scripts/ci-agent-docs.py "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+  prepare_image:
+    needs: agent_docs
+    if: ${{ needs.agent_docs.result == 'success' && needs.agent_docs.outputs.docs_only != 'true' && needs.agent_docs.outputs.config_only != 'true' && (github.repository == 'HallelujahHomeChurch/hhc-web' && github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    outputs:
+      commit: ${{ steps.image.outputs.commit }}
+      image: ${{ steps.image.outputs.image }}
+      version: ${{ steps.image.outputs.version }}
+      sourcemaps: ${{ steps.image.outputs.sourcemaps }}
+      tested_commit: ${{ steps.admission.outputs.tested_commit }}
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+      actions: read
+      attestations: read
+    env:
+      ACR_NAME: alive
+      ACR_LOGIN_SERVER: alive.azurecr.io
+      IMAGE_REPOSITORY: alive/hhc-web
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      RELEASE_CONFIRMATION: ${{ github.event_name == 'push' && 'deploy-hhc-web-production' || inputs.confirmation }}
+      MEMBER_VIDEO_NAV_ENABLED: ${{ vars.MEMBER_VIDEO_NAV_ENABLED || 'false' }}
+      WEEKLY_READER_ENABLED: ${{ vars.WEEKLY_READER_ENABLED || 'false' }}
+      SECURE_TRANSFER_PUBLIC_JWK: ${{ vars.SECURE_TRANSFER_PUBLIC_JWK }}
+      SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+      SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+      SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+      CI_RELEASE_ARTIFACT_RECIPIENT: ${{ vars.CI_RELEASE_ARTIFACT_RECIPIENT }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate runtime manifest
+        run: python3 scripts/runtime-env.py validate
+      - name: Validate release configuration
+        run: |
+          [[ "$GITHUB_REF" == "refs/heads/main" ]]
+          [[ "$RELEASE_CONFIRMATION" == "deploy-hhc-web-production" ]]
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+            test -n "${!name:-}" || { echo "Missing repository variable: ${name}" >&2; exit 1; }
+          done
+          [[ "$MEMBER_VIDEO_NAV_ENABLED" == false || "$MEMBER_VIDEO_NAV_ENABLED" == true ]]
+          [[ "$WEEKLY_READER_ENABLED" == false || "$WEEKLY_READER_ENABLED" == true ]]
+      - name: Admit exact successful CI artifact
+        id: admission
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/resolve-release-ci.py
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.admission.outputs.run_id }}
+          artifact-ids: ${{ steps.admission.outputs.image_artifact_id }}
+          path: ${{ runner.temp }}/ci-image
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Authenticate attested release manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED_COMMIT: ${{ steps.admission.outputs.tested_commit }}
+          TESTED_REF: ${{ steps.admission.outputs.tested_ref }}
+        run: |
+          gh attestation verify "$RUNNER_TEMP/ci-image/SHA256SUMS" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
+            --source-ref "$TESTED_REF" --source-digest "$TESTED_COMMIT" --deny-self-hosted-runners
+      - name: Decrypt and verify production CI image
+        env:
+          CI_RELEASE_ARTIFACT_IDENTITY: ${{ secrets.CI_RELEASE_ARTIFACT_IDENTITY }}
+          TESTED_COMMIT: ${{ steps.admission.outputs.tested_commit }}
+          TESTED_RUN: ${{ steps.admission.outputs.run_id }}
+          TESTED_ATTEMPT: ${{ steps.admission.outputs.run_attempt }}
+        run: |
+          sudo apt-get install -y age
+          scripts/ci-image-evidence.sh load "$TESTED_COMMIT"
+      - name: Set image tag
+        run: echo "IMAGE_TAG=main-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+      - name: Sign in to Azure with OIDC
+        uses: azure/login@532459ea530d8321f2fb9bb10d1e0bcf23869a43 # v3.0.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Compose and publish verified immutable image
+        env:
+          TESTED_COMMIT: ${{ steps.admission.outputs.tested_commit }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          az acr login --name "$ACR_NAME"
+          image_ref="${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}:${IMAGE_TAG}"
+          az containerapp revision list -g alive -n hhc-web --all --only-show-errors \
+            --query '[].{image:properties.template.containers[0].image,created:properties.createdTime,weight:properties.trafficWeight,health:properties.healthState}' -o json \
+            | node scripts/static-history.mjs > "$RUNNER_TEMP/website-history"
+          mapfile -t history < "$RUNNER_TEMP/website-history"
+          scripts/compose-static-history.sh hhc-web:verify "$image_ref" "${history[@]}"
+          docker push "$image_ref"
+          digest="$(az acr repository show -n "$ACR_NAME" --image "${IMAGE_REPOSITORY}:${IMAGE_TAG}" --query digest -o tsv --only-show-errors)"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          image_ref="${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}@${digest}"
+          python3 scripts/verify-history-layer.py --verify-serving "$image_ref" "$(cat "$RUNNER_TEMP/derived-config-digest")"
+          echo "IMAGE_REF=$image_ref" >> "$GITHUB_ENV"
+          if [[ -n "$SENTRY_ORG" && -n "$SENTRY_AUTH_TOKEN" ]]; then
+            [[ "$(az acr show -n "$ACR_NAME" --query anonymousPullEnabled -o tsv --only-show-errors)" != true ]]
+            maps_tag="${IMAGE_TAG}-sourcemaps"
+            maps_ref="${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}:${maps_tag}"
+            docker tag hhc-web:sourcemaps-verify "$maps_ref"
+            docker push "$maps_ref"
+            maps_digest="$(az acr repository show -n "$ACR_NAME" --image "${IMAGE_REPOSITORY}:${maps_tag}" --query digest -o tsv --only-show-errors)"
+            [[ "$maps_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            maps_ref="${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}@${maps_digest}"
+            python3 scripts/verify-history-layer.py --verify-serving "$maps_ref" "$VERIFIED_MAPS_ID"
+            echo "SOURCE_MAPS_IMAGE_REF=$maps_ref" >> "$GITHUB_ENV"
+          fi
+      - name: Export verified immutable image
+        id: image
+        run: |
+          echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          echo "image=$IMAGE_REF" >> "$GITHUB_OUTPUT"
+          echo "version=$APP_RELEASE_ID" >> "$GITHUB_OUTPUT"
+          echo "sourcemaps=${SOURCE_MAPS_IMAGE_REF:-}" >> "$GITHUB_OUTPUT"
+
+  upload_sourcemaps:
+    needs: prepare_image
+    if: ${{ needs.prepare_image.outputs.sourcemaps != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    env:
+      SOURCE_MAPS_IMAGE: ${{ needs.prepare_image.outputs.sourcemaps }}
+      BUILD_COMMIT: ${{ needs.prepare_image.outputs.commit }}
+      TESTED_COMMIT: ${{ needs.prepare_image.outputs.tested_commit }}
+      SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+      SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 22
+          node-version: '22.23.4'
           registry-url: https://npm.pkg.github.com
           package-manager-cache: false
-      - run: corepack enable
-      - name: Scan dependencies
+      - name: Validate source-map artifact
         run: |
-          trivy_cache="$RUNNER_TEMP/trivy-cache"
-          mkdir -p "$trivy_cache"
-          echo "TRIVY_CACHE=$trivy_cache" >> "$GITHUB_ENV"
-          docker run --rm \
-            -v "$PWD:/workspace:ro" \
-            -v "$trivy_cache:/root/.cache/trivy" \
-            ghcr.io/aquasecurity/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 \
-            fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
-            --skip-dirs /workspace/.git --skip-dirs /workspace/node_modules /workspace
+          [[ "$GITHUB_REF" == refs/heads/main ]] || exit 1
+          [[ "$BUILD_COMMIT" == "$GITHUB_SHA" ]] || exit 1
+          [[ "$TESTED_COMMIT" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          [[ "$SOURCE_MAPS_IMAGE" =~ ^alive\.azurecr\.io/alive/hhc-web@sha256:[0-9a-f]{64}$ ]] || exit 1
+      - uses: azure/login@532459ea530d8321f2fb9bb10d1e0bcf23869a43 # v3.0.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - run: corepack enable
       - run: corepack pnpm install --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Install existing font subset inspection tools
-        run: |
-          python3 -m venv "$RUNNER_TEMP/banner-font-tools"
-          "$RUNNER_TEMP/banner-font-tools/bin/pip" install 'fonttools==4.60.2' 'Brotli==1.2.0'
-          echo "$RUNNER_TEMP/banner-font-tools/bin" >> "$GITHUB_PATH"
-      - run: |
-          corepack pnpm test:run
-          corepack pnpm lint
-          corepack pnpm build
-          corepack pnpm perf:static
-          ./scripts/test-release-policy.sh
-      - name: Build image
+      - name: Upload exact private source maps
+        id: upload
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
-          printf '@hallelujahhomechurch:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\n' "$GITHUB_TOKEN" > "$RUNNER_TEMP/npmrc"
-          docker build --secret id=npmrc,src="$RUNNER_TEMP/npmrc" -t hhc-web:verify .
-      - name: Scan image
+          az acr login --name alive
+          docker pull "$SOURCE_MAPS_IMAGE"
+          [[ "$(docker image inspect "$SOURCE_MAPS_IMAGE" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" == "$TESTED_COMMIT" ]] || exit 1
+          maps_dir="$(mktemp -d "$RUNNER_TEMP/hhc-sourcemaps.XXXXXX")"
+          container="$(docker create "$SOURCE_MAPS_IMAGE" /unused)"
+          trap 'docker rm "$container" >/dev/null; rm -rf "$maps_dir"' EXIT
+          docker cp "$container:/." "$maps_dir"
+          corepack pnpm exec sentry-cli sourcemaps upload --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" \
+            --release "$TESTED_COMMIT" "$maps_dir"
+      - name: Report source-map publication
+        if: ${{ always() }}
         run: |
-          docker run --rm \
-            -v /var/run/docker.sock:/var/run/docker.sock \
-            -v "$TRIVY_CACHE:/root/.cache/trivy" \
-            ghcr.io/aquasecurity/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 \
-            image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 hhc-web:verify
+          echo "Sentry source-map upload: ${{ steps.upload.outcome }}; website deploy is independently gated by admitted CI and prepare_image." >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
-    needs: verify
+    needs: prepare_image
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: production
@@ -88,13 +255,23 @@ jobs:
       AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       RELEASE_CONFIRMATION: ${{ github.event_name == 'push' && 'deploy-hhc-web-production' || inputs.confirmation }}
-      PROVISION_PERMISSIONS: "false"
+      SENTRY_TRACES_SAMPLE_RATE: ${{ vars.SENTRY_TRACES_SAMPLE_RATE || '0.01' }}
+      HHC_WEB_HISTORY_PRIVATE_HTTPS: ${{ vars.HHC_WEB_HISTORY_PRIVATE_HTTPS || 'false' }}
+      HHC_WEB_ABOUT_PRIVATE_HTTPS: ${{ vars.HHC_WEB_ABOUT_PRIVATE_HTTPS || 'false' }}
+      HHC_WEB_NEWS_PRIVATE_HTTPS: ${{ vars.HHC_WEB_NEWS_PRIVATE_HTTPS || 'false' }}
       MEMBER_VIDEO_NAV_ENABLED: ${{ vars.MEMBER_VIDEO_NAV_ENABLED || 'false' }}
       WEEKLY_READER_ENABLED: ${{ vars.WEEKLY_READER_ENABLED || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Refresh latest desired runtime settings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/refresh-runtime-env.py
+      - name: Validate runtime manifest
+        run: python3 scripts/runtime-env.py validate
       - name: Validate release configuration
         run: |
+          node -e 'const raw=process.env.SENTRY_TRACES_SAMPLE_RATE; const rate=Number(raw); if (!raw?.trim() || !Number.isFinite(rate) || rate<0 || rate>0.1) throw new Error("SENTRY_TRACES_SAMPLE_RATE must be between 0 and 0.1");'
           [[ "$GITHUB_REF" == "refs/heads/main" ]]
           [[ "$RELEASE_CONFIRMATION" == "deploy-hhc-web-production" ]]
           for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
@@ -102,8 +279,18 @@ jobs:
           done
           [[ "$MEMBER_VIDEO_NAV_ENABLED" == false || "$MEMBER_VIDEO_NAV_ENABLED" == true ]]
           [[ "$WEEKLY_READER_ENABLED" == false || "$WEEKLY_READER_ENABLED" == true ]]
-      - name: Set image tag
-        run: echo "IMAGE_TAG=main-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          [[ "$HHC_WEB_HISTORY_PRIVATE_HTTPS" == false || "$HHC_WEB_HISTORY_PRIVATE_HTTPS" == true ]]
+          [[ "$HHC_WEB_ABOUT_PRIVATE_HTTPS" == false || "$HHC_WEB_ABOUT_PRIVATE_HTTPS" == true ]]
+          [[ "$HHC_WEB_NEWS_PRIVATE_HTTPS" == false || "$HHC_WEB_NEWS_PRIVATE_HTTPS" == true ]]
+      - name: Validate prepared image
+        env:
+          PREPARED_IMAGE: ${{ needs.prepare_image.outputs.image }}
+          BUILD_COMMIT: ${{ needs.prepare_image.outputs.commit }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main ]] || exit 1
+          [[ "$BUILD_COMMIT" == "$GITHUB_SHA" ]] || exit 1
+          [[ "$PREPARED_IMAGE" =~ ^"${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}"@sha256:[0-9a-f]{64}$ ]] || exit 1
+          echo "IMAGE_REF=$PREPARED_IMAGE" >> "$GITHUB_ENV"
       - name: Sign in to Azure with OIDC
         uses: azure/login@532459ea530d8321f2fb9bb10d1e0bcf23869a43 # v3.0.0
         with:
@@ -119,6 +306,17 @@ jobs:
             --query id -o tsv --only-show-errors)"
           [[ "$(az role assignment list --scope "$registry" --assignee-object-id "$principal" \
             --query "[?roleDefinitionName=='AcrPull'] | length(@)" -o tsv --only-show-errors)" == "1" ]]
+          gateway="$(az containerapp show -g "$RESOURCE_GROUP" -n "$API_GATEWAY_APP_NAME" --only-show-errors \
+            --query "{latest:properties.latestRevisionName,ready:properties.latestReadyRevisionName,image:properties.template.containers[0].image,credential:properties.template.containers[0].env[?name=='HHC_WEB_GATEWAY_TOKEN'].secretRef}" -o json)"
+          jq -e '.latest == .ready and (.ready | type == "string") and .credential == ["hhc-web-gateway-token"]' <<<"$gateway" >/dev/null
+          gateway_revision="$(jq -r .ready <<<"$gateway")"
+          gateway_image="$(jq -r .image <<<"$gateway")"
+          APP_NAME="$API_GATEWAY_APP_NAME" IMAGE_REF="$gateway_image" CANDIDATE_REVISION="$gateway_revision" \
+            GITHUB_ENV= python3 scripts/verify-release-runtime.py preflight
+          cms="$(az containerapp show -g "$RESOURCE_GROUP" -n hhc-web-api --only-show-errors \
+            --query "{latest:properties.latestRevisionName,ready:properties.latestReadyRevisionName,ingress:properties.configuration.ingress}" -o json)"
+          jq -e '.latest == .ready and (.ready | type == "string") and .ingress.external == false and .ingress.allowInsecure == false and
+            (.ingress.fqdn | test("^hhc-web-api[.]internal[.][a-z0-9-]+[.][a-z0-9-]+[.]azurecontainerapps[.]io$"))' <<<"$cms" >/dev/null
       - name: Capture current state
         run: |
           resolve_image_ref() {
@@ -134,138 +332,162 @@ jobs:
           }
 
           if az containerapp show -g "$RESOURCE_GROUP" -n "$APP_NAME" --only-show-errors --output none 2>/dev/null; then
-            revision="$(az containerapp show -g "$RESOURCE_GROUP" -n "$APP_NAME" \
-              --query properties.latestReadyRevisionName -o tsv --only-show-errors)"
+            current="$(az containerapp show -g "$RESOURCE_GROUP" -n "$APP_NAME" --only-show-errors \
+              --query "{ready:properties.latestReadyRevisionName,port:properties.configuration.ingress.targetPort,dapr:properties.configuration.dapr.enabled}" -o json)"
+            revision="$(jq -r .ready <<<"$current")"
             image="$(az containerapp revision show -g "$RESOURCE_GROUP" -n "$APP_NAME" \
               --revision "$revision" --query properties.template.containers[0].image -o tsv --only-show-errors)"
+            target_port="$(jq -r '.port // empty' <<<"$current")"
+            [[ -z "$target_port" || "$target_port" == 10001 ]]
+            previous_dapr="$(jq -r .dapr <<<"$current")"
+            [[ "$previous_dapr" == true || "$previous_dapr" == false ]]
+            previous_rate="$(az containerapp revision show -g "$RESOURCE_GROUP" -n "$APP_NAME" \
+              --revision "$revision" --query "properties.template.containers[0].env[?name=='SENTRY_TRACES_SAMPLE_RATE'].value | [0]" -o tsv --only-show-errors)"
+            [[ "$previous_rate" =~ ^[0-9]+([.][0-9]+)?$ ]]
+            previous_about_base="$(az containerapp revision show -g "$RESOURCE_GROUP" -n "$APP_NAME" \
+              --revision "$revision" --query "properties.template.containers[0].env[?name=='HHC_WEB_ABOUT_API_BASE_URL'].value | [0]" -o tsv --only-show-errors)"
+            [[ -z "$previous_about_base" || "$previous_about_base" =~ ^https://hhc-web-api\.internal\.[a-z0-9-]+\.[a-z0-9-]+\.azurecontainerapps\.io/api$ ]]
+            previous_news_base="$(az containerapp revision show -g "$RESOURCE_GROUP" -n "$APP_NAME" \
+              --revision "$revision" --query "properties.template.containers[0].env[?name=='HHC_WEB_NEWS_API_BASE_URL'].value | [0]" -o tsv --only-show-errors)"
+            [[ -z "$previous_news_base" || "$previous_news_base" =~ ^https://hhc-web-api\.internal\.[a-z0-9-]+\.[a-z0-9-]+\.azurecontainerapps\.io/api$ ]]
+            previous_history_base="$(az containerapp revision show -g "$RESOURCE_GROUP" -n "$APP_NAME" \
+              --revision "$revision" --query "properties.template.containers[0].env[?name=='HHC_WEB_HISTORY_API_BASE_URL'].value | [0]" -o tsv --only-show-errors)"
+            [[ -z "$previous_history_base" || "$previous_history_base" =~ ^https://hhc-web-api\.internal\.[a-z0-9-]+\.[a-z0-9-]+\.azurecontainerapps\.io/api$ ]]
             {
+              echo "PREVIOUS_INTERNAL_INGRESS=$([[ "$target_port" == 10001 ]] && echo true || echo false)"
+              echo "PREVIOUS_DAPR=$previous_dapr"
+              echo "PREVIOUS_SENTRY_TRACES_SAMPLE_RATE=$previous_rate"
               echo "HAS_PREVIOUS=true"
               echo "PREVIOUS_READY_REVISION=$revision"
+              echo "PREVIOUS_ABOUT_API_BASE_URL=$previous_about_base"
+              echo "PREVIOUS_NEWS_API_BASE_URL=$previous_news_base"
+              echo "PREVIOUS_HISTORY_API_BASE_URL=$previous_history_base"
               echo "PREVIOUS_IMAGE_REF=$(resolve_image_ref "$image")"
             } >> "$GITHUB_ENV"
           else
-            echo "HAS_PREVIOUS=false" >> "$GITHUB_ENV"
+            echo "Existing production hhc-web could not be read" >&2
+            exit 1
           fi
-      - name: Build and push image
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-        run: |
-          az acr login --name "$ACR_NAME"
-          printf '@hallelujahhomechurch:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\n' "$GITHUB_TOKEN" > "$RUNNER_TEMP/npmrc"
-          image_ref="${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}:${IMAGE_TAG}"
-          sentry_args=()
-          if [[ -n "${SENTRY_AUTH_TOKEN:-}" && -n "${{ vars.SENTRY_ORG }}" && -n "${{ vars.SENTRY_PROJECT }}" ]]; then
-            sentry_args+=(--secret id=sentry_auth_token,env=SENTRY_AUTH_TOKEN)
-          fi
-          docker build --secret id=npmrc,src="$RUNNER_TEMP/npmrc" "${sentry_args[@]}" \
-            --build-arg NEXT_PUBLIC_SENTRY_DSN="${{ vars.SENTRY_DSN }}" \
-            --build-arg NEXT_PUBLIC_SENTRY_RELEASE="$GITHUB_SHA" \
-            --build-arg NEXT_PUBLIC_MEMBER_VIDEO_NAV_ENABLED="$MEMBER_VIDEO_NAV_ENABLED" \
-            --build-arg NEXT_PUBLIC_WEEKLY_READER_ENABLED="$WEEKLY_READER_ENABLED" \
-            --build-arg SENTRY_ORG="${{ vars.SENTRY_ORG }}" \
-            --build-arg SENTRY_PROJECT="${{ vars.SENTRY_PROJECT }}" \
-            -t "$image_ref" .
-          docker push "$image_ref"
-      - name: Resolve immutable image
-        run: |
-          digest="$(az acr repository show --name "$ACR_NAME" \
-            --image "${IMAGE_REPOSITORY}:${IMAGE_TAG}" --query digest -o tsv --only-show-errors)"
-          [[ "$digest" == sha256:* ]]
-          echo "IMAGE_REF=${ACR_LOGIN_SERVER}/${IMAGE_REPOSITORY}@${digest}" >> "$GITHUB_ENV"
-      - name: Scan immutable image
-        run: |
-          trivy_cache="$RUNNER_TEMP/trivy-cache"
-          report="$RUNNER_TEMP/trivy-hhc-web.json"
-          trap 'test ! -e "$report" || unlink "$report"' EXIT
-          mkdir -p "$trivy_cache"
-          docker pull "$IMAGE_REF"
-          docker run --rm \
-            -v /var/run/docker.sock:/var/run/docker.sock \
-            -v "$trivy_cache:/root/.cache/trivy" \
-            ghcr.io/aquasecurity/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 \
-            image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE_REF"
-          docker run --rm \
-            -v /var/run/docker.sock:/var/run/docker.sock \
-            -v "$trivy_cache:/root/.cache/trivy" \
-            -v "$RUNNER_TEMP:/evidence" \
-            ghcr.io/aquasecurity/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 \
-            image --severity HIGH,CRITICAL --format json \
-            --output /evidence/trivy-hhc-web.json "$IMAGE_REF"
-          fixable="$(jq '[.Results[]?.Vulnerabilities[]? | select((.Severity == "HIGH" or .Severity == "CRITICAL") and (.FixedVersion // "") != "")] | unique_by(.VulnerabilityID,.PkgName,.InstalledVersion,.FixedVersion) | length' "$report")"
-          unfixed="$(jq '[.Results[]?.Vulnerabilities[]? | select((.Severity == "HIGH" or .Severity == "CRITICAL") and (.FixedVersion // "") == "")] | unique_by(.VulnerabilityID,.PkgName,.InstalledVersion) | length' "$report")"
-          {
-            echo '### Trivy image summary'
-            echo '- Scanner: `ghcr.io/aquasecurity/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969`'
-            echo "- Artifact: \`$IMAGE_REF\`"
-            echo "- Fixable High/Critical: $fixable"
-            echo "- Unfixed High/Critical: $unfixed"
-            docker run --rm -v "$trivy_cache:/root/.cache/trivy" \
-              ghcr.io/aquasecurity/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 \
-              version --format json | jq -r '"- Trivy: " + .Version, "- Vulnerability DB updated: " + .VulnerabilityDB.UpdatedAt'
-          } >> "$GITHUB_STEP_SUMMARY"
-          test "$fixable" -eq 0
       - name: Preview infrastructure change
+        env:
+          HHC_WEB_GATEWAY_TOKEN: ${{ secrets.HHC_WEB_GATEWAY_TOKEN }}
         run: |
+          [[ "$HHC_WEB_GATEWAY_TOKEN" =~ ^[0-9a-f]{64}$ ]]
           az deployment group what-if \
             --resource-group "$RESOURCE_GROUP" \
             --template-file infra/main.bicep \
-            --parameters image="$IMAGE_REF" provisionPermissions="$PROVISION_PERMISSIONS" \
+            --parameters image="$IMAGE_REF" sentryTracesSampleRate="$SENTRY_TRACES_SAMPLE_RATE" \
+                         internalGatewayToken="$HHC_WEB_GATEWAY_TOKEN" \
+                         enableDapr=false \
+                         enableHistoryPrivateHttps="$HHC_WEB_HISTORY_PRIVATE_HTTPS" \
+                         enableAboutPrivateHttps="$HHC_WEB_ABOUT_PRIVATE_HTTPS" \
+                         enableNewsPrivateHttps="$HHC_WEB_NEWS_PRIVATE_HTTPS" \
             --validation-level Provider \
             --result-format ResourceIdOnly \
             --only-show-errors
       - name: Deploy
+        env:
+          HHC_WEB_GATEWAY_TOKEN: ${{ secrets.HHC_WEB_GATEWAY_TOKEN }}
         id: deploy_runtime
         run: |
+          [[ "$HHC_WEB_GATEWAY_TOKEN" =~ ^[0-9a-f]{64}$ ]]
           az deployment group create \
             --name "hhc-web-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             --resource-group "$RESOURCE_GROUP" \
             --template-file infra/main.bicep \
-            --parameters image="$IMAGE_REF" provisionPermissions="$PROVISION_PERMISSIONS" \
+            --parameters image="$IMAGE_REF" sentryTracesSampleRate="$SENTRY_TRACES_SAMPLE_RATE" \
+                         internalGatewayToken="$HHC_WEB_GATEWAY_TOKEN" \
+                         enableDapr=false \
+                         enableHistoryPrivateHttps="$HHC_WEB_HISTORY_PRIVATE_HTTPS" \
+                         enableAboutPrivateHttps="$HHC_WEB_ABOUT_PRIVATE_HTTPS" \
+                         enableNewsPrivateHttps="$HHC_WEB_NEWS_PRIVATE_HTTPS" \
             --only-show-errors --output none
       - name: Wait for revision
+        run: python3 scripts/verify-release-runtime.py
+      - name: Verify private ingress configuration
+        id: verify_private_ingress
         run: |
-          for attempt in {1..60}; do
-            latest="$(az containerapp show -g "$RESOURCE_GROUP" -n "$APP_NAME" \
-              --query properties.latestRevisionName -o tsv --only-show-errors)"
-            ready="$(az containerapp show -g "$RESOURCE_GROUP" -n "$APP_NAME" \
-              --query properties.latestReadyRevisionName -o tsv --only-show-errors)"
-            if [[ -n "$latest" && "$latest" == "$ready" ]]; then
-              image="$(az containerapp revision show -g "$RESOURCE_GROUP" -n "$APP_NAME" \
-                --revision "$ready" --query properties.template.containers[0].image -o tsv --only-show-errors)"
-              [[ "$image" == "$IMAGE_REF" ]] && exit 0
-            fi
-            sleep 10
-          done
-          echo "HHC web did not become ready" >&2
-          exit 1
-      - name: Verify through gateway Dapr
+          configuration="$(az containerapp show -g "$RESOURCE_GROUP" -n "$APP_NAME" --only-show-errors \
+            --query "{ingress:properties.configuration.ingress,dapr:properties.configuration.dapr,enabled:properties.template.containers[0].env[?name=='HHC_WEB_INGRESS_AUTH'].value,credentialRef:properties.template.containers[0].env[?name=='HHC_WEB_GATEWAY_TOKEN'].secretRef,cms:properties.template.containers[0].env[?name=='HHC_WEB_API_BASE_URL'].value,readiness:properties.template.containers[0].probes[?type=='Readiness'].httpGet.{path:path,port:port}}" -o json)"
+          jq -e 'type == "object" and has("ingress") and has("dapr")' <<<"$configuration" >/dev/null
+          if ! jq -e '.ingress.external == false and .ingress.allowInsecure == false
+            and .ingress.targetPort == 10001 and .dapr.enabled == false
+            and (.cms | length == 1 and (.[0] | test("^https://hhc-web-api[.]internal[.][a-z0-9-]+[.][a-z0-9-]+[.]azurecontainerapps[.]io/api$")))
+            and .readiness == [{"path":"/health","port":10001}]
+            and .enabled == ["true"] and .credentialRef == ["hhc-web-gateway-token"]' <<<"$configuration" >/dev/null; then
+            echo 'confirmed_mismatch=true' >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+      - name: Verify public website
+        env:
+          EXPECTED_APP_VERSION: ${{ needs.prepare_image.outputs.version }}
+        run: bash scripts/verify-public-release.sh
+      - name: Classify recovery
+        id: recovery
+        if: ${{ failure() && steps.deploy_runtime.outcome != 'skipped' }}
+        env:
+          DEPLOY_OUTCOME: ${{ steps.deploy_runtime.outcome }}
+          CONFIRMED_INGRESS_MISMATCH: ${{ steps.verify_private_ingress.outputs.confirmed_mismatch }}
         run: |
-          for path in health zh-Hant/maintenance; do
-            ready=false
-            for attempt in {1..12}; do
-              output="$(timeout 60s script -q -e -c \
-                "az containerapp exec -g \"$RESOURCE_GROUP\" -n \"$API_GATEWAY_APP_NAME\" --command \"/usr/bin/wget -S -O - http://127.0.0.1:3500/v1.0/invoke/hhc-web/method/${path}\"" \
-                /dev/null 2>&1)" || true
-              output="${output//$'\r'/}"
-              if grep -Eq 'HTTP/1\.[01][[:space:]]+200' <<< "$output"; then
-                ready=true
-                break
-              fi
-              sleep 5
-            done
-            if [[ "$ready" != true ]]; then
-              printf '%s\n' "$output"
-              exit 1
-            fi
-          done
+          if [[ "$CONFIRMED_INGRESS_MISMATCH" == true && ( "$PREVIOUS_INTERNAL_INGRESS" == false || "$PREVIOUS_DAPR" == true ) ]]; then
+            echo 'required=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$DEPLOY_OUTCOME" == failure ]]; then
+            export FAILED_DEPLOYMENTS="[\"hhc-web-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}\"]"
+          fi
+          python3 scripts/verify-release-runtime.py recovery
       - name: Roll back failed update
-        if: ${{ failure() && steps.deploy_runtime.outcome != 'skipped' && env.HAS_PREVIOUS == 'true' }}
+        if: ${{ failure() && steps.recovery.outputs.required == 'true' && env.HAS_PREVIOUS == 'true' }}
         run: |
-          az containerapp revision copy \
-            -g "$RESOURCE_GROUP" \
-            -n "$APP_NAME" \
-            --from-revision "$PREVIOUS_READY_REVISION" \
-            --image "$PREVIOUS_IMAGE_REF" \
-            --revision-suffix "rollback-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
-            --only-show-errors --output none
+          python3 scripts/restore-runtime-template.py "$APP_NAME" "$PREVIOUS_READY_REVISION" "$PREVIOUS_IMAGE_REF" "$PREVIOUS_INTERNAL_INGRESS" "$PREVIOUS_DAPR"
+      - name: Verify recovered runtime
+        if: ${{ failure() && steps.recovery.outputs.required == 'true' && env.HAS_PREVIOUS == 'true' }}
+        env:
+          IMAGE_REF: ${{ env.PREVIOUS_IMAGE_REF }}
+          CANDIDATE_REVISION: ''
+        run: |
+          python3 scripts/verify-release-runtime.py
+          previous_dapr="$(az containerapp show -g "$RESOURCE_GROUP" -n "$APP_NAME" --only-show-errors \
+            --query properties.configuration.dapr.enabled -o json)"
+          [[ "$previous_dapr" == "$PREVIOUS_DAPR" ]]
+          if [[ "$PREVIOUS_INTERNAL_INGRESS" == false ]]; then
+            az containerapp show -g "$RESOURCE_GROUP" -n "$APP_NAME" --only-show-errors \
+              --query 'properties.configuration.{ingress:ingress,secretNames:secrets[].name}' -o json |
+              jq -e '.ingress == null and ((.secretNames // []) | index("hhc-web-gateway-token") == null)' >/dev/null
+          fi
+          bash scripts/verify-public-release.sh
+
+  configure_runtime:
+    needs: agent_docs
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.agent_docs.outputs.config_only == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Refresh latest desired runtime settings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/refresh-runtime-env.py
+      - uses: azure/login@532459ea530d8321f2fb9bb10d1e0bcf23869a43 # v3.0.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Apply runtime environment with the current image
+        env:
+          BASE_SHA: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          current=$(gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/infra/runtime-env.json?ref=main" | sha256sum | cut -d' ' -f1)
+          desired=$(sha256sum infra/runtime-env.json | cut -d' ' -f1)
+          if [[ "$current" != "$desired" ]]; then echo 'Newer main owns runtime configuration'; exit 0; fi
+          python3 scripts/runtime-env.py deploy

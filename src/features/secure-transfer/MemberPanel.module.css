@@ -1,0 +1,11 @@
+.panel :global(.hhc-toast-region) {
+  top: calc(var(--site-top-chrome-height, env(safe-area-inset-top, 0px)) + 12px);
+  bottom: auto;
+}
+
+.panel :global(.hhc-toast__dismiss) {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}

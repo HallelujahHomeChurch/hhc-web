@@ -20,13 +20,13 @@ export function VisionContent({content}: VisionContentProps) {
   const [vision, goals, actions, convictions] = content.sections as [VisionSection, VisionSection, VisionSection, VisionSection];
 
   return (
-    <article className="shell rounded-2xl border border-line/80 bg-paper/90 px-[38px] py-[34px] text-lg leading-loose shadow-warm max-[620px]:px-5 max-[620px]:py-6">
+    <article className="shell [overflow-wrap:anywhere] rounded-2xl border border-line/80 bg-paper/90 px-[38px] py-[34px] text-lg leading-loose shadow-warm max-[620px]:px-5 max-[620px]:py-6">
       <p className="mb-[34px]">{content.intro}</p>
 
       <section className="border-t border-line py-[30px]" aria-labelledby="vision-title">
-        <div className="mb-[18px] flex items-baseline gap-3.5">
+        <div className="mb-[18px] flex flex-wrap items-baseline gap-3.5">
           <span className="text-base font-black uppercase tracking-[0.12em] text-rose">{vision.eyebrow}</span>
-          <h2 id="vision-title" className="m-0 text-[28px] font-semibold leading-tight text-ink">
+          <h2 tabIndex={-1} id="vision-title" className="m-0 text-[28px] font-semibold leading-tight text-ink">
             {vision.title}
           </h2>
         </div>
@@ -45,9 +45,9 @@ export function VisionContent({content}: VisionContentProps) {
       </section>
 
       <section className="border-t border-line py-[30px]" aria-labelledby="goals-title">
-        <div className="mb-[18px] flex items-baseline gap-3.5">
+        <div className="mb-[18px] flex flex-wrap items-baseline gap-3.5">
           <span className="text-base font-black uppercase tracking-[0.12em] text-rose">{goals.eyebrow}</span>
-          <h2 id="goals-title" className="m-0 text-[28px] font-semibold leading-tight text-ink">
+          <h2 tabIndex={-1} id="goals-title" className="m-0 text-[28px] font-semibold leading-tight text-ink">
             {goals.title}
           </h2>
         </div>
@@ -55,9 +55,9 @@ export function VisionContent({content}: VisionContentProps) {
       </section>
 
       <section className="border-t border-line py-[30px]" aria-labelledby="actions-title">
-        <div className="mb-[18px] flex items-baseline gap-3.5">
+        <div className="mb-[18px] flex flex-wrap items-baseline gap-3.5">
           <span className="text-base font-black uppercase tracking-[0.12em] text-rose">{actions.eyebrow}</span>
-          <h2 id="actions-title" className="m-0 text-[28px] font-semibold leading-tight text-ink">
+          <h2 tabIndex={-1} id="actions-title" className="m-0 text-[28px] font-semibold leading-tight text-ink">
             {actions.title}
           </h2>
         </div>
@@ -72,9 +72,9 @@ export function VisionContent({content}: VisionContentProps) {
       </section>
 
       <section className="border-t border-line py-[30px]" aria-labelledby="convictions-title">
-        <div className="mb-[18px] flex items-baseline gap-3.5">
+        <div className="mb-[18px] flex flex-wrap items-baseline gap-3.5">
           <span className="text-base font-black uppercase tracking-[0.12em] text-rose">{convictions.eyebrow}</span>
-          <h2 id="convictions-title" className="m-0 text-[28px] font-semibold leading-tight text-ink">
+          <h2 tabIndex={-1} id="convictions-title" className="m-0 text-[28px] font-semibold leading-tight text-ink">
             {convictions.title}
           </h2>
         </div>

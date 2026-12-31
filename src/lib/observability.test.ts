@@ -34,6 +34,15 @@ describe('observability privacy boundary', () => {
     expect(JSON.stringify(event)).not.toContain('member@example.com')
   })
 
+  it.each(['undefined', 'object', 'private-value', 'object-secret'])('projects only a bounded React #130 decoder type (%s)', type => {
+    const value = `Minified React error #130; visit https://react.dev/errors/130?args[]=${type}&args[]=private-detail for the full message`
+    const event = sanitizeSentryEvent({exception: {values: [{value}]}, tags: {existing: true}})
+    expect(event.tags).toEqual(['undefined', 'object'].includes(type)
+      ? {existing: true, react_invalid_element_type: type} : {existing: true})
+    expect(JSON.stringify(event)).not.toContain('args[]')
+    expect(JSON.stringify(event)).not.toContain('private')
+  })
+
   it('captures handled failures with bounded scalar context', () => {
     const error = new Error('Weekly request failed')
 
@@ -132,3 +141,28 @@ it('does not report an expected cancelled request as a handled failure',()=>{
  captureHandledError(new DOMException('cancelled','AbortError'),{operation:'home.content'});
  expect(sentry.captureException).not.toHaveBeenCalled();
 });
+
+it('bounds only session reads and preserves caller cancellation', async () => {
+  const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null))
+  const read = observeAccountFetch(fetcher)
+  const caller = new AbortController()
+  await read('/api/account/v1/session', {signal: caller.signal})
+  const signal = fetcher.mock.calls[0][1]?.signal
+  expect(signal).toBeDefined()
+  expect(signal).not.toBe(caller.signal)
+  caller.abort()
+  expect(signal?.aborted).toBe(true)
+  await read('/api/account/v1/session/logout', {method: 'POST'})
+  expect(fetcher.mock.calls[1][1]?.signal).toBeUndefined()
+})
+
+it('redacts single names and international contact drafts from nested diagnostic data', () => {
+  const sentinel = 'SYNTHETIC_REGISTRATION_PRIVATE'
+  const event = sanitizeSentryEvent({extra: {people: [{passport: {text: sentinel}, passportName: sentinel,
+    passportFamilyName: sentinel, passportGivenName: sentinel, passportAlias: sentinel, passportNumber: sentinel,
+    passportExpiry: sentinel, nationality: sentinel, issuingCountry: sentinel, registrationName: sentinel, singleName: sentinel, mobile: sentinel,
+    mobileDraft: {raw: sentinel}, guestPhone: {raw: sentinel}, emergencyContact: {name: sentinel, phone: sentinel},
+  }], stage: 'review'}})
+  expect(JSON.stringify(event)).not.toContain(sentinel)
+  expect(event.extra).toMatchObject({stage: 'review'})
+})

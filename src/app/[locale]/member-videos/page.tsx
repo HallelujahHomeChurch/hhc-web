@@ -28,7 +28,7 @@ export default async function MemberVideosPage({params,searchParams}: PageProps)
   if (!isLocale(locale)) notFound();
   setRequestLocale(locale);
   const allMessages = getMessages(locale);
-  const messages = {...allMessages.memberVideos,search:allMessages.site.search.video};
+  const messages = {...allMessages.memberVideos, channelName: allMessages.site.name, search: allMessages.site.search.video};
   const search=await searchParams;
   const {query,invalid}=parseVideoQuery(search.q);
   if(search.upcoming!==undefined)redirect(`/${locale}/member-videos${query&&!invalid?`?q=${encodeURIComponent(query)}`:""}`);

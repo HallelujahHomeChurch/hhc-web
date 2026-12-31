@@ -72,3 +72,15 @@ it('renders only the current page horizontally without changing its source conte
   rerender(<PaperViewport {...props}/>);
   expect(container.querySelector('[data-paper-index="2"]')).toHaveTextContent('內容2。');
 });
+
+it.each(['horizontal', 'vertical'] as const)('keeps combined excerpt notices outside measured pages in %s mode', direction => {
+  const excerpts = {locale: 'zh-Hans' as const, before: [], pages: new Map([['p2', {paragraphs: 2, word: true}]])};
+  const {container, rerender} = render(<PaperViewport {...props} direction={direction} excerpts={excerpts}/>);
+  const note = container.querySelector('.reader-excerpt');
+  expect(note?.previousElementSibling).toHaveAttribute('data-paper-index', '2');
+  expect(note).toHaveTextContent('本页信息节录。略去两段');
+  expect(note).toHaveTextContent('Word 节录');
+  expect(container.querySelector('.reader-scaled-page .reader-excerpt')).toBeNull();
+  rerender(<PaperViewport {...props} direction="horizontal" page={1} excerpts={excerpts}/>);
+  expect(container.querySelector('.reader-excerpt')).toBeNull();
+});

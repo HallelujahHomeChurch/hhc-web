@@ -67,7 +67,7 @@ export default async function RootPage() {
         <Image className="mx-auto size-20 object-contain" src="/assets/brand/logo.png" alt="" width={80} height={80} priority />
         <h1 id="language-entry-title" className="mt-5 text-[clamp(42px,10vw,68px)] font-semibold tracking-[0.12em] text-[var(--hhc-brand-strong)]">{siteConfig.name}</h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">{description}</p>
-        <nav className="mt-8" aria-label="Language">
+        <nav className="mt-8" aria-label={description}>
           <ul className="grid list-none gap-3 p-0 sm:grid-cols-2">
             {localeMetadata.map(({code, nativeLabel}) => (
               <li key={code}>

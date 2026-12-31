@@ -9,7 +9,7 @@ import {getMessages} from '@/i18n/messages';
 
 type UnsubscribePageProps = {
   params: Promise<{locale: string}>;
-  searchParams: Promise<{token?: string}>;
+  searchParams: Promise<{token?: string | string[]}>;
 };
 
 async function getLocale(params: UnsubscribePageProps['params']): Promise<Locale> {
@@ -31,7 +31,8 @@ export async function generateMetadata({params}: UnsubscribePageProps): Promise<
 
 export default async function UnsubscribePage({params, searchParams}: UnsubscribePageProps) {
   const locale = await getLocale(params);
-  const token = (await searchParams).token?.trim() ?? '';
+  const value = (await searchParams).token;
+  const token = typeof value === 'string' ? value.trim() : '';
   const messages = getMessages(locale);
   setRequestLocale(locale);
 

@@ -4,7 +4,9 @@ import {verifyReaderAccess, type ReaderSelector} from './api';
 import {evaluateOfflineAccess, localAccessDeadline} from './offline-access';
 import {isBookmarkMutation} from './bookmarks';
 import {applyLocalMutation, verifyPrivateState} from './private-state';
+import {appendPrivateIntent, acknowledgePrivateIntent} from './private-journal';
 import type {ReaderRecovery} from './rebase';
+import {retainUnresolvedIntents} from './retained-intents';
 import {clearReaderReturn, clearReaderReturnIfUnchanged, readerReturnSnapshot, hasPendingReaderReturn} from './return-state';
 
 type Identity = {accountId: string | null; epoch: number};
@@ -26,14 +28,34 @@ export type OfflineSaveSummary = {
   size: number;
   offlineValidUntil: string;
 };
-type OfflineCheck = Pick<OfflineSave, 'lastObservedAt' | 'localValidUntil' | 'epoch' | 'locked'> & {access: OnlineBulletinAccess['access']};
+type OfflineCheck = Pick<OfflineSave, 'lastObservedAt' | 'localValidUntil' | 'epoch' | 'locked'> & {access: OnlineBulletinAccess['access']; onlineOnly?: boolean; instanceId?: string; contentHash?: string};
 type MutationResult = BulletinReaderMutationResponse['results'][number];
-export type PendingReaderMutation = {mutation: BulletinReaderMutation; sent: boolean; result?: MutationResult; replay?: BulletinReaderMutation; replayResult?: MutationResult; recoveryReason?: ReaderRecovery['reason']; resolution?: {mutation: BulletinReaderMutation | null; result?: MutationResult}};
-export type PrivateReplica = {state: BulletinReaderState; confirmed: BulletinReaderState; queue: PendingReaderMutation[]};
+export type PendingReaderMutation = {mutation: BulletinReaderMutation; sent: boolean; result?: MutationResult; replay?: BulletinReaderMutation; replayResult?: MutationResult; sourceQuote?: string; recoveryReason?: ReaderRecovery['reason']; resolution?: {mutation: BulletinReaderMutation | null; result?: MutationResult}};
+export type PrivateReplica = {state: BulletinReaderState; confirmed: BulletinReaderState; queue: PendingReaderMutation[]; retained?: PendingReaderMutation[]};
+// Older reader tabs must still see a non-empty recovery queue: otherwise their
+// cloud refresh would overwrite retained authored data. Keep one stored copy.
+type StoredPrivateReplica = Omit<PrivateReplica, 'retained' | 'queue'> & {queue: (PendingReaderMutation & {deferred?: true})[]};
+function storedReplica({retained, ...replica}: PrivateReplica): StoredPrivateReplica {
+  return {...replica, queue: [...replica.queue, ...(retained ?? []).map(entry => ({...entry, deferred: true as const, recoveryReason: entry.recoveryReason ?? 'mapping_unavailable' as const}))]};
+}
+function activeReplica(stored: StoredPrivateReplica): PrivateReplica {
+  const queue: PendingReaderMutation[] = [], retained: PendingReaderMutation[] = [];
+  for (const {deferred, ...entry} of stored.queue) (deferred ? retained : queue).push(entry);
+  return {...stored, queue, ...(retained.length ? {retained} : {})};
+}
 const stores = ['identity', 'documents', 'pointers', 'checks', 'private'];
 const offlineCheck = (save: OfflineSave): OfflineCheck => ({access: save.value.access, lastObservedAt: save.lastObservedAt, localValidUntil: save.localValidUntil, epoch: save.epoch, locked: save.locked});
 const editionKey = (selector: ReaderSelector) => [selector.accountId, selector.issueNumber, selector.series, selector.contentLocale];
 const documentKey = (save: OfflineSave) => [save.value.access.accountId, save.value.access.documentId, save.value.access.series, save.value.access.contentLocale, save.value.access.revision];
+// Canonical content stays in memory; persisted online journals contain no publication.
+const onlineBindings = new Map<string, {value: OnlineBulletinAccess; epoch: number; deadline: number; observed: number}>();
+const onlineDocuments = new Map<string, OnlineBulletinAccess['document']>();
+function forgetOnlineAccount(accountId: string) {
+  for (const key of onlineBindings.keys()) if (JSON.parse(key)[0] === accountId) onlineBindings.delete(key);
+  for (const key of onlineDocuments.keys()) if (JSON.parse(key)[0] === accountId) onlineDocuments.delete(key);
+}
+type ReaderClock = number | (() => number);
+const clockNow = (clock: ReaderClock) => typeof clock === 'number' ? clock : clock();
 const editionEvent = 'hhc:weekly-reader-edition';
 function notifyEdition(selector: ReaderSelector, updated = false) {
   if (typeof window === 'undefined') return;
@@ -65,11 +87,35 @@ function result<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);});
 }
 
+// An upgrade can already be blocked by another tab before logout queues its own open.
+const blockedOpens = new Set<IDBOpenDBRequest>();
+const blockedListeners = new Set<(blocked: boolean) => void>();
+
+export function watchReaderStorageBlocked(listener: (blocked: boolean) => void) {
+  blockedListeners.add(listener);
+  listener(blockedOpens.size > 0);
+  return () => {blockedListeners.delete(listener);};
+}
+
+async function openReaderDatabase() {
+  const opening = indexedDB.open('hhc-weekly-reader', 2);
+  opening.onblocked = () => {
+    blockedOpens.add(opening);
+    for (const listener of blockedListeners) listener(true);
+  };
+  opening.onupgradeneeded = () => {for (const name of stores) if (!opening.result.objectStoreNames.contains(name)) opening.result.createObjectStore(name);};
+  try {
+    return await result(opening);
+  } finally {
+    if (blockedOpens.delete(opening) && !blockedOpens.size) {
+      for (const listener of blockedListeners) listener(false);
+    }
+  }
+}
+
 async function transaction<T>(mode: IDBTransactionMode, run: (tx: IDBTransaction) => Promise<T>): Promise<T> {
   if (typeof indexedDB === 'undefined') throw new Error('offline_unsupported');
-  const opening = indexedDB.open('hhc-weekly-reader', 2);
-  opening.onupgradeneeded = () => {for (const name of stores) if (!opening.result.objectStoreNames.contains(name)) opening.result.createObjectStore(name);};
-  const db = await result(opening);
+  const db = await openReaderDatabase();
   db.onversionchange = () => db.close();
   const tx = db.transaction(stores, mode);
   const completion = new Promise<void>((resolve, reject) => {
@@ -95,6 +141,7 @@ async function identity(tx: IDBTransaction): Promise<Identity> {
 }
 
 async function purgeAccount(tx: IDBTransaction, accountId: string) {
+  forgetOnlineAccount(accountId);
   for (const name of ['documents', 'pointers', 'checks', 'private']) {
     const store = tx.objectStore(name);
     const keys = await result(store.getAllKeys());
@@ -163,20 +210,26 @@ export async function stageOfflineSave(value: OnlineBulletinAccess, selector: Re
   return {selector: {...selector}, value: structuredClone(value), resources, size, epoch: -1, lastObservedAt: now, localValidUntil: localAccessDeadline(value.access, now), locked: false};
 }
 
-export async function commitOfflineSave(staged: OfflineSave, epoch: number, now = Date.now()) {
+export async function commitOfflineSave(staged: OfflineSave, epoch: number, clock: ReaderClock = Date.now) {
   if (!supportsOfflineReader()) throw new Error('offline_unsupported');
   return navigator.locks.request(`hhc-weekly-reader:${staged.selector.accountId}`, () => transaction('readwrite', async tx => {
     const current = await identity(tx);
+    const observedAt = clockNow(clock);
     if (current.accountId !== staged.selector.accountId || current.epoch !== epoch) throw new Error('offline_account_changed');
-    const save = {...staged, instanceId: crypto.randomUUID(), epoch, lastObservedAt: Math.max(now, staged.lastObservedAt)};
-    if (accessStatus(offlineCheck(save), current, now) !== 'available') throw new Error('offline_access_expired');
+    const save = {...staged, instanceId: crypto.randomUUID(), epoch, lastObservedAt: Math.max(observedAt, staged.lastObservedAt)};
+    if (accessStatus(offlineCheck(save), current, observedAt) !== 'available') throw new Error('offline_access_expired');
     const key = documentKey(save);
+    const pointer = await result(tx.objectStore('pointers').get(editionKey(staged.selector)));
+    if (pointer && JSON.stringify(pointer) !== JSON.stringify(key)) {
+      const previousReplica: PrivateReplica | undefined = await result(tx.objectStore('private').get(pointer));
+      if (previousReplica?.queue.length || previousReplica?.retained?.length) throw new Error('offline_pending_recovery');
+    }
     const previous: OfflineCheck | undefined = await result(tx.objectStore('checks').get(key));
     if (previous && (Date.parse(previous.access.validatedAt) > Date.parse(save.value.access.validatedAt) || previous.locked && Date.parse(previous.access.validatedAt) >= Date.parse(save.value.access.validatedAt))) throw new Error('offline_stale_receipt');
     if (previous?.access.validatedAt === save.value.access.validatedAt) {
       save.localValidUntil = Math.min(save.localValidUntil ?? Date.parse(save.value.access.offlineValidUntil), previous.localValidUntil ?? Date.parse(previous.access.offlineValidUntil));
       save.lastObservedAt = Math.max(save.lastObservedAt, previous.lastObservedAt);
-      if (accessStatus(offlineCheck(save), current, now) !== 'available') throw new Error('offline_access_expired');
+      if (accessStatus(offlineCheck(save), current, observedAt) !== 'available') throw new Error('offline_access_expired');
     }
     tx.objectStore('documents').put(save, key);
     tx.objectStore('checks').put(offlineCheck(save), key);
@@ -191,7 +244,7 @@ function accessStatus(check: OfflineCheck, owner: Identity, now: number) {
     now, lastObservedAt: check.lastObservedAt, logoutEpoch: check.epoch, currentLogoutEpoch: owner.epoch, locked: check.locked});
 }
 
-async function checkAccess(tx: IDBTransaction, selector: ReaderSelector, now: number, revision?: number) {
+async function checkAccess(tx: IDBTransaction, selector: ReaderSelector, clock: ReaderClock, revision?: number) {
   const owner = await identity(tx);
   if (owner.accountId !== selector.accountId) return null;
   const key = await result(tx.objectStore('pointers').get(editionKey(selector)));
@@ -200,20 +253,22 @@ async function checkAccess(tx: IDBTransaction, selector: ReaderSelector, now: nu
   if (!check || revision !== undefined && check.access.revision !== revision) return null;
   if (check.access.accountId !== selector.accountId || check.access.series !== selector.series || check.access.contentLocale !== selector.contentLocale ||
       key[0] !== check.access.accountId || key[1] !== check.access.documentId || key[2] !== check.access.series || key[3] !== check.access.contentLocale || key[4] !== check.access.revision) return null;
-  const status = accessStatus(check, owner, now);
-  check.lastObservedAt = Math.max(now, check.lastObservedAt);
+  // Read live time after queued IDB reads; an earlier call timestamp can falsely lock a valid receipt.
+  const observedAt = clockNow(clock);
+  const status = accessStatus(check, owner, observedAt);
+  check.lastObservedAt = Math.max(observedAt, check.lastObservedAt);
   if (status === 'revalidation_required') check.locked = true;
   tx.objectStore('checks').put(check, key);
-  return {key, check, status};
+  return {key, check, status, observedAt};
 }
 
-export async function checkOfflineSave(selector: ReaderSelector, revision: number, now = Date.now()) {
-  return transaction('readwrite', async tx => (await checkAccess(tx, selector, now, revision))?.status ?? 'unavailable');
+export async function checkOfflineSave(selector: ReaderSelector, revision: number, clock: ReaderClock = Date.now) {
+  return transaction('readwrite', async tx => (await checkAccess(tx, selector, clock, revision))?.status ?? 'unavailable');
 }
 
-export async function readOfflineSave(selector: ReaderSelector, now = Date.now()) {
+export async function readOfflineSave(selector: ReaderSelector, clock: ReaderClock = Date.now) {
   return transaction('readwrite', async tx => {
-    const checked = await checkAccess(tx, selector, now);
+    const checked = await checkAccess(tx, selector, clock);
     if (!checked) return null;
     const {key, check, status} = checked;
     const save: OfflineSave | undefined = await result(tx.objectStore('documents').get(key));
@@ -240,6 +295,7 @@ export async function listOfflineSaves(accountId: string): Promise<OfflineSaveSu
 }
 
 export async function lockOfflineSave(selector: ReaderSelector) {
+  onlineBindings.delete(JSON.stringify(editionKey(selector)));
   await transaction('readwrite', async tx => {
     const key = await result(tx.objectStore('pointers').get(editionKey(selector)));
     if (!key) return;
@@ -249,7 +305,7 @@ export async function lockOfflineSave(selector: ReaderSelector) {
   notifyEdition(selector);
 }
 
-export async function renewOfflineSave(selector: ReaderSelector, value: OnlineBulletinAccess, epoch: number, now = Date.now()) {
+export async function renewOfflineSave(selector: ReaderSelector, value: OnlineBulletinAccess, epoch: number, clock: ReaderClock = Date.now) {
   verifyReaderAccess(value, selector);
   return transaction('readwrite', async tx => {
     const owner = await identity(tx);
@@ -261,12 +317,13 @@ export async function renewOfflineSave(selector: ReaderSelector, value: OnlineBu
     if (!save || !check) return;
     if (save.value.document.issueId !== value.document.issueId || save.value.access.documentId !== value.access.documentId || save.value.access.revision !== value.access.revision ||
         save.value.document.content.layoutManifest.contentHash !== value.document.content.layoutManifest.contentHash) throw new Error('invalid_reader_binding');
+    const observedAt = clockNow(clock);
     const validatedAt = Date.parse(value.access.validatedAt);
     const previous = Date.parse(save.value.access.validatedAt);
     if (validatedAt < previous || check.locked && validatedAt <= previous) throw new Error('offline_stale_receipt');
-    const renewed = {...save, value, locked: false, lastObservedAt: validatedAt > previous ? now : Math.max(now, check.lastObservedAt),
-      localValidUntil: validatedAt > previous ? localAccessDeadline(value.access, now) : check.localValidUntil};
-    if (accessStatus(offlineCheck(renewed), owner, now) !== 'available') throw new Error('offline_access_expired');
+    const renewed = {...save, value, locked: false, lastObservedAt: validatedAt > previous ? observedAt : Math.max(observedAt, check.lastObservedAt),
+      localValidUntil: validatedAt > previous ? localAccessDeadline(value.access, observedAt) : check.localValidUntil};
+    if (accessStatus(offlineCheck(renewed), owner, observedAt) !== 'available') throw new Error('offline_access_expired');
     tx.objectStore('documents').put(renewed, key);
     tx.objectStore('checks').put(offlineCheck(renewed), key);
   });
@@ -289,9 +346,9 @@ async function removalContext(tx: IDBTransaction, selector: ReaderSelector) {
   if (!save.instanceId) {save.instanceId = crypto.randomUUID(); documents.put(save, key);}
   const privateStore = tx.objectStore('private');
   const keys = (await result(privateStore.getAllKeys())).filter(candidate => sameDocument(candidate, key));
-  const queues = await Promise.all(keys.map(async candidate => [candidate, ((await result(privateStore.get(candidate))) as PrivateReplica).queue] as const));
+  const queues = await Promise.all(keys.map(async candidate => [candidate, ((await result(privateStore.get(candidate))) as PrivateReplica)] as const));
   queues.sort((a, b) => JSON.stringify(a[0]).localeCompare(JSON.stringify(b[0])));
-  return {accountId: owner.accountId, epoch: owner.epoch, pointer: JSON.stringify(key), documentId: String(key[1]), revision: save.value.access.revision, instanceId: save.instanceId, queues: JSON.stringify(queues), pending: queues.some(([, queue]) => queue.length > 0)};
+  return {accountId: owner.accountId, epoch: owner.epoch, pointer: JSON.stringify(key), documentId: String(key[1]), revision: save.value.access.revision, instanceId: save.instanceId, queues: JSON.stringify(queues), pending: queues.some(([, replica]) => replica.queue.length > 0 || !!replica.retained?.length)};
 }
 
 export async function readOfflineRemovalSnapshot(selector: ReaderSelector): Promise<OfflineRemovalSnapshot> {
@@ -325,23 +382,89 @@ export async function removeOfflineSave(selector: ReaderSelector, expected?: Off
     tx.commit();
     return String(key[1]);
   });
+  onlineBindings.delete(JSON.stringify(editionKey(selector)));
   if (documentId) {
+    for (const key of onlineDocuments.keys()) if (JSON.parse(key)[0] === selector.accountId && JSON.parse(key)[1] === documentId) onlineDocuments.delete(key);
     if (expected) clearReaderReturnIfUnchanged(expected, expected.returnValue);
     else clearReaderReturn({accountId: selector.accountId, documentId});
   }
   notifyEdition(selector);
 }
 
-async function privateContext(tx: IDBTransaction, selector: ReaderSelector, epoch: number | undefined, now: number) {
+/** Register only after fresh online authorization, never from an offline fallback. */
+export async function bindOnlinePrivate(selector: ReaderSelector, value: OnlineBulletinAccess, epoch: number, clock: ReaderClock = Date.now) {
+  verifyReaderAccess(value, selector);
+  const bindingKey = JSON.stringify(editionKey(selector));
+  const observedAt = clockNow(clock);
+  const previousRuntime = onlineBindings.get(bindingKey);
+  const deadline = previousRuntime?.value.access.receiptId === value.access.receiptId
+    ? Math.min(previousRuntime.deadline, localAccessDeadline(value.access, observedAt)) : localAccessDeadline(value.access, observedAt);
+  if (observedAt >= deadline || previousRuntime && observedAt < previousRuntime.observed) throw new Error('offline_access_expired');
+  await renewOfflineSave(selector, value, epoch, clock);
+  await privateTransaction(async tx => {
+    const owner = await identity(tx);
+    if (owner.accountId !== selector.accountId || owner.epoch !== epoch) throw new Error('offline_account_changed');
+    const key = [selector.accountId, value.document.documentId, selector.series, selector.contentLocale, value.document.revision];
+    const pointer = await result(tx.objectStore('pointers').get(editionKey(selector)));
+    if (pointer && JSON.stringify(pointer) !== JSON.stringify(key)) {
+      const old: PrivateReplica | undefined = await result(tx.objectStore('private').get(pointer));
+      // Fresh current access may reveal old private intents for explicit recovery;
+      // it must not advance their pointer or automatically replay old anchors.
+      if (old?.queue.length || old?.retained?.length) return;
+    }
+    if (await result(tx.objectStore('documents').get(key))) return;
+    const previous: OfflineCheck | undefined = await result(tx.objectStore('checks').get(key));
+    const validated = Date.parse(value.access.validatedAt), prior = previous ? Date.parse(previous.access.validatedAt) : -Infinity;
+    if (validated < prior || previous?.locked && validated <= prior) throw new Error('offline_stale_receipt');
+    if (previous?.contentHash && previous.contentHash !== value.document.content.layoutManifest.contentHash) throw new Error('invalid_reader_binding');
+    const checkedAt = clockNow(clock);
+    const check: OfflineCheck = {access: structuredClone(value.access), epoch, locked: false, onlineOnly: true,
+      instanceId: previous?.instanceId ?? crypto.randomUUID(), contentHash: value.document.content.layoutManifest.contentHash,
+      lastObservedAt: Math.max(checkedAt, previous?.lastObservedAt ?? checkedAt), localValidUntil: validated === prior ? Math.min(deadline, previous?.localValidUntil ?? deadline) : deadline};
+    if (accessStatus(check, owner, checkedAt) !== 'available') throw new Error('offline_access_expired');
+    tx.objectStore('checks').put(check, key); tx.objectStore('pointers').put(key, editionKey(selector));
+  });
+  onlineBindings.set(bindingKey, {value, epoch, deadline, observed: clockNow(clock)});
+  while (onlineBindings.size > 8) onlineBindings.delete(onlineBindings.keys().next().value!);
+  const key = JSON.stringify([selector.accountId, value.document.documentId, selector.series, selector.contentLocale, value.document.revision]);
+  onlineDocuments.set(key, value.document);
+  while (onlineDocuments.size > 8) onlineDocuments.delete(onlineDocuments.keys().next().value!);
+}
+
+type PrivateDocumentContext = {access: OnlineBulletinAccess['access']; document?: OnlineBulletinAccess['document']; epoch: number; instanceId?: string; onlineOnly: boolean; writable: boolean};
+function privateDocument(context: PrivateDocumentContext) {
+  if (!context.writable || !context.document) throw new Error('online_revalidation_required');
+  return context.document;
+}
+async function privateContext(tx: IDBTransaction, selector: ReaderSelector, epoch: number | undefined, clock: ReaderClock) {
   const owner = await identity(tx);
   if (owner.accountId !== selector.accountId || epoch !== undefined && owner.epoch !== epoch) throw new Error('offline_account_changed');
-  const checked = await checkAccess(tx, selector, now);
-  if (checked?.status !== 'available') throw new Error('offline_access_expired');
-  const save: OfflineSave = await result(tx.objectStore('documents').get(checked.key));
-  if (!save || save.value.access.documentId !== checked.check.access.documentId || save.value.access.revision !== checked.check.access.revision) throw new Error('invalid_reader_binding');
-  const replica: PrivateReplica | undefined = await result(tx.objectStore('private').get(checked.key));
-  if (replica) verifyPrivateState(replica.state, selector.accountId, save.value.access.documentId, save.value.access.revision);
-  return {key: checked.key, save, replica};
+  const checked = await checkAccess(tx, selector, clock);
+  if (!checked) throw new Error('offline_access_expired');
+  const observedAt = checked.observedAt;
+  const stored: OfflineSave | undefined = await result(tx.objectStore('documents').get(checked.key));
+  const live = onlineBindings.get(JSON.stringify(editionKey(selector)));
+  const fresh = !!live && live.epoch === owner.epoch && live.value.access.accountId === selector.accountId && live.value.access.documentId === checked.check.access.documentId && observedAt >= live.observed && observedAt < live.deadline;
+  const recoveryOnly = checked.check.onlineOnly && fresh && live.value.document.revision > checked.check.access.revision;
+  if (checked.status !== 'available' && !recoveryOnly) throw new Error('offline_access_expired');
+  if (checked.check.onlineOnly && !fresh) throw new Error('online_revalidation_required');
+  if (!stored && !checked.check.onlineOnly) throw new Error('invalid_reader_binding');
+  const document = stored?.value.document ?? onlineDocuments.get(JSON.stringify(checked.key));
+  if (stored && (stored.value.access.documentId !== checked.check.access.documentId || stored.value.access.revision !== checked.check.access.revision) || document && document.content.layoutManifest.contentHash !== checked.check.contentHash && checked.check.onlineOnly) throw new Error('invalid_reader_binding');
+  const context: PrivateDocumentContext = {access: checked.check.access, document, epoch: owner.epoch,
+    instanceId: stored?.instanceId ?? checked.check.instanceId, onlineOnly: !!checked.check.onlineOnly,
+    writable: checked.status === 'available' && (!checked.check.onlineOnly || fresh && live.value.document.revision === checked.check.access.revision)};
+  const storedReplicaValue: StoredPrivateReplica | undefined = await result(tx.objectStore('private').get(checked.key));
+  const replica = storedReplicaValue ? activeReplica(storedReplicaValue) : undefined;
+  if (replica) verifyPrivateState(replica.state, selector.accountId, context.access.documentId, context.access.revision);
+  return {key: checked.key, context, replica};
+}
+
+export async function readPrivateBinding(selector: ReaderSelector, clock: ReaderClock = Date.now) {
+  return privateTransaction(async tx => {
+    const {context, replica} = await privateContext(tx, selector, undefined, clock);
+    return {revision: context.access.revision, epoch: context.epoch, onlineOnly: context.onlineOnly, writable: context.writable, replica};
+  });
 }
 
 async function privateTransaction<T>(run: (tx: IDBTransaction) => Promise<T>): Promise<T> {
@@ -369,23 +492,23 @@ export async function readBookmarkCache(selector: ReaderSelector) {
   return privateTransaction(async tx => {
     const pointer = await result(tx.objectStore('pointers').get(editionKey(selector)));
     if (!pointer) return null;
-    const {save, replica} = await privateContext(tx, selector, undefined, Date.now());
-    if (!save.instanceId || !replica) throw new Error('private_state_unavailable');
-    verifyPrivateState(replica.confirmed, selector.accountId, save.value.document.documentId, save.value.document.revision);
-    return {binding: {epoch: save.epoch, instanceId: save.instanceId, documentId: save.value.document.documentId, revision: save.value.document.revision}, pending: replica.queue.length > 0};
+    const {context, replica} = await privateContext(tx, selector, undefined, Date.now);
+    if (!context.instanceId || !replica) throw new Error('private_state_unavailable');
+    verifyPrivateState(replica.confirmed, selector.accountId, context.access.documentId, context.access.revision);
+    return {binding: {epoch: context.epoch, instanceId: context.instanceId, documentId: context.access.documentId, revision: context.access.revision}, pending: replica.queue.length > 0};
   });
 }
 
 export async function mergeBookmarkCache(selector: ReaderSelector, expected: BookmarkCacheBinding, cloud: BulletinReaderState) {
   return privateTransaction(async tx => {
-    const {key, save, replica} = await privateContext(tx, selector, expected.epoch, Date.now());
-    if (!replica || save.instanceId !== expected.instanceId || save.value.document.documentId !== expected.documentId || save.value.document.revision !== expected.revision) throw new Error('offline_replica_changed');
+    const {key, context, replica} = await privateContext(tx, selector, expected.epoch, Date.now);
+    if (!replica || context.instanceId !== expected.instanceId || context.access.documentId !== expected.documentId || context.access.revision !== expected.revision) throw new Error('offline_replica_changed');
     verifyPrivateState(cloud, selector.accountId, expected.documentId, expected.revision);
     if (cloud.currentRevision !== expected.revision || !cloud.bookmarks) throw new Error('invalid_reader_binding');
     // A second tab may already have a newer acknowledgement or a newly queued note.
     const bookmarks = retainNewerBookmarks(replica.confirmed.bookmarks, cloud.bookmarks);
     const next = {...replica, state: {...replica.state, bookmarks}, confirmed: {...replica.confirmed, bookmarks}};
-    tx.objectStore('private').put(next, key);
+    tx.objectStore('private').put(storedReplica(next), key);
     return next;
   });
 }
@@ -393,104 +516,76 @@ export async function mergeBookmarkCache(selector: ReaderSelector, expected: Boo
 export type ReaderExportLocal = {state: BulletinReaderState; queue: PendingReaderMutation[]; fingerprint: string};
 
 /** A single IDB transaction binds the complete replica to its saved instance and receipt. */
-export async function readReaderExportLocal(selector: ReaderSelector, documentId: string, revision: number, now = Date.now()): Promise<ReaderExportLocal | null> {
+export async function readReaderExportLocal(selector: ReaderSelector, documentId: string, revision: number, clock: ReaderClock = Date.now): Promise<ReaderExportLocal | null> {
   return privateTransaction(async tx => {
     const pointer = await result(tx.objectStore('pointers').get(editionKey(selector)));
     if (!pointer) return null;
     const owner = await identity(tx);
-    const {key, save, replica} = await privateContext(tx, selector, undefined, now);
-    if (!save.instanceId || !replica || save.value.document.documentId !== documentId || save.value.document.revision !== revision || save.epoch !== owner.epoch) throw new Error('export_unavailable');
+    const {key, context, replica} = await privateContext(tx, selector, undefined, clock);
+    if (!context.instanceId || !replica || context.access.documentId !== documentId || context.access.revision !== revision || context.epoch !== owner.epoch) throw new Error('export_unavailable');
     verifyPrivateState(replica.confirmed, selector.accountId, documentId, revision);
     if (replica.state.currentRevision !== revision || replica.confirmed.currentRevision !== revision) throw new Error('export_unavailable');
     if (replica.queue.some(entry => entry.sent !== false || entry.result !== undefined || entry.replay !== undefined || entry.replayResult !== undefined || entry.resolution !== undefined || entry.recoveryReason !== undefined)) throw new Error('export_unavailable');
     let projected = replica.confirmed;
-    for (const entry of replica.queue) projected = applyLocalMutation(projected, entry.mutation, save.value.document);
+    for (const entry of replica.queue) projected = applyLocalMutation(projected, entry.mutation, privateDocument(context));
     if (JSON.stringify(projected) !== JSON.stringify(replica.state)) throw new Error('export_unavailable');
-    return {state: replica.state, queue: replica.queue, fingerprint: JSON.stringify([owner, key, save.instanceId, save.value.access, replica])};
+    return {state: replica.state, queue: replica.queue, fingerprint: JSON.stringify([owner, key, context.instanceId, context.access, replica])};
   });
 }
 
-export async function readPrivateReplica(selector: ReaderSelector, now = Date.now()): Promise<PrivateReplica | null> {
-  return privateTransaction(async tx => (await privateContext(tx, selector, undefined, now)).replica ?? null);
+export async function readPrivateReplica(selector: ReaderSelector, clock: ReaderClock = Date.now): Promise<PrivateReplica | null> {
+  return privateTransaction(async tx => (await privateContext(tx, selector, undefined, clock)).replica ?? null);
 }
 
-export async function seedPrivateReplica(selector: ReaderSelector, state: BulletinReaderState, epoch: number, now = Date.now()) {
+export async function seedPrivateReplica(selector: ReaderSelector, state: BulletinReaderState, epoch: number, clock: ReaderClock = Date.now) {
   return privateTransaction(async tx => {
-    const {key, save, replica} = await privateContext(tx, selector, epoch, now);
-    verifyPrivateState(state, selector.accountId, save.value.access.documentId, save.value.access.revision);
-    if (state.currentRevision !== save.value.access.revision) throw new Error('revision_changed');
+    const {key, context, replica} = await privateContext(tx, selector, epoch, clock);
+    verifyPrivateState(state, selector.accountId, context.access.documentId, context.access.revision);
+    if (state.currentRevision !== context.access.revision) throw new Error('revision_changed');
     // Pending operations must be replayed against the server before replacing their base.
     if (replica?.queue.length) return replica;
     const bookmarks = retainNewerBookmarks(replica?.confirmed.bookmarks, state.bookmarks);
     const retained = bookmarks === undefined ? state : {...state, bookmarks};
-    const next: PrivateReplica = {state: retained, confirmed: retained, queue: []};
-    tx.objectStore('private').put(next, key);
+    const next: PrivateReplica = {...replica, state: retained, confirmed: retained, queue: []};
+    tx.objectStore('private').put(storedReplica(next), key);
     return next;
   });
 }
 
-export async function enqueuePrivateMutation(selector: ReaderSelector, mutation: BulletinReaderMutation, epoch: number, now = Date.now()) {
+export async function enqueuePrivateMutation(selector: ReaderSelector, mutation: BulletinReaderMutation, epoch: number, clock: ReaderClock = Date.now) {
   if (isBookmarkMutation(mutation)) throw new Error('bookmark_online_only');
   return privateTransaction(async tx => {
-    const {key, save, replica} = await privateContext(tx, selector, epoch, now);
+    const {key, context, replica} = await privateContext(tx, selector, epoch, clock);
     if (!replica) throw new Error('private_state_unavailable');
-    const existing = replica.queue.find(entry => entry.mutation.mutationId === mutation.mutationId);
-    if (existing) {
-      if (JSON.stringify(existing.mutation) !== JSON.stringify(mutation)) throw new Error('mutation_id_conflict');
-      return replica;
-    }
-    if (replica.queue.some(entry => entry.result || entry.replay || entry.resolution || entry.recoveryReason)) throw new Error('action_required');
-    const state = applyLocalMutation(replica.state, mutation, save.value.document);
-    const queue = mutation.kind === 'setProgress' ? replica.queue.filter(entry => entry.sent || entry.mutation.kind !== 'setProgress') : replica.queue;
-    const next = {...replica, state, queue: [...queue, {mutation, sent: false}]};
-    tx.objectStore('private').put(next, key);
+    const next = appendPrivateIntent(replica, mutation, privateDocument(context));
+    tx.objectStore('private').put(storedReplica(next), key);
     return next;
   });
 }
 
-export async function claimPrivateMutation(selector: ReaderSelector, epoch: number, now = Date.now()) {
+export async function claimPrivateMutation(selector: ReaderSelector, epoch: number, clock: ReaderClock = Date.now) {
   return privateTransaction(async tx => {
-    const {key, replica} = await privateContext(tx, selector, epoch, now);
+    const {key, context, replica} = await privateContext(tx, selector, epoch, clock);
+    if (!context.writable) return null;
     const first = replica?.queue[0];
     if (!replica || !first || first.result || first.replay || first.resolution || first.recoveryReason) return null;
-    if (!Number.isFinite(Date.parse(first.mutation.createdAt)) || now - Date.parse(first.mutation.createdAt) > 90 * 86400000) {
+    if (!Number.isFinite(Date.parse(first.mutation.createdAt)) || clockNow(clock) - Date.parse(first.mutation.createdAt) > 90 * 86400000) {
       first.result = {mutationId: first.mutation.mutationId, status: 'recovery_required', revision: replica.state.currentRevision};
-      tx.objectStore('private').put(replica, key);
+      tx.objectStore('private').put(storedReplica(replica), key);
       return null;
     }
     first.sent = true;
-    tx.objectStore('private').put(replica, key);
+    tx.objectStore('private').put(storedReplica(replica), key);
     return first;
   });
 }
 
-export async function acknowledgePrivateMutation(selector: ReaderSelector, response: BulletinReaderMutationResponse, epoch: number, now = Date.now()) {
+export async function acknowledgePrivateMutation(selector: ReaderSelector, response: BulletinReaderMutationResponse, epoch: number, clock: ReaderClock = Date.now) {
   return privateTransaction(async tx => {
-    const {key, save, replica} = await privateContext(tx, selector, epoch, now);
-    if (!replica || response.results.length !== 1 || response.results[0].mutationId !== replica.queue[0]?.mutation.mutationId) throw new Error('invalid_reader_binding');
-    verifyPrivateState(response.state, selector.accountId, save.value.access.documentId, save.value.access.revision);
-    const acknowledged = response.results[0];
-    const bookmarks = retainNewerBookmarks(replica.confirmed.bookmarks, response.state.bookmarks);
-    const cloud = bookmarks === undefined ? response.state : {...response.state, bookmarks};
-    if (response.state.currentRevision !== save.value.access.revision || acknowledged.status !== 'applied') {
-      replica.queue[0].result = acknowledged;
-      if (response.state.currentRevision === save.value.access.revision) replica.confirmed = cloud;
-      tx.objectStore('private').put(replica, key);
-      return replica;
-    }
-    const queue = replica.queue.slice(1);
-    let state = cloud;
-    for (const entry of queue) {
-      try {state = applyLocalMutation(state, entry.mutation, save.value.document);}
-      catch {
-        // Keep the complete previous local view and queued payloads for explicit recovery.
-        state = replica.state;
-        entry.result = {mutationId: entry.mutation.mutationId, revision: state.currentRevision, status: 'note_conflict'};
-        break;
-      }
-    }
-    const next = {state, confirmed: cloud, queue};
-    tx.objectStore('private').put(next, key);
+    const {key, context, replica} = await privateContext(tx, selector, epoch, clock);
+    if (!replica) throw new Error('private_state_unavailable');
+    const next = acknowledgePrivateIntent(replica, response, privateDocument(context));
+    tx.objectStore('private').put(storedReplica(next), key);
     return next;
   });
 }
@@ -502,61 +597,87 @@ export async function hasPendingReaderWrites(accountId: string, documentId?: str
     if ((await identity(tx)).accountId !== accountId) return false;
     const store = tx.objectStore('private');
     for (const key of await result(store.getAllKeys())) {
-      if (Array.isArray(key) && key[0] === accountId && (!documentId || key[1] === documentId) && ((await result(store.get(key))) as PrivateReplica).queue.length) return true;
+      if (Array.isArray(key) && key[0] === accountId && (!documentId || key[1] === documentId)) {
+        const replica = await result(store.get(key)) as PrivateReplica;
+        if (replica.queue.length || replica.retained?.length) return true;
+      }
     }
     return false;
   });
 }
 
-export async function commitOfflineUpgrade(staged: OfflineSave, state: BulletinReaderState, epoch: number, previousRevision: number, expectedQueue: readonly PendingReaderMutation[], now = Date.now()) {
+export async function commitOfflineUpgrade(staged: OfflineSave, state: BulletinReaderState, epoch: number, previousRevision: number, expectedQueue: readonly PendingReaderMutation[], clock: ReaderClock = Date.now, deferRecovery = false) {
   verifyReaderAccess(staged.value, staged.selector);
   verifyPrivateState(state, staged.selector.accountId, staged.value.document.documentId, staged.value.document.revision);
-  if (state.currentRevision !== staged.value.document.revision || state.conflicts.length) throw new Error('upgrade_incomplete');
+  if (state.currentRevision !== staged.value.document.revision || !deferRecovery && state.conflicts.length) throw new Error('upgrade_incomplete');
   await privateTransaction(async tx => {
-    const {key: oldKey, save: previous, replica} = await privateContext(tx, staged.selector, epoch, now);
-    if (previous.value.access.documentId !== state.documentId || previous.value.access.revision !== previousRevision || staged.value.access.revision < previousRevision || JSON.stringify(replica?.queue ?? []) !== JSON.stringify(expectedQueue)) throw new Error('offline_replica_changed');
-    if (replica?.queue.some(entry => entry.resolution ? entry.resolution.mutation && entry.resolution.result?.status !== 'applied' : (entry.replayResult ?? entry.result)?.status !== 'applied')) throw new Error('upgrade_incomplete');
-    const save = {...staged, instanceId: crypto.randomUUID(), epoch, lastObservedAt: now};
-    if (accessStatus(offlineCheck(save), await identity(tx), now) !== 'available') throw new Error('offline_access_expired');
+    const {key: oldKey, context: previous, replica} = await privateContext(tx, staged.selector, epoch, clock);
+    if (previous.access.documentId !== state.documentId || previous.access.revision !== previousRevision || staged.value.access.revision < previousRevision || JSON.stringify(replica?.queue ?? []) !== JSON.stringify(expectedQueue)) throw new Error('offline_replica_changed');
+    const retained = retainUnresolvedIntents(replica, previous.document, deferRecovery);
+    const save = {...staged, instanceId: crypto.randomUUID(), epoch, lastObservedAt: clockNow(clock)};
+    if (accessStatus(offlineCheck(save), await identity(tx), clockNow(clock)) !== 'available') throw new Error('offline_access_expired');
     const key = documentKey(save);
     tx.objectStore('documents').put(save, key);
     tx.objectStore('checks').put(offlineCheck(save), key);
-    tx.objectStore('private').put({state, confirmed: state, queue: []} satisfies PrivateReplica, key);
+    tx.objectStore('private').put(storedReplica({state, confirmed: state, queue: [], ...(retained.length ? {retained} : {})}), key);
     tx.objectStore('pointers').put(key, editionKey(staged.selector));
     if (previousRevision !== staged.value.access.revision) {tx.objectStore('documents').delete(oldKey); tx.objectStore('checks').delete(oldKey); tx.objectStore('private').delete(oldKey);}
   });
   notifyEdition(staged.selector, true);
 }
 
-export async function stageReaderReplay(selector: ReaderSelector, originalId: string, replay: BulletinReaderMutation, epoch: number, now = Date.now(), expectedQueue?: readonly PendingReaderMutation[]) {
+/** Commit private recovery without downloading or manufacturing an offline publication. */
+export async function commitOnlineUpgrade(selector: ReaderSelector, value: OnlineBulletinAccess, state: BulletinReaderState, epoch: number, previousRevision: number, expectedQueue: readonly PendingReaderMutation[], clock: ReaderClock = Date.now, deferRecovery = false) {
+  verifyReaderAccess(value, selector);
+  verifyPrivateState(state, selector.accountId, value.document.documentId, value.document.revision);
+  if (state.currentRevision !== value.document.revision || !deferRecovery && state.conflicts.length) throw new Error('upgrade_incomplete');
+  await privateTransaction(async tx => {
+    const {key: oldKey, context, replica} = await privateContext(tx, selector, epoch, clock);
+    if (!context.onlineOnly || context.access.documentId !== state.documentId || context.access.revision !== previousRevision || value.document.revision < previousRevision || JSON.stringify(replica?.queue ?? []) !== JSON.stringify(expectedQueue)) throw new Error('offline_replica_changed');
+    const retained = retainUnresolvedIntents(replica, context.document, deferRecovery);
+    const check: OfflineCheck = {access: structuredClone(value.access), epoch, locked: false, onlineOnly: true,
+      instanceId: crypto.randomUUID(), contentHash: value.document.content.layoutManifest.contentHash,
+      lastObservedAt: clockNow(clock), localValidUntil: localAccessDeadline(value.access, clockNow(clock))};
+    if (accessStatus(check, await identity(tx), clockNow(clock)) !== 'available') throw new Error('offline_access_expired');
+    const key = [selector.accountId, state.documentId, selector.series, selector.contentLocale, value.document.revision];
+    tx.objectStore('checks').put(check, key);
+    tx.objectStore('private').put(storedReplica({state, confirmed: state, queue: [], ...(retained.length ? {retained} : {})}), key);
+    tx.objectStore('pointers').put(key, editionKey(selector));
+    if (previousRevision !== value.document.revision) {tx.objectStore('checks').delete(oldKey); tx.objectStore('private').delete(oldKey);}
+  });
+  await bindOnlinePrivate(selector, value, epoch, clock);
+  notifyEdition(selector, true);
+}
+
+export async function stageReaderReplay(selector: ReaderSelector, originalId: string, replay: BulletinReaderMutation, epoch: number, clock: ReaderClock = Date.now, expectedQueue?: readonly PendingReaderMutation[]) {
   return privateTransaction(async tx => {
-    const {key, replica} = await privateContext(tx, selector, epoch, now);
+    const {key, replica} = await privateContext(tx, selector, epoch, clock);
     if (!replica || expectedQueue && JSON.stringify(replica.queue) !== JSON.stringify(expectedQueue)) throw new Error('offline_replica_changed');
     const entry = replica.queue.find(entry => entry.mutation.mutationId === originalId);
     if (!entry || replay.mutationId !== originalId || replay.createdAt !== entry.mutation.createdAt) throw new Error('invalid_reader_binding');
     if (entry.replay && JSON.stringify(entry.replay) !== JSON.stringify(replay) && entry.replayResult?.status !== 'revision_changed') throw new Error('replay_requires_resolution');
     entry.replay = replay; entry.replayResult = undefined;
-    tx.objectStore('private').put(replica, key);
+    tx.objectStore('private').put(storedReplica(replica), key);
     return replica.queue;
   });
 }
 
-export async function recordReaderReplayResult(selector: ReaderSelector, resultValue: BulletinReaderMutationResponse['results'][number], epoch: number, expectedQueue: readonly PendingReaderMutation[], now = Date.now()) {
+export async function recordReaderReplayResult(selector: ReaderSelector, resultValue: BulletinReaderMutationResponse['results'][number], epoch: number, expectedQueue: readonly PendingReaderMutation[], clock: ReaderClock = Date.now) {
   return privateTransaction(async tx => {
-    const {key, replica} = await privateContext(tx, selector, epoch, now);
+    const {key, replica} = await privateContext(tx, selector, epoch, clock);
     if (!replica || JSON.stringify(replica.queue) !== JSON.stringify(expectedQueue)) throw new Error('offline_replica_changed');
     const entry = replica.queue.find(entry => entry.replay?.mutationId === resultValue.mutationId);
     if (!entry) throw new Error('invalid_reader_binding');
     entry.replayResult = resultValue;
-    tx.objectStore('private').put(replica, key);
+    tx.objectStore('private').put(storedReplica(replica), key);
     return replica.queue;
   });
 }
 
 /** Explicit user decision; keep the original payload until the whole recovery commits. */
-export async function chooseReaderRecovery(selector: ReaderSelector, originalId: string | null, mutation: BulletinReaderMutation | null, epoch: number, expectedQueue: readonly PendingReaderMutation[], now = Date.now()) {
+export async function chooseReaderRecovery(selector: ReaderSelector, originalId: string | null, mutation: BulletinReaderMutation | null, epoch: number, expectedQueue: readonly PendingReaderMutation[], clock: ReaderClock = Date.now) {
   return privateTransaction(async tx => {
-    const {key, replica} = await privateContext(tx, selector, epoch, now);
+    const {key, replica} = await privateContext(tx, selector, epoch, clock);
     if (!replica || JSON.stringify(replica.queue) !== JSON.stringify(expectedQueue)) throw new Error('offline_replica_changed');
     if (mutation && replica.queue.some(entry => entry.mutation.mutationId === mutation.mutationId || entry.resolution?.mutation?.mutationId === mutation.mutationId)) throw new Error('mutation_id_conflict');
     if (originalId) {
@@ -567,33 +688,55 @@ export async function chooseReaderRecovery(selector: ReaderSelector, originalId:
       if (mutation?.kind !== 'resolveHighlightMigrationConflict') throw new Error('invalid_reader_binding');
       replica.queue.push({mutation, sent: false});
     }
-    tx.objectStore('private').put(replica, key);
+    tx.objectStore('private').put(storedReplica(replica), key);
     return replica.queue;
   });
 }
 
-export async function recordReaderRecoveryResult(selector: ReaderSelector, resultValue: MutationResult, epoch: number, expectedQueue: readonly PendingReaderMutation[], now = Date.now()) {
+export async function recordReaderRecoveryResult(selector: ReaderSelector, resultValue: MutationResult, epoch: number, expectedQueue: readonly PendingReaderMutation[], clock: ReaderClock = Date.now) {
   return privateTransaction(async tx => {
-    const {key, replica} = await privateContext(tx, selector, epoch, now);
+    const {key, replica} = await privateContext(tx, selector, epoch, clock);
     if (!replica || JSON.stringify(replica.queue) !== JSON.stringify(expectedQueue)) throw new Error('offline_replica_changed');
     const entry = replica.queue.find(entry => entry.resolution?.mutation?.mutationId === resultValue.mutationId);
     if (!entry?.resolution) throw new Error('invalid_reader_binding');
     entry.resolution.result = resultValue;
-    tx.objectStore('private').put(replica, key);
+    tx.objectStore('private').put(storedReplica(replica), key);
     return replica.queue;
   });
 }
 
-export async function retainReaderRecoveries(selector: ReaderSelector, recovery: readonly ReaderRecovery[], epoch: number, expectedQueue: readonly PendingReaderMutation[], now = Date.now()) {
+export async function retainReaderRecoveries(selector: ReaderSelector, recovery: readonly ReaderRecovery[], epoch: number, expectedQueue: readonly PendingReaderMutation[], clock: ReaderClock = Date.now) {
   return privateTransaction(async tx => {
-    const {key, replica} = await privateContext(tx, selector, epoch, now);
+    const {key, replica} = await privateContext(tx, selector, epoch, clock);
     if (!replica || JSON.stringify(replica.queue) !== JSON.stringify(expectedQueue)) throw new Error('offline_replica_changed');
     for (const item of recovery) {
       const entry = replica.queue.find(entry => entry.mutation.mutationId === item.mutationId);
       if (!entry) throw new Error('invalid_reader_binding');
       entry.recoveryReason = item.reason;
     }
-    tx.objectStore('private').put(replica, key);
+    tx.objectStore('private').put(storedReplica(replica), key);
     return replica.queue;
+  });
+}
+
+/** Reopen one retained item only when the reader explicitly chooses to position it. */
+export async function reopenRetainedIntent(selector: ReaderSelector, mutationId: string, epoch: number, clock: ReaderClock = Date.now) {
+  return privateTransaction(async tx => {
+    const {key, replica} = await privateContext(tx, selector, epoch, clock);
+    const entry = replica?.retained?.find(entry => entry.mutation.mutationId === mutationId);
+    if (!replica || !entry || replica.queue.length) throw new Error('offline_replica_changed');
+    const next: PrivateReplica = {...replica, retained: replica.retained!.filter(item => item !== entry), queue: [{...entry, recoveryReason: entry.recoveryReason ?? 'mapping_unavailable'}]};
+    tx.objectStore('private').put(storedReplica(next), key);
+    return next;
+  });
+}
+
+export async function reopenHighlightHistory(selector: ReaderSelector, historyId: string, epoch: number, clock: ReaderClock = Date.now) {
+  return privateTransaction(async tx => {
+    const {key, replica} = await privateContext(tx, selector, epoch, clock);
+    const item = replica?.state.highlightHistory?.find(item => item.id === historyId)?.highlight;
+    if (!replica || !item || replica.queue.length) throw new Error('offline_replica_changed');
+    const mutation: BulletinReaderMutation = {mutationId: crypto.randomUUID(), createdAt: new Date(clockNow(clock)).toISOString(), documentRevision: replica.state.currentRevision, kind: 'restoreHighlight', payload: {historyId, sentenceIds: [], ranges: [], color: item.color}};
+    tx.objectStore('private').put(storedReplica({...replica, queue: [{mutation, sent: false, sourceQuote: item.quote, recoveryReason: 'mapping_unavailable'}]}), key);
   });
 }

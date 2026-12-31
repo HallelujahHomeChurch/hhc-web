@@ -31,12 +31,16 @@ export type WeeklyIssue = {
 export type WeeklyIssuePageParams = {
   page?: number;
   pageSize?: number;
+  issueNumber?: number;
+  year?: number;
+  mode?: 'pdf' | 'online';
 };
 
 export type WeeklyIssuePage = {
   items: WeeklyIssue[];
   page: number;
   pageSize: number;
+  availableYears?: number[];
   totalItems: number;
   totalPages: number;
 };

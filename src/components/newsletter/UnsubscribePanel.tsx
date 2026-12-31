@@ -22,8 +22,12 @@ type UnsubscribePanelProps = {
   token: string;
 };
 
-export function UnsubscribePanel({homeHref, labels, token}: UnsubscribePanelProps) {
-  const [state, setState] = useState<'idle' | 'pending' | 'success' | 'error'>(token ? 'idle' : 'error');
+export function UnsubscribePanel(props: UnsubscribePanelProps) {
+  return <UnsubscribeForm key={props.token} {...props}/>;
+}
+
+function UnsubscribeForm({homeHref, labels, token}: UnsubscribePanelProps) {
+  const [state, setState] = useState<'idle' | 'pending' | 'success' | 'error' | 'invalid'>(token ? 'idle' : 'invalid');
   const [message, setMessage] = useState(token ? '' : labels.invalid);
 
   async function unsubscribe() {
@@ -42,7 +46,7 @@ export function UnsubscribePanel({homeHref, labels, token}: UnsubscribePanelProp
     if (!response?.ok) {
       if (response && response.status !== 400) captureHandledError(new Error('Newsletter unsubscribe failed'), {operation: 'newsletter.unsubscribe', tags: {status: response.status}});
       setMessage(response?.status === 400 ? labels.invalid : labels.error);
-      setState('error');
+      setState(response?.status === 400 ? 'invalid' : 'error');
       return;
     }
 
@@ -53,7 +57,7 @@ export function UnsubscribePanel({homeHref, labels, token}: UnsubscribePanelProp
     return (
       <section className="newsletter-unsubscribe" aria-labelledby="unsubscribe-success-title">
         <span className="newsletter-unsubscribe__mark" aria-hidden="true">✓</span>
-        <h1 id="unsubscribe-success-title">{labels.successTitle}</h1>
+        <h1 id="unsubscribe-success-title" tabIndex={-1} ref={node => {node?.focus();}}>{labels.successTitle}</h1>
         <p>{labels.successBody}</p>
         <Link className="newsletter-unsubscribe__secondary" href={homeHref}>{labels.home}</Link>
       </section>
@@ -65,7 +69,7 @@ export function UnsubscribePanel({homeHref, labels, token}: UnsubscribePanelProp
       <h1 id="unsubscribe-title">{labels.title}</h1>
       <p>{labels.description}</p>
       {message && <p className="newsletter-unsubscribe__error" role="alert">{message}</p>}
-      {token && (
+      {state !== 'invalid' && (
         <button
           className="newsletter-unsubscribe__primary"
           disabled={state === 'pending'}
@@ -75,7 +79,7 @@ export function UnsubscribePanel({homeHref, labels, token}: UnsubscribePanelProp
           {state === 'pending' ? labels.pending : labels.confirm}
         </button>
       )}
-      {!token && <Link className="newsletter-unsubscribe__secondary" href={homeHref}>{labels.home}</Link>}
+      {state === 'invalid' && <Link className="newsletter-unsubscribe__secondary" href={homeHref}>{labels.home}</Link>}
     </section>
   );
 }

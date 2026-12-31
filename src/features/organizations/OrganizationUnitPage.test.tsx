@@ -191,7 +191,7 @@ it('shows responsible people with existing read access without requesting delega
   operationsApi.listManagedMembers.mockResolvedValue({ items: [{ memberId: 'leader', displayName: 'Alice', email: 'alice@example.test', isResponsible: true }], page: 1 })
   mount()
   const row = (await screen.findByText('alice@example.test')).closest('tr')!
-  expect(within(row).getByText('Responsible person')).toBeInTheDocument()
+  expect(within(row).getByText('Person in charge')).toBeInTheDocument()
   expect(within(row).getByRole('link', { name: 'Content access Alice' })).toBeInTheDocument()
   expect(operationsApi.listManagedResponsibilities).not.toHaveBeenCalled()
   expect(screen.queryByRole('button', { name: 'Unit settings' })).not.toBeInTheDocument()
@@ -204,7 +204,7 @@ it.each(['unit', 'member', 'responsibility', 'invalid'])('ignores the retired ty
   const table = await screen.findByRole('table')
   expect(within(table).getByRole('link', { name: 'Family' })).toBeInTheDocument()
   expect(within(table).getByText('alice@example.test')).toBeInTheDocument()
-  expect(within(table).getByText('Responsible person')).toBeInTheDocument()
+  expect(within(table).getByText('Person in charge')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Type/ })).not.toBeInTheDocument()
   expect(operationsApi.listManagedMembers).toHaveBeenLastCalledWith('church', '', 1, expect.any(AbortSignal), false)
 })
@@ -254,11 +254,66 @@ it('renders ordinary members as a read-only roster with no management links or a
  mount()
  const table = await screen.findByRole('table')
  await within(table).findByText('Alice')
+ expect(table).toHaveClass('organization-table--readonly')
  expect(within(table).queryByRole('link')).not.toBeInTheDocument()
- expect(within(table).getAllByRole('columnheader')).toHaveLength(3)
+ expect(within(table).getAllByRole('columnheader')).toHaveLength(2)
+ expect(within(table).queryByRole('columnheader', {name: 'Email'})).not.toBeInTheDocument()
+ expect(table.innerHTML).not.toContain('alice@example.test')
  for (const name of ['Unit settings','Add member','Create child unit','Notifications']) expect(screen.queryByRole('button',{name})).not.toBeInTheDocument()
  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
  expect(screen.getByRole('button',{name:'Next'})).toBeInTheDocument()
+})
+
+it('renders server-redacted members without email cells or email fallback labels', async () => {
+ operationsApi.getManagedUnit.mockResolvedValue({unit:{id:'church',kind:'small_group',name:'My group',status:'active'},breadcrumb:[],children:[],actions:{}})
+ operationsApi.listManagedMembers.mockResolvedValue({items:[{memberId:'member',displayName:'Alice'},{memberId:'unnamed',displayName:'',email:'fallback@example.test'}],page:1})
+ mount()
+ const table = await screen.findByRole('table')
+ await within(table).findByText('Alice')
+ expect(table.innerHTML).not.toContain('@example.test')
+ expect(within(table).getByText(messages.en.organizations.unnamed)).toBeVisible()
+ expect(within(table).queryByRole('columnheader',{name:'Email'})).not.toBeInTheDocument()
+ expect(within(table).getAllByRole('row')[1].children).toHaveLength(2)
+})
+
+it('keeps email visible for the responsible viewer and removes it after scope is revoked', async () => {
+ const managed = {unit:{id:'church',kind:'small_group',name:'My group',status:'active'},breadcrumb:[],children:[],actions:{editUnit:true,manageMembers:true,manageEntitlements:true}}
+ operationsApi.getManagedUnit.mockResolvedValue(managed)
+ const view = mount()
+ const table = await screen.findByRole('table')
+ await within(table).findByText('alice@example.test')
+ expect(table).not.toHaveClass('organization-table--readonly')
+ expect(within(table).getByRole('columnheader',{name:'Email'})).toBeInTheDocument()
+ operationsApi.getManagedUnit.mockResolvedValue({...managed,actions:{}})
+ // Include an old-style payload to ensure presentation also obeys fresh scope.
+ view.rerender(<OrganizationUnitPage searchQuery="Alice" />)
+ await waitFor(() => expect(screen.queryByRole('button',{name:'Unit settings'})).not.toBeInTheDocument())
+ expect(table.innerHTML).not.toContain('alice@example.test')
+ expect(within(table).queryByRole('columnheader',{name:'Email'})).not.toBeInTheDocument()
+ expect(within(table).getByText('Alice')).toBeInTheDocument()
+ expect(table).toHaveClass('organization-table--readonly')
+
+ operationsApi.getManagedUnit.mockResolvedValue(managed)
+ view.rerender(<OrganizationUnitPage searchQuery="" />)
+ await waitFor(() => expect(table).not.toHaveClass('organization-table--readonly'))
+ expect(within(table).getByRole('columnheader',{name:'Email'})).toBeInTheDocument()
+})
+
+it('does not apply the two-column layout to a directory with an extra unit-kind column', async () => {
+ operationsApi.getManagedUnit.mockResolvedValue({unit:{id:'church',kind:'family',name:'Family',status:'active'},breadcrumb:[],children:[],actions:{}})
+ mount()
+ const table = await screen.findByRole('table')
+ await within(table).findByText('Alice')
+ expect(within(table).getAllByRole('columnheader')).toHaveLength(3)
+ expect(table).not.toHaveClass('organization-table--readonly')
+})
+
+it.each(['editUnit', 'manageResponsibilities', 'sendNotifications'])('keeps management layout when %s is available without member actions', async action => {
+ operationsApi.getManagedUnit.mockResolvedValue({unit:{id:'church',kind:'small_group',name:'Group',status:'active'},breadcrumb:[],children:[],actions:{[action]:true}})
+ mount()
+ const table = await screen.findByRole('table')
+ await within(table).findByText('Alice')
+ expect(table).not.toHaveClass('organization-table--readonly')
 })
 
  it('unmounts an open management dialog when a refresh returns read-only actions', async () => {
@@ -272,7 +327,7 @@ it('renders ordinary members as a read-only roster with no management links or a
  view.rerender(<OrganizationUnitPage searchQuery="Alice" />)
  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
  expect(screen.queryByRole('button',{name:'Add member'})).not.toBeInTheDocument()
- expect(within(screen.getByRole('table')).queryAllByRole('link')).toHaveLength(0)
+ expect(within(await screen.findByRole('table')).queryAllByRole('link')).toHaveLength(0)
  expect(operationsApi.searchManagedCandidates).toHaveBeenCalledOnce()
  })
 
@@ -321,3 +376,35 @@ it('keeps the directory shell and never announces no results while a new search 
  const {act}=await import('@testing-library/react');await act(async()=>settle({items:[],page:1}));
  expect(await screen.findByText(messages.en.organizations.noResults)).toBeInTheDocument();
 });
+
+it('returns focus to the notification trigger after Escape', async () => {
+  operationsApi.getManagedUnit.mockResolvedValue({
+    unit: {id:'church',kind:'church',name:'Church',status:'active'},
+    breadcrumb: [], children: [], actions: {sendNotifications:true}
+  })
+  vi.mocked(useOrganizationApi).mockReturnValue({
+    operationsApi, unitNotificationsApi: {list:vi.fn().mockResolvedValue({items:[], page:1, perPage:10, total:0})}
+  } as never)
+  mount()
+  const notify = await screen.findByRole('button', {name:messages.en.site.notifications})
+  await userEvent.click(notify)
+  await userEvent.click(await screen.findByRole('textbox',{name:'Subject'}))
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  await waitFor(() => expect(notify).toHaveFocus())
+})
+
+it('removes privileges as soon as a unit refresh revokes them, before the roster returns', async () => {
+  const view = mount()
+  await userEvent.click(await screen.findByRole('button', {name:'Add member'}))
+  operationsApi.getManagedUnit.mockResolvedValue({
+    unit:{id:'church',kind:'small_group',name:'Group',status:'active'},
+    breadcrumb:[], children:[], actions:{}
+  })
+  operationsApi.listManagedMembers.mockReturnValueOnce(new Promise(() => {}))
+  view.rerender(<OrganizationUnitPage searchQuery="Alice" />)
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByRole('table')).toHaveAttribute('aria-busy','true')
+  expect(screen.queryByRole('columnheader',{name:'Email'})).toBeNull()
+  expect(document.body.innerHTML).not.toContain('alice@example.test')
+})

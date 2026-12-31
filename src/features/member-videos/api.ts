@@ -35,6 +35,15 @@ export function createMemberVideoApi(authorization: Authorization, fetcher: Fetc
     await fetcher(cookie,{method:'DELETE',credentials:'include',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
   }
   return {
+    chatEvents: (id: string, cursor: string, signal: AbortSignal) =>
+      protectedFetch(new URL(`/api/member/recordings/${encodeURIComponent(id)}/chat/events`, window.location.origin), {
+        signal, cache: 'no-store', redirect: 'error', headers: {Accept: 'text/event-stream', ...(cursor ? {'Last-Event-ID': cursor} : {})}
+      }),
+    postChat: (id: string, text: string, clientMessageId: string, signal: AbortSignal) =>
+      protectedFetch(new URL(`/api/member/recordings/${encodeURIComponent(id)}/chat/messages`, window.location.origin), {
+        method: 'POST', signal, cache: 'no-store', redirect: 'error', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({text, clientMessageId})
+      }),
     setCommentReaction: client.setRecordingCommentReaction,
     interactions: client.getRecordingInteractions,
     setLike: client.setRecordingLike,
@@ -44,8 +53,11 @@ export function createMemberVideoApi(authorization: Authorization, fetcher: Fetc
     deleteComment: client.deleteRecordingComment,
     reportComment: client.reportRecordingComment,
     heartbeat: client.recordPlaybackHeartbeat,
+    progress: client.getRecordingProgress,
+    claimProgress: client.claimRecordingProgress,
+    saveProgress: client.updateRecordingProgress,
     metrics: client.getMemberRecordingMetrics,
-    watch:(id:string,signal?:AbortSignal)=>client.resolveRecordingWatch(id,signal),
+    watch:(id:string,signal?:AbortSignal)=>/^[A-Za-z0-9_-]{11}$/.test(id) ? client.resolveVideoWatch(id,signal) : client.resolveRecordingWatch(id,signal),
     upcoming:(options:{cursor?:string;limit?:number;q?:string;signal?:AbortSignal}={})=>client.listMemberBroadcasts(options),
     async broadcastCover(id:string,signal?:AbortSignal) {
       const blob=await client.getMemberBroadcastCover(id,signal);

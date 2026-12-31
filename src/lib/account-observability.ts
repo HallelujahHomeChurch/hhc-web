@@ -42,7 +42,13 @@ export function observeAccountFetch(fetcher: typeof fetch): typeof fetch {
   return async (input, init) => {
     const context = {endpoint: accountEndpoint(input), method: (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()}
     try {
-      const response = await fetcher(input, init)
+      let options = init
+      if (context.endpoint === 'session' && context.method === 'GET' && typeof AbortSignal.timeout === 'function' && typeof AbortSignal.any === 'function') {
+        const caller = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+        const deadline = AbortSignal.timeout(8000)
+        options = {...init, signal: caller ? AbortSignal.any([caller, deadline]) : deadline}
+      }
+      const response = await fetcher(input, options)
       if (response.status >= 500) captureAccountFailure({status: response.status, requestId: response.headers.get('x-hhc-request-id') ?? response.headers.get('x-request-id'), ...context})
       return response
     } catch (error) {

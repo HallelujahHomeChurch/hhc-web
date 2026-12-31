@@ -128,7 +128,7 @@ export default async function NewsDetailPage({params}: NewsDetailPageProps) {
           organizationName={layout.siteName}
         />
         {recentNews.length ? <section className="shell mt-16 max-w-[1120px] border-t border-line pt-10">
-          <NewsSection title={messages.news.title} moreHref={`/${news.resolvedLocale}/news`} moreLabel={messages.news.allNews} items={recentNews} />
+          <NewsSection title={messages.news.title} moreHref={`/${locale}/news`} moreLabel={messages.news.allNews} items={recentNews} />
         </section> : null}
         <script type="application/ld+json" dangerouslySetInnerHTML={{__html: serializeJsonLd(structuredData)}} />
       </main>

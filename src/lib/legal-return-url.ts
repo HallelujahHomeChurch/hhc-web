@@ -7,6 +7,10 @@ export function legalReturnURL(value: string): string | undefined {
   try {
     const url = new URL(value);
     if (url.origin !== 'https://www.alive.org.tw' || url.username || url.password || url.hash) return undefined;
+    if (/^\/video\/[A-Za-z0-9_-]{11}$/.test(url.pathname)) {
+      if (url.search && (!/^\?t=(0|[1-9]\d{0,5})$/.test(url.search) || Number(url.searchParams.get('t')) > 604800)) return undefined;
+      return url.href;
+    }
     const route = url.pathname.match(/^\/(zh-Hant|zh-Hans|en|ja|ko)\/(literature-ministry|member-videos|privacy-policy|terms-of-use)(.*)$/);
     if (!route) return undefined;
     if (route[2] !== 'literature-ministry') return !route[3] && !url.search ? url.href : undefined;
@@ -18,12 +22,16 @@ export function legalReturnURL(value: string): string | undefined {
       series: value => value === 'general' || value === 'children',
       contentLocale: value => ['zh-Hant', 'zh-Hans', 'en'].includes(value),
       issueNumber: validIssueNumber,
+      issue: validIssueNumber,
+      year: value => /^[1-9]\d{3}$/.test(value),
       page: value => /^[1-9]\d{0,5}$/.test(value),
       mode: value => value === 'online' || value === 'pdf'
     };
     for (const [key, entry] of url.searchParams) {
       if (!Object.hasOwn(allowed, key) || url.searchParams.getAll(key).length !== 1 || !allowed[key](entry)) return undefined;
     }
-    return weeklyEntryTarget(url.searchParams) === null ? undefined : url.href;
+    const target = weeklyEntryTarget(url.searchParams);
+    if (target === null || (target && (url.searchParams.has('year') || url.searchParams.has('issue')))) return undefined;
+    return url.href;
   } catch { return undefined; }
 }

@@ -33,7 +33,7 @@ describe('home page metadata', () => {
     mocks.getSiteLayout.mockResolvedValue({links: cmsHomeV2Page().content.links});
     const markup = renderToStaticMarkup(await HomePage({params: Promise.resolve({locale: 'en'})}));
     expect(markup).not.toContain('weekly-title');
-    expect(markup).not.toContain('Weekly Paper');
+    expect(markup).not.toContain('Weekly Bulletin');
     expect(markup).toContain('aria-label="Latest News"');
     expect(markup).toContain('grid-cols-1');
     for (const id of [1, 2, 3]) expect(markup).toContain(`News ${id}`);
@@ -70,8 +70,8 @@ describe('home page metadata', () => {
     expect(markup).toContain('CMS About heading');
     expect(markup).toContain('CMS Locations heading');
     expect(markup).not.toContain('data-cms-fallback');
-    expect(mocks.getHomeContent).toHaveBeenCalledWith('ja');
-    expect(mocks.getLocations).toHaveBeenCalledWith('ja');
+    expect(mocks.getHomeContent).toHaveBeenCalledWith('ja', expect.any(Object));
+    expect(mocks.getLocations).toHaveBeenCalledWith('ja', expect.any(Object));
   });
 
   it('renders Home v2 aggregate data without standalone Locations and keeps labels in i18n', async () => {
@@ -88,13 +88,13 @@ describe('home page metadata', () => {
     expect(markup).toContain('Taipei Home Church');
     expect(markup).toContain('Taipei address');
     expect(markup).toContain('Latest News');
-    expect(markup).not.toContain('Weekly Paper');
+    expect(markup).not.toContain('Weekly Bulletin');
     expect(markup).toContain('Kingdom Joy');
     expect(markup).toContain('About Us');
     expect(markup).toContain('Locations');
     expect(markup).toContain('%2Fapi%2Fassets%2Fhome-banner%2Foriginal');
     expect(mocks.getLocations).not.toHaveBeenCalled();
-    expect(mocks.getHomeContent).toHaveBeenCalledWith('en');
+    expect(mocks.getHomeContent).toHaveBeenCalledWith('en', expect.any(Object));
   });
 
   it('renders the backend-selected Home arrays in order', async () => {

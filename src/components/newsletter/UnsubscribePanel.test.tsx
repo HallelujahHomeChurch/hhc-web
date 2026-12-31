@@ -64,3 +64,18 @@ describe('UnsubscribePanel', () => {
     expect(captureHandledError).not.toHaveBeenCalled();
   });
 });
+
+it('removes submission on invalidation and isolates a new link from late responses', async () => {
+  const pending = Promise.withResolvers<Response>();
+  const request = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(pending.promise).mockResolvedValueOnce(new Response('{}', {status:400}));
+  const panel = (token:string) => <UnsubscribePanel homeHref="/zh-Hant" labels={labels} token={token}/>;
+  const view = render(panel('first'));
+  await userEvent.click(screen.getByRole('button'));
+  view.rerender(panel('second'));
+  pending.resolve(new Response('{}'));
+  await userEvent.click(screen.getByRole('button'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(labels.invalid);
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.getByRole('link')).toHaveAttribute('href','/zh-Hant');
+  expect(request).toHaveBeenCalledTimes(2);
+});

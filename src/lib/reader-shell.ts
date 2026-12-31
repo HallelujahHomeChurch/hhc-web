@@ -1,8 +1,9 @@
+import {registerSiteWorker} from './site-worker';
 import type {Locale} from '@/i18n/locales';
 
 export async function prepareOfflineReaderShell(locale: Locale, signal?: AbortSignal) {
   if (!('serviceWorker' in navigator) || typeof MessageChannel === 'undefined') throw new Error('offline_unsupported');
-  await navigator.serviceWorker.register('/sw.js');
+  await registerSiteWorker();
   signal?.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
     const channel = new MessageChannel();

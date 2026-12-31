@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {readerFixture} from './test-fixture';
 import {awaitReaderRequests, createReaderApi, verifyReaderAccess} from './api';
-import {BULLETIN_RENDERER_V2_DIGEST,BULLETIN_RENDERER_V2_ASSETS} from '@hallelujahhomechurch/ui';
+import {BULLETIN_RENDERER_V2_DIGEST,BULLETIN_RENDERER_V2_ASSETS,BULLETIN_RENDERER_V13_DIGEST} from '@hallelujahhomechurch/ui';
 
 const client = vi.hoisted(() => ({listOnlineBulletinDiscovery: vi.fn(), openOnlineBulletin: vi.fn(), getReaderState: vi.fn(), applyReaderMutations: vi.fn()}));
 vi.mock('@hallelujahhomechurch/hhc-web-client', async original => ({...await original<typeof import('@hallelujahhomechurch/hhc-web-client')>(), createHhcWebClient: () => client}));
@@ -58,6 +58,14 @@ it('caller abort cancels a hanging operation without being classified as a timeo
 });
 
 describe('member reader access', () => {
+  it.each(['zh-Hant', 'zh-Hans'] as const)('accepts V13 member topic markers for %s', contentLocale => {
+    const value = readerFixture(contentLocale, 'v10');
+    Object.assign(value.document.content.layoutManifest, {
+      rendererVersion: 'v13', rendererArtifactSha256: BULLETIN_RENDERER_V13_DIGEST,
+    });
+    value.document.content.topicBlockIds = ['b0'];
+    expect(verifyReaderAccess(value, {...selector, contentLocale})).toMatchObject({topicBlockIds: ['b0']});
+  });
   it.each((['zh-Hant','zh-Hans'] as const).flatMap(locale=>(['v9','v10'] as const).map(version=>[locale,version] as const)))('accepts immutable %s %s snapshots without current-setting lookups',(contentLocale,version)=>{
     const value=readerFixture(contentLocale,version);
     expect(verifyReaderAccess(value,{...selector,contentLocale}).templateSnapshot).toEqual(value.document.content.templateSnapshot);

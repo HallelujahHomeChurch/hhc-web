@@ -17,3 +17,8 @@ describe('HomeHero', () => {
     expect(container.querySelector('img')?.getAttribute('src')).toContain('%2Fassets%2Fbanners%2Fhero.jpg');
   });
 });
+
+it('uses a localized meeting shortcut inside the hero', () => {
+  const view = render(<HomeHero locale="ja" title="教会" subtitle="歓迎" meetingsLabel="集会"/>);
+  expect(view.getByRole('link', {name:'集会'})).toHaveAttribute('href','/ja/meetings');
+});

@@ -1,3 +1,4 @@
+vi.mock('next/server', async original => ({...await original<typeof import('next/server')>(), after: vi.fn()}));
 import type {SiteLayout} from '@/features/site-layout/types';
 import {render, screen, within} from '@testing-library/react';
 import {NextIntlClientProvider} from 'next-intl';
@@ -59,7 +60,7 @@ describe('standalone legal page site layout', () => {
     getLegalPage.mockImplementation((key: 'privacy-policy' | 'terms-of-use') => Promise.resolve(legalPage(key)));
     renderLegalPage(await page());
 
-    expect(await screen.findByRole('link', {name: '登入'})).toBeInTheDocument();
+    expect(await screen.findByRole('button', {name: '登入'})).not.toHaveAttribute('aria-haspopup');
     expect(within(screen.getByRole('banner')).getByRole('link', {name: /CMS 法律站名/})).toHaveAttribute('href', '/zh-Hant');
     expect(getSiteLayout).toHaveBeenCalledWith('zh-Hant');
   });

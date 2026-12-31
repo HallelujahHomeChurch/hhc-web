@@ -2,23 +2,83 @@ name: CI
 
 on:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
   packages: read
 
+# Supersede only older verification of the same PR.
+concurrency:
+  group: hhc-web-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  verify:
+  agent_docs:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      docs_only: ${{ steps.diff.outputs.docs_only }}
+      config_only: ${{ steps.runtime.outputs.config_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify runtime configuration
+        id: runtime
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: python3 scripts/runtime-env.py classify "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+      - name: Classify proven human documentation
+        id: diff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: python3 .github/scripts/ci-agent-docs.py "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Test documentation classification
+        if: steps.runtime.outputs.config_only != 'true' && steps.diff.outputs.docs_only != 'true'
+        run: |
+          python3 .github/scripts/test-ci-agent-docs.py
+          python3 .github/scripts/test-ci-doc-triggers.py
+
+  verify:
+    needs: agent_docs
+    if: ${{ always() && (needs.agent_docs.result != 'success' || (needs.agent_docs.outputs.docs_only != 'true' && needs.agent_docs.outputs.config_only != 'true')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+      attestations: write
+    env:
+      MEMBER_VIDEO_NAV_ENABLED: ${{ vars.MEMBER_VIDEO_NAV_ENABLED || 'false' }}
+      WEEKLY_READER_ENABLED: ${{ vars.WEEKLY_READER_ENABLED || 'false' }}
+      SECURE_TRANSFER_PUBLIC_JWK: ${{ vars.SECURE_TRANSFER_PUBLIC_JWK }}
+      SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+      SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+      SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+      CI_RELEASE_ARTIFACT_RECIPIENT: ${{ vars.CI_RELEASE_ARTIFACT_RECIPIENT }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 22
+          node-version: '22.23.4'
           registry-url: https://npm.pkg.github.com
           package-manager-cache: false
+      - name: Validate runtime manifest
+        run: python3 scripts/runtime-env.py validate
+      - name: Test runtime environment routing
+        run: |
+          python3 scripts/test-runtime-env.py
+          python3 scripts/test-restore-runtime-template.py
       - name: Test documentation classification
         run: node --test scripts/classify-ci-docs.node-test.mjs
       - name: Classify documentation-only changes
@@ -51,25 +111,107 @@ jobs:
           echo "$RUNNER_TEMP/banner-font-tools/bin" >> "$GITHUB_PATH"
       - run: corepack pnpm test:run
         if: steps.changes.outputs.docs_only != 'true'
+      - name: Check annual registration layout in Chromium
+        if: steps.changes.outputs.docs_only != 'true'
+        run: |
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          corepack pnpm exec playwright install --only-shell chromium
+          corepack pnpm test:annual-layout
       - run: corepack pnpm lint
         if: steps.changes.outputs.docs_only != 'true'
-      - run: corepack pnpm build
+      - name: Build controlled live-load artifact
         if: steps.changes.outputs.docs_only != 'true'
-      - run: corepack pnpm perf:static
+        run: |
+          node scripts/build-public-live-load.mjs "$RUNNER_TEMP/public-live-load"
+          cd "$RUNNER_TEMP/public-live-load"
+          sha256sum public-live-load.js > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: steps.changes.outputs.docs_only != 'true'
+        with:
+          name: controlled-live-load-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/public-live-load/public-live-load.js
+            ${{ runner.temp }}/public-live-load/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 2
       - run: ./scripts/test-release-policy.sh
       - name: Build image
         if: steps.changes.outputs.docs_only != 'true'
         run: |
+          umask 077
+          maps_dir=""
+          map_container=""
+          trap 'test -z "$map_container" || docker rm "$map_container" >/dev/null; test -z "$maps_dir" || rm -rf "$maps_dir"; rm -f "$RUNNER_TEMP/npmrc" "$RUNNER_TEMP/sentry-fixture"' EXIT
           printf '@hallelujahhomechurch:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\n' "$GITHUB_TOKEN" > "$RUNNER_TEMP/npmrc"
-          docker build --secret id=npmrc,src="$RUNNER_TEMP/npmrc" -t hhc-web:verify .
+          # Noncredential fixture enables debug ID injection without contacting Sentry.
+          printf fixture-not-a-credential > "$RUNNER_TEMP/sentry-fixture"
+          node scripts/release-build-config.mjs >/dev/null
+          transfer_key="$(node scripts/transfer-public-key.mjs)"
+          release_id="$(printf '%s:%s:%s' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | sha256sum | cut -c1-40)"
+          echo "APP_RELEASE_ID=$release_id" >> "$GITHUB_ENV"
+          image_args=(--secret id=npmrc,src="$RUNNER_TEMP/npmrc"
+            --secret id=sentry_auth_token,src="$RUNNER_TEMP/sentry-fixture"
+            --build-arg NEXT_PUBLIC_SENTRY_DSN="$SENTRY_DSN"
+            --build-arg NEXT_PUBLIC_SENTRY_RELEASE="$GITHUB_SHA"
+            --build-arg NEXT_PUBLIC_HHC_RELEASE_ID="$release_id"
+            --build-arg NEXT_PUBLIC_MEMBER_VIDEO_NAV_ENABLED="$MEMBER_VIDEO_NAV_ENABLED"
+            --build-arg NEXT_PUBLIC_SECURE_TRANSFER_SIGNER_JWK="$transfer_key"
+            --build-arg NEXT_PUBLIC_WEEKLY_READER_ENABLED="$WEEKLY_READER_ENABLED"
+            --build-arg SENTRY_ORG="$SENTRY_ORG" --build-arg SENTRY_PROJECT="$SENTRY_PROJECT")
+          docker build "${image_args[@]}" --target runtime -t hhc-web:verify .
+          docker build "${image_args[@]}" --target source_maps -t hhc-web:sourcemaps-verify .
+          maps_dir="$(mktemp -d "$RUNNER_TEMP/hhc-sourcemaps-test.XXXXXX")"
+          map_container="$(docker create hhc-web:sourcemaps-verify /unused)"
+          docker cp "$map_container:/." "$maps_dir"
+          if [[ -n "$SENTRY_ORG" ]]; then
+            test -n "$(find "$maps_dir" -type f -name '*.map' -print -quit)"
+          fi
+          docker run --rm --entrypoint /nodejs/bin/node hhc-web:verify -e \
+            'if(require("node:fs").readdirSync("/app",{recursive:true}).some(p=>p.endsWith(".map")))throw new Error("Source maps reached runtime")'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Scan image
+      - name: Verify SSR tracing on the built image
         if: steps.changes.outputs.docs_only != 'true'
         run: |
-          docker run --rm \
-            -v /var/run/docker.sock:/var/run/docker.sock \
-            -v "$TRIVY_CACHE:/root/.cache/trivy" \
-            ghcr.io/aquasecurity/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 \
-            image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 hhc-web:verify
+          docker run --rm --network none --memory 512m --cpus 1 \
+            -v "$PWD/scripts/test-content-tracing.mjs:/test-content-tracing.mjs:ro" \
+            --entrypoint /nodejs/bin/node hhc-web:verify /test-content-tracing.mjs /app/server.js
+      - name: Check static budgets on the verified image
+        if: steps.changes.outputs.docs_only != 'true'
+        run: |
+          docker run --rm --network none --read-only --memory 256m --cpus 1 \
+            -v "$PWD/src:/app/src:ro" \
+            -v "$PWD/scripts/check-static-budgets.mjs:/check-static-budgets.mjs:ro" \
+            --entrypoint /nodejs/bin/node hhc-web:verify /check-static-budgets.mjs --require-build
+      - name: Scan image
+        if: steps.changes.outputs.docs_only != 'true'
+        run: sh scripts/scan-image.sh hhc-web:verify
+      - name: Test static history composition
+        if: steps.changes.outputs.docs_only != 'true'
+        run: |
+          mkdir "$RUNNER_TEMP/history"
+          printf '// older release' > "$RUNNER_TEMP/history/fixture123456.js"
+          printf 'FROM scratch\nCOPY fixture123456.js /app/.next/static/chunks/fixture123456.js\n' | \
+            docker build -t hhc-web:history -f - "$RUNNER_TEMP/history"
+          scripts/compose-static-history.sh hhc-web:verify hhc-web:history-verify hhc-web:history
+          docker run --rm --network none --entrypoint /nodejs/bin/node hhc-web:history-verify -e \
+            'require("node:assert/strict").equal(require("node:fs").readFileSync(".next/static/chunks/fixture123456.js","utf8"),"// older release")'
+      - name: Encrypt verified release artifact
+        if: steps.changes.outputs.docs_only != 'true' && github.repository == 'HallelujahHomeChurch/hhc-web' && (github.event.pull_request.head.repo.full_name == github.repository || github.ref == 'refs/heads/main')
+        run: |
+          sudo apt-get install -y age
+          scripts/ci-image-evidence.sh save "$GITHUB_SHA"
+      - name: Attest verified release manifest
+        if: steps.changes.outputs.docs_only != 'true' && github.repository == 'HallelujahHomeChurch/hhc-web' && (github.event.pull_request.head.repo.full_name == github.repository || github.ref == 'refs/heads/main')
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/ci-image/SHA256SUMS
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: steps.changes.outputs.docs_only != 'true' && github.repository == 'HallelujahHomeChurch/hhc-web' && (github.event.pull_request.head.repo.full_name == github.repository || github.ref == 'refs/heads/main')
+        with:
+          name: ci-image-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-image/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

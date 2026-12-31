@@ -8,6 +8,7 @@ export function fitPaperLines(root: HTMLElement, headerBlockIds: ReadonlySet<str
     restore.push(() => {if (original === null) element.removeAttribute('style'); else element.setAttribute('style', original);});
   };
   for (const page of root.querySelectorAll<HTMLElement>('[data-bulletin-mode="paper"] [data-bulletin-page]')) {
+    if (page.closest('[data-paper-geometry="source"]')) continue;
     const version = page.closest<HTMLElement>('[data-reader-renderer]')?.dataset.readerRenderer;
     const composerOwnsCoverSpacing = version !== undefined && getBulletinRendererCapabilities(version).composerOwnsCoverSpacing;
     const row = (ids: string[]) => ids.flatMap(id => Array.from(page.querySelectorAll<HTMLElement>('[data-block-id]')).filter(element => element.dataset.blockId === id));
@@ -61,7 +62,7 @@ export function fitPaperLines(root: HTMLElement, headerBlockIds: ReadonlySet<str
     }
   }
   for (const element of root.querySelectorAll<HTMLElement>('[data-bulletin-mode="paper"] [data-block-id]')) {
-    if (!element.hasAttribute('data-body-title')) continue;
+    if (!element.hasAttribute('data-body-title') || element.closest('[data-paper-geometry="source"]')) continue;
     const width = element.clientWidth, screenWidth = element.getBoundingClientRect().width;
     if (!width || !screenWidth) continue;
     remember(element);

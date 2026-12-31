@@ -3,14 +3,17 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {ReaderTabs} from './ReaderTabs';
 import {writeTabs, readTabs} from '@/features/weekly-reader/workspace';
 import {getMessages} from '@/i18n/messages';
+const {pushReader} = vi.hoisted(() => ({pushReader: vi.fn()}));
+vi.mock('next/navigation', () => ({useRouter: () => ({push: pushReader})}));
 const first = {title: 'First title', issueNumber: 1739, series: 'general' as const, contentLocale: 'zh-Hant' as const};
 const second = {...first, title: 'Second title', issueNumber: 1740};
 const props = {accountId: 'a', locale: 'en' as const, current: second, title: second.title, messages: getMessages('en').weeklyReader};
 beforeEach(() => {
+  pushReader.mockClear();
   sessionStorage.clear();
   vi.useFakeTimers({toFake: ['requestAnimationFrame', 'cancelAnimationFrame']});
 });
-afterEach(() => {vi.useRealTimers(); vi.restoreAllMocks();});
+afterEach(() => {vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals();});
 function renderTabs(overrides: Partial<Parameters<typeof ReaderTabs>[0]> = {}) {
   render(<ReaderTabs {...props} {...overrides}/>);
   act(() => vi.advanceTimersToNextFrame());
@@ -98,4 +101,36 @@ it('does not change tabs when a navigation guard completes after unmount', async
   await waitFor(() => expect(beforeNavigate).toHaveBeenCalledOnce());
   unmount(); await act(async () => finish(true));
   expect(readTabs('a')).toEqual([first, second]);
+});
+
+it('uses the shared app document after confirming return to the online archive', async () => {
+  renderTabs({beforeLeave: async () => true});
+  fireEvent.click(screen.getByRole('button', {name: props.messages.home}));
+  await waitFor(() => expect(pushReader).toHaveBeenCalledWith('/en/literature-ministry?mode=online'));
+});
+
+it.each(['home', 'last-tab'])('preserves the offline workspace when leaving via %s is cancelled', async kind => {
+  const beforeLeave = vi.fn().mockResolvedValue(false);
+  writeTabs('a', [first]);
+  renderTabs({documentNavigation: true, beforeLeave});
+  fireEvent.click(screen.getByRole('button', {name: /Close.*1739/}));
+  expect(beforeLeave).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', {name: kind === 'home' ? props.messages.offlineContent : /Close.*1740/}));
+  await act(async () => {});
+  expect(beforeLeave).toHaveBeenCalledOnce();
+  expect(readTabs('a')).toEqual([second]);
+  expect(pushReader).not.toHaveBeenCalled();
+});
+
+it.each(['home', 'last-tab'])('returns to the same-locale offline list via %s after confirmation', async kind => {
+  const assign = vi.fn();
+  const allowed = vi.fn().mockResolvedValue(true);
+  renderTabs({documentNavigation: true, beforeLeave: allowed});
+  vi.stubGlobal('window', Object.create(window, {location: {value: {assign}}}));
+  fireEvent.click(screen.getByRole('button', {name: kind === 'home' ? props.messages.offlineContent : /Close.*1740/}));
+  await act(async () => {});
+  expect(allowed).toHaveBeenCalledOnce();
+  expect(assign).toHaveBeenCalledExactlyOnceWith('/en/literature-ministry/offline');
+  expect(readTabs('a')).toEqual(kind === 'home' ? [second] : []);
+  expect(pushReader).not.toHaveBeenCalled();
 });

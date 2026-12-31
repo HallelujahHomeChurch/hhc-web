@@ -1,3 +1,5 @@
+import Link from 'next/link';
+import {ArrowRight} from 'lucide-react';
 import Image from 'next/image';
 import {BannerSubtitle} from '@/components/BannerSubtitle';
 import {bannerFontByLocale} from '@/app/fonts';
@@ -8,9 +10,10 @@ type HomeHeroProps = {
   title: string;
   subtitle: string;
   imageUrl?: string;
+  meetingsLabel?: string;
 };
 
-export function HomeHero({locale, title, subtitle, imageUrl = '/assets/banners/hero.jpg'}: HomeHeroProps) {
+export function HomeHero({locale, title, subtitle, meetingsLabel, imageUrl = '/assets/banners/hero.jpg'}: HomeHeroProps) {
   const displayFont = bannerFontByLocale[locale].className;
   const titleTypography = locale === 'ja'
     ? 'text-[clamp(44px,5.8vw,76px)] tracking-[0.03em] max-[620px]:text-[clamp(34px,10vw,46px)] max-[620px]:tracking-[0.01em]'
@@ -25,7 +28,7 @@ export function HomeHero({locale, title, subtitle, imageUrl = '/assets/banners/h
 
   return (
     <section
-      className="relative min-h-[clamp(430px,56vw,610px)] overflow-hidden bg-paper"
+      className="relative min-h-[clamp(430px,56vw,610px)] max-[375px]:min-h-[360px] overflow-hidden bg-paper"
       aria-labelledby="hero-title"
     >
       <picture className="absolute inset-0">
@@ -40,12 +43,17 @@ export function HomeHero({locale, title, subtitle, imageUrl = '/assets/banners/h
         />
       </picture>
       <div className="absolute inset-0 z-[1]" aria-hidden="true" style={{backgroundImage: 'var(--hhc-hero-overlay)'}} />
-      <div className="shell relative z-2 flex min-h-[clamp(430px,56vw,610px)] items-center py-[70px] pb-[88px] max-[620px]:py-12 max-[620px]:pb-16">
+      <div className="shell relative z-2 flex min-h-[clamp(430px,56vw,610px)] max-[375px]:min-h-[360px] items-center py-[70px] pb-[88px] max-[620px]:py-12 max-[620px]:pb-16">
         <div className="w-full min-w-0 max-w-[680px] pt-8 max-[620px]:pt-0">
           <h1 id="hero-title" className={`${displayFont} ${titleTypography} whitespace-nowrap font-normal leading-[1.08] text-[var(--hhc-brand-strong)] max-[620px]:whitespace-normal`}>
             {title}
           </h1>
           <BannerSubtitle className={`${displayFont} ${subtitleTypography} mt-5 font-normal text-[var(--hhc-brand-copy)]`}>{subtitle}</BannerSubtitle>
+          {meetingsLabel && (
+            <Link href={`/${locale}/meetings`} className="mt-6 inline-flex min-h-11 max-w-full items-center gap-3 rounded-full bg-primary-solid px-5 py-2 font-semibold text-primary-foreground [overflow-wrap:anywhere]">
+              {meetingsLabel}<ArrowRight className="shrink-0" size={18} aria-hidden="true" />
+            </Link>
+          )}
         </div>
       </div>
     </section>

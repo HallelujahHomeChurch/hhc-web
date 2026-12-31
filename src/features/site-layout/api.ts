@@ -1,5 +1,6 @@
+import {cache} from 'react';
 import type {HhcWebClient} from '@hallelujahhomechurch/hhc-web-client';
-import {publicContentClient} from '@/features/content/client';
+import {homeContentClient} from '@/features/content/client';
 import type {Locale} from '@/i18n/locales';
 import {getMessages} from '@/i18n/messages';
 import type {SiteExternalLinks, SiteLayout} from './types';
@@ -11,11 +12,17 @@ const fallbackLinks: SiteExternalLinks = {
   musicYoutube: 'https://youtube.com/@gkpmusic777?si=JqJyfjM8FCmWD5MY'
 };
 
-export async function getSiteLayout(locale: Locale, client: HhcWebClient = publicContentClient()): Promise<SiteLayout> {
-  return resolveSiteLayout(locale, client);
+// Header, footer, metadata and page bodies each ask for the layout. Content reads
+// carry an AbortSignal, which opts them out of Next's fetch dedupe, so memoize the
+// default-client resolution per server request instead.
+const resolveDefaultSiteLayout = cache((locale: Locale, allowFallback: boolean) =>
+  resolveSiteLayout(locale, homeContentClient(), allowFallback));
+
+export async function getSiteLayout(locale: Locale, client?: HhcWebClient, {allowFallback = true} = {}): Promise<SiteLayout> {
+  return client ? resolveSiteLayout(locale, client, allowFallback) : resolveDefaultSiteLayout(locale, allowFallback);
 }
 
-async function resolveSiteLayout(locale: Locale, client: HhcWebClient): Promise<SiteLayout> {
+async function resolveSiteLayout(locale: Locale, client: HhcWebClient, allowFallback: boolean): Promise<SiteLayout> {
   try {
     const home = await client.getPublicPage('home', locale);
     if (home.pageKey === 'home' && home.template === 'home.v2' && home.content.template === 'home.v2' && home.routePath === '/' && home.resolvedLocale === locale && home.availableLocales.includes(locale)) {
@@ -23,12 +30,12 @@ async function resolveSiteLayout(locale: Locale, client: HhcWebClient): Promise<
     }
   } catch (error) {
     captureHandledError(error, {operation: 'site_layout.home_projection', level: 'warning', tags: {locale}});
-    return legacyLayout(locale, client);
+    if (!allowFallback) throw error;
   }
-  return legacyLayout(locale, client);
+  return legacyLayout(locale, client, allowFallback);
 }
 
-async function legacyLayout(locale: Locale, client: HhcWebClient): Promise<SiteLayout> {
+async function legacyLayout(locale: Locale, client: HhcWebClient, allowFallback: boolean): Promise<SiteLayout> {
   try {
     const layout = await client.getSiteLayout(locale);
     return {...layout, legal: layout.legal.map((item) =>
@@ -38,6 +45,7 @@ async function legacyLayout(locale: Locale, client: HhcWebClient): Promise<SiteL
     )};
   } catch (error) {
     captureHandledError(error, {operation: 'site_layout.legacy', level: 'warning', tags: {locale}});
+    if (!allowFallback) throw error;
     return configuredLayout(locale, fallbackLinks, 0, '');
   }
 }

@@ -1,0 +1,41 @@
+.filters, .scope, .search {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-width: 0;
+}
+.filters {container-type: inline-size; flex-wrap: wrap; margin-bottom: 1.25rem;}
+.search :is(input, button), .clear {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: max(44px, 2.75rem);
+  min-width: 44px;
+  padding-inline: 1rem;
+  border-radius: 999px;
+  background: var(--color-paper);
+  border: 1px solid var(--hhc-control-border);
+  color: var(--hhc-control);
+}
+.search button, .clear {cursor: pointer; font-weight: 600;}
+.search {flex: 0 1 17rem;}
+.search input {width: 100%; min-width: 0;}
+.search button {
+  flex: none;
+  color: var(--color-primary-foreground);
+  background: var(--color-primary-solid);
+  border-color: var(--color-primary-solid);
+  font-weight: 600;
+}
+.year {min-width: 8rem;}
+.clear {padding-inline: .5rem; background: transparent; border-color: transparent;}
+:is(.scope > .clear, .search button):hover {background: var(--color-primary-solid-hover); color: var(--color-primary-foreground);}
+:is(.scope > .clear, .search input, .search button):focus-visible {outline: 2px solid var(--color-primary); outline-offset: 2px;}
+@container (max-width: 40rem) {
+  .search {flex: 1 1 13rem;}
+}
+@container (max-width: 32rem) {
+  .scope, .search {flex-basis: 100%;}
+  .year {flex: 1 1 auto;}
+  .clear {max-width: 58%; overflow-wrap: anywhere;}
+}

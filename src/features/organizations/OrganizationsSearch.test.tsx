@@ -17,7 +17,7 @@ it('keeps an applied member query visible and clearable after collapsing', async
  await userEvent.click(within(screen.getByText('Alice').parentElement!).getByRole('button',{name:'Clear search'}))
  expect(screen.queryByText('Alice')).not.toBeInTheDocument()
 })
-it('disables member search before a current unit is authorized and loaded', () => {
+it('omits member search before a current unit is authorized and loaded', () => {
  render(<Search available={false}/>)
- expect(screen.getByRole('button',{name:'Search members'})).toBeDisabled()
+ expect(screen.queryByRole('button',{name:'Search members'})).not.toBeInTheDocument()
 })

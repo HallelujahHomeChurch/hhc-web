@@ -1,50 +1,51 @@
-import {useState, useCallback, type ComponentProps} from 'react';
-import {Tabs} from '@hallelujahhomechurch/ui';
+import {type ComponentProps, type CSSProperties} from 'react';
+import {SearchInput, Tabs} from '@hallelujahhomechurch/ui';
+import {Download} from 'lucide-react';
+import {ReaderIconButton} from './ReaderIconButton';
 import {BookmarksPanel} from './BookmarksPanel';
 import {NotesPanel} from './NotesPanel';
 import {HighlightsPanel} from './HighlightsPanel';
-import {HighlightHistory, type HistoryDraft} from './HighlightHistory';
 import type {ReaderMessages} from './ReaderToolbar';
 
 const normalized = (text: string) => text.normalize('NFKC').toLowerCase();
+export type NotesListView = {tab: string; noteQuery: string; highlightQuery: string};
 type Props = {
+  view: NotesListView; onViewChange: (view: NotesListView) => void;
   messages: ReaderMessages;
   filter: string[] | null;
   onClearFilter: () => void;
   notes: ComponentProps<typeof NotesPanel>;
   highlights: ComponentProps<typeof HighlightsPanel>;
-  history: ComponentProps<typeof HighlightHistory>;
   onExport?: (visibleIds: string[]) => void;
   exportDisabled?: boolean;
   bookmarks?: ComponentProps<typeof BookmarksPanel>;
 };
 
 /** Display state only: filtering never changes a draft or submits a reader mutation. */
-export function ReaderNotesList({messages: m, filter, onClearFilter, notes, highlights, history, onExport, exportDisabled, bookmarks}: Props) {
-  const [tab, setTab] = useState(bookmarks?.draft ? 'bookmarks' : 'notes');
-  const [noteQuery, setNoteQuery] = useState(''), [highlightQuery, setHighlightQuery] = useState('');
-  const [color, setColor] = useState('all');
-  const [historyDraft, setHistoryDraft] = useState<HistoryDraft | undefined>(undefined);
-  const rememberHistory = useCallback((draft: HistoryDraft) => {setHistoryDraft(previous => JSON.stringify(previous) === JSON.stringify(draft) ? previous : draft);}, []);
+export function ReaderNotesList({view, onViewChange, messages: m, filter, onClearFilter, notes, highlights, onExport, exportDisabled, bookmarks}: Props) {
+  const {tab, noteQuery, highlightQuery} = view;
+  const setNoteQuery = (noteQuery: string) => onViewChange({...view, noteQuery});
+  const setHighlightQuery = (highlightQuery: string) => onViewChange({...view, highlightQuery});
   const query = normalized(noteQuery.trim());
   const visible = notes.notes.filter(note => !note.deleted && (!filter || filter.includes(note.id)) && (!query || normalized(`${note.text}\n${note.quote}`).includes(query)));
-  const find = (label: string, value: string, update: (value: string) => void) => <label className="reader-private-search">{label}<input type="search" maxLength={256} value={value} onChange={event => update(event.target.value)}/></label>;
-  return <div className="reader-notes-browser"><Tabs label={m.noteCategories} selectedKey={tab} onSelectionChange={key => {if (key !== 'notes') onClearFilter(); setTab(key);}} items={[
+  const find = (label: string, value: string, update: (value: string) => void) => (
+    <SearchInput className="reader-private-search" hideLabel label={label} placeholder={label}
+      clearLabel={m.clearSearch} maxLength={256} value={value} onChange={update}/>
+  );
+  return <div className="reader-notes-browser" style={{'--reader-tab-count': bookmarks ? 3 : 2} as CSSProperties}><Tabs label={m.noteCategories} selectedKey={tab} onSelectionChange={key => {if (key !== 'notes') onClearFilter(); onViewChange({...view, tab: key});}} items={[
     {id: 'notes', label: m.notesTab, content: <>
-      {onExport ? <button type="button" disabled={exportDisabled || !notes.notes.some(note => !note.deleted)} onClick={() => onExport(visible.map(note => note.id))}>{m.exportNotes}</button> : null}
       {find(m.searchNotes, noteQuery, setNoteQuery)}
       {filter ? <div className="reader-filter-row"><span>{m.currentPassage}</span><button type="button" onClick={onClearFilter}>{m.showAllNotes}</button></div> : null}
-      <p className="reader-filter-count" role="status">{m.noteResultCount.replace('{count}', String(visible.length))}</p>
-      {noteQuery ? <button type="button" onClick={() => setNoteQuery('')}>{m.clearSearch}</button> : null}
-      <NotesPanel {...notes} notes={visible}/>
+      <div className="reader-notes-tools">
+        <p className="reader-filter-count" role="status">{m.noteResultCount.replace('{count}', String(visible.length))}</p>
+        {onExport ? <ReaderIconButton variant="ghost" aria-label={m.exportNotes} isDisabled={exportDisabled || !notes.notes.some(note => !note.deleted)} onPress={() => onExport(visible.map(note => note.id))} icon={<Download size={18} aria-hidden="true"/>}/> : null}
+      </div>
+      <NotesPanel {...notes} notes={visible} emptyMessage={query || filter ? m.noResults : undefined}/>
     </>},
     {id: 'highlights', label: m.highlightsTab, content: <>
       {find(m.searchHighlights, highlightQuery, setHighlightQuery)}
-      <div className="reader-filter-colors" role="group" aria-label={m.highlightColors}>{(['all', 'yellow', 'red', 'blue'] as const).map(value => <button key={value} type="button" aria-pressed={color === value} onClick={() => setColor(value)}>{value === 'all' ? m.allColors : m[`${value}Highlight`]}</button>)}</div>
-      {highlightQuery || color !== 'all' ? <button type="button" onClick={() => {setHighlightQuery(''); setColor('all');}}>{m.clearFilters}</button> : null}
-      <HighlightsPanel {...highlights} query={highlightQuery} color={color}/>
+      <HighlightsPanel {...highlights} query={highlightQuery}/>
     </>},
-    ...(bookmarks ? [{id: 'bookmarks', label: m.bookmarksTab, content: <BookmarksPanel {...bookmarks}/>}]: []),
-    {id: 'history', label: m.historyTab, content: <HighlightHistory {...history} initialDraft={historyDraft} onDraftChange={rememberHistory}/>}
+    ...(bookmarks ? [{id: 'bookmarks', label: m.bookmarksTab, content: <BookmarksPanel {...bookmarks}/>}]: [])
   ]}/></div>;
 }

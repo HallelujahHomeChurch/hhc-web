@@ -1,7 +1,9 @@
 'use client';
+import {retryInterruptedRead} from '@/lib/retry-interrupted-read';
 
-import {useEffect, useRef, useState} from 'react';
-import {ProgressBar, Toast} from '@hallelujahhomechurch/ui';
+
+import {useEffect, useId, useRef, useState} from 'react';
+import {ProgressBar} from '@hallelujahhomechurch/ui';
 import type {WeeklyBulletinApi} from '@/features/weekly/api';
 import type {WeeklyBulletin} from '@/features/weekly/types';
 import {useAccountIdentity} from '@/components/layout/AccountControl';
@@ -17,6 +19,7 @@ type DownloadButtonProps = {
   workflow: DownloadWorkflow;
   label: string;
   ariaLabel?: string;
+  notice?: string;
   className?: string;
   variant?: 'primary' | 'outline';
   preparingLabel?: string;
@@ -44,6 +47,7 @@ function DownloadButtonWorkflow({
   workflow,
   label,
   ariaLabel,
+  notice,
   className = '',
   variant = 'primary',
   preparingLabel = '正在準備下載週報 {progress} %。',
@@ -57,6 +61,8 @@ function DownloadButtonWorkflow({
   const controller = useRef<AbortController | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const attempt = useRef<PersistedDownloadAttempt | null>(null);
+  const replacementUsed = useRef(false);
+  const polling = useRef<AbortController | null>(null);
   const objectURL = useRef<string | null>(null);
 
   useEffect(() => {
@@ -93,11 +99,14 @@ function DownloadButtonWorkflow({
 
   async function pollJob(request: AbortController) {
     const jobId = attempt.current?.jobId;
-    if (!jobId || request.signal.aborted || document.visibilityState === 'hidden') return;
+    if (!jobId || polling.current === request || request.signal.aborted || document.visibilityState === 'hidden') return;
+    polling.current = request;
     try {
-      await handleJob(await workflow.getDownloadJob(bulletin, jobId, request.signal), request);
+      await handleJob(await retryInterruptedRead(() => workflow.getDownloadJob(bulletin, jobId, request.signal), request.signal), request);
     } catch (error) {
       handleFailure(error, request);
+    } finally {
+      if (polling.current === request) polling.current = null;
     }
   }
 
@@ -115,8 +124,10 @@ function DownloadButtonWorkflow({
       return;
     }
 
-    const response = await workflow.downloadPreparedBulletin(bulletin, job.id, request.signal);
-    const blob = await response.blob();
+    const {response, blob} = await retryInterruptedRead(async () => {
+      const response = await workflow.downloadPreparedBulletin(bulletin, job.id, request.signal);
+      return {response, blob: await response.blob()};
+    }, request.signal);
     request.signal.throwIfAborted();
     const url = URL.createObjectURL(blob);
     // Keep the URL readable during Android's download/preview handoff; release it on replacement or unmount.
@@ -138,6 +149,14 @@ function DownloadButtonWorkflow({
 
   function handleFailure(error: unknown, request: AbortController) {
     if (request.signal.aborted) return;
+    if (!replacementUsed.current && attempt.current?.jobId && error && typeof error === 'object' && 'code' in error && error.code === 'bulletin_changed') {
+      replacementUsed.current = true;
+      const next = {idempotencyKey: crypto.randomUUID()};
+      clearPollTimer();
+      storeAttempt(storageKey, next);
+      void runAttempt(next);
+      return;
+    }
     if (isTerminalJobError(error)) clearAttempt();
     captureHandledError(error, {operation: 'weekly.download'});
     setPreparing(false);
@@ -145,7 +164,12 @@ function DownloadButtonWorkflow({
   }
 
   function clearAttempt() {
-    localStorage.removeItem(storageKey);
+    try {
+      localStorage.removeItem(storageKey);
+    } catch {
+      // In some browsers removal alone is blocked. Invalidate any stale job.
+      storeAttempt(storageKey, null);
+    }
     attempt.current = null;
     clearPollTimer();
   }
@@ -159,23 +183,30 @@ function DownloadButtonWorkflow({
     setFailed(false);
     try {
       if (persisted.jobId) {
-        await handleJob(await workflow.getDownloadJob(bulletin, persisted.jobId, request.signal), request);
+        const jobId = persisted.jobId;
+        polling.current = request;
+        await handleJob(await retryInterruptedRead(() => workflow.getDownloadJob(bulletin, jobId, request.signal), request.signal), request);
         return;
       }
       const job = await workflow.createDownloadJob(bulletin, persisted.idempotencyKey, request.signal);
       const next = {...persisted, jobId: job.id};
+      request.signal.throwIfAborted();
       attempt.current = next;
-      localStorage.setItem(storageKey, JSON.stringify(next));
+      storeAttempt(storageKey, next);
+      polling.current = request;
       await handleJob(job, request);
     } catch (error) {
       handleFailure(error, request);
+    } finally {
+      if (polling.current === request) polling.current = null;
     }
   }
 
   function startDownload() {
     if (preparing) return;
-    const persisted = readAttempt(storageKey) ?? {idempotencyKey: crypto.randomUUID()};
-    localStorage.setItem(storageKey, JSON.stringify(persisted));
+    replacementUsed.current = false;
+    const persisted = attempt.current ?? readAttempt(storageKey) ?? {idempotencyKey: crypto.randomUUID()};
+    storeAttempt(storageKey, persisted);
     void runAttempt(persisted);
   }
 
@@ -183,18 +214,36 @@ function DownloadButtonWorkflow({
   const content = <><span className={preparing ? 'opacity-0' : undefined}>{label}</span>{preparing ? <span data-download-spinner className="absolute size-4 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none" aria-hidden="true" /> : null}</>;
   const progressLabel = preparingLabel.replace('{progress}', String(Math.round(progress)));
 
-  return <>
-    {readyDownload ? (
-      <a href={readyDownload.url} download={readyDownload.filename} target="_blank" rel="noopener" aria-label={ariaLabel} className={classes}>{content}</a>
+  const noticeId = useId();
+  const feedbackId = useId();
+  const description = [notice && noticeId, (readyDownload || failed) && feedbackId].filter(Boolean).join(' ') || undefined;
+  const action = readyDownload ? (
+      <a href={readyDownload.url} download={readyDownload.filename} target="_blank" rel="noopener" aria-label={ariaLabel} aria-describedby={description} className={classes}>{content}</a>
     ) : (
-      <button type="button" aria-label={ariaLabel} aria-busy={preparing} disabled={preparing} className={classes} onClick={startDownload}>{content}</button>
-    )}
-    {preparing || readyDownload || failed ? <div className="hhc-toast-region fixed bottom-4 right-4 z-50 max-w-[min(24rem,calc(100vw-2rem))]">
-      {preparing ? <Toast><div className="grid gap-2"><ProgressBar value={progress} aria-label={progressLabel} size="sm"><ProgressBar.Track><ProgressBar.Fill /></ProgressBar.Track></ProgressBar><span>{progressLabel}</span></div></Toast> : null}
-      {readyDownload ? <Toast>{readyLabel}</Toast> : null}
-      {failed ? <Toast tone="danger">{errorLabel}</Toast> : null}
-    </div> : null}
-  </>;
+      <button type="button" aria-label={ariaLabel} aria-describedby={description} aria-busy={preparing} disabled={preparing} className={classes} onClick={startDownload}>{content}</button>
+    );
+  return (
+    <div className={`grid min-w-0 gap-1 text-center ${notice ? 'max-w-44 justify-items-center' : ''}`}>
+      {action}
+      {notice ? <span id={noticeId} className="text-xs leading-relaxed text-muted">{notice}</span> : null}
+      {preparing ? (
+        <div className="grid w-full min-w-0 gap-1 text-sm text-muted">
+          <ProgressBar value={progress} aria-label={progressLabel} size="sm"><ProgressBar.Track><ProgressBar.Fill /></ProgressBar.Track></ProgressBar>
+          <span aria-hidden="true">{progressLabel}</span>
+        </div>
+      ) : null}
+      {readyDownload ? <span id={feedbackId} role="status" className="text-sm text-ink">{readyLabel}</span> : null}
+      {failed ? <span id={feedbackId} role="alert" className="text-sm text-[var(--hhc-danger)]">{errorLabel}</span> : null}
+    </div>
+  );
+}
+
+function storeAttempt(key: string, value: PersistedDownloadAttempt | null) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Keep the in-flight attempt in this button when persistence is unavailable.
+  }
 }
 
 function readAttempt(key: string): PersistedDownloadAttempt | null {

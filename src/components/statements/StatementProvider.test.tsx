@@ -21,8 +21,88 @@ beforeEach(() => {
  HTMLDialogElement.prototype.showModal = function() {this.setAttribute('open', '');};
  HTMLDialogElement.prototype.close = function() {this.removeAttribute('open'); this.dispatchEvent(new Event('close'));};
 });
-afterEach(() => {cleanup(); vi.unstubAllGlobals();});
+afterEach(() => {cleanup(); vi.unstubAllGlobals(); vi.useRealTimers();});
 describe('statement entry', () => {
+ it.each([
+   <div key="menu" role="menu" />,
+   <header key="search" data-search-open="true" />,
+   <div key="chat" data-live-chat data-open="true" />,
+   <aside key="notes" className="reader-private-panel" />,
+   <div key="confirm" role="alertdialog" />,
+   <section key="push" role="dialog" data-push-prompt="automatic" />
+ ])('defers an eligible statement during interaction and still shows it once afterward (%#)', async blocker => {
+   const id = `defer-${++sequence}`;
+   vi.stubGlobal('fetch', vi.fn(async () => Response.json({data: payload(id)})));
+   const interaction = render(blocker);
+   mount();
+   await screen.findByRole('link');
+   await act(async () => {});
+   expect(screen.queryByRole('dialog', {name: '正式聲明'})).toBeNull();
+   interaction.unmount();
+   expect(await screen.findByRole('dialog', {name: '正式聲明'})).toBeInTheDocument();
+   fireEvent.click(screen.getAllByRole('button', {name: '關閉'})[0]);
+   await act(async () => {fireEvent.focus(window);});
+   expect(screen.queryByRole('dialog')).toBeNull();
+ });
+
+ it('does not show stale preferences while returning to the foreground', async () => {
+   auth.status = 'authenticated';
+   const id = 'deferred-preference';
+   let release!: (result: Response) => void;
+   let reads = 0;
+   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async request => {
+     if (!(request as Request).url.includes('/me/')) return Response.json({data: payload(id)});
+     if (++reads === 2) return new Promise<Response>(resolve => {release = resolve;});
+     return Response.json({data:{statementId:id,publishedVersion:7,dismissed:false}});
+   }));
+   const field = render(<input />).getByRole('textbox');
+   field.focus();
+   mount();
+   await waitFor(() => expect(reads).toBe(1));
+   fireEvent.focus(window);
+   await waitFor(() => expect(reads).toBe(2));
+   await act(async () => field.blur());
+   expect(screen.queryByRole('dialog')).toBeNull();
+   await act(async () => release(Response.json({data:{statementId:id,publishedVersion:7,dismissed:true}})));
+   expect(screen.queryByRole('dialog')).toBeNull();
+ });
+
+ it('expires the strip and never opens a delayed preference after its publication window', async () => {
+   vi.useFakeTimers();
+   auth.status = 'authenticated';
+   const id = 'expired-preference';
+   const result = payload(id);
+   result.nextChangeAt = result.statement.popupEndsAt = '2026-09-07T10:01:17Z';
+   let release!: (result: Response) => void;
+   let count = 0;
+   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async request => {
+     if ((request as Request).url.includes('/me/')) return new Promise<Response>(resolve => {release = resolve;});
+     return Response.json({data: ++count === 1 ? result : {...result, statement: null, nextChangeAt: null}});
+   }));
+   mount();
+   await act(async () => {});
+   expect(screen.getByRole('link')).toBeInTheDocument();
+   await act(async () => vi.advanceTimersByTimeAsync(1001));
+   expect(screen.queryByRole('link')).toBeNull();
+   await act(async () => release(Response.json({data:{statementId:id,publishedVersion:7,dismissed:false}})));
+   expect(screen.queryByRole('dialog')).toBeNull();
+ });
+
+ it('loads the public statement when account credentials are unavailable', async () => {
+  const token = vi.spyOn(authorization, 'getAccessToken').mockRejectedValue(new Error('session unavailable'));
+  const fetcher = vi.fn(async (request: Request) => {
+   expect(request.headers.has('Authorization')).toBe(false);
+   return Response.json({data: payload('public-without-session')});
+  });
+  vi.stubGlobal('fetch', fetcher);
+  try {
+   mount();
+   expect(await screen.findByRole('dialog')).toBeInTheDocument();
+   expect(token).not.toHaveBeenCalled();
+   expect(captureHandledError).not.toHaveBeenCalled();
+  } finally { token.mockRestore(); }
+ });
+
  it('removes both the dialog and header strip at the expiry boundary', async () => {
   const id = `00000000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`;
   const response = payload(id);
@@ -137,6 +217,8 @@ describe('statement entry', () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({data: {...response, statement: {...response.statement, bodyJson: {schemaVersion: 1, blocks: [
     {id: 'photo', type: 'image', url: '/assets/statement/photo', alt: {mode: 'text', text: ''}}
   ]}}}, meta: {}}))));
+  const original = render(<button>Original</button>).getByRole('button');
+  original.focus();
   mount();
   const outer = await screen.findByRole('dialog', {name: '正式聲明'});
   fireEvent.click(within(outer).getByRole('button', {name: '放大圖片'}));
@@ -144,9 +226,11 @@ describe('statement entry', () => {
   fireEvent(inner, new Event('cancel', {cancelable: true}));
   expect(screen.queryByRole('dialog', {name: '放大圖片'})).not.toBeInTheDocument();
   expect(outer).toHaveAttribute('open');
+  expect(within(outer).getByRole('button', {name: '放大圖片'})).toHaveFocus();
   expect(document.body.style.overflow).toBe('hidden');
   fireEvent.click(within(outer).getAllByRole('button', {name: '關閉'})[0]);
   expect(document.body.style.overflow).toBe('');
+  expect(original).toHaveFocus();
   expect(screen.getByRole('link', {name: /閱讀全文/})).toHaveAttribute('href', `/zh-Hant/statements/${id}`);
  });
 
@@ -270,4 +354,26 @@ it('does not let an old version write clear a newer pending write', async () => 
   await act(async () => {finishes[1](Response.json({data:{statementId:id,publishedVersion:8,dismissed:true}}));});
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(localStorage.getItem(`hhc:statement:${id}:dismissed-version`)).toBeNull();
+});
+
+it('allows leaving a pending dismissal without sending the preference twice', async () => {
+  auth.status = 'authenticated';
+  const id = '00000000-0000-4000-8000-' + String(++sequence).padStart(12, '0');
+  const pending = Promise.withResolvers<Response>();
+  const writes = vi.fn(() => pending.promise);
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async request => {
+    const req = request as Request;
+    if (req.method === 'PUT') return writes();
+    return Response.json({data:req.url.includes('/me/') ? {statementId:id,publishedVersion:7,dismissed:false} : payload(id)});
+  }));
+  mount();
+  await screen.findByRole('dialog');
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getAllByRole('button',{name:'關閉'})[1]);
+  await waitFor(() => expect(writes).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getAllByRole('button',{name:'關閉'})[0]);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await act(async () => {pending.resolve(Response.json({error:{code:'unavailable'}},{status:503}));});
+  expect(await screen.findByRole('status')).toHaveTextContent(labels.syncError);
+  expect(writes).toHaveBeenCalledOnce();
 });

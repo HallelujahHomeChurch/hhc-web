@@ -1,7 +1,48 @@
-@media(max-width:767px) {
-  .compactMobile {min-height:0;}
-  .compactMobile > div:last-child {min-height:0;padding-block:24px;}
-  .compactMobile > div:last-child > div {padding-top:0;}
-  .compactMobile h1 {white-space:normal;font-size:28px;line-height:1.2;letter-spacing:.02em;}
-  .compactMobile p {margin-top:8px;font-size:16px;line-height:1.5;letter-spacing:0;}
+.hero {
+  min-height: 180px;
+  padding-block: 24px;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.hero h1 {
+  font-size: 3rem;
+  line-height: 1.18;
+  letter-spacing: .03em;
+}
+
+.hero p {
+  margin-top: .75rem;
+  font-size: 1.5rem;
+  line-height: 1.4;
+  letter-spacing: .03em;
+}
+
+@media (width > 620px) {
+  .hero {
+    min-height: 260px;
+  }
+
+  .hero h1 {
+    font-size: 4rem;
+  }
+
+  .hero p {
+    margin-top: 1rem;
+    font-size: 1.75rem;
+  }
+}
+
+@media (width >= 1024px) {
+  .hero {
+    min-height: 320px;
+  }
+
+  .hero h1 {
+    font-size: 5rem;
+  }
+
+  .hero p {
+    font-size: 2rem;
+  }
 }
