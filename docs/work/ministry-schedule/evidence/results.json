@@ -1,0 +1,35 @@
+[
+  {
+    "name": "member list and calendar views",
+    "status": "passed"
+  },
+  {
+    "name": "checklist saves after closing and reopening",
+    "status": "passed"
+  },
+  {
+    "name": "role switch hides management for ordinary member",
+    "status": "passed"
+  },
+  {
+    "name": "add unavailability and keep it after reload",
+    "status": "passed"
+  },
+  {
+    "name": "management and positions screens",
+    "status": "passed"
+  },
+  {
+    "name": "editor delegation persists",
+    "status": "passed"
+  },
+  {
+    "name": "statistics visible",
+    "status": "passed"
+  },
+  {
+    "name": "uncaught browser errors",
+    "status": "passed",
+    "errors": []
+  }
+]

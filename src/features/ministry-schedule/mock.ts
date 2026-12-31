@@ -1,7 +1,8 @@
 // Member projection of PublishedSchedule in the draft OpenAPI. All times are Taipei local.
-type Servant =
-  | {status: 'assigned'; displayName: string; isMe: boolean}
-  | {status: 'to_be_rearranged' | 'deleted_member'; isMe: false};
+export type Servant =
+  | {status: 'assigned'; displayName: string; isMe: boolean; memberId?: string}
+  | {status: 'to_be_rearranged'; isMe: false}
+  | {status: 'deleted_member'; isMe: false; anonymousId?: string; historicalEligibility?: 'eligible' | 'ineligible' | 'unknown'};
 export type Position = {positionId: string; name: string; servants: Servant[]; noPersonalChecklist?: boolean; snapshot?: string[]};
 export type Role = {id:string; name:string; items:string[]; deleted?:boolean; names?:{until:string; name:string}[]};
 export type Catalog = Record<string,Role[]>;
@@ -73,11 +74,12 @@ export function named(item:Schedule, catalog?:Catalog):Schedule {
   })};
 }
 
-export function published(month: string, view: View, mineOnly: boolean, today: string, changes: Record<string, Schedule> = {}, catalog?:Catalog) {
+export function published(month: string, view: View, mineOnly: boolean, today: string, changes: Record<string, Schedule> = {}, catalog?:Catalog, seedThrough?:string) {
   const entries: Schedule[] = [];
   const first = month + '-01';
   const after = shift(first, 0, 1);
   for (let day = view === 'calendar' ? shift(first, -1) : first; day < after; day = shift(day, 1)) {
+    if (seedThrough && day > seedThrough) continue;
     const week = Math.ceil(Number(day.slice(-2)) / 7);
     if (weekday(day) === 0) {
       entries.push(schedule(day, 0, '10:00', '12:00', [
@@ -106,10 +108,10 @@ export function published(month: string, view: View, mineOnly: boolean, today: s
     .filter(item => item.positions.length > 0) : visible;
 }
 
-export function nextService(now: string, changes: Record<string, Schedule> = {}, catalog?:Catalog) {
+export function nextService(now: string, changes: Record<string, Schedule> = {}, catalog?:Catalog, seedThrough?:string) {
   const first = now.slice(0, 7) + '-01';
   for (const month of [first, shift(first, 0, 1)]) {
-    const next = published(month.slice(0, 7), 'calendar', true, now.slice(0, 10), changes,catalog)
+    const next = published(month.slice(0, 7), 'calendar', true, now.slice(0, 10), changes,catalog,seedThrough)
       .find(item => item.occurrence.endsAt.slice(0, 16) > now);
     if (next) return next;
   }

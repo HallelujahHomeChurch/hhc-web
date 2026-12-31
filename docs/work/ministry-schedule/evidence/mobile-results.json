@@ -1,0 +1,31 @@
+[
+  {
+    "name": "mobile list is usable without horizontal overflow",
+    "status": "passed"
+  },
+  {
+    "name": "mobile calendar and my-services filter",
+    "status": "passed"
+  },
+  {
+    "name": "mobile checklist dialog opens, toggles and closes",
+    "status": "passed"
+  },
+  {
+    "name": "mobile management filters persist while changing weeks",
+    "status": "passed"
+  },
+  {
+    "name": "mobile management dialog is usable and within viewport",
+    "status": "passed"
+  },
+  {
+    "name": "ordinary member role hides management and remains usable",
+    "status": "passed"
+  },
+  {
+    "name": "uncaught browser errors",
+    "status": "passed",
+    "errors": []
+  }
+]

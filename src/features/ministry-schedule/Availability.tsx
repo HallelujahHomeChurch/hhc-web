@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {CalendarOff, Clock3, Pencil, Plus, X} from 'lucide-react';
 import {member, shift, taipeiTime, weekday} from './mock';
-import {bounds, monday, overlaps, spanText, validateBlock, weekSessions, withdraw, type Block, type Plan} from './planning';
+import {bounds, membersFor, monday, overlaps, spanText, validateBlock, weekSessions, withdraw, type Block, type Plan} from './planning';
 import s from './planning.module.css';
 
 export function Panel({title, close, children}: {title:string; close:()=>void; children:ReactNode}) {
@@ -17,7 +17,7 @@ export function Panel({title, close, children}: {title:string; close:()=>void; c
   </dialog>;
 }
 
-export type ScreenProps = {plan:Plan; now:string; change:(next:Plan)=>void};
+export type ScreenProps = {plan:Plan; now:string; change:(next:Plan)=>boolean};
 
 export function Availability({plan,now,change}: ScreenProps) {
   const [form, edit] = useState<Block>();
@@ -25,7 +25,8 @@ export function Availability({plan,now,change}: ScreenProps) {
   const [error, setError] = useState('');
   const [message, notify] = useState('');
   const [history, showHistory] = useState(false);
-  const personal = plan.blocks.filter(b => b.name === member).sort((a,b)=>a.start.localeCompare(b.start));
+  const memberId = membersFor(plan, now.slice(0,10)).find(person => person.name === member)?.memberId;
+  const personal = plan.blocks.filter(b => b.memberId ? b.memberId === memberId : b.name === member).sort((a,b)=>a.start.localeCompare(b.start));
   const active = personal.filter(b => b.end > now);
   const past = personal.filter(b => b.end <= now).reverse();
   const original = personal.find(b => b.id === form?.id);
@@ -45,14 +46,15 @@ export function Availability({plan,now,change}: ScreenProps) {
   function update(block:Block, replacement:Block | null) {
     const blocks = plan.blocks.filter(b=>b.id!==block.id);
     if (replacement) blocks.push(replacement);
-    change({...plan,blocks});
+    if (!change({...plan,blocks})) return false;
     edit(undefined);
     remove(undefined);
+    return true;
   }
   return <section className={s.screen}>
     <div className={s.heading}>
       <div><h2>我的不可服事時段</h2><p>以台北時間為準。已排定的服事會保留，請與排班同工商量調整。</p></div>
-      <button className={s.primary} onClick={()=>open({id:crypto.randomUUID(),name:member,start:tomorrow+'T09:00',end:tomorrow+'T12:00'})}>
+      <button className={s.primary} onClick={()=>open({id:crypto.randomUUID(),name:member,memberId,start:tomorrow+'T09:00',end:tomorrow+'T12:00'})}>
         <Plus size={18}/>新增時段
       </button>
     </div>
@@ -78,7 +80,7 @@ export function Availability({plan,now,change}: ScreenProps) {
         e.preventDefault();
         const issue = validateBlock(form,personal,taipeiTime());
         if (issue) return setError(issue);
-        update(form,form);
+        if (!update(form,form)) return;
         showHistory(false);
         notify(original ? '時段已更新。' : '已新增不可服事時段。');
       }}>
@@ -101,7 +103,7 @@ export function Availability({plan,now,change}: ScreenProps) {
         <button className={s.primary} onClick={()=>{
           const replacement = withdraw(removing,taipeiTime());
           if (replacement === removing) { remove(undefined); notify('時段已結束，無法撤回。'); return; }
-          update(removing,replacement);
+          if (!update(removing,replacement)) return;
           notify(replacement ? '已結束時段，過去的紀錄已保留。' : '已撤回時段。');
         }}>確認撤回</button></div>
     </Panel>}

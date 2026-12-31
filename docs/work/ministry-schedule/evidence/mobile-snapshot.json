@@ -1,0 +1,24 @@
+{
+  "recorded_utc": "2026-12-30T06:36:45.683838+00:00",
+  "source": "/workspace/scratch/ministry-preview/mobile-source",
+  "sha256": {
+    "Availability.tsx": "ec709449b6acc00ed70227573c67dd3292efda5e90537a02de5a329173092c79",
+    "Editor.tsx": "bea89bf7d529bd1d18832a8e04f4eee4bbbb4bdfb3149849345e783e023ba985",
+    "Hills.tsx": "99ea50733b62a1837b6ff9a6063d99bb573e9be0b9251051dfd9e88ac9fd1aa1",
+    "Management.tsx": "0f11d1c545bd74206e54d6f162297bf5735b8cd75796a658ce2eb0ce0d192f2a",
+    "MinistrySchedule.tsx": "fa44c6e56708f2075ff40f1383c78db15f8f850ae2c5ad73651e38e79ab6efee",
+    "Positions.tsx": "e34267b549675cbee21dc4dd216bd73eec3ed8a3e3b5a58a1c17bcf847dfc63c",
+    "Statistics.tsx": "a039f336a8c4a2d2d8e1bae7df3a8d2f0d157101ad8aa9bb45e5170f69dbfc8d",
+    "counts.ts": "a77ca6724694d58e5a6a030f6aa53268bce792b90cde8411954225911416379d",
+    "members.test.ts": "01d5c1284bd78194f20d79fe89d9ff86f14194c9a7a85be66cefcd248d74ea15",
+    "members.ts": "d1afbdef5c92195a0f4f0ac7c58549b292aef99c9118765d70b96e3ee6e50413",
+    "mock-api.test.ts": "e9b7c8825ed4e4542e2533b02e2dd61224bc017a2fa2a2a59abb5ab0d54300da",
+    "mock-api.ts": "71f985b0a57d6a5458e3b41a63754b5f19bccaeb0409e512f56a772a8a6ca201",
+    "mock.test.ts": "bb4716d4350819caed1c5c7977bb1d06fcc240c4d51626fc0023ede393819fc2",
+    "mock.ts": "5ae30bef946c5984fc10d6f1e9f7895f1d83c4f6012cc781717d32f4846c8aeb",
+    "planning.module.css": "3f3855b136640b3be5529bfdbf3c325969b36a0c2cc43fb4e5951dc5b981e004",
+    "planning.test.ts": "08b21f62af61a2e0b488ed089196d72ec2dd94c8febdeb06d86b5047435c03c0",
+    "planning.ts": "d6570fb4a24184fa292449204bfc84260947c461d8b687f0ecedc364c428df02",
+    "schedule.module.css": "c6f334a9aae23ee710158205c3276a1df3fa280e6bc1df6523914bee9c50360f"
+  }
+}

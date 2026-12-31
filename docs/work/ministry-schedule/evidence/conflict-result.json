@@ -1,0 +1,5 @@
+{
+  "status": "passed",
+  "scenario": "A and B load revision 0; A saves January 1; B tries to save January 2 from revision 0; B shows a conflict; saved data stays identical to A",
+  "limitation": "localStorage check and write are not an atomic transaction; simultaneous races and cross-device behavior are not proven."
+}

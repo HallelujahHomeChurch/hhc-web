@@ -1,0 +1,5 @@
+{
+  "status": "passed",
+  "scenario": "Former member assigned to an upcoming published occurrence is masked in member list and detail",
+  "limitation": "Fixed synthetic fixture and clock; no actual API or server-side authorization."
+}

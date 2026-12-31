@@ -1,0 +1,27 @@
+[
+  {
+    "name": "current candidates distinguish and select same-name members",
+    "status": "passed"
+  },
+  {
+    "name": "former and other church members excluded for future assignment",
+    "status": "passed"
+  },
+  {
+    "name": "former member can be selected for eligible historical occurrence",
+    "status": "passed"
+  },
+  {
+    "name": "unknown historical eligibility is disabled with explanation",
+    "status": "passed"
+  },
+  {
+    "name": "published inactive assignment displays name and membership status to editor",
+    "status": "passed"
+  },
+  {
+    "name": "uncaught browser errors",
+    "status": "passed",
+    "errors": []
+  }
+]

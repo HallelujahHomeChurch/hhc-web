@@ -15,7 +15,7 @@ export function Positions({plan,change}:ScreenProps) {
   const original = active.find(r=>r.id===form?.id);
   function save(role:Role) {
     const list = all.some(r=>r.id===role.id) ? all.map(r=>r.id===role.id?role:r) : [...all,role];
-    change({...plan,catalog:{...plan.catalog,[meeting]:list}});
+    if (!change({...plan,catalog:{...plan.catalog,[meeting]:list}})) return;
     notify('已'+(role.deleted?'刪除':'儲存')+'「'+role.name+'」。');
     edit(undefined); remove(undefined);
   }

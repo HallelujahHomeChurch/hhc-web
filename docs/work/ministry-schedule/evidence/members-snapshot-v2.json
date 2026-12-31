@@ -1,0 +1,31 @@
+{
+  "source": "/workspace/scratch/ministry-preview/member-source-v2",
+  "recorded_utc": "2026-12-30T06:41:38.222036+00:00",
+  "sha256": {
+    "Availability.tsx": "f32c48f03e08bd436f1247779feb1816cf2064a01fb34820ecc67daf6a79288c",
+    "Editor.tsx": "f8eece08b43e7d93027a08a2fcbcd02fe8c8e62b1617693aff9dc38628d9ff82",
+    "Hills.tsx": "99ea50733b62a1837b6ff9a6063d99bb573e9be0b9251051dfd9e88ac9fd1aa1",
+    "Management.tsx": "7d8133d46b3f2e6954856e5c834a1f852b271afdc8230da3fb70639be2714346",
+    "MinistrySchedule.tsx": "937d8d1fed576e4a84aab899aef770d38ee91ee6c39cc47e94fe257e3bd1798d",
+    "Positions.tsx": "e34267b549675cbee21dc4dd216bd73eec3ed8a3e3b5a58a1c17bcf847dfc63c",
+    "Statistics.tsx": "045eb1adc832bfdc34268b9f470674bfaa0deba611044ad2ef95593ab9ae9d5c",
+    "counts.test.ts": "f7319a2e0b5238380847b6a88c3c39d25571bb186a777ba0e5c65dfb9b7f5797",
+    "counts.ts": "4b3591003f81a615e298882990c859ff2bea44dae4f4ba54c114f49642da8b9c",
+    "member-projection.test.ts": "199ff3a97245263b48ddaed6a5237c343cf4bbd2b14b7b5c3a06395dac3112d8",
+    "member-projection.ts": "e077ace5bcf585fcdbcf5764b1b262ceaf5f0d705d0d64f59363b8891cac3a0d",
+    "members.test.ts": "01d5c1284bd78194f20d79fe89d9ff86f14194c9a7a85be66cefcd248d74ea15",
+    "members.ts": "d1afbdef5c92195a0f4f0ac7c58549b292aef99c9118765d70b96e3ee6e50413",
+    "mock-api.test.ts": "e9b7c8825ed4e4542e2533b02e2dd61224bc017a2fa2a2a59abb5ab0d54300da",
+    "mock-api.ts": "71f985b0a57d6a5458e3b41a63754b5f19bccaeb0409e512f56a772a8a6ca201",
+    "mock-publication.test.ts": "a59ddf60624199c4bd582b81d241392a27e94a1c3513eea077efa775fd74ac4a",
+    "mock-publication.ts": "a63ea8ad19dc5d36ce43328a8d57b7d4cba1336364817277dae449950db8648b",
+    "mock.test.ts": "bb4716d4350819caed1c5c7977bb1d06fcc240c4d51626fc0023ede393819fc2",
+    "mock.ts": "5ae30bef946c5984fc10d6f1e9f7895f1d83c4f6012cc781717d32f4846c8aeb",
+    "planning.module.css": "3f3855b136640b3be5529bfdbf3c325969b36a0c2cc43fb4e5951dc5b981e004",
+    "planning.test.ts": "37931aa337f503518e4f48fb05b00806164ce19241940fe02b9e17e07180bef1",
+    "planning.ts": "2c5ed25587098b0ea3a88fcef7061b717ec4f5ce75355ab018421cfe6228a23e",
+    "publication-integration.test.ts": "63c855a4e8338cdcfa3d8831594abbeaf313689aaba08f4eb80c8e53a22d1ebc",
+    "publication-integration.ts": "15ecc6aed243961ea67ce9e5158827d121308bb27f30e6921ea0e114ba819ca8",
+    "schedule.module.css": "c6f334a9aae23ee710158205c3276a1df3fa280e6bc1df6523914bee9c50360f"
+  }
+}
