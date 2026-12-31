@@ -5,6 +5,7 @@ import {isLocale} from '@/i18n/locales';
 import {locationsByLocale} from '@/features/locations/mock-data';
 import {newsByLocale} from '@/features/news/mock-data';
 import {videosByLocale} from '@/features/videos/mock-data';
+import {createMinistryMock} from './ministry-schedule';
 
 const payloads = {
   locations: locationsByLocale,
@@ -28,5 +29,6 @@ export const handlers = [
   http.get('/api/news', ({request}) => HttpResponse.json(getMockPayload('news', getLocale(new URL(request.url))))),
   http.get('/api/videos', ({request}) => HttpResponse.json(getMockPayload('videos', getLocale(new URL(request.url))))),
   http.get('/api/locations', ({request}) => HttpResponse.json(getMockPayload('locations', getLocale(new URL(request.url))))),
-  http.get('/api/history', ({request}) => HttpResponse.json(getMockPayload('history', getLocale(new URL(request.url)))))
+  http.get('/api/history', ({request}) => HttpResponse.json(getMockPayload('history', getLocale(new URL(request.url))))),
+  ...createMinistryMock().handlers
 ];
