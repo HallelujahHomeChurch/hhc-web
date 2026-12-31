@@ -74,17 +74,20 @@ export function Management({plan, now, change, role}: Omit<ScreenProps, 'change'
     return saved.results;
   }
   useEffect(()=>{
-    for (const op of Object.values(publicationState(plan).operations)) {
-      if (op.phase!=='accepted' || recoveryAttempted.current.has(op.operationId)) continue;
-      recoveryAttempted.current.add(op.operationId);
-      try {
-        const committed = mockApi.loadPlan(today);
-        const current = getPublication(publicationState(committed),op.operationId);
-        if (current?.phase !== 'accepted') continue;
-        const results = completeAccepted(committed,op.operationId,taipeiTime());
-        if (results) notify('已恢復處理先前的發布操作，請至發布歷程查看逐場結果。');
-      } catch { notify('發布結果仍在確認中，請重新進入管理頁後再試。'); }
-    }
+    const timer = setTimeout(()=>{
+      for (const op of Object.values(publicationState(plan).operations)) {
+        if (op.phase!=='accepted' || recoveryAttempted.current.has(op.operationId)) continue;
+        recoveryAttempted.current.add(op.operationId);
+        try {
+          const committed = mockApi.loadPlan(today);
+          const current = getPublication(publicationState(committed),op.operationId);
+          if (current?.phase !== 'accepted') continue;
+          const results = completeAccepted(committed,op.operationId,taipeiTime());
+          if (results) notify('已恢復處理先前的發布操作，請至發布歷程查看逐場結果。');
+        } catch { notify('發布結果仍在確認中，請重新進入管理頁後再試。'); }
+      }
+    },0);
+    return ()=>clearTimeout(timer);
   // Re-entry simulates the mock worker resuming an accepted operation. The
   // history query itself remains read-only and never submits another command.
   // eslint-disable-next-line react-hooks/exhaustive-deps
