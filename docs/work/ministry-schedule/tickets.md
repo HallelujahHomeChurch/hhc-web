@@ -28,7 +28,7 @@
 - [ ] **MS-01** 同步 `main` 並讓 CI 通過（本機已完成，待開 PR；hhc-web，P0，M）
 - [x] **MS-02** 更新驗收矩陣（hhc-web，P2，S）
 - [ ] **MS-03** 取得後端讀取權限並確認維護窗口（協調，P0，S）
-- [ ] **MS-04** 查證 Operations 現有能力（operations-api，P0，M）
+- [ ] **MS-04** 查證 Operations 現有能力（[問題清單](maintainer-questions.md)已備妥；operations-api，P0，M）
 - [ ] **MS-05** 準備整合環境、Gateway 路由與測試資料（跨服務，P1，M）
 - [ ] **MS-06** 修改通知服務以支援服事通知（notification-api，P1，L）
 
@@ -40,8 +40,8 @@
 - [ ] **MS-10** 崗位與草稿 API（operations-api，P0，L）
 - [ ] **MS-11** 發布預覽、單場發布與結果回查 API（operations-api，P0，L）
 - [ ] **MS-12** 會員班表與管理場次查詢 API（operations-api，P0，M）
-- [ ] **MS-13** 前端改接正式契約（hhc-web，P0，L）
-- [ ] **MS-14** 正式頁面、權限入口與 5 種語言（hhc-web，P1，M）
+- [ ] **MS-13** 前端改接正式契約（串接層已依草案完成，待契約定稿；hhc-web，P0，L）
+- [ ] **MS-14** 正式頁面、權限入口與 5 種語言（文字已備妥，待改接畫面；hhc-web，P1，M）
 - [ ] **MS-15** 第一條流程整合驗收（跨服務，P0，M）
 
 ### 階段 2：補齊首版功能
@@ -72,7 +72,7 @@ MS-06 → MS-22 → MS-24
 MS-04 → MS-25 → MS-26
 ```
 
-現在就能開始：MS-03、MS-06，以及 MS-01 剩下的 PR 與 CI。MS-06 動工前需先與通知服務維護者確認做法。
+現在就能開始：MS-03、MS-06，以及 MS-01 剩下的 PR 與 CI。要問維護者的問題見 [maintainer-questions.md](maintainer-questions.md)。MS-06 動工前需先與通知服務維護者確認做法。
 
 ## 3. 工作票
 
@@ -174,6 +174,7 @@ MS-04 → MS-25 → MS-26
   - 審查 `openapi-draft.yaml`，確認回應與錯誤格式、`If-Match`、`Idempotency-Key`、分頁與紀錄保存期限。
   - 確認 428 的用法。現有契約以 428 表示「需重新同意條款」或「需驗證 Email」，服事表要用來表示「缺少版本條件」，前端必須能依錯誤碼區分。
   - 併入 Operations 正式契約並發布新版 `operations-client`。
+  - 補上草案缺口：進行中的操作識別、聚會清單來源、重複或不符的崗位代碼、缺少冪等鍵時的回應。見 [maintainer-questions.md](maintainer-questions.md) 第 2 節第 11～14 題。
 - **完成條件**：前端可由正式套件取得型別；400、401、403、404、409、412、422、428、503 都有範例。
 
 #### MS-08 建立資料模型與遷移
@@ -241,6 +242,12 @@ MS-04 → MS-25 → MS-26
 
 - **負責範圍**：hhc-web　**優先序**：P0　**相依**：MS-01、MS-07。使用 mock 開發，不必等後端完成。
 - **案例**：Q48、Q49、Q56、Q64
+- **進度（2026-12-31）**：已依未審查的草案完成以下部分，畫面仍使用原型資料，尚未改接。契約修改時需跟著調整。
+  - `openapi-draft.generated.ts`：由草案產生的型別。契約併入 `operations-client` 後刪除。
+  - `api.ts`、`api-validation.ts`：12 個端點的串接、登入更新與回應檢查。
+  - `publish.ts`：發布後最多等待 30 秒，之後只回查，不重送。
+  - `errors.ts`：錯誤代碼對應到翻譯文字。
+  - `src/mocks/ministry-schedule.ts`：有狀態的模擬後端，可模擬回應遺失、未送達、處理中與失敗。
 - **背景**：現有 `mock-api.ts` 直接讀寫瀏覽器儲存空間，沒有非同步、授權或錯誤回應。建議停止擴充，改用符合契約的 mock（專案已安裝 `msw`）。
 - **工作**
   - 新增 API adapter 與回應驗證，做法參照 `src/features/organizations/api.ts`。
@@ -255,6 +262,7 @@ MS-04 → MS-25 → MS-26
 #### MS-14 正式頁面、權限入口與 5 種語言
 
 - **負責範圍**：hhc-web　**優先序**：P1　**相依**：MS-13
+- **進度（2026-12-31）**：5 種語言的文字已加入 `src/i18n/locales/*.json` 的 `ministrySchedule`，畫面尚未使用。日文、韓文與英文需請母語者校對。
 - **工作**
   - 加上登入導引與權限判斷，移除「預覽身分」切換。
   - 移除僅限開發模式與繁中的限制，改由上線開關控制。

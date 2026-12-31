@@ -86,15 +86,15 @@
 | Q45 | 共同編輯 | 部分／待驗證 | [儲存測試][t-api]及[雙頁籤結果](evidence/conflict-result.json)確認過時版本遭拒。版本涵蓋整份資料而非單場；沒有最後修改人、時間與操作稽核。 |
 | Q46 | 共查發布歷程 | 部分／待驗證 | [管理畫面][c-management]列出逐場結果與原因。只記錄角色而非發布人，沒有發布時間、成功失敗數及投遞狀態。 |
 | Q47 | 隱藏的勾選 | 部分／待驗證 | 有顯示隱藏勾選與批次取消控制；尚須操作測試。 對照：[管理畫面][c-management]。 |
-| Q48 | 發布結果未明 | 部分／待驗證 | [管理畫面][c-management]有「重新查詢」及重返後恢復處理。**缺口**：沒有 30 秒等待流程，也未區分未受理與失敗。 |
-| Q49 | API 錯誤 | 未實作 | Mock 未覆蓋錯誤狀態與對應 UI。 |
+| Q48 | 發布結果未明 | 部分／待驗證 | [串接層測試][t-adapter]涵蓋 30 秒後停止等待、重返回查，以及確定未受理後重新預覽。畫面仍用原型流程，尚未改接。 |
+| Q49 | API 錯誤 | 部分／待驗證 | [串接層測試][t-adapter]以模擬後端涵蓋 400、401、403、404、409、412、422、503；428 只驗證[錯誤文字對應][t-messages]。實際服務與畫面未驗。 |
 | Q50 | 發布期間鎖定 | 部分／待驗證 | [發布測試][t-publication]涵蓋逐場鎖定、阻擋競爭發布及個別解鎖。跨編輯者畫面與服務端強制未驗。 |
 | Q51 | 跨年場次 | 部分／待驗證 | 跨年清單、月曆、同 ID、午夜邊界有單元測試；統計及跨日衝突需補測。 對照：[顯示測試][t-mock]。 |
 | Q52 | 重複指派 | 部分／待驗證 | 選人介面停用已選者。**缺口**：直接送入重複指派仍會發布成功（2026-12-31 臨時測試確認），發布邏輯須拒絕。 對照：[編輯畫面][c-editor]。 |
 | Q53 | 本人時段重疊 | 部分／待驗證 | 有重疊邏輯及邊界單測；完整所有重疊類型、UI 與伺服端模擬尚未驗。 對照：[planning 測試][t-planning]。 |
 | Q54 | 歷史資格不明 | 部分／待驗證 | [會員測試][t-members]、[planning 測試][t-planning]涵蓋會籍歷程不足時阻擋。崗位歷程不足與服務故障未實作。 |
 | Q55 | 會員辨識短碼 | 部分／待驗證 | [會員測試][t-members]涵蓋短碼區分與停用無法辨識者；資料為固定模擬值。直接寫入無法辨識者的拒絕未實作。 |
-| Q56 | 輸入驗證 | 未實作 | 畫面有部分必填與時間檢查，但沒有狀態碼、欄位錯誤或版本契約。 |
+| Q56 | 輸入驗證 | 部分／待驗證 | [串接層測試][t-adapter]涵蓋崗位名稱重複（409）與空白（422 及欄位）。實際服務與畫面未驗。 |
 | Q57 | 回溯回報 | 部分／待驗證 | 過去起點遭拒、起點為現在可接受（2026-12-31 臨時測試確認，未納入測試檔）。服務端時間未驗。 對照：[發布邏輯][c-planning]。 |
 | Q58 | 衝突解除 | 未實作 | 無衝突解除通知與重送去重。 |
 | Q59 | 同聚會場次撞期 | 部分／待驗證 | [planning 測試][t-planning]涵蓋不同場次警告。同一聚會的兩個場次及草稿、已發布狀態未分別驗證。 |
@@ -146,12 +146,14 @@
 [c-planning]: ../../../src/features/ministry-schedule/planning.ts
 [c-positions]: ../../../src/features/ministry-schedule/Positions.tsx
 [c-projection]: ../../../src/features/ministry-schedule/member-projection.ts
+[t-adapter]: ../../../src/features/ministry-schedule/api.node.test.ts
 [t-api]: ../../../src/features/ministry-schedule/mock-api.test.ts
 [t-counts]: ../../../src/features/ministry-schedule/counts.test.ts
 [t-delete]: ../../../src/features/ministry-schedule/delete-member.test.ts
 [t-integration]: ../../../src/features/ministry-schedule/publication-integration.test.ts
 [t-members]: ../../../src/features/ministry-schedule/members.test.ts
 [t-mock]: ../../../src/features/ministry-schedule/mock.test.ts
+[t-messages]: ../../../src/features/ministry-schedule/messages.test.ts
 [t-planning]: ../../../src/features/ministry-schedule/planning.test.ts
 [t-projection]: ../../../src/features/ministry-schedule/member-projection.test.ts
 [t-publication]: ../../../src/features/ministry-schedule/mock-publication.test.ts
