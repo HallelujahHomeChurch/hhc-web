@@ -26,7 +26,7 @@ export function SectionDeadline({
   const last = new Date(boundary - 1);
   const prefix = label ?? (signup ? t.sectionDates.signup : t.sectionDates.edit);
   return (
-    <p className={`flex items-center gap-1.5 text-sm ${soon ? 'font-semibold text-amber-800 dark:text-amber-300' : 'text-muted'}`}>
+    <p className={`flex items-center gap-1.5 text-sm ${soon ? 'font-semibold text-[color:var(--reg-warning)]' : 'text-muted'}`}>
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true" className="shrink-0">
         <circle cx="8" cy="8" r="7" /><path d="M8 3.5V8l3 2" />
       </svg>
