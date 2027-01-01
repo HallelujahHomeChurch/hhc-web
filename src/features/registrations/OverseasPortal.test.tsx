@@ -1700,13 +1700,16 @@ it('retains split basic and passport drafts by person and section without carryi
   expect(mock).toHaveBeenCalledTimes(2);
 });
 
-it.each(['confirmed','external','no-revision'])('rebases only a passport draft after its own confirmed basic save (%s)', async kind=>{
+it.each(['confirmed','journey-rotation','external-journey','external-passport','revoked','external','no-revision'])('rebases only a passport draft after its own confirmed basic save (%s)', async kind=>{
   history.replaceState(null,'','#'+crypto.randomUUID());
   const until=new Date(Date.now()+3600000).toISOString();
-  const member={...people[0],Revision:crypto.randomUUID(),EditPassport:true,First:true,Basic:{...people[0].Basic,registrationName:'Synthetic Member',birthDate:'1990-01-01',gender:'female',mobile:'+886900000000'},Emergency:{name:'Synthetic Contact',phone:'+886900000001'}};
+  const member={...people[0],Revision:crypto.randomUUID(),Journey:{Entry:people[0].Entry,Revision:crypto.randomUUID(),Legs:[],OneWay:false},EditPassport:true,First:true,Basic:{...people[0].Basic,registrationName:'Synthetic Member',birthDate:'1990-01-01',gender:'female',mobile:'+886900000000'},Emergency:{name:'Synthetic Contact',phone:'+886900000001'}};
   const page={Revision:crypto.randomUUID(),Label:'Synthetic',Expires:until,BasicUntil:until,ActivityUntil:until,PassportUntil:until,EditBasic:true,EditActivity:true,EditPassport:true,People:[member]};
   const writeRevision=crypto.randomUUID();
-  const next={...page,Revision:kind==='external'?crypto.randomUUID():writeRevision,People:[{...member,Revision:crypto.randomUUID(),Basic:{...member.Basic,registrationName:'Synthetic Edited'}}]};
+  const next={...page,Revision:kind==='external'?crypto.randomUUID():writeRevision,People:[{...member,Revision:crypto.randomUUID(),
+    Journey:{...member.Journey,Revision:kind==='confirmed'?member.Journey.Revision:crypto.randomUUID(),
+      Legs:kind==='external-journey'?[{direction:'out',flight:'AK122',route:'TPE-KUL',date:'2027-07-10',time:'12:00',zone:'Asia/Taipei'}]:[]},
+    ...(kind==='external-passport'&&{Provided:true}),...(kind==='revoked'&&{EditPassport:false}),Basic:{...member.Basic,registrationName:'Synthetic Edited'}}]};
   const mock=vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page)
     .mockResolvedValueOnce({saved:true,...(kind!=='no-revision'&&{revision:writeRevision})}).mockResolvedValueOnce(next);
   render(<OverseasPortal locale="zh-Hant" labels={labels}/>);
@@ -1721,9 +1724,14 @@ it.each(['confirmed','external','no-revision'])('rebases only a passport draft a
   await screen.findByText('已儲存');
   fireEvent.click(screen.getByRole('button',{name:'查看團員 · Synthetic Edited'}));
   fireEvent.click(screen.getByRole('button',{name:'護照'}));
+  if(kind==='revoked'){
+    expect(screen.queryByLabelText('護照號碼')).toBeNull();
+    expect(mock).toHaveBeenCalledTimes(4);
+    return;
+  }
   expect(screen.getByLabelText('護照號碼')).toHaveValue('SYNTHETIC-DRAFT');
   expect(screen.getByLabelText(/我已取得/)).not.toBeChecked();
-  if(kind==='confirmed')expect(screen.queryByText(overseasCopy('zh-Hant').renewBlocked,{exact:true})).toBeNull();
+  if(kind==='confirmed'||kind==='journey-rotation')expect(screen.queryByText(overseasCopy('zh-Hant').renewBlocked,{exact:true})).toBeNull();
   else expect(screen.getAllByText(overseasCopy('zh-Hant').renewBlocked,{exact:true}).length).toBeGreaterThan(0);
   expect(mock.mock.calls[2][0]).toMatchObject({Action:'edit',Entry:member.Entry,Basic:{registrationName:'Synthetic Edited'},Passport:undefined});
 });
@@ -1777,12 +1785,12 @@ it('names reverse-selected namesakes by full roster Entry across a cloned reread
   for(const [name,value] of Object.entries({'航班號碼':'JX725','航線':'TPE-KUL','當地日期':'2027-07-10','起飛時間':'12:00','起飛地時區':'Asia/Taipei'}))fireEvent.change(screen.getByLabelText(name),{target:{value}});
   fireEvent.click(screen.getByText('儲存變更 · 2'));
   await screen.findByText(overseasCopy('zh-Hant').checkRoster);
-  expect(screen.getByRole('heading',{name:'同班首次登記'})).toHaveFocus();
+  expect(screen.getByText(overseasCopy('zh-Hant').checkRoster)).toHaveFocus();
   fireEvent.click(screen.getByRole('button',{name:'重新載入'}));
   await screen.findByText(overseasCopy('zh-Hant').confirmRetry);
   for(const n of [3,2])expect(screen.getByRole('checkbox',{name:new RegExp(`#${n} · Test Person`)})).toBeChecked();
   expect(screen.queryByText(/#0 · Test Person/)).toBeNull();
-  const labelsInOrder=Array.from(document.querySelectorAll('form [role=status] section>strong')).map(e=>e.textContent);
+  const labelsInOrder=Array.from(document.querySelectorAll('form section.reg-callout section>strong')).map(e=>e.textContent);
   expect(labelsInOrder).toEqual(['#3 · Test Person','#2 · Test Person']);
   fireEvent.click(screen.getByRole('button',{name:'儲存變更'}));
   await screen.findByText('已儲存');
@@ -1836,4 +1844,77 @@ it('preserves another person’s actual draft through an uncertain write, reread
   expect(mock.mock.calls[4][0]).toEqual(mock.mock.calls[2][0]);
   expect(mock.mock.calls[2][0]).toMatchObject({Journeys:[{Entry:members[1].Entry,Legs:[{flight:'JX721',time:'13:00'}]}]});
   expect(mock).toHaveBeenCalledTimes(6);
+});
+
+it.each(['ack','matched','mixed','capacity','revise'])('retains batch inputs and uses only confirmed eligible entries (%s)',async kind=>{
+  history.replaceState(null,'','#'+crypto.randomUUID());
+  const until=new Date(Date.now()+3600000).toISOString();
+  const members=people.slice(0,2).map((p,i)=>({...p,Basic:{...p.Basic,registrationName:'Synthetic '+i},Journey:{Entry:p.Entry,Revision:crypto.randomUUID(),Legs:[],OneWay:false}}));
+  const page={Revision:crypto.randomUUID(),Label:'Synthetic',Expires:until,BasicUntil:until,ActivityUntil:until,People:members};
+  const out={direction:'out' as const,flight:'JX725',route:'TPE-KUL',date:'2027-07-10',time:'12:00',zone:'Asia/Taipei'};
+  const next={...page,Revision:crypto.randomUUID(),People:members.map((p,i)=>kind==='mixed'&&i===1?p:{...p,Journey:{...p.Journey,Revision:crypto.randomUUID(),Legs:[out]}})};
+  const mock=vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={labels}/>);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  await screen.findByRole('heading',{name:'Synthetic 0'});
+  const open=(i:number)=>fireEvent.click(within(screen.getByRole('heading',{name:'Synthetic '+i}).closest('article')!).getByRole('button',{name:'個人航班'}));
+  const segment=(name:string)=>within(screen.getByRole('checkbox',{name}).closest('fieldset')!);
+  // A personal return, including its private code, must survive a later common draft.
+  if(kind==='ack'){
+    open(0);
+    fireEvent.change(segment('回程').getByLabelText('航班號碼'),{target:{value:'BR015'}});
+    fireEvent.change(segment('回程').getByLabelText('訂位代號'),{target:{value:'PERSONAL'}});
+    fireEvent.click(screen.getByRole('button',{name:'返回團員名單'}));
+  }
+  fireEvent.click(screen.getByRole('button',{name:'同班首次登記'}));
+  for(const i of [0,1])fireEvent.click(screen.getByRole('checkbox',{name:new RegExp('Synthetic '+i)}));
+  for(const [direction,flight,date] of [['去程','JX725','2027-07-10'],['回程','AK122','2027-07-11']]){
+    for(const [name,value] of Object.entries({'航班號碼':flight,'航線':'TPE-KUL','當地日期':date,'起飛時間':'12:00','起飛地時區':'Asia/Taipei'}))
+      fireEvent.change(segment(direction).getByLabelText(name),{target:{value}});
+  }
+  const confirm=vi.spyOn(window,'confirm').mockReturnValue(true);
+  try{fireEvent.click(screen.getByRole('checkbox',{name:'回程'}));}finally{confirm.mockRestore();}
+  if(kind==='ack')mock.mockResolvedValueOnce({saved:true}).mockResolvedValueOnce(next);
+  else if(kind==='capacity')mock.mockRejectedValueOnce(Object.assign(new AnnualTransportError(),{status:413}));
+  else mock.mockRejectedValueOnce(Error('synthetic lost response')).mockResolvedValueOnce(kind==='revise'?page:next);
+  fireEvent.click(screen.getByText('儲存變更 · 2'));
+  const sent=mock.mock.calls[2][0] as {Operation:string;Journeys:unknown[]};
+  expect(sent.Journeys).toHaveLength(2);
+  if(kind==='capacity'){
+    await screen.findByText(/超過 64 KiB/);
+    expect(segment('去程').getByLabelText('航班號碼')).toBeEnabled();
+    expect(segment('去程').getByLabelText('航班號碼')).toHaveValue('JX725');
+    expect(mock).toHaveBeenCalledTimes(3);
+    return;
+  }
+  if(kind!=='ack'){
+    await screen.findByText(overseasCopy('zh-Hant').checkRoster);
+    fireEvent.click(screen.getByRole('button',{name:'重新載入'}));
+  }
+  if(kind==='mixed'||kind==='revise'){
+    const button=kind==='mixed'?'核對完畢，只處理剩餘未登記者':'確認未套用，調整後重新提交';
+    fireEvent.click(await screen.findByRole('button',{name:button}));
+    expect(mock).toHaveBeenCalledTimes(4);
+    fireEvent.change(segment('去程').getByLabelText('航班號碼'),{target:{value:'JX726'}});
+    mock.mockResolvedValueOnce({saved:true}).mockResolvedValueOnce(next);
+    fireEvent.click(screen.getByText('儲存變更 · '+(kind==='mixed'?1:2)));
+    await screen.findByText('已儲存');
+    const fresh=mock.mock.calls[4][0] as {Operation:string;Journeys:{Entry:string;Legs:{flight:string}[]}[]};
+    expect(fresh.Operation).not.toBe(sent.Operation);
+    expect(fresh.Journeys.map(j=>j.Entry)).toEqual(kind==='mixed'?[members[1].Entry]:members.map(p=>p.Entry));
+    expect(fresh.Journeys[0].Legs[0].flight).toBe('JX726');
+    return;
+  }
+  await screen.findByRole('heading',{name:'Synthetic 0'});
+  open(0);
+  if(kind==='ack'){
+    expect(segment('回程').getByLabelText('航班號碼')).toHaveValue('BR015');
+    fireEvent.click(screen.getByRole('button',{name:'採用共用航段資料'}));
+    expect(segment('回程').getByLabelText('訂位代號')).toHaveValue('PERSONAL');
+  }else fireEvent.click(screen.getByRole('checkbox',{name:'回程'}));
+  expect(segment('回程').getByLabelText('航班號碼')).toHaveValue('AK122');
+  fireEvent.click(screen.getByRole('button',{name:'返回團員名單'}));
+  open(1);fireEvent.click(screen.getByRole('checkbox',{name:'回程'}));
+  expect(segment('回程').getByLabelText('航班號碼')).toHaveValue('AK122');
+  expect(segment('回程').getByLabelText('訂位代號')).toHaveValue('');
 });

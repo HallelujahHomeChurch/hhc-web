@@ -1,4 +1,5 @@
 import type {GroupLeg, Page, Person} from './overseas';
+import {validId} from './registrationId';
 
 type Journey = NonNullable<Person['Journey']>;
 export type JourneyWrite = {Expected: string; Operation: string; Journeys: Journey[]};
@@ -17,7 +18,47 @@ export function journeyRequestFits(Group: string, Expected: string, request: Jou
 
 export function journeyReadResult(request: JourneyWrite, page: Page): 'matched' | 'retry' | 'blocked' {
   const current = request.Journeys.map(j => page.People.find(p => p.Entry === j.Entry)?.Journey);
-  if (current.every((j,i) => j && sameJourney(j, request.Journeys[i]))) return 'matched';
-  return page.Revision === request.Expected && current.every((j,i) => j?.Revision === request.Journeys[i].Revision)
+  if (current.every((j,i) => j && j.Entry === request.Journeys[i].Entry && sameJourney(j, request.Journeys[i]))) return 'matched';
+  return page.Revision === request.Expected && current.every((j,i) => j?.Entry === request.Journeys[i].Entry && j.Revision === request.Journeys[i].Revision)
     ? 'retry' : 'blocked';
+}
+
+// A fresh operation may target only still-unregistered members after an explicit comparison.
+export function remainingJourneyMembers(request: JourneyWrite, page: Page): Person[] {
+  const rows = request.Journeys.map(j => page.People.find(p => p.Entry === j.Entry));
+  if (rows.some(row => !row?.Journey || row.Journey.Entry !== row.Entry || !validId(row.Journey.Revision))) return [];
+  const remaining = rows.filter((row): row is Person => !!row?.Journey && !row.Journey.Legs.length);
+  return remaining.length < rows.length ? remaining : [];
+}
+
+// Resolve the wall time with the departure location's rules, including DST.
+export function departureTime(leg: GroupLeg): {instant:number; offset:string} | undefined {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(leg.date) || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(leg.time) || !leg.zone.includes('/') || leg.zone.length > 64) return;
+  const wall = leg.date + 'T' + leg.time;
+  const naive = Date.parse(wall + ':00Z');
+  if (!Number.isFinite(naive) || new Date(naive).toISOString().slice(0,16) !== wall) return;
+  try {
+    const formatter = new Intl.DateTimeFormat('en-CA', {timeZone:leg.zone, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'});
+    const asWall = (instant:number) => {
+      const parts = Object.fromEntries(formatter.formatToParts(instant).map(p=>[p.type,p.value]));
+      return Date.parse(parts.year+'-'+parts.month+'-'+parts.day+'T'+parts.hour+':'+parts.minute+':'+parts.second+'Z');
+    };
+    const offsets = new Set<number>();
+    for (let hours=-48; hours<=48; hours+=12) {
+      const instant=naive+hours*3600000;
+      offsets.add(asWall(instant)-instant);
+    }
+    const matches=[...offsets].filter(offset=>asWall(naive-offset)===naive);
+    // The wire format has no offset disambiguator for repeated local times.
+    if (matches.length!==1) return;
+    const offset=matches[0], minutes=Math.abs(offset)/60000;
+    return {instant:naive-offset,offset:'UTC'+(offset<0?'−':'+')+String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(Math.floor(minutes%60)).padStart(2,'0')};
+  } catch { return; }
+}
+
+export function validJourneyTimes(legs: GroupLeg[]): boolean {
+  const times=legs.map(departureTime);
+  if (times.some(t=>!t)) return false;
+  if (legs.length!==2) return true;
+  return times[legs.findIndex(l=>l.direction==='out')]!.instant < times[legs.findIndex(l=>l.direction==='back')]!.instant;
 }

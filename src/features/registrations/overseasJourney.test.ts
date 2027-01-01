@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest';
-import {journeyReadResult, journeyRequestFits, sameJourney, type JourneyWrite} from './overseasJourney';
+import {journeyReadResult, journeyRequestFits, sameJourney, departureTime, validJourneyTimes, remainingJourneyMembers, type JourneyWrite} from './overseasJourney';
 import type {Page} from './overseas';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
@@ -26,4 +26,26 @@ it('counts serialized UTF-8 bytes and enforces the server batch limit',()=>{
   expect(journeyRequestFits(id(9),write.Expected,{...write,Journeys:[...trips,trip]})).toBe(false);
   const large = trips.map(t=>({...t,Legs:[{...leg,flight:'航'.repeat(80),route:'線'.repeat(80),bookingCode:'"'.repeat(64),ticketNumber:'"'.repeat(64)}, {...leg,direction:'back' as const,flight:'航'.repeat(80),route:'線'.repeat(80)}]}));
   expect(journeyRequestFits(id(9),write.Expected,{...write,Journeys:large})).toBe(false);
+});
+
+it('orders actual departure instants across date lines and rejects invalid or repeated wall times',()=>{
+  const outbound={...leg,date:'2027-07-11',time:'01:00',zone:'Asia/Taipei'};
+  const returning={...leg,direction:'back' as const,date:'2027-07-10',time:'14:00',zone:'America/Los_Angeles'};
+  expect(departureTime(outbound)?.offset).toBe('UTC+08:00');
+  expect(departureTime(returning)?.offset).toBe('UTC−07:00');
+  expect(validJourneyTimes([outbound,returning])).toBe(true);
+  expect(validJourneyTimes([outbound,{...returning,time:'09:00'}])).toBe(false);
+  expect(departureTime({...leg,date:'2027-03-14',time:'02:30',zone:'America/New_York'})).toBeUndefined();
+  expect(departureTime({...leg,date:'2027-11-07',time:'01:30',zone:'America/New_York'})).toBeUndefined();
+  expect(departureTime({...leg,date:'2027-11-07',time:'03:30',zone:'America/New_York'})?.offset).toBe('UTC−05:00');
+  expect(departureTime({...leg,date:'2027-02-30'})).toBeUndefined();
+});
+it('requires visible writable entries and returns only remaining unregistered people after a mixed read',()=>{
+  const second={...trip,Entry:id(11),Revision:id(12)};
+  const request={...write,Journeys:[trip,second]};
+  const remaining={...second,Legs:[],Revision:id(13)};
+  const changed=page([trip,remaining],id(14));
+  expect(remainingJourneyMembers(request,changed).map(row=>row.Entry)).toEqual([second.Entry]);
+  expect(remainingJourneyMembers(request,page([trip],id(14)))).toEqual([]);
+  expect(remainingJourneyMembers(request,page([{...trip,Legs:[]},remaining],id(14)))).toEqual([]);
 });
