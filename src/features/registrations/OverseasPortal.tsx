@@ -43,7 +43,8 @@ function rosterName(person: Person, people: Person[], birthYear?: string) {
   const name = fullName(person);
   const key = normalize(name);
   if (!people.some(p => p.Entry !== person.Entry && normalize(fullName(p)) === key)) return name;
-  return ['#' + (people.indexOf(person) + 1), name, birthYear].filter(Boolean).join(' · ');
+  const position = people.findIndex(p=>p.Entry===person.Entry);
+  return [position>=0?'#'+(position+1):undefined, name, birthYear].filter(Boolean).join(' · ');
 }
 
 function PassportStatus({person, until, labels: t, badge}: {person?: Person | null; until: string; labels: Labels; badge?: boolean}) {
@@ -112,6 +113,8 @@ type EditMode = 'details' | 'basic' | 'passport' | 'photo' | 'care' | 'emergency
 type LeaveGuard = {current: (() => boolean) | null};
 type DetailsDraft = {Expected:string; personRevision?:string; basic:Person['Basic']; emergency:EmergencyContact; mobile?:PhoneDraft; first:string; guardian:string; optionalPassport:boolean; doc:Passport; image?:string; consent:boolean; distinct:string};
 type FlightDraft = {selected:Person[]; legs:GroupLeg[]; oneWay:boolean; hiddenLegs:Partial<Record<GroupLeg['direction'],GroupLeg>>};
+type PortalView = {panel:AnnualPanel; edit?:{entry:string|null; mode:EditMode}; flight?:{entry?:string}; room?:{entry?:string}};
+type PortalHistory = {session:string; position:number; views:Map<number,PortalView>};
 const nilEntry = '00000000-0000-0000-0000-000000000000';
 
 function careCandidates(person: Person, page: Page) {
@@ -196,6 +199,9 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const [background] = useState(createRegistrationRefresh);
   const [edit, setEdit] = useState<Person | null>();
   const [editMode, setEditMode] = useState<EditMode>('details');
+  const navigationRef = useRef<PortalHistory|null>(null);
+  const confirmedBasicRef = useRef<{before:Page; person:Person; revision:string; basic:Person['Basic']; emergency:Person['Emergency']; first:boolean}|null>(null);
+  const confirmedFlightRef = useRef<{key:string; request:JourneyWrite}|null>(null);
   const [detailDrafts,setDetailDrafts] = useState(() => new Map<string,DetailsDraft>());
   const detailDraftKey = edit === null ? 'add' : `${edit?.Entry??''}-${editMode}`;
   const retainDetailDraft = (draft?:DetailsDraft) => setDetailDrafts(current=>{
@@ -268,6 +274,9 @@ export function OverseasPortal({locale, labels: t}: Props) {
     setPage(undefined);
     setFlightDrafts(new Map());
     setDetailDrafts(new Map());
+    navigationRef.current=null;
+    confirmedBasicRef.current=null;
+    confirmedFlightRef.current=null;
     setPanel('mine');
     dismiss();
     tell('');
@@ -368,6 +377,43 @@ export function OverseasPortal({locale, labels: t}: Props) {
     };
   }, [displayed, page, busy, refreshOnly, idle, edit, editMode, review, clear, checkSession, c.denied, background]);
 
+  function reconcileConfirmedDrafts(next: Page) {
+    const basic = confirmedBasicRef.current;
+    confirmedBasicRef.current=null;
+    if (basic && next.Revision===basic.revision) {
+      const current=next.People.find(p=>p.Entry===basic.person.Entry);
+      if(current && validId(current.Revision) &&
+        Object.keys(basic.basic).every(key=>basic.basic[key as keyof Person['Basic']]===current.Basic[key as keyof Person['Basic']]) &&
+        current.Emergency.name===basic.emergency.name && current.Emergency.phone===basic.emergency.phone && current.First===basic.first &&
+        canRetry(basic.before,next,{...basic.person,Basic:current.Basic,Emergency:current.Emergency,First:current.First,Revision:current.Revision},'conflict','passport')) {
+        setDetailDrafts(drafts=>{
+          const key=current.Entry+'-passport',draft=drafts.get(key);
+          if(!draft||!validId(draft.personRevision)||draft.personRevision!==basic.person.Revision)return drafts;
+          const updated=new Map(drafts);
+          updated.set(key,{...draft,Expected:next.Revision,personRevision:current.Revision,basic:current.Basic,emergency:current.Emergency,mobile:undefined,first:String(current.First),guardian:current.Guardian??'',consent:false});
+          return updated;
+        });
+      }
+    }
+    const flight=confirmedFlightRef.current;
+    confirmedFlightRef.current=null;
+    if(!flight)return;
+    setFlightDrafts(drafts=>{
+      const draft=drafts.get(flight.key);
+      if(!draft)return drafts;
+      const updated=new Map(drafts);
+      if(flight.key==='batch'){updated.delete(flight.key);return updated;}
+      const row=next.People.find(p=>p.Entry===flight.key);
+      const submitted=flight.request.Journeys.find(j=>j.Entry===flight.key);
+      if(!row?.Journey||!submitted||!Object.keys(draft.hiddenLegs).length){updated.delete(flight.key);return updated;}
+      if(!sameJourney(row.Journey,submitted))return drafts;
+      const hiddenLegs=Object.fromEntries(Object.entries(draft.hiddenLegs).filter(([direction])=>!row.Journey!.Legs.some(l=>l.direction===direction)));
+      if(row.Journey.OneWay||!Object.keys(hiddenLegs).length)updated.delete(flight.key);
+      else updated.set(flight.key,{selected:[row],legs:row.Journey.Legs,oneWay:row.Journey.OneWay,hiddenLegs});
+      return updated;
+    });
+  }
+
   async function run(Action: string, details?: object, again = false, image?: string, writeUntil = Infinity) {
     if (active.current) return;
     background.clear();
@@ -399,7 +445,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
     try {
       if (!validId(Group)) throw new AnnualTransportError(403);
       if (Action === 'add' || Action === 'edit' || Action === 'photoSupplement' || Action === 'care') {
-        const data = details as {Operation: string; Entry?: string; Passport?: object; Consent: boolean; PassportVersion?: string};
+        const data = details as {Operation:string; Entry?:string; Passport?:object; Consent:boolean; PassportVersion?:string; Basic?:Person['Basic']; Emergency?:Person['Emergency']; First?:boolean};
         try {
           if (deadlinePassed(writeUntil)) return;
           let attachment = staged.current.get(data.Operation);
@@ -421,10 +467,12 @@ export function OverseasPortal({locale, labels: t}: Props) {
           // Upload may finish after a section closes. Leave its changes for explicit discard.
           if (deadlinePassed(writeUntil)) return;
           outcome.current = 'pending';
-          const result = await call<{saved: boolean}>(Action, {
+          const result = await call<{saved:boolean; revision?:string}>(Action, {
             Expected: page?.Revision, ...data, ...(attachment ? {AttachmentVersion: attachment} : {}),
           });
           if (result?.saved !== true) throw new AnnualTransportError();
+          if (Action==='edit'&&editMode==='basic'&&page&&edit&&data.Entry===edit.Entry&&data.Basic&&data.Emergency&&typeof data.First==='boolean'&&validId(result.revision))
+            confirmedBasicRef.current={before:page,person:edit,revision:result.revision!,basic:data.Basic,emergency:data.Emergency,first:data.First};
         } catch (error) {
           if (request.signal.aborted) return;
           const status = error instanceof AnnualTransportError ? error.status : 0;
@@ -449,6 +497,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
         try {
           const result = await call<{saved: boolean}>('journeys', data);
           if (result?.saved !== true) throw new AnnualTransportError();
+          confirmedFlightRef.current={key:flightDraftKey,request:data};
         } catch (error) {
           if (request.signal.aborted) return;
           const status = error instanceof AnnualTransportError ? error.status : 0;
@@ -484,7 +533,6 @@ export function OverseasPortal({locale, labels: t}: Props) {
       }
       const loginDeadline = Action === 'login' && !renewalDenied ? Date.now() + 29 * 60000 : until.current;
       if (Action !== 'list' && Action !== 'login' && !check) {
-        if (Action==='journeys') retainFlightDraft();
         if (Action==='add'||Action==='edit'&&['details','basic','passport'].includes(editMode)) retainDetailDraft();
         dismiss();
         saved = true;
@@ -508,7 +556,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
         const result = journeyReadResult(flightReview.request, next);
         outcome.current = null;
         if (result === 'matched') {
-          retainFlightDraft();
+          confirmedFlightRef.current={key:flightDraftKey,request:flightReview.request};
+          reconcileConfirmedDrafts(next);
           dismiss();
           tell(flightWorkflowCopy[locale].matched);
         } else {
@@ -516,6 +565,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
         }
         return;
       }
+      reconcileConfirmedDrafts(next);
       if (renewing && edit !== undefined) {
         if (renewalDenied) tell(c.denied);
         // A fresh login must not silently rebase edits onto a changed participant.
@@ -643,6 +693,60 @@ export function OverseasPortal({locale, labels: t}: Props) {
     if (busy || review || flightReview?.state === 'pending' || !(leaveGuardRef.current?.() ?? window.confirm(t.party.discard))) return;
     cancel();
   }
+  // History stores only a random session marker and position; its routes and all drafts stay in memory.
+  useEffect(()=>{
+    if(!page)return;
+    const view:PortalView={panel,
+      ...(edit!==undefined&&{edit:{entry:edit?.Entry??null,mode:editMode}}),
+      ...(flights&&{flight:{entry:flightPerson?.Entry}}),
+      ...(rooms&&{room:{entry:roomPerson?.Entry}})};
+    let navigation=navigationRef.current;
+    if(!navigation){
+      navigation={session:crypto.randomUUID(),position:0,views:new Map([[0,view]])};
+      navigationRef.current=navigation;
+      history.replaceState({...history.state,hhcOverseas:{session:navigation.session,position:0}},'');
+      return;
+    }
+    if(JSON.stringify(navigation.views.get(navigation.position))===JSON.stringify(view))return;
+    for(const position of navigation.views.keys())if(position>navigation.position)navigation.views.delete(position);
+    navigation.position++;
+    navigation.views.set(navigation.position,view);
+    history.pushState({...history.state,hhcOverseas:{session:navigation.session,position:navigation.position}},'');
+  },[page,panel,edit,editMode,flights,flightPerson,rooms,roomPerson]);
+  useEffect(()=>{
+    if(!page)return;
+    function restore(event:PopStateEvent){
+      const navigation=navigationRef.current;
+      if(!navigation)return;
+      if(until.current<=Date.now()){checkSession();return;}
+      const marker=event.state?.hhcOverseas;
+      if(marker?.session!==navigation.session){clear();return;}
+      if(marker.position===navigation.position)return;
+      const view=navigation.views.get(marker.position);
+      if(!view){clear();return;}
+      if(active.current||busy||refreshOnly||review||flightReview||(!idle&&!(leaveGuardRef.current?.()??window.confirm(t.party.discard)))){
+        history.go(navigation.position-marker.position);
+        return;
+      }
+      const source=latest??page!;
+      navigation.position=marker.position;
+      const lookup=(entry?:string|null)=>source.People.find(p=>p.Entry===entry);
+      const editing=view.edit?.entry===null?null:lookup(view.edit?.entry);
+      const flyer=lookup(view.flight?.entry);
+      const lodging=lookup(view.room?.entry);
+      const invalid=!!view.edit&&(editing===undefined||editing===null&&!source.Create)||
+        !!view.flight?.entry&&!flyer?.Journey||!!view.room&&(!canChangeRooms||source.Revision!==page?.Revision);
+      if(invalid){navigation.views.set(navigation.position,{panel:'mine'});}
+      setPage(source);dismiss();tell('');
+      setPanel(invalid?'mine':view.panel);
+      if(invalid)return;
+      if(view.edit){setEdit(editing);setEditMode(view.edit.mode);setEditorKey(k=>k+1);}
+      if(view.flight){setFlights(true);setFlightPerson(flyer);}
+      if(view.room){setRooms(true);setRoomPerson(lodging);}
+    }
+    window.addEventListener('popstate',restore);
+    return ()=>window.removeEventListener('popstate',restore);
+  },[page,latest,busy,refreshOnly,review,flightReview,idle,canChangeRooms,clear,checkSession,dismiss,t.party.discard]);
   const flightNotice = flights && notice ? notice : '';
   const editorNotice = edit !== undefined && ['details','basic','passport'].includes(editMode) && (notice === c.saved || notice === c.error || notice === c.shortExpiry)
     ? notice : '';
@@ -919,7 +1023,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
               })}
             </nav>}
           </>}
-          {flights && <Flights page={page} latest={latest} person={flightPerson} draft={flightDrafts.get(flightDraftKey)} onDraft={retainFlightDraft} exit={exitMember} locale={locale} labels={t} busy={busy} cancel={cancel}
+          {flights && <Flights key={flightDraftKey} page={page} latest={latest} person={flightPerson} draft={flightDrafts.get(flightDraftKey)} onDraft={retainFlightDraft} exit={exitMember} locale={locale} labels={t} busy={busy} cancel={cancel}
             leaveGuardRef={leaveGuardRef} notice={flightNotice} review={flightReview} reload={() => void run('list')} retry={() => void run('journeys')}
             save={Journeys => void run('journeys', {Expected:page.Revision, Journeys, Operation:crypto.randomUUID()})} />}
           {edit && photoOnly && <PhotoEditor page={page} person={edit} locale={locale} labels={t}
@@ -1066,6 +1170,14 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
   const workflow = flightWorkflowCopy[locale];
   const blank = (direction: GroupLeg['direction']): GroupLeg => ({direction, flight:'', route:'', date:'', time:'', zone:''});
   const [selected, select] = useState<Person[]>(() => draft?.selected ?? (person ? [person] : []));
+  const [originalRoster] = useState(page.People);
+  const roster = [...originalRoster,...(latest??page).People.filter(p=>!originalRoster.some(prior=>prior.Entry===p.Entry))];
+  const selectedEntry = (entry:string) => selected.some(p=>p.Entry===entry);
+  const headingRef=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{
+    headingRef.current?.focus({preventScroll:true});
+    headingRef.current?.scrollIntoView?.({block:'start'});
+  },[review?.state]);
   const [legs, setLegs] = useState<GroupLeg[]>(() => draft?.legs ?? (person ? (person.Journey?.Legs.length ? person.Journey.Legs : [blank('out'), blank('back')]) : []));
   const [oneWay, setOneWay] = useState(draft?.oneWay ?? person?.Journey?.OneWay ?? false);
   const [hiddenLegs, setHiddenLegs] = useState<Partial<Record<GroupLeg['direction'],GroupLeg>>>(draft?.hiddenLegs ?? {});
@@ -1098,9 +1210,8 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
     return !row?.Journey || row.Journey.Revision !== person.Journey?.Revision ||
       row.Locked !== person.Locked || row.TicketProgress !== person.TicketProgress;
   }));
-  const eligiblePeople = (latest ?? page).People.filter((p) => p.Journey)
-    .map(p => selected.find(s => s.Entry === p.Entry) ?? p);
-  const unregistered = eligiblePeople.filter((p) => !p.Journey?.Legs.length && !selected.includes(p));
+  const eligiblePeople = (latest ?? page).People.filter((p) => p.Journey);
+  const unregistered = eligiblePeople.filter((p) => !p.Journey?.Legs.length && !selectedEntry(p.Entry));
   const additions = unregistered.slice(0, 50 - selected.length);
   const canBulkSelect = additions.length > 0 && !existing?.Legs.length && !legs.some((l) => l.ticketNumber || l.bookingCode);
   return (
@@ -1115,14 +1226,17 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
         try {for (const leg of legs) new Intl.DateTimeFormat('en', {timeZone:leg.zone});} catch {setFeedback(workflow.invalid); return;}
         if (!journeyRequestFits(location.hash.slice(1), page.Revision, {Expected:page.Revision, Operation:'00000000-0000-0000-0000-000000000000', Journeys:journeys})) {setFeedback(workflow.tooLarge); return;}
         setFeedback('');
+        // Only deferred, genuinely edited segments survive a successful submission.
+        const unsent=Object.fromEntries(Object.entries(hiddenLegs).filter(([direction,leg])=>!legs.some(l=>l.direction===direction)&&changed(leg)));
+        onDraft({selected,legs,oneWay,hiddenLegs:unsent});
         save(journeys);
       }}
     >
       <div className="space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 text-lg font-bold">
+          <h2 ref={headingRef} tabIndex={-1} className="scroll-mt-24 flex items-center gap-2 text-lg font-bold">
             <Plane size={18} aria-hidden="true" />
-            {person ? rosterName(person,page.People,person.Basic.birthDate.slice(0,4)) + ' · ' + workflow.individual : workflow.batch}
+            {person ? rosterName(person,roster,person.Basic.birthDate.slice(0,4)) + ' · ' + workflow.individual : workflow.batch}
           </h2>
           {!person && <span className="reg-pill reg-pill--muted">
             {extra.selectedCount} {selected.length} / 50
@@ -1182,7 +1296,7 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
         <fieldset disabled={busy || !!review} hidden={collapsed} className={collapsed ? 'hidden' : 'grid gap-2.5'}>
           {eligiblePeople.map((p) => {
             const trip = p.Journey!;
-            const checked = selected.includes(p);
+            const checked = selectedEntry(p.Entry);
             const isDisabled =
               !checked &&
               (!!trip.Legs.length || selected.length >= 50 ||
@@ -1213,11 +1327,11 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
                         setOneWay(false);
                       }
                       if (!selected.length) {setLegs([blank('out'), blank('back')]); setHiddenLegs({});}
-                      select(checked ? selected.filter((x) => x !== p) : [...selected, p]);
+                      select(checked ? selected.filter(x=>x.Entry!==p.Entry) : [...selected,p]);
                       if (checked && selected.length === 1) {setLegs([]); setHiddenLegs({});}
                     }}
                   />
-                  <span className="min-w-0 wrap-anywhere font-medium">{rosterName(p,page.People,p.Basic.birthDate.slice(0,4))}</span>
+                  <span className="min-w-0 wrap-anywhere font-medium">{rosterName(p,roster,p.Basic.birthDate.slice(0,4))}</span>
                 </span>
                 <span className={'reg-pill min-w-0 max-w-[55%] wrap-anywhere ' + (trip.Legs.length===1&&!trip.OneWay?'reg-pill--warning':trip.Legs.length?'reg-pill--success':'reg-pill--muted')}>
                   {tripLabel(trip, locale)}
@@ -1310,7 +1424,7 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
         {review.state==='retry' && <Button type="button" isDisabled={busy || !!changedTarget} onPress={retry}>{t.saveChanges}</Button>}
         {!person && review.state!=='pending' && review.request.Journeys.map(j=>{
           const current=page.People.find(p=>p.Entry===j.Entry);
-          return <section key={j.Entry} className="reg-card space-y-2 p-3"><strong>{rosterName(selected.find(p=>p.Entry===j.Entry)!,selected)}</strong><div className="grid gap-2 sm:grid-cols-2"><div><p>{workflow.saved}</p><JourneyDetails trip={current?.Journey} locale={locale}/></div><div><p>{workflow.draft}</p><JourneyDetails trip={j} locale={locale}/></div></div></section>;
+          return <section key={j.Entry} className="reg-card space-y-2 p-3"><strong>{rosterName(selected.find(p=>p.Entry===j.Entry)!,roster)}</strong><div className="grid gap-2 sm:grid-cols-2"><div><p>{workflow.saved}</p><JourneyDetails trip={current?.Journey} locale={locale}/></div><div><p>{workflow.draft}</p><JourneyDetails trip={j} locale={locale}/></div></div></section>;
         })}
       </div>}
       {(feedback || notice) && <p role="status" className="reg-callout reg-callout--warning">{feedback || notice}</p>}
