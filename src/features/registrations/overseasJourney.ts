@@ -12,6 +12,24 @@ export function sameJourney(a: Journey, b: Journey) {
   });
 }
 
+// Compare against the editor's original saved leg, not the latest leg or a retained candidate.
+export function rebaseEditedLegs(current:Journey, original:Journey|undefined, active:GroupLeg[], hidden:GroupLeg[]):GroupLeg[] {
+  const changes=(own:GroupLeg)=>{
+    const prior=original?.Legs.find(l=>l.direction===own.direction);
+    return Object.fromEntries(fields.filter(key=>key!=='direction'&&(own[key]??'')!==(prior?.[key]??'')).map(key=>[key,own[key]??'']));
+  };
+  const result=current.Legs.map(saved=>{
+    const own=active.find(l=>l.direction===saved.direction)??hidden.find(l=>l.direction===saved.direction);
+    return own?{...saved,...changes(own)}:saved;
+  });
+  for(const own of active){
+    if(current.OneWay||result.some(l=>l.direction===own.direction))continue;
+    const modified=changes(own);
+    if(Object.keys(modified).length)result.push({direction:own.direction,flight:'',route:'',date:'',time:'',zone:'',...modified});
+  }
+  return result;
+}
+
 export function journeyRequestFits(Group: string, Expected: string, request: JourneyWrite) {
   return request.Journeys.length <= 50 && new TextEncoder().encode(JSON.stringify({Action:'journeys',Group,...request,Expected})).byteLength <= 64 * 1024;
 }
