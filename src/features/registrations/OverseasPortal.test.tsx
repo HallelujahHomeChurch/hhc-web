@@ -2142,6 +2142,7 @@ it('holds a mixed 409 until twenty seconds and a later reread before offering a 
   fireEvent.click(screen.getByRole('button',{name:'重新載入'}));
   const remaining=await screen.findByRole('button',{name:'核對完畢，只處理剩餘未登記者'});
   expect(remaining).toBeDisabled();expect(screen.getByRole('button',{name:'保留未送航段並退出核對'})).toBeDisabled();
+  expect(screen.getByRole('button',{name:'取消編輯'})).toBeDisabled();
   const date=vi.spyOn(Date,'now').mockReturnValue(now+21000);
   try{
     expect(remaining).toBeDisabled();fireEvent.click(screen.getByRole('button',{name:'重新載入'}));
@@ -2267,11 +2268,11 @@ it.each(['candidate-only','hand-edit','keep-latest'])('rebases only manual field
     {flight:'AK122',bookingCode:kind==='candidate-only'?'EXTERNAL':'',ticketNumber:kind==='candidate-only'?'':'0012'}]});
 });
 
-it.each(['retained','discarded','failed-read'])('never reissues a revoked batch member candidate after permission returns before exit (%s)',async kind=>{
+it.each(['retained','discarded','failed-read','restored-empty'])('never reissues a revoked batch member candidate after permission returns before exit (%s)',async kind=>{
   const {members,page}=pendingFlightFixture(3);
   const first={...page,Revision:crypto.randomUUID(),People:[{...members[0],Journey:{...members[0].Journey,Revision:crypto.randomUUID(),Legs:[{...pendingOut,flight:'OD699'}]}},
     {...members[1],Journey:undefined},members[2]]};
-  const restored={...first,Revision:crypto.randomUUID(),People:[first.People[0],{...members[1],Journey:{...members[1].Journey,Revision:crypto.randomUUID(),Legs:[pendingOut]}},members[2]]};
+  const restored={...first,Revision:crypto.randomUUID(),People:[first.People[0],kind==='restored-empty'?members[1]:{...members[1],Journey:{...members[1].Journey,Revision:crypto.randomUUID(),Legs:[pendingOut]}},members[2]]};
   const mock=vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page)
     .mockRejectedValueOnce(Error('lost ACK')).mockResolvedValueOnce(first);
   if(kind==='failed-read')mock.mockRejectedValueOnce(Error('read failed'));
@@ -2292,6 +2293,7 @@ it.each(['retained','discarded','failed-read'])('never reissues a revoked batch 
     fireEvent.click(screen.getByRole('button',{name:'重新載入'}));
   }
   const retain=await screen.findByRole('button',{name:'保留未送航段並退出核對'});
+  expect(screen.queryByRole('button',{name:'核對完畢，只處理剩餘未登記者'})).toBeNull();
   if(kind==='discarded'){
     const dialog=vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     try{
@@ -2303,7 +2305,8 @@ it.each(['retained','discarded','failed-read'])('never reissues a revoked batch 
     fireEvent.click(retain);expect(await screen.findByText(/送出結果仍未確認，未送航段已保留/)).toHaveFocus();
   }
   openPendingPerson(1);expect(screen.queryByText('未確認操作的未送航段')).toBeNull();
-  fireEvent.click(screen.getByRole('checkbox',{name:'回程'}));
+  if(kind==='restored-empty')expect(pendingLeg('去程').getByLabelText('航班號碼')).toHaveValue('');
+  else fireEvent.click(screen.getByRole('checkbox',{name:'回程'}));
   expect(pendingLeg('回程').getByLabelText('航班號碼')).toHaveValue('');
   expect(pendingLeg('回程').getByLabelText('訂位代號')).toHaveValue('');
   fireEvent.click(screen.getByRole('button',{name:'返回團員名單'}));
@@ -2311,4 +2314,39 @@ it.each(['retained','discarded','failed-read'])('never reissues a revoked batch 
   if(kind==='discarded')expect(screen.queryByText('未確認操作的未送航段')).toBeNull();
   else expect(screen.getByRole('button',{name:'核對後採用此航段'})).toBeEnabled();
   expect(pendingWrites()).toHaveLength(1);
+});
+
+it.each(['JX725','OD699'])('discards a mixed batch without transferring its return or blocking another traveler (%s)',async flight=>{
+  const {members,page}=pendingFlightFixture(3);
+  const next={...page,Revision:crypto.randomUUID(),People:[{...members[0],Journey:{...members[0].Journey,Revision:crypto.randomUUID(),Legs:[{...pendingOut,flight}]}},members[1],members[2]]};
+  const mock=vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page)
+    .mockRejectedValueOnce(Error('lost ACK')).mockResolvedValueOnce(next);
+  render(<OverseasPortal locale="zh-Hant" labels={labels}/>);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);await screen.findByRole('heading',{name:'Synthetic 0'});
+  startPendingBatch(2,true);await screen.findByText(overseasCopy('zh-Hant').checkRoster);
+  fireEvent.click(screen.getByRole('button',{name:'返回團員名單'}));
+  openPendingPerson(2);fillPendingLeg('去程','BR015','2027-07-10');fillPendingLeg('回程','BR016','2027-07-11');
+  fireEvent.click(screen.getByRole('button',{name:'返回待核對航班'}));
+  fireEvent.click(screen.getByRole('button',{name:'重新載入'}));
+  const remaining=await screen.findByRole('button',{name:'核對完畢，只處理剩餘未登記者'});
+  const dialog=vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  try{
+    fireEvent.click(screen.getByRole('button',{name:'取消編輯'}));expect(remaining).toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:'取消編輯'}));
+  }finally{dialog.mockRestore();}
+  expect(screen.queryByRole('button',{name:'返回待核對航班'})).toBeNull();
+  expect(await screen.findByText('已捨棄未保存的輸入，前次送出結果仍未確認。')).toHaveFocus();
+  openPendingPerson(0);
+  fireEvent.click(screen.getByRole('checkbox',{name:'回程'}));
+  expect(pendingLeg('回程').getByLabelText('航班號碼')).toHaveValue('');
+  fireEvent.click(screen.getByRole('button',{name:'返回團員名單'}));
+  openPendingPerson(2);
+  expect(pendingLeg('去程').getByLabelText('航班號碼')).toHaveValue('BR015');
+  expect(pendingWrites()).toHaveLength(1);
+  mock.mockResolvedValueOnce({saved:true}).mockResolvedValueOnce(next);
+  fireEvent.click(screen.getByText('儲存變更 · 1'));
+  await waitFor(()=>expect(pendingWrites()).toHaveLength(2));
+  const [old,fresh]=pendingWrites();
+  expect(fresh.Operation).not.toBe(old.Operation);
+  expect(fresh.Journeys.map(j=>j.Entry)).toEqual([members[2].Entry]);
 });

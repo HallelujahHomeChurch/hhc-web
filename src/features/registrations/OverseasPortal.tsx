@@ -136,6 +136,10 @@ function recordFlightRevocations(review:FlightReview,page:Page):FlightReview {
     if(!writableJourney(page.People.find(p=>p.Entry===submitted.Entry)))revoked.add(submitted.Entry);
   return revoked.size===(review.revokedEntries?.length??0)?review:{...review,revokedEntries:[...revoked]};
 }
+function rebuildableMembers(review:FlightReview,page:Page){
+  // Rebuilding reuses shared inputs and allows reselection, even after access returns.
+  return review.key==='batch'&&!review.revokedEntries?.length ? remainingJourneyMembers(review.request,page) : [];
+}
 function availableUnconfirmedSegments(review:FlightReview,page:Page){
   return review.request.Journeys.flatMap(submitted=>{
     if(review.revokedEntries?.includes(submitted.Entry))return [];
@@ -720,7 +724,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
           dismiss();
           tell(flightWorkflowCopy[locale].matched);
         } else {
-          const mixed=flightReview.key==='batch' && result==='blocked' && remainingJourneyMembers(flightReview.request,next).length>0;
+          const mixed=result==='blocked' && rebuildableMembers(checked,next).length>0;
           setFlightReview({...checked, state:mixed?'mixed':result, conflictUntil:flightReview.conflictUntil&&Date.now()<flightReview.conflictUntil?flightReview.conflictUntil:undefined});
           if(!flights||flightDraftKey!==flightReview.key)dismiss();
         }
@@ -929,15 +933,15 @@ export function OverseasPortal({locale, labels: t}: Props) {
     outcome.current=null;
     tell(flightExitCopy[locale].ended);
   }
-  function reviseFlightReview(){
-    if(flightReview?.conflictUntil)return;
-    if(flightReview?.state==='mixed'&&page){
-      confirmedFlightRef.current=flightReview;
-      reconcileConfirmedDrafts(latest??page,true);
-    }
-    if(flightReview?.state==='blocked'){
+  function resolveFlightReview(action:'revise'|'discard'){
+    if(!flightReview||flightReview.conflictUntil||busy||!page||latest&&(latest.Revision!==page.Revision||latest.ReadRevision!==page.ReadRevision))return;
+    if(action==='discard'){
+      if(flightReview.state!=='mixed'&&flightReview.state!=='blocked')return;
       setUnconfirmedExit({kind:'discarded'});
       outcome.current=null;
+    }else if(flightReview.state==='mixed'){
+      confirmedFlightRef.current=flightReview;
+      reconcileConfirmedDrafts(latest??page,true);
     }
     setFlightReview(undefined);
   }
@@ -1263,7 +1267,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
             </nav>}
           </>}
           {flights && (!flightPerson||writableJourney(displayed?.People.find(p=>p.Entry===flightPerson.Entry))) && <Flights key={flightDraftKey} page={page} latest={latest} person={flightPerson} draft={flightDrafts.get(flightDraftKey)??(ownsFlightReview?flightReview?.draft:undefined)} onDraft={retainFlightDraft} exit={exitMember} locale={locale} labels={t} busy={busy} cancel={cancel}
-            leaveGuardRef={leaveGuardRef} notice={flightNotice} review={ownsFlightReview?flightReview:undefined} writeBlocked={flightWriteBlocked} retainUnconfirmed={retainUnconfirmedSegments} reload={() => void run('list')} retry={() => void run('journeys')} revise={reviseFlightReview}
+            leaveGuardRef={leaveGuardRef} notice={flightNotice} review={ownsFlightReview?flightReview:undefined} writeBlocked={flightWriteBlocked} retainUnconfirmed={retainUnconfirmedSegments} reload={() => void run('list')} retry={() => void run('journeys')} resolveReview={resolveFlightReview}
             save={(Journeys,draft) => void run('journeys', {Expected:page.Revision, Journeys, Operation:crypto.randomUUID()}, false, undefined, Infinity, draft)} />}
           {edit && photoOnly && <PhotoEditor page={page} person={edit} locale={locale} labels={t}
             busy={busy} cancel={cancel} review={review} reload={() => void run('list')}
@@ -1470,7 +1474,7 @@ function UnconfirmedCandidate({candidate,current,saved,locale,disabled,discardDi
   </div>;
 }
 
-function Flights({page, latest, person, locale, labels: t, busy, cancel, save, review, writeBlocked, retainUnconfirmed, reload, retry, revise, notice, leaveGuardRef, draft, onDraft, exit}: Omit<FormProps,'save'> & {save:(journeys:JourneyWrite['Journeys'],draft:FlightDraft)=>void; writeBlocked:boolean; retainUnconfirmed:()=>void; person?: Person; review?: FlightReview; reload:()=>void; retry:()=>void; revise:()=>void; notice:string; leaveGuardRef:LeaveGuard; draft?:FlightDraft; onDraft:(draft?:FlightDraft)=>void; exit:()=>void}) {
+function Flights({page, latest, person, locale, labels: t, busy, cancel, save, review, writeBlocked, retainUnconfirmed, reload, retry, resolveReview, notice, leaveGuardRef, draft, onDraft, exit}: Omit<FormProps,'save'> & {save:(journeys:JourneyWrite['Journeys'],draft:FlightDraft)=>void; writeBlocked:boolean; retainUnconfirmed:()=>void; person?: Person; review?: FlightReview; reload:()=>void; retry:()=>void; resolveReview:(action:'revise'|'discard')=>void; notice:string; leaveGuardRef:LeaveGuard; draft?:FlightDraft; onDraft:(draft?:FlightDraft)=>void; exit:()=>void}) {
   const [title, hint, out, back, ...fields] = flightCopy[locale];
   const extra = flightExtraCopy[locale];
   const c = overseasCopy(locale);
@@ -1514,6 +1518,8 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
     return (Object.keys(leg) as (keyof GroupLeg)[]).some(k => (leg[k] ?? '') !== (prior[k] ?? ''));
   };
   const dirty = oneWay !== (existing?.OneWay ?? false) || legs.some(changed) || Object.values(hiddenLegs).some(changed) || Object.keys(sharedLegs).length>0 || unconfirmedLegs.length>0;
+  const reviewLocked=busy||!!review?.conflictUntil||!!latest&&(latest.Revision!==page.Revision||latest.ReadRevision!==page.ReadRevision);
+  const canDiscardReview=review?.state==='blocked'||review?.state==='mixed';
   const discard = () => !dirty || window.confirm(t.party.discard);
   useEffect(()=>{
     leaveGuardRef.current=()=>{
@@ -1594,7 +1600,7 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
         {review.state==='pending' && <Button type="button" isDisabled={busy} onPress={reload}>{c.refresh}</Button>}
         {review.state==='retry' && <div className="flex flex-wrap gap-2">
           <Button type="button" isDisabled={busy || review.request.Expected!==page.Revision || !!latest&&latest.Revision!==page.Revision} onPress={retry}>{t.saveChanges}</Button>
-          <Button type="button" variant="secondary" isDisabled={busy || !!review.conflictUntil || review.request.Expected!==page.Revision || !!latest&&latest.Revision!==page.Revision} onPress={revise}>{flightRecoveryCopy[locale].revise}</Button>
+          <Button type="button" variant="secondary" isDisabled={reviewLocked || review.request.Expected!==page.Revision} onPress={()=>resolveReview('revise')}>{flightRecoveryCopy[locale].revise}</Button>
         </div>}
         {review.conflictUntil && <><p>{flightPendingCopy[locale].wait}</p>{review.state!=='pending'&&<Button type="button" isDisabled={busy} onPress={reload}>{c.refresh}</Button>}</>}
         {review.request.Journeys.map(j=>{
@@ -1603,15 +1609,15 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
           const original=selected.find(p=>p.Entry===j.Entry);
           return <section key={j.Entry} className="reg-card space-y-2 p-3"><strong>{original?rosterName(original,roster):current?rosterName(current,roster):c.locked}</strong><div className="grid gap-2 sm:grid-cols-2"><div><p>{workflow.saved}</p><JourneyDetails trip={current?.Journey} locale={locale}/></div><div><p>{flightPendingCopy[locale].submitted}</p><JourneyDetails trip={j} locale={locale}/></div></div></section>;
         })}
-        {review.state==='mixed' && <Button type="button" isDisabled={busy || !!review.conflictUntil || !!latest && (latest.Revision!==page.Revision || latest.ReadRevision!==page.ReadRevision)} onPress={()=>{
-          const remaining=remainingJourneyMembers(review.request,page);
+        {review.state==='mixed' && <Button type="button" isDisabled={reviewLocked} onPress={()=>{
+          const remaining=rebuildableMembers(review,page);
           if(!remaining.length)return;
           select(remaining);
           onDraft({selected:remaining,legs,oneWay,hiddenLegs,sharedLegs});
-          revise();
+          resolveReview('revise');
         }}>{flightRecoveryCopy[locale].remaining}</Button>}
         {!person&&['blocked','mixed'].includes(review.state)&&availableUnconfirmedSegments(review,latest??page).length>0&&<Button type="button" variant="secondary"
-          isDisabled={busy||!!review.conflictUntil||!!latest&&(latest.Revision!==page.Revision||latest.ReadRevision!==page.ReadRevision)} onPress={retainUnconfirmed}>{flightExitCopy[locale].retain}</Button>}
+          isDisabled={reviewLocked} onPress={retainUnconfirmed}>{flightExitCopy[locale].retain}</Button>}
         {['blocked','mixed'].includes(review.state)&&!review.conflictUntil&&<Button type="button" variant="secondary" isDisabled={busy} onPress={reload}>{c.refresh}</Button>}
       </section>}
       <div className={person?'space-y-4':'grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]'}>
@@ -1833,7 +1839,12 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
       {!person && !selected.length && <p className="reg-inset p-4 text-sm text-muted">{left}</p>}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-line pt-4">
-        <Button type="button" variant="ghost" isDisabled={busy} onPress={() => { if (discard()) {const abandon=review?.state==='blocked'&&!review.conflictUntil;onDraft(abandon?undefined:review?.draft); if(abandon)revise(); cancel();} }}>
+        <Button type="button" variant="ghost" isDisabled={busy || canDiscardReview && reviewLocked} onPress={() => {
+          if (!discard()) return;
+          onDraft(canDiscardReview ? undefined : review?.draft);
+          if (canDiscardReview) resolveReview('discard');
+          cancel();
+        }}>
           {t.cancelEdit}
         </Button>
         {changedTarget && <p role="alert">{overseasCopy(locale).renewBlocked}</p>}
