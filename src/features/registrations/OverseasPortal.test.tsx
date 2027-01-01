@@ -330,6 +330,7 @@ async function editWithPhoto(existing: boolean, options: {filtered?: boolean; cu
   }
   fireEvent.click(await screen.findByText(existing ? '編輯' : /新增報名人/));
   if (existing) fireEvent.click(screen.getByLabelText('填寫或更新護照'));
+  else fireEvent.click(screen.getByLabelText('填寫'));
   const file = new File([Uint8Array.of(255,216,255,217)], 'test.jpg', {type:'image/jpeg'});
   fireEvent.change(screen.getByLabelText('選擇護照照片'), {target: {files: [file]}});
   fireEvent.click(await screen.findByText('傳送辨識'));
@@ -489,6 +490,8 @@ async function addWithoutPassport(roster: Person[] = [], EditStay = false) {
   fireEvent.change(screen.getByLabelText(/首次參加宣教年會/),{target:{value:'false'}});
   fireEvent.click(screen.getByLabelText(/已取得本人或監護人/));
   const save = screen.getByText('儲存變更');
+  expect(save).toBeEnabled();
+  fireEvent.click(screen.getByLabelText('填寫'));
   expect(save).toBeDisabled();
   fireEvent.click(screen.getByLabelText('稍後補件'));
   expect(save).toBeEnabled();
@@ -1613,8 +1616,86 @@ it('re-reads an uncertain individual trip and retries the same operation only af
   expect(await screen.findByText(overseasCopy('zh-Hant').checkRoster)).toBeVisible();
   fireEvent.click(screen.getByRole('button',{name:'重新載入'}));
   expect(await screen.findByText(overseasCopy('zh-Hant').confirmRetry)).toBeVisible();
-  fireEvent.click(screen.getByRole('button',{name:'儲存變更',exact:true}));
+  fireEvent.click(screen.getByRole('button',{name:'儲存變更'}));
   expect(await screen.findByText('已儲存')).toBeVisible();
   expect(mock.mock.calls[4][0]).toEqual(mock.mock.calls[2][0]);
   expect(mock.mock.calls[2][0]).toMatchObject({Action:'journeys',Group,Expected:page.Revision,Journeys:[{Entry:person.Entry,Legs:[{...prior,time:'13:00'}],OneWay:true}]});
+});
+
+it('keeps only actual individual flight drafts in the current group and clears them on sign-out', async () => {
+  const Group=crypto.randomUUID(); history.replaceState(null,'','#'+Group);
+  const until=new Date(Date.now()+3600000).toISOString();
+  const members=people.slice(0,2).map((p,i)=>({...p,Basic:{...p.Basic,registrationName:'Synthetic '+i},Journey:{Entry:p.Entry,Revision:crypto.randomUUID(),OneWay:true,Legs:[{direction:'out' as const,flight:'JX72'+i,route:'TPE-KUL',date:'2027-05-01',time:'12:00',zone:'Asia/Taipei'}]}}));
+  const page={Revision:crypto.randomUUID(),Label:'Synthetic',Expires:until,BasicUntil:until,ActivityUntil:until,People:members};
+  const mock=vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={labels}/>);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  await screen.findByText('Synthetic 0');
+  const open=(n:number)=>fireEvent.click(within(screen.getByRole('heading',{name:'Synthetic '+n}).closest('article')!).getByRole('button',{name:'個人航班'}));
+  const back=()=>fireEvent.click(screen.getByRole('button',{name:'返回團員名單'}));
+  open(0); fireEvent.change(screen.getByLabelText('航班號碼'),{target:{value:'Draft AK122'}}); back();
+  open(1); expect(screen.getByLabelText('航班號碼')).toHaveValue('JX721'); back();
+  open(0); expect(screen.getByLabelText('航班號碼')).toHaveValue('Draft AK122');
+  mock.mockResolvedValueOnce(true); fireEvent.click(screen.getByRole('button',{name:'登出'}));
+  await screen.findByLabelText('負責人密碼');
+  mock.mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  await screen.findByRole('heading',{name:'Synthetic 0'}); open(0);
+  expect(screen.getByLabelText('航班號碼')).toHaveValue('JX720');
+});
+
+it('opens separate personal sections and saves a passport update with the existing basic and contact values', async () => {
+  const Group=crypto.randomUUID(); history.replaceState(null,'','#'+Group);
+  const until=new Date(Date.now()+3600000).toISOString();
+  const person={...people[0],EditPassport:true,PassportStatus:'missing',First:true,
+    Basic:{...people[0].Basic,registrationName:'Synthetic Member',birthDate:'1990-01-01',gender:'female',mobile:'+886900000000'},Emergency:{name:'Synthetic Contact',phone:'+886900000001'}};
+  const page={Revision:crypto.randomUUID(),Label:'Synthetic',Expires:until,BasicUntil:until,ActivityUntil:until,PassportUntil:until,EditBasic:true,EditActivity:true,EditPassport:true,PhotoEnabled:true,People:[person]};
+  const mock=vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={labels}/>);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.click(await screen.findByRole('button',{name:'查看團員 · Synthetic Member'}));
+  expect(screen.getByLabelText('姓名')).toHaveValue(person.Basic.registrationName);
+  expect(screen.queryByLabelText('護照號碼')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'護照'}));
+  expect(screen.queryByLabelText('姓名')).toBeNull();
+  expect(screen.getByLabelText('護照號碼')).toHaveValue('');
+  expect(mock).toHaveBeenCalledTimes(2);
+  const {scanPassport}=await import('./ocr/passport-scan');
+  vi.mocked(scanPassport).mockResolvedValueOnce({number:'SYNTHETIC',expiry:'2032-10-24',family:'TEST',given:'ALPHA',nationality:'TW',issuer:'TW'});
+  fireEvent.change(screen.getByLabelText('選擇護照照片'),{target:{files:[new File([Uint8Array.of(255,216,255,217)],'synthetic.jpg',{type:'image/jpeg'})]}});
+  fireEvent.click(await screen.findByText('傳送辨識'));
+  await screen.findByDisplayValue('SYNTHETIC');
+  fireEvent.click(screen.getByLabelText(/我已取得/));
+  mock.mockResolvedValueOnce({attachmentVersion:crypto.randomUUID()}).mockResolvedValueOnce({saved:true}).mockResolvedValueOnce(page);
+  fireEvent.click(screen.getByText(labels.saveChanges));
+  await screen.findByText('已儲存');
+  expect(mock.mock.calls[3][0]).toMatchObject({Action:'edit',Entry:person.Entry,Basic:person.Basic,Emergency:person.Emergency,First:person.First,Passport:{Number:'SYNTHETIC'}});
+});
+
+it('retains split basic and passport drafts by person and section without carrying consent', async () => {
+  history.replaceState(null,'','#'+crypto.randomUUID());
+  const until=new Date(Date.now()+3600000).toISOString();
+  const members=people.slice(0,2).map((p,i)=>({...p,Revision:crypto.randomUUID(),EditPassport:true,First:true,Basic:{...p.Basic,registrationName:'Synthetic '+i,birthDate:'1990-01-01',gender:'female',mobile:'+886900000000'},Emergency:{name:'Test',phone:'+886900000001'}}));
+  const page={Revision:crypto.randomUUID(),Label:'Synthetic',Expires:until,BasicUntil:until,ActivityUntil:until,PassportUntil:until,EditBasic:true,EditActivity:true,EditPassport:true,People:members};
+  const mock=vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page);
+  render(<OverseasPortal locale="zh-Hant" labels={labels}/>);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  const open=async(n:number)=>fireEvent.click(await screen.findByRole('button',{name:'查看團員 · Synthetic '+n}));
+  const back=()=>fireEvent.click(screen.getByRole('button',{name:'返回團員名單'}));
+  await open(0);
+  fireEvent.change(screen.getByLabelText('姓名'),{target:{value:'Draft Zero'}});
+  fireEvent.click(screen.getByLabelText(/我已取得/));
+  fireEvent.click(screen.getByRole('button',{name:'護照'}));
+  fireEvent.change(screen.getByLabelText('護照號碼'),{target:{value:'SYNTHETIC-DRAFT'}});
+  expect(screen.getByLabelText(/我已取得/)).not.toBeChecked();
+  back(); await open(1);
+  expect(screen.getByLabelText('姓名')).toHaveValue('Synthetic 1');
+  expect(screen.getByLabelText(/我已取得/)).not.toBeChecked();
+  back(); await open(0);
+  expect(screen.getByLabelText('姓名')).toHaveValue('Draft Zero');
+  expect(screen.getByLabelText(/我已取得/)).toBeChecked();
+  fireEvent.click(screen.getByRole('button',{name:'護照'}));
+  expect(screen.getByLabelText('護照號碼')).toHaveValue('SYNTHETIC-DRAFT');
+  expect(screen.getByLabelText(/我已取得/)).not.toBeChecked();
+  expect(mock).toHaveBeenCalledTimes(2);
 });

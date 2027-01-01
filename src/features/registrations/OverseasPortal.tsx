@@ -6,7 +6,7 @@ import {createRegistrationRefresh, registrationRefresh} from '@hallelujahhomechu
 import {useReleaseHold} from '@/lib/use-release-hold';
 import {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {Button, SearchInput, type PhoneDraft} from '@hallelujahhomechurch/ui';
-import {BedDouble, IdCard, Loader2, Lock, Phone, Plane, PlaneLanding, PlaneTakeoff, UserRound} from 'lucide-react';
+import {ArrowLeft, BedDouble, IdCard, Loader2, Lock, Phone, Plane, PlaneLanding, PlaneTakeoff, UserRound, Users} from 'lucide-react';
 import {AnnualTabs, panelProps, type AnnualPanel} from './AnnualTabs';
 import {MemberMark} from './AnnualVisuals';
 import type {Locale} from '@/i18n/locales';
@@ -108,7 +108,10 @@ function PhotoAction({person, page, busy, open, labels: t, locale}: {
 
 type Review = {kind: 'conflict' | 'uncertain'; state: 'pending' | 'blocked' | 'retry'} |
   {kind: 'renew'; state: 'blocked'};
-type EditMode = 'details' | 'photo' | 'care' | 'emergency';
+type EditMode = 'details' | 'basic' | 'passport' | 'photo' | 'care' | 'emergency';
+type LeaveGuard = {current: (() => boolean) | null};
+type DetailsDraft = {Expected:string; personRevision?:string; basic:Person['Basic']; emergency:EmergencyContact; mobile?:PhoneDraft; first:string; guardian:string; optionalPassport:boolean; doc:Passport; image?:string; consent:boolean; distinct:string};
+type FlightDraft = {selected:Person[]; legs:GroupLeg[]; oneWay:boolean; hiddenLegs:Partial<Record<GroupLeg['direction'],GroupLeg>>};
 const nilEntry = '00000000-0000-0000-0000-000000000000';
 
 function careCandidates(person: Person, page: Page) {
@@ -193,13 +196,29 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const [background] = useState(createRegistrationRefresh);
   const [edit, setEdit] = useState<Person | null>();
   const [editMode, setEditMode] = useState<EditMode>('details');
+  const [detailDrafts,setDetailDrafts] = useState(() => new Map<string,DetailsDraft>());
+  const detailDraftKey = edit === null ? 'add' : `${edit?.Entry??''}-${editMode}`;
+  const retainDetailDraft = (draft?:DetailsDraft) => setDetailDrafts(current=>{
+    const next=new Map(current);
+    if(draft)next.set(detailDraftKey,draft);else next.delete(detailDraftKey);
+    return next;
+  });
   const photoOnly = editMode === 'photo';
   const careOnly = editMode === 'care';
   const emergencyOnly = editMode === 'emergency';
   const [panel, setPanel] = useState<AnnualPanel>('mine');
   const [rooms, setRooms] = useState(false);
+  const [roomPerson, setRoomPerson] = useState<Person>();
+  const leaveGuardRef = useRef<(() => boolean) | null>(null);
   const [flights, setFlights] = useState(false);
   const [flightPerson, setFlightPerson] = useState<Person>();
+  const [flightDrafts, setFlightDrafts] = useState(() => new Map<string,FlightDraft>());
+  const flightDraftKey = flightPerson?.Entry ?? 'batch';
+  const retainFlightDraft = (draft?: FlightDraft) => setFlightDrafts(current=>{
+    const next=new Map(current);
+    if (draft) next.set(flightDraftKey,draft); else next.delete(flightDraftKey);
+    return next;
+  });
   const [flightReview, setFlightReview] = useState<{request: JourneyWrite; state: 'pending' | 'retry' | 'blocked'}>();
   const [busy, setBusy] = useState(false);
   const [busyAction, setBusyAction] = useState<string>();
@@ -209,6 +228,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
   useReleaseHold(busy || edit !== undefined || rooms || flights);
   useBeforeUnload(!busy && (edit !== undefined || rooms || flights));
   const [search, query] = useState('');
+  const [asideSearch, searchAside] = useState('');
+  const [rosterFilter, setRosterFilter] = useState('all');
   const [missing, filter] = useState(false);
   const [notice, tell] = useState('');
   const active = useRef<AbortController | null>(null);
@@ -225,6 +246,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
     setEdit(undefined);
     setEditMode('details');
     setRooms(false);
+    setRoomPerson(undefined);
     setFlights(false);
     setFlightPerson(undefined);
     setFlightReview(undefined);
@@ -234,6 +256,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
     until.current = 0;
     setMinutes(0);
     query('');
+    searchAside('');
+    setRosterFilter('all');
     filter(false);
     refresh(false);
     active.current?.abort();
@@ -242,6 +266,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
     setBusyAction(undefined);
     setSavingAgain(false);
     setPage(undefined);
+    setFlightDrafts(new Map());
+    setDetailDrafts(new Map());
     setPanel('mine');
     dismiss();
     tell('');
@@ -458,6 +484,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
       }
       const loginDeadline = Action === 'login' && !renewalDenied ? Date.now() + 29 * 60000 : until.current;
       if (Action !== 'list' && Action !== 'login' && !check) {
+        if (Action==='journeys') retainFlightDraft();
+        if (Action==='add'||Action==='edit'&&['details','basic','passport'].includes(editMode)) retainDetailDraft();
         dismiss();
         saved = true;
         outcome.current = 'saved';
@@ -480,6 +508,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
         const result = journeyReadResult(flightReview.request, next);
         outcome.current = null;
         if (result === 'matched') {
+          retainFlightDraft();
           dismiss();
           tell(flightWorkflowCopy[locale].matched);
         } else {
@@ -577,7 +606,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
   }
   const shown =
     page?.People.filter(
-      (p) => (!missing || needsPassport(p)) && normalize(fullName(p)).includes(normalize(search)),
+      (p) => (!missing || needsPassport(p)) && (rosterFilter!=='flight' || !!p.Journey && !p.Journey.Legs.length) &&
+        (rosterFilter!=='room' || !validId(p.Room)) && normalize(fullName(p)).includes(normalize(search)),
     ) ?? [];
   const roommates = new Map<string,string[]>();
   if (page) for (const person of page.People) {
@@ -593,15 +623,35 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const canChangeRooms = canGroup && page.People.some(p => availableNewGuardian(p, true, frozen)) &&
     page.People.every(p => p.Locked || p.CarePending || frozen.has(p.Room) || independentRoomMember(p) ||
       page.People.some(x => x.Entry === p.Guardian && x.Room === p.Room && availableNewGuardian(x, true, frozen)));
+  const member = edit ?? flightPerson;
+  const memberDetail = edit !== undefined || !!flightPerson;
+  const mc = memberWorkflowCopy[locale];
+  function navigateMember(person: Person | null, target: 'details' | 'passport' | 'flights' | 'stay' = 'details') {
+    if (busy || review || flightReview?.state === 'pending' || (memberDetail && !(leaveGuardRef.current?.() ?? window.confirm(t.party.discard)))) return;
+    const source = latest ?? page!;
+    const current = person ? source.People.find(p=>p.Entry===person.Entry) : null;
+    if (person && !current) return;
+    setPage(source); dismiss(); tell('');
+    if (target==='stay') {setPanel('stay'); if (canChangeRooms && current && source.Revision===page?.Revision) {setRoomPerson(current); setRooms(true);} return;}
+    setPanel('mine');
+    if (target==='flights' && current?.Journey) {setFlightPerson(current); setFlights(true); return;}
+    setEditMode(target==='passport'?'passport':'basic');
+    setEdit(current ?? null);
+    if (!current) setEditorKey(key=>key+1);
+  }
+  function exitMember() {
+    if (busy || review || flightReview?.state === 'pending' || !(leaveGuardRef.current?.() ?? window.confirm(t.party.discard))) return;
+    cancel();
+  }
   const flightNotice = flights && notice ? notice : '';
-  const editorNotice = edit !== undefined && editMode === 'details' && (notice === c.saved || notice === c.error || notice === c.shortExpiry)
+  const editorNotice = edit !== undefined && ['details','basic','passport'].includes(editMode) && (notice === c.saved || notice === c.error || notice === c.shortExpiry)
     ? notice : '';
   return (
     <RegistrationValidation>
     <main
       data-registration-page
-      className={'sentry-block mx-auto grid w-full gap-5 px-4 py-8 sm:py-10 [overflow-wrap:anywhere] ' +
-        (panel === 'stay' ? 'max-w-6xl' : 'max-w-4xl')}
+      className={'sentry-block mx-auto grid w-full gap-3 px-4 py-4 sm:gap-5 sm:py-10 [overflow-wrap:anywhere] ' +
+        (page ? 'max-w-6xl' : 'max-w-4xl')}
       data-sentry-block=""
       aria-busy={busy}
     >
@@ -659,7 +709,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
               )}
             </div>
           )}
-          <header className={card}>
+          <header className={'reg-card grid min-w-0 gap-2 p-3 sm:gap-4 sm:p-7' + (memberDetail ? ' hidden lg:grid' : '')}>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-xl font-bold">
@@ -673,8 +723,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
                 {c.logout}
               </Button>
             </div>
-            <p className="reg-callout reg-callout--info text-sm">{c.info}</p>
-            <div className="grid gap-1.5 border-t border-line pt-3 text-xs sm:grid-cols-2 sm:text-sm">
+            <p className="reg-callout reg-callout--info text-xs sm:text-sm">{c.info}</p>
+            <div className="grid grid-cols-2 gap-1.5 border-t border-line pt-2 text-xs sm:pt-3 sm:text-sm">
               {(
                 [
                   [c.expires, page.Expires],
@@ -709,6 +759,15 @@ export function OverseasPortal({locale, labels: t}: Props) {
           {!refreshOnly && <AnnualTabs title={page.Label} labels={t} selected={panel} select={setPanel}
             minePending={!!carePending || (!idle && !rooms)} stayPending={rooms} />}
           <div {...panelProps('mine', panel)} className="min-w-0 space-y-4">
+          {idle && !refreshOnly && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {([
+              [Users,mc.count,page.People.length], [IdCard,mc.passports,page.People.filter(p=>p.PassportStatus==='provided'||!p.PassportStatus&&p.Provided).length],
+              [Plane,mc.flights,page.People.filter(p=>p.Journey?.Legs.length).length], [BedDouble,mc.rooms,page.People.filter(p=>validId(p.Room)).length],
+            ] as const).map(([Icon,label,count])=><div className="reg-card flex min-w-0 items-center gap-3 p-3 sm:p-4" key={label}>
+              <span className="reg-sec-icon shrink-0"><Icon size={17} aria-hidden="true"/></span><div className="min-w-0"><p className="text-sm text-muted wrap-anywhere">{label}</p><strong className="text-xl tabular-nums">{count}</strong></div>
+            </div>)}
+          </div>}
+
           {rooms && <p role="status">{c.returnEditor}</p>}
           {(idle || rooms) && !refreshOnly && (
             <>
@@ -753,47 +812,58 @@ export function OverseasPortal({locale, labels: t}: Props) {
                     <input type="checkbox" className="size-4 accent-primary-solid" checked={missing} onChange={(e) => filter(e.target.checked)} />
                     <span>{c.missingOnly}</span>
                   </label>
+                  <label className="text-sm font-semibold">{mc.filter}
+                    <select className={select} value={rosterFilter} onChange={e=>setRosterFilter(e.target.value)}>
+                      <option value="all">{mc.all}</option><option value="flight">{flightExtraCopy[locale].unregistered}</option><option value="room">{mc.ungrouped}</option>
+                    </select>
+                  </label>
                   <span role="status" className="flex min-h-11 items-center text-sm text-muted">
                     {c.shown.replace('{shown}', String(shown.length)).replace('{total}', String(page.People.length))}
                   </span>
-                  {!shown.length && <Button variant="outline" onPress={() => {query(''); filter(false);}}>
+                  {!shown.length && <Button variant="outline" onPress={() => {query(''); filter(false); setRosterFilter('all');}}>
                     {c.clearFilters}
                   </Button>}
                 </div>
               )}
               <div className="space-y-3">
+                <h2 className="text-lg font-bold">{mc.members}</h2>
                 {shown.map((p) => {
                   const caregiver = page.People.find(person => person.Entry === p.Guardian);
                   const canCare = canConfirmCare(p, page) && (p.CarePending || canReleaseCare(p));
-                  return <article key={p.Entry} className="reg-card flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
-                    <div className="flex min-w-0 grow basis-56 flex-wrap items-start gap-3">
+                  return <article key={p.Entry} className="reg-card grid min-w-0 items-start gap-3 p-4 sm:px-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,3fr)_minmax(0,1.25fr)]">
+                    <div className="flex min-w-0 items-start gap-3">
                       <MemberMark name={fullName(p)} />
-                      <div className="min-w-0 grow basis-36 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="text-base font-bold sm:text-lg">{rosterName(p, page.People)}</h2>
-                          <PassportStatus badge person={p} until={p.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil} labels={t} />
-                          <span className="reg-pill reg-pill--muted">
-                            {validId(p.Room) ? c.group + ' · ' + roommates.get(p.Room)?.join('、') : c.office}
-                          </span>
-                          {p.Journey && (
-                            <span className={'reg-pill ' + (p.Journey.Legs.length === 1 && !p.Journey.OneWay ? 'reg-pill--warning' : p.Journey.Legs.length ? 'reg-pill--success' : 'reg-pill--muted')}>
-                              <Plane size={13} aria-hidden="true" />
-                              {tripLabel(p.Journey, locale)}
-                            </span>
-                          )}
-                          {p.TicketProgress && <span className={'reg-pill ' + (p.TicketProgress === 'purchased' ? 'reg-pill--success' : 'reg-pill--muted')}>{ticketProgressLabel({ticketProgress:p.TicketProgress}, t)}</span>}
-                          {p.Locked && <span className="reg-pill reg-pill--muted">{c.locked}</span>}
-                        </div>
+                      <div className="min-w-0 grow space-y-1">
+                        <h2 className="text-base font-bold wrap-anywhere">{rosterName(p, page.People)}</h2>
+                        {(flightDrafts.has(p.Entry)||detailDrafts.has(p.Entry+'-basic')||detailDrafts.has(p.Entry+'-passport')) && <span className="reg-pill reg-pill--warning">{mc.unsaved}</span>}
                         {identityLocked(p) && <p className="text-sm text-muted">{c.identityLocked}</p>}
                         {caregiver && <p className="text-sm text-muted">{c.careGuardian} · {rosterName(caregiver, page.People, caregiver.Basic.birthDate.slice(0, 4))}</p>}
                         {p.CarePending ? <p role="status" className="text-sm font-semibold">{c.carePending}</p> :
                           p.CareReview && <p role="status" className="text-sm text-muted">{p.CareRequired === undefined ? t.careReview : c.careHistory}</p>}
                         {(p.CarePending || canReleaseCare(p)) && !canCare && <p className="text-sm text-muted">{c.careOffice}</p>}
-                        {p.PassportUntil && p.PassportUntil !== page.PassportUntil && (
-                          <SectionDeadline labels={t} locale={locale} until={p.PassportUntil} label={t.due} closedLabel={t.passportClosed} />
-                        )}
                       </div>
                     </div>
+                    <div className="grid min-w-0 grid-cols-2 gap-2 border-t border-line pt-3 lg:grid-cols-4 lg:border-0 lg:pt-0">
+                      <div className="min-w-0 space-y-1"><p className="text-xs font-semibold text-muted">{c.basic}</p>
+                        <span className="reg-pill reg-pill--muted">{identityLocked(p)?mc.identityLock:mc.created}</span>
+                      </div>
+                      <div className="min-w-0 space-y-1"><p className="text-xs font-semibold text-muted">{mc.passport}</p>
+                        <PassportStatus badge person={p} until={p.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil} labels={t} />
+                        {p.PassportUntil && p.PassportUntil !== page.PassportUntil && <SectionDeadline labels={t} locale={locale} until={p.PassportUntil} label={t.due} closedLabel={t.passportClosed} />}
+                      </div>
+                      <div className="min-w-0 space-y-1"><p className="text-xs font-semibold text-muted">{mc.flight}</p>
+                        {p.Journey && <span className={'reg-pill max-w-full wrap-anywhere ' + (p.Journey.Legs.length === 1 && !p.Journey.OneWay ? 'reg-pill--warning' : p.Journey.Legs.length ? 'reg-pill--success' : 'reg-pill--muted')}>
+                          {tripLabel(p.Journey, locale)}
+                        </span>}
+                        {p.TicketProgress && <span className={'reg-pill max-w-full wrap-anywhere ' + (p.TicketProgress === 'purchased' ? 'reg-pill--success' : 'reg-pill--muted')}>{ticketProgressLabel({ticketProgress:p.TicketProgress}, t)}</span>}
+                        {!p.Journey && !p.TicketProgress && <span aria-hidden="true">—</span>}
+                      </div>
+                      <div className="min-w-0 space-y-1"><p className="text-xs font-semibold text-muted">{mc.stay}</p>
+                        <span className="reg-pill reg-pill--muted max-w-full wrap-anywhere">{validId(p.Room) ? c.group + ' · ' + roommates.get(p.Room)?.join('、') : c.office}</span>
+                        {p.Locked && <span className="reg-pill reg-pill--muted">{c.locked}</span>}
+                      </div>
+                    </div>
+                    <div className="flex min-w-0 flex-wrap items-start gap-2">
                     {p.Journey && <Button variant="secondary" isDisabled={busy || rooms} onPress={() => {tell(''); setFlightPerson(p); setFlights(true);}}>{flightWorkflowCopy[locale].individual}</Button>}
                     <PhotoAction person={p} page={page} busy={busy || rooms} labels={t} locale={locale} open={() => {
                       tell('');
@@ -810,17 +880,47 @@ export function OverseasPortal({locale, labels: t}: Props) {
                       setEditMode('emergency');
                       setEdit(p);
                     }} />}
+                    <Button aria-label={mc.open+' · '+rosterName(p,page.People)} isDisabled={busy || rooms} onPress={()=>navigateMember(p)}>{mc.open}</Button>
                     <PersonEdit person={p} page={page} busy={busy || rooms} labels={t} open={() => {
                       tell('');
                       setEdit(p);
                     }} />
+                    </div>
                   </article>;
                 })}
               </div>
             </>
           )}
-          {flights && <Flights page={page} latest={latest} person={flightPerson} locale={locale} labels={t} busy={busy} cancel={cancel}
-            notice={flightNotice} review={flightReview} reload={() => void run('list')} retry={() => void run('journeys')}
+          <div className={memberDetail ? 'grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(14rem,1fr)_minmax(0,2.4fr)]' : 'min-w-0'}>
+          {memberDetail && <aside className={card+' hidden lg:grid lg:max-h-[70vh] lg:overflow-y-auto'} aria-label={mc.members}>
+            <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">{mc.members} · {page.People.length}</h2>
+              {page.Create && <Button variant="secondary" isDisabled={busy || !!review || flightReview?.state==='pending'} onPress={()=>navigateMember(null)}>{c.add}</Button>}
+            </div>
+            <SearchInput label={mc.searchMembers} clearLabel={c.clearSearch} value={asideSearch} onChange={searchAside}/>
+            {page.People.filter(p=>normalize(fullName(p)).includes(normalize(asideSearch))).map(p=><button key={p.Entry} type="button" aria-current={member?.Entry===p.Entry?'true':undefined} disabled={busy || !!review || flightReview?.state==='pending'}
+              onClick={()=>{if(member?.Entry!==p.Entry)navigateMember(p);}} className={'flex min-h-14 w-full min-w-0 items-center gap-3 rounded-xl border p-3 text-start focus-visible:outline-2 focus-visible:outline-primary '+(member?.Entry===p.Entry?'border-primary bg-primary-soft/30':'border-line')}>
+              <MemberMark name={fullName(p)}/><span className="grid min-w-0 grow gap-1"><strong className="wrap-anywhere">{rosterName(p,page.People,p.Basic.birthDate.slice(0,4))}</strong>
+              <PassportStatus person={p} until={p.PassportUntil??page.PassportUntil??page.ActivityUntil} labels={t} badge/>
+              {(flightDrafts.has(p.Entry)||detailDrafts.has(p.Entry+'-basic')||detailDrafts.has(p.Entry+'-passport')) && <span className="reg-pill reg-pill--warning">{mc.unsaved}</span>}
+              {p.Journey && <span className="text-xs text-muted wrap-anywhere">{tripLabel(p.Journey,locale)}</span>}</span>
+            </button>)}
+          </aside>}
+          <div className="min-w-0 space-y-3">
+          {memberDetail && <>
+            <p className="text-sm font-semibold text-muted lg:hidden">{page.Label}</p>
+            <Button variant="ghost" className="w-fit" isDisabled={busy || !!review || flightReview?.state==='pending'} onPress={exitMember}><ArrowLeft size={16} aria-hidden="true"/>{mc.back}</Button>
+            {member && <nav aria-label={mc.sections} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {([
+                ['details',c.basic,UserRound],['passport',mc.passport,IdCard],['flights',mc.flight,Plane],['stay',mc.stay,BedDouble],
+              ] as const).map(([target,label,Icon])=>{
+                const active = target==='flights'?flights:target==='passport'?editMode==='passport'||photoOnly:target==='details'&&!flights&&!photoOnly&&editMode!=='passport';
+                return <Button key={target} variant={active?'primary':'outline'} aria-current={active?'page':undefined}
+                  isDisabled={busy || !!review || flightReview?.state==='pending' || target==='flights'&&!member.Journey} onPress={()=>{if(!active)navigateMember(member,target);}}><Icon size={16} aria-hidden="true"/>{label}</Button>;
+              })}
+            </nav>}
+          </>}
+          {flights && <Flights page={page} latest={latest} person={flightPerson} draft={flightDrafts.get(flightDraftKey)} onDraft={retainFlightDraft} exit={exitMember} locale={locale} labels={t} busy={busy} cancel={cancel}
+            leaveGuardRef={leaveGuardRef} notice={flightNotice} review={flightReview} reload={() => void run('list')} retry={() => void run('journeys')}
             save={Journeys => void run('journeys', {Expected:page.Revision, Journeys, Operation:crypto.randomUUID()})} />}
           {edit && photoOnly && <PhotoEditor page={page} person={edit} locale={locale} labels={t}
             busy={busy} cancel={cancel} review={review} reload={() => void run('list')}
@@ -831,22 +931,34 @@ export function OverseasPortal({locale, labels: t}: Props) {
           {edit && emergencyOnly && <EmergencyEditor page={page} person={edit} locale={locale} labels={t}
             busy={busy} cancel={cancel} review={review} reload={() => void run('list')}
             save={(data, again, image, writeUntil) => void run('edit', data, again, image, writeUntil)} />}
-          {edit !== undefined && editMode === 'details' && (
+          {edit && editMode==='passport' && (!(edit.EditPassport??page.EditPassport??page.EditActivity) || identityLocked(edit)) && <section className={card}>
+            <h2 className="text-xl font-bold">{rosterName(edit,page.People)} · {mc.passport}</h2>
+            <PassportStatus person={edit} until={edit.PassportUntil??page.PassportUntil??page.ActivityUntil} labels={t} badge/>
+            <PhotoAction person={edit} page={page} busy={busy} labels={t} locale={locale} open={()=>{setEditMode('photo');}}/>
+            <p className="text-sm text-muted">{c.locked}</p>
+          </section>}
+          {edit && editMode==='passport' && (edit.EditPassport??page.EditPassport??page.EditActivity) && !identityLocked(edit) && <PhotoAction person={edit} page={page} busy={busy} labels={t} locale={locale} open={()=>{if (leaveGuardRef.current?.() ?? true) setEditMode('photo');}}/>}
+          {edit !== undefined && (editMode === 'details' || editMode==='basic' || editMode==='passport' && edit && (edit.EditPassport??page.EditPassport??page.EditActivity) && !identityLocked(edit)) && (
             <Editor
               page={page}
               person={edit}
+              section={edit ? editMode==='passport'?'passport':editMode==='basic'?'basic':'combined' : 'add'}
+              leaveGuardRef={leaveGuardRef}
+              draft={detailDrafts.get(detailDraftKey)} onDraft={retainDetailDraft}
               locale={locale}
               labels={t}
               busy={busy}
               savingAgain={savingAgain}
               notice={editorNotice}
-              cancel={() => { tell(''); cancel(); }}
-              key={editorKey}
+              cancel={() => { tell(''); retainDetailDraft(); cancel(); }}
+              key={`${editorKey}-${edit?.Entry??'new'}-${editMode}`}
               review={review}
               reload={() => void run('list')}
               save={(data, again, image, writeUntil) => void run(edit ? 'edit' : 'add', data, again, image, writeUntil)}
             />
           )}
+          </div>
+          </div>
           </div>
           {!refreshOnly && <div {...panelProps('stay',panel)} className="min-w-0 space-y-4">
             <SectionDeadline label={c.stayUntil} closedLabel={t.stayClosed} until={page.ActivityUntil} labels={t} locale={locale} />
@@ -856,7 +968,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
             {!rooms && canChangeRooms && <Button variant="outline" isDisabled={busy || !idle}
               onPress={() => {tell('');setRooms(true);}}>{c.rooms}</Button>}
             {!canChangeRooms && !stayClosed && <p role="status">{c.stayUnavailable}</p>}
-            {(panel === 'stay' || rooms) && <Rooms latest={latest} key={String(rooms)} editing={rooms && !stayClosed} page={page} locale={locale} labels={t}
+            {(panel === 'stay' || rooms) && <Rooms latest={latest} person={roomPerson} key={String(rooms)} editing={rooms && !stayClosed} page={page} locale={locale} labels={t}
               busy={busy} cancel={cancel} save={Rooms => void run('rooms', {Rooms})} />}
           </div>}
         </>
@@ -888,12 +1000,20 @@ const flightExtraCopy = {
   ko: {unregistered: '항공권 미등록', selectUnregistered: '미등록 전체 선택', clear: '선택 해제', members: '일행 선택', selectedCount: '선택됨', collapse: '일행 명단 접기', expand: '일행 명단 펼치기'},
 };
 
+const memberWorkflowCopy = {
+  'zh-Hant': {members:'團員名單',created:'已建立',identityLock:'基本資料已鎖定',draft:'已保留未儲存草稿，請確認後儲存。',unsaved:'未儲存草稿',count:'團員人數',filter:'篩選團員',all:'全部團員',ungrouped:'住宿未分組',searchMembers:'搜尋團員',passports:'護照已完成',flights:'已有航班',rooms:'住宿已分組',passport:'護照',flight:'航班',stay:'同住',back:'返回團員名單',open:'查看團員',sections:'個人資料功能',replacePassport:'請完整填寫需更新的護照資料。'},
+  'zh-Hans': {members:'团员名单',created:'已建立',identityLock:'基本资料已锁定',draft:'已保留未保存草稿，请确认后保存。',unsaved:'未保存草稿',count:'团员人数',filter:'筛选团员',all:'全部团员',ungrouped:'住宿未分组',searchMembers:'搜索团员',passports:'护照已完成',flights:'已有航班',rooms:'住宿已分组',passport:'护照',flight:'航班',stay:'同住',back:'返回团员名单',open:'查看团员',sections:'个人资料功能',replacePassport:'请完整填写需更新的护照资料。'},
+  en: {members:'Members',created:'Created',identityLock:'Identity locked',draft:'Your unsaved draft is retained. Review and save it.',unsaved:'Unsaved draft',count:'Total members',filter:'Filter members',all:'All members',ungrouped:'No room group',searchMembers:'Search members',passports:'Passports complete',flights:'Flights registered',rooms:'Rooms grouped',passport:'Passport',flight:'Flights',stay:'Roommates',back:'Back to members',open:'View member',sections:'Member details',replacePassport:'Enter all passport details for the update.'},
+  ja: {members:'メンバー一覧',created:'登録済み',identityLock:'基本情報ロック済み',draft:'未保存の下書きを保持しました。確認して保存してください。',unsaved:'未保存の下書き',count:'メンバー数',filter:'メンバーの絞り込み',all:'全員',ungrouped:'宿泊グループ未設定',searchMembers:'メンバー検索',passports:'旅券入力済み',flights:'航空便登録済み',rooms:'宿泊グループ済み',passport:'旅券',flight:'航空便',stay:'同室',back:'メンバー一覧へ戻る',open:'詳細を表示',sections:'個人情報',replacePassport:'更新する旅券情報をすべて入力してください。'},
+  ko: {members:'일행 명단',created:'등록됨',identityLock:'기본 정보 잠김',draft:'저장하지 않은 초안을 보관했습니다. 확인 후 저장하세요.',unsaved:'저장하지 않은 초안',count:'일행 수',filter:'일행 필터',all:'모든 일행',ungrouped:'숙박 미분류',searchMembers:'일행 검색',passports:'여권 입력 완료',flights:'항공편 등록',rooms:'숙박 그룹 완료',passport:'여권',flight:'항공편',stay:'동숙',back:'일행 명단으로 돌아가기',open:'일행 보기',sections:'개인 정보',replacePassport:'갱신할 여권 정보를 모두 입력하세요.'},
+};
+
 const flightWorkflowCopy = {
-  'zh-Hant': {batch:'同班首次登記',individual:'個人航班',matched:'目前航班與本次送出資料相符。',unchanged:'航班與已儲存資料相同，無須再次送出。',tooLarge:'本次航班資料超過 64 KiB，請減少團員人數。',saved:'已儲存行程',draft:'本次修改',invalid:'請確認各段出發日期、時間、時區及航班欄位。'},
-  'zh-Hans': {batch:'同班首次登记',individual:'个人航班',matched:'当前航班与本次提交资料相符。',unchanged:'航班与已保存资料相同，无需再次提交。',tooLarge:'本次航班资料超过 64 KiB，请减少团员人数。',saved:'已保存行程',draft:'本次修改',invalid:'请确认各段出发日期、时间、时区及航班字段。'},
-  en: {batch:'Register shared flights',individual:'Individual flights',matched:'The current flights match the submitted details.',unchanged:'The itinerary is unchanged. No submission is needed.',tooLarge:'The request exceeds 64 KiB. Select fewer travelers.',saved:'Saved itinerary',draft:'Your changes',invalid:'Check each departure date, time, time zone and flight field.'},
-  ja: {batch:'同一便の初回登録',individual:'個人の航空便',matched:'現在の旅程は送信内容と一致しています。',unchanged:'保存済みの旅程と同じため、再送信は不要です。',tooLarge:'データが64 KiBを超えています。人数を減らしてください。',saved:'保存済みの旅程',draft:'変更内容',invalid:'各便の出発日、時刻、タイムゾーン、便名を確認してください。'},
-  ko: {batch:'동일 항공편 최초 등록',individual:'개별 항공편',matched:'현재 일정과 제출한 내용이 일치합니다.',unchanged:'저장된 일정과 동일하여 다시 제출할 필요가 없습니다.',tooLarge:'요청이 64 KiB를 초과합니다. 인원을 줄여 주세요.',saved:'저장된 일정',draft:'수정 내용',invalid:'각 구간 출발 날짜, 시간, 시간대 및 항공편 정보를 확인하세요.'},
+  'zh-Hant': {batch:'同班首次登記',deferConfirm:'本段暫不提交，輸入會保留在草稿。確定？',individual:'個人航班',matched:'目前航班與本次送出資料相符。',unchanged:'航班與已儲存資料相同，無須再次送出。',tooLarge:'本次航班資料超過 64 KiB，請減少團員人數。',saved:'已儲存行程',draft:'本次修改',invalid:'請確認各段出發日期、時間、時區及航班欄位。'},
+  'zh-Hans': {batch:'同班首次登记',deferConfirm:'本段暂不提交，输入会保留在草稿。确定？',individual:'个人航班',matched:'当前航班与本次提交资料相符。',unchanged:'航班与已保存资料相同，无需再次提交。',tooLarge:'本次航班资料超过 64 KiB，请减少团员人数。',saved:'已保存行程',draft:'本次修改',invalid:'请确认各段出发日期、时间、时区及航班字段。'},
+  en: {batch:'Register shared flights',deferConfirm:'Leave this segment out for now and retain its draft?',individual:'Individual flights',matched:'The current flights match the submitted details.',unchanged:'The itinerary is unchanged. No submission is needed.',tooLarge:'The request exceeds 64 KiB. Select fewer travelers.',saved:'Saved itinerary',draft:'Your changes',invalid:'Check each departure date, time, time zone and flight field.'},
+  ja: {batch:'同一便の初回登録',deferConfirm:'この区間は送信せず、下書きを保持しますか？',individual:'個人の航空便',matched:'現在の旅程は送信内容と一致しています。',unchanged:'保存済みの旅程と同じため、再送信は不要です。',tooLarge:'データが64 KiBを超えています。人数を減らしてください。',saved:'保存済みの旅程',draft:'変更内容',invalid:'各便の出発日、時刻、タイムゾーン、便名を確認してください。'},
+  ko: {batch:'동일 항공편 최초 등록',deferConfirm:'이 구간은 제출하지 않고 초안에 보관할까요?',individual:'개별 항공편',matched:'현재 일정과 제출한 내용이 일치합니다.',unchanged:'저장된 일정과 동일하여 다시 제출할 필요가 없습니다.',tooLarge:'요청이 64 KiB를 초과합니다. 인원을 줄여 주세요.',saved:'저장된 일정',draft:'수정 내용',invalid:'각 구간 출발 날짜, 시간, 시간대 및 항공편 정보를 확인하세요.'},
 };
 
 const tripCopy = {
@@ -925,16 +1045,30 @@ function tripLabel(trip: NonNullable<Person['Journey']>, locale: Locale) {
   return summary + ' · ' + (trip.OneWay ? tripCopy[locale][0] : tripCopy[locale][1] + ' ' + direction);
 }
 
-function Flights({page, latest, person, locale, labels: t, busy, cancel, save, review, reload, retry, notice}: FormProps & {person?: Person; review?: {request: JourneyWrite; state:'pending'|'retry'|'blocked'}; reload:()=>void; retry:()=>void; notice:string}) {
+function JourneyDetails({trip,locale}:{trip?:NonNullable<Person['Journey']>;locale:Locale}) {
+  if (!trip) return <p>{overseasCopy(locale).locked}</p>;
+  if (!trip.Legs.length) return <p>{flightExtraCopy[locale].unregistered}</p>;
+  return <div className="grid min-w-0 gap-2 text-sm">
+    {trip.Legs.map(leg=><div className="min-w-0 wrap-anywhere" key={leg.direction}>
+      <strong>{flightCopy[locale][leg.direction==='out'?2:3]} · {leg.flight}</strong>
+      <p>{[leg.route,leg.date,leg.time,leg.zone].filter(Boolean).join(' · ')}</p>
+      {leg.bookingCode && <p>{flightCopy[locale][9]} · {leg.bookingCode}</p>}
+      {leg.ticketNumber && <p>{flightCopy[locale][10]} · {leg.ticketNumber}</p>}
+    </div>)}
+    {trip.Legs.length===1 && <p>{trip.OneWay?tripCopy[locale][0]:tripCopy[locale][1]+' '+flightCopy[locale][trip.Legs[0].direction==='out'?3:2]}</p>}
+  </div>;
+}
+
+function Flights({page, latest, person, locale, labels: t, busy, cancel, save, review, reload, retry, notice, leaveGuardRef, draft, onDraft, exit}: FormProps & {person?: Person; review?: {request: JourneyWrite; state:'pending'|'retry'|'blocked'}; reload:()=>void; retry:()=>void; notice:string; leaveGuardRef:LeaveGuard; draft?:FlightDraft; onDraft:(draft?:FlightDraft)=>void; exit:()=>void}) {
   const [title, hint, out, back, ...fields] = flightCopy[locale];
   const extra = flightExtraCopy[locale];
   const c = overseasCopy(locale);
   const workflow = flightWorkflowCopy[locale];
   const blank = (direction: GroupLeg['direction']): GroupLeg => ({direction, flight:'', route:'', date:'', time:'', zone:''});
-  const [selected, select] = useState<Person[]>(() => person ? [person] : []);
-  const [legs, setLegs] = useState<GroupLeg[]>(() => person ? (person.Journey?.Legs.length ? person.Journey.Legs : [blank('out'), blank('back')]) : []);
-  const [oneWay, setOneWay] = useState(person?.Journey?.OneWay ?? false);
-  const [hiddenLegs, setHiddenLegs] = useState<Partial<Record<GroupLeg['direction'],GroupLeg>>>({});
+  const [selected, select] = useState<Person[]>(() => draft?.selected ?? (person ? [person] : []));
+  const [legs, setLegs] = useState<GroupLeg[]>(() => draft?.legs ?? (person ? (person.Journey?.Legs.length ? person.Journey.Legs : [blank('out'), blank('back')]) : []));
+  const [oneWay, setOneWay] = useState(draft?.oneWay ?? person?.Journey?.OneWay ?? false);
+  const [hiddenLegs, setHiddenLegs] = useState<Partial<Record<GroupLeg['direction'],GroupLeg>>>(draft?.hiddenLegs ?? {});
   const [feedback, setFeedback] = useState('');
   const [collapsed, setCollapsed] = useState(false);
   const [single, pending, add, left] = tripCopy[locale];
@@ -945,14 +1079,22 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
   };
   const dirty = oneWay !== (existing?.OneWay ?? false) || legs.some(changed) || Object.values(hiddenLegs).some(changed);
   const discard = () => !dirty || window.confirm(t.party.discard);
+  useEffect(()=>{
+    leaveGuardRef.current=()=>{
+      if (review) return false;
+      onDraft(dirty || !person && selected.length ? {selected,legs,oneWay,hiddenLegs} : undefined);
+      return true;
+    };
+    return ()=>{leaveGuardRef.current=null;};
+  });
   useEffect(() => {
     if (!dirty || busy) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty, busy]);
-  const changedTarget = latest && selected.length > 0 && (page.Revision !== latest.Revision || selected.some(person => {
-    const row = latest.People.find(p => p.Entry === person.Entry);
+  const changedTarget = selected.length > 0 && (!!latest && page.Revision !== latest.Revision || selected.some(person => {
+    const row = (latest??page).People.find(p => p.Entry === person.Entry);
     return !row?.Journey || row.Journey.Revision !== person.Journey?.Revision ||
       row.Locked !== person.Locked || row.TicketProgress !== person.TicketProgress;
   }));
@@ -969,7 +1111,7 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
         if (busy || review || changedTarget || !selected.length || !legs.length) return;
         const journeys = selected.map(p => ({Entry:p.Entry, Revision:p.Journey!.Revision, Legs:legs, OneWay:legs.length === 1 && oneWay}));
         if (existing?.Legs.length && sameJourney(existing, journeys[0])) {setFeedback(workflow.unchanged); return;}
-        if (legs.some(l => !l.zone.includes('/') || !l.flight.trim() || !l.route.trim() || !l.date || !l.time)) {setFeedback(workflow.invalid); return;}
+        if (legs.some(l => !l.zone.includes('/') || !l.flight.trim() || !l.route.trim() || !l.date || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(l.time))) {setFeedback(workflow.invalid); return;}
         try {for (const leg of legs) new Intl.DateTimeFormat('en', {timeZone:leg.zone});} catch {setFeedback(workflow.invalid); return;}
         if (!journeyRequestFits(location.hash.slice(1), page.Revision, {Expected:page.Revision, Operation:'00000000-0000-0000-0000-000000000000', Journeys:journeys})) {setFeedback(workflow.tooLarge); return;}
         setFeedback('');
@@ -987,9 +1129,12 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
           </span>}
         </div>
         <p className="text-sm text-muted">{person ? title : hint}</p>
+        {person && <div className="lg:hidden"><SectionDeadline labels={t} locale={locale} until={page.Expires} label={c.expires} closedLabel={c.locked}/></div>}
+        {!person && <Button type="button" variant="ghost" isDisabled={busy || !!review} onPress={exit}><ArrowLeft size={16} aria-hidden="true"/>{memberWorkflowCopy[locale].back}</Button>}
       </div>
 
-      {!person && <section className="space-y-3">
+      <div className={person?'space-y-4':'grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]'}>
+      {!person && <section className="min-w-0 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">{extra.members}</h3>
           <div className="flex items-center gap-2">
@@ -1034,7 +1179,7 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
             {collapsed ? extra.expand : extra.collapse}
           </Button>
         )}
-        <fieldset disabled={busy || !!review} hidden={collapsed} className={collapsed ? 'hidden' : 'grid gap-2.5 sm:grid-cols-2'}>
+        <fieldset disabled={busy || !!review} hidden={collapsed} className={collapsed ? 'hidden' : 'grid gap-2.5'}>
           {eligiblePeople.map((p) => {
             const trip = p.Journey!;
             const checked = selected.includes(p);
@@ -1069,12 +1214,12 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
                       }
                       if (!selected.length) {setLegs([blank('out'), blank('back')]); setHiddenLegs({});}
                       select(checked ? selected.filter((x) => x !== p) : [...selected, p]);
-                      if (checked && selected.length === 1) setLegs([]);
+                      if (checked && selected.length === 1) {setLegs([]); setHiddenLegs({});}
                     }}
                   />
                   <span className="min-w-0 wrap-anywhere font-medium">{rosterName(p,page.People,p.Basic.birthDate.slice(0,4))}</span>
                 </span>
-                <span className={'reg-pill min-w-0 max-w-[55%] wrap-anywhere ' + (trip.Legs.length ? 'reg-pill--success' : 'reg-pill--muted')}>
+                <span className={'reg-pill min-w-0 max-w-[55%] wrap-anywhere ' + (trip.Legs.length===1&&!trip.OneWay?'reg-pill--warning':trip.Legs.length?'reg-pill--success':'reg-pill--muted')}>
                   {tripLabel(trip, locale)}
                 </span>
               </label>
@@ -1083,7 +1228,7 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
         </fieldset>
       </section>}
 
-      {person && existing?.Legs.length ? <div className="grid gap-2 sm:grid-cols-2"><div className="reg-inset p-3"><strong>{workflow.saved}</strong><p>{tripLabel((page.People.find(p=>p.Entry===person.Entry)?.Journey ?? existing),locale)}</p></div><div className="reg-inset p-3"><strong>{workflow.draft}</strong><p>{tripLabel({...existing,Legs:legs,OneWay:oneWay},locale)}</p></div></div> : null}
+      {person && (existing?.Legs.length || review) ? <div className="grid gap-2 sm:grid-cols-2"><div className="reg-inset p-3"><strong>{workflow.saved}</strong><JourneyDetails trip={(latest??page).People.find(p=>p.Entry===person.Entry)?.Journey} locale={locale}/></div><div className="reg-inset p-3"><strong>{workflow.draft}</strong><JourneyDetails trip={{...person.Journey!,Legs:legs,OneWay:oneWay}} locale={locale}/></div></div> : null}
       {!!selected.length && (
         <div className="grid gap-4">
           {legs.length === 1 && !existing?.OneWay && <div className="space-y-2">
@@ -1109,7 +1254,7 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
                       (!!leg && legs.length === 1)
                     }
                     onChange={() => {
-                      if (leg && changed(leg) && !window.confirm(t.party.discard)) return;
+                      if (leg && changed(leg) && !window.confirm(workflow.deferConfirm)) return;
                       setOneWay(false);
                       if (leg) setHiddenLegs({...hiddenLegs,[direction]:leg});
                       setLegs(leg ? legs.filter(l => l !== leg) : [...legs, hiddenLegs[direction] ?? blank(direction)]);
@@ -1122,17 +1267,19 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
                   <div className="grid gap-3 sm:grid-cols-2">
                     {(['flight', 'route', 'date', 'time', 'zone', 'bookingCode', 'ticketNumber'] as const).map(
                       (key, i) =>
-                        i >= 5 && selected.length > 1 ? null : (
+                        i >= 5 && !person ? null : (
                           <label key={key} className={'grid gap-1 text-sm ' + (key === 'zone' ? 'sm:col-span-2' : '')}>
                             <span className="font-medium">{fields[i]}</span>
                             <input
                               className="min-h-11 rounded-xl border border-line bg-paper px-3 py-2 text-sm"
                               aria-label={fields[i]}
                               aria-describedby={key==='flight' && flightAirline(leg.flight,locale) ? 'airline-'+direction : undefined}
-                              type={key === 'date' || key === 'time' ? key : 'text'}
+                              type={key === 'date' ? 'date' : 'text'}
+                              placeholder={key==='time'?'HH:mm':undefined}
+                              pattern={key==='time'?'(?:[01][0-9]|2[0-3]):[0-5][0-9]':undefined}
                               list={key === 'zone' ? 'flight-zones' : undefined}
                               required={i < 5}
-                              maxLength={key === 'zone' || i >= 5 ? 64 : 80}
+                              maxLength={key==='time'?5:key === 'zone' || i >= 5 ? 64 : 80}
                               value={leg[key] ?? ''}
                               onChange={(e) =>
                                 setLegs(legs.map((l) => (l === leg ? {...l, [key]: e.target.value} : l)))
@@ -1155,14 +1302,20 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
         </div>
       )}
 
+      {!person && !selected.length && <p className="reg-inset p-4 text-sm text-muted">{left}</p>}
+      </div>
       {review && <div role="status" className="reg-callout reg-callout--warning grid gap-2">
         <p>{review.state==='pending' ? c.checkRoster : review.state==='retry' ? c.confirmRetry : c.blocked}</p>
         {review.state==='pending' && <Button type="button" isDisabled={busy} onPress={reload}>{c.refresh}</Button>}
         {review.state==='retry' && <Button type="button" isDisabled={busy || !!changedTarget} onPress={retry}>{t.saveChanges}</Button>}
+        {!person && review.state!=='pending' && review.request.Journeys.map(j=>{
+          const current=page.People.find(p=>p.Entry===j.Entry);
+          return <section key={j.Entry} className="reg-card space-y-2 p-3"><strong>{rosterName(selected.find(p=>p.Entry===j.Entry)!,selected)}</strong><div className="grid gap-2 sm:grid-cols-2"><div><p>{workflow.saved}</p><JourneyDetails trip={current?.Journey} locale={locale}/></div><div><p>{workflow.draft}</p><JourneyDetails trip={j} locale={locale}/></div></div></section>;
+        })}
       </div>}
       {(feedback || notice) && <p role="status" className="reg-callout reg-callout--warning">{feedback || notice}</p>}
       <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-line pt-4">
-        <Button type="button" variant="ghost" isDisabled={busy || review?.state==='pending'} onPress={() => { if (discard()) cancel(); }}>
+        <Button type="button" variant="ghost" isDisabled={busy || review?.state==='pending'} onPress={() => { if (discard()) {onDraft(); cancel();} }}>
           {t.cancelEdit}
         </Button>
         {changedTarget && <p role="alert">{overseasCopy(locale).renewBlocked}</p>}
@@ -1181,13 +1334,16 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
   );
 }
 
-function Rooms({page, latest, locale, labels: t, busy, cancel, save, editing}: FormProps & {editing: boolean}) {
+function Rooms({page, latest, person, locale, labels: t, busy, cancel, save, editing}: FormProps & {editing: boolean; person?:Person}) {
   const c = overseasCopy(locale);
   const people = page.People;
   const before = roomNumbers(people);
   const [choices, change] = useState(before);
   const [remaining, markRemaining] = useState<string[]>([]);
-  const [selected, selectMembers] = useState<string[]>([]);
+  const [selected, selectMembers] = useState<string[]>(() => {
+    const adult=person && page.People.find(p=>p.Entry===(validId(person.Guardian)?person.Guardian:person.Entry));
+    return adult && availableNewGuardian(adult,true,frozenRooms(page.People)) ? [adult.Entry] : [];
+  });
   const [search, query] = useState('');
   const roster = (p: Page) => p.People.map(({Entry,Room,Locked,Guardian,CarePending,Adult,CareRequired}) =>
     [Entry,Room,Locked,Guardian,CarePending,Adult,CareRequired]);
@@ -1435,6 +1591,10 @@ function PhotoEditor({page, person, locale, labels: t, busy, cancel, save, revie
 function Editor({
   page,
   person: p,
+  section,
+  leaveGuardRef,
+  draft,
+  onDraft,
   locale,
   labels: t,
   busy: submitting,
@@ -1444,33 +1604,35 @@ function Editor({
   notice,
   cancel,
   save,
-}: FormProps & {person: Person | null; notice: string; savingAgain?: boolean; review?: Review; reload: () => void}) {
+}: FormProps & {person: Person | null; notice: string; savingAgain?: boolean; review?: Review; reload: () => void; section:'basic'|'passport'|'add'|'combined'; leaveGuardRef:LeaveGuard; draft?:DetailsDraft; onDraft:(draft?:DetailsDraft)=>void}) {
+  const passportOnly=section==='passport';
+  const basicOnly=section==='basic';
   const busy = submitting || (!!review && (review.state !== 'retry' || review.kind === 'uncertain'));
   const [confirmed, confirm] = useState(false);
   const c = overseasCopy(locale);
   const [b, update] = useState(
-    p?.Basic ?? {registrationName: '', gender: '', mobile: '', birthDate: '', needs: ''},
+    draft?.basic ?? p?.Basic ?? {registrationName: '', gender: '', mobile: '', birthDate: '', needs: ''},
   );
-  const [emergency, contact] = useState<EmergencyContact>(p?.Emergency ?? {name: '', phone: ''});
-  const [mobile, phone] = useState<PhoneDraft>();
-  const normalizedContact = p?.TicketProgress ? p.Emergency : emergencyValue(emergency, p?.Emergency.phone);
-  const [first, setFirst] = useState(p ? String(p.First) : '');
-  const [guardian, care] = useState(p?.Guardian ?? '');
+  const [emergency, contact] = useState<EmergencyContact>(draft?.emergency ?? p?.Emergency ?? {name: '', phone: ''});
+  const [mobile, phone] = useState<PhoneDraft|undefined>(draft?.mobile);
+  const normalizedContact = p && (passportOnly || p.TicketProgress) ? p.Emergency : emergencyValue(emergency, p?.Emergency.phone);
+  const [first, setFirst] = useState(draft?.first ?? (p ? String(p.First) : ''));
+  const [guardian, care] = useState(draft?.guardian ?? p?.Guardian ?? '');
   const until = p?.PassportUntil ?? page.PassportUntil ?? page.ActivityUntil;
   const closed = useStayDeadline(until);
   const canEditPassport = (!p || !identityLocked(p)) && !closed && (p?.EditPassport ?? page.EditPassport ?? page.EditActivity);
-  const [optionalPassport, toggle] = useState(!p);
+  const [optionalPassport, toggle] = useState(draft?.optionalPassport ?? (passportOnly || !p && !canEditPassport));
   const expiredEdit = !!p && optionalPassport && !canEditPassport;
-  const provide = optionalPassport || (!p && !canEditPassport);
-  const [doc, passport] = useState<Passport>({});
+  const provide = !basicOnly && (optionalPassport || (!p && !canEditPassport));
+  const [doc, passport] = useState<Passport>(draft?.doc ?? {});
   const minExpiry = page.MinimumPassportExpiry;
   const needsRenewal = passportNeedsRenewal(doc, minExpiry);
   const shortExpiry = !canEditPassport && needsRenewal;
-  const [image, photo] = useState<string>();
+  const [image, photo] = useState<string|undefined>(draft?.image);
   const [picking, pick] = useState(false);
   const [scanning, scan] = useState(false);
   const imageRequired = page.PhotoRequired && provide;
-  const [consent, agree] = useState(false);
+  const [consent, agree] = useState(draft?.consent ?? false);
   const operation = useRef<{key: string; id: string} | null>(null);
   const basicClosed = useStayDeadline(page.BasicUntil);
   const activityClosed = useStayDeadline(page.ActivityUntil);
@@ -1496,7 +1658,7 @@ function Editor({
   }
   const changedAgeGroup = p && b.birthDate !== p.Basic.birthDate && validBirthday(b.birthDate) &&
     minor(b.birthDate) !== requiresCare(p);
-  const [distinct, verify] = useState('');
+  const [distinct, verify] = useState(draft?.distinct ?? '');
   const enteringName = useRef(false);
   const [scanKey, resetScan] = useState(0);
   function identity(field: 'registrationName' | 'birthDate' | 'gender', value: string) {
@@ -1525,11 +1687,13 @@ function Editor({
       fullName(x).normalize('NFKC').toLowerCase() ===
         b.registrationName.trim().normalize('NFKC').toLowerCase(),
   );
+  const staleDraft = !!draft && (p && validId(draft.personRevision) ? draft.personRevision!==p.Revision : draft.Expected!==page.Revision);
   const valid =
+    !staleDraft &&
     (!review || (review.state === 'retry' && confirmed)) &&
-    (!p || changedBasic || changedActivity || provide) &&
+    (!p || changedBasic || changedActivity || provide) && (!passportOnly || canEditPassport) &&
     !staleBasic && !staleActivity && !expiredEdit &&
-    (activityOnly || ((!same || distinct === same.Entry) &&
+    (passportOnly || activityOnly || ((!same || distinct === same.Entry) &&
       validRegistrationName(b.registrationName, p?.Basic.registrationName) && validBirthday(b.birthDate) &&
       b.mobile && b.gender && normalizedContact && (p || !child || !!selectedGuardian))) &&
     first &&
@@ -1537,6 +1701,7 @@ function Editor({
     (!imageRequired || !!image) && !picking && !scanning &&
     consent;
   function firstIssue() {
+    if(staleDraft)return {label:c.renewBlocked};
     const copy = saveCopy[locale];
     if (staleBasic) return {label:c.discardBasic, field:'[data-discard-basic]'};
     if (staleActivity) return {label:c.discardActivity, field:'[data-discard-activity]'};
@@ -1544,6 +1709,12 @@ function Editor({
     if (picking || scanning) return {label:copy.scan};
     if (p && !changedBasic && !changedActivity && !provide)
       return {label:locked && activity && !canEditPassport ? c.locked : copy.unchanged};
+    if (passportOnly) {
+      if (!canEditPassport) return {label:c.locked};
+      if (!completePassportInput(doc)) return {label:t.passportTitle,field:'[data-document]'};
+      if (imageRequired && !image) return {label:photoCopy[locale][3],field:'[data-photo]'};
+      return !consent ? {label:c.consent,field:'[data-consent]'} : undefined;
+    }
     if (activityOnly) return !consent ? {label:c.consent, field:'[data-consent]'} : undefined;
     if (same && distinct !== same.Entry) return {label:c.distinct, field:'[data-distinct]'};
     if (!validRegistrationName(b.registrationName, p?.Basic.registrationName)) return {label:t.profileFields.name, field:'[data-name]'};
@@ -1609,13 +1780,24 @@ function Editor({
     photo(undefined);
     passport({});
   }
-  function cancelEdit() {
+  function hasUnsaved() {
     const changed = p ? changedBasic || changedActivity || guardian !== (p.Guardian ?? '')
       : Object.values(b).some(Boolean) || first || guardian || emergency.name || emergency.phone;
     const unsaved = changed || consent || picking || scanning || image || Object.values(doc).some(Boolean) ||
-      optionalPassport !== !p || (!p && (mobile?.raw || emergency.draft?.raw));
-    if (!unsaved || window.confirm(t.party.discard)) cancel();
+      (section==='combined' && optionalPassport) || (!p && optionalPassport && canEditPassport) || (!p && (mobile?.raw || emergency.draft?.raw));
+    return !!unsaved;
   }
+  function canLeave(){return !hasUnsaved()||window.confirm(t.party.discard);}
+  useEffect(()=>{
+    leaveGuardRef.current=()=>{
+      if(section==='combined')return canLeave();
+      if(picking||scanning)return false;
+      onDraft(hasUnsaved()?{Expected:draft?.Expected??page.Revision,personRevision:draft?.personRevision??p?.Revision,basic:b,emergency,mobile,first,guardian,optionalPassport,doc,image,consent,distinct}:undefined);
+      return true;
+    };
+    return ()=>{leaveGuardRef.current=null;};
+  });
+  function cancelEdit() {if (canLeave()) cancel();}
   return (
     <section className={card} onMouseDown={e => {
       // WebKit can move the next control between press and click when the international phone hint collapses.
@@ -1629,7 +1811,11 @@ function Editor({
         <h2 ref={heading} tabIndex={-1} className="scroll-mt-24 text-xl font-bold">{p ? fullName(p) : c.add}</h2>
         {nextPerson && <span role="status" className="reg-pill reg-pill--primary">{notice}</span>}
       </div>
+      {draft && !staleDraft && <p role="status" className="reg-callout reg-callout--info">{memberWorkflowCopy[locale].draft}</p>}
+      {staleDraft && <p role="alert" className="reg-callout reg-callout--warning">{c.renewBlocked}</p>}
+      {section!=='combined' && !passportOnly && <div className="grid gap-1 lg:hidden"><SectionDeadline labels={t} locale={locale} until={page.BasicUntil} label={c.basic} closedLabel={c.locked}/><SectionDeadline labels={t} locale={locale} until={page.ActivityUntil} label={t.annualDates.survey} closedLabel={c.locked}/></div>}
       {!p && (basicClosed || activityClosed || !page.EditBasic || !page.EditActivity || !canEditPassport) && <p className="reg-callout reg-callout--warning">{c.late}</p>}
+      {!passportOnly && <>
       <div className="grid gap-4 sm:grid-cols-2">
         <div data-name className="contents" onFocus={() => { enteringName.current = !b.registrationName.trim(); }}
           onBlur={() => { enteringName.current = false; }}>
@@ -1745,6 +1931,8 @@ function Editor({
           onChange={(e) => update({...b, needs: e.target.value})}
         />
       </label>
+      </>}
+      {!basicOnly && <>
       <h3 className="flex items-center gap-2.5 border-t border-line pt-4 text-base font-bold">
         <span className="reg-sec-icon"><IdCard size={16} aria-hidden="true" /></span>
         <PassportStatus person={p} until={until} labels={t} />
@@ -1786,7 +1974,8 @@ function Editor({
         items:[{id:'fill',label:t.fillPassport},{id:'later',label:t.deferPassport}],
         change: id => choosePassport(id === 'fill'),
       }}/>}
-      {p && canEditPassport && (
+      {passportOnly && <p className="text-sm text-muted">{memberWorkflowCopy[locale].replacePassport}</p>}
+      {p && canEditPassport && !passportOnly && (
         <label>
           <input
             type="checkbox"
@@ -1818,12 +2007,13 @@ function Editor({
         </div>
       )}
       </PassportValidation>
+      </>}
       <p>{t.eventPassportConsent}</p>
       <label data-consent>
         <input type="checkbox" disabled={busy} checked={consent} onChange={(e) => agree(e.target.checked)} />{' '}
         {c.consent}
       </label>
-      {same && (
+      {!passportOnly && same && (
         <label data-distinct>
           {c.duplicate}
           <input
