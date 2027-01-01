@@ -99,7 +99,7 @@ it('submits only selected group members with their flight revisions', async () =
     .mockResolvedValueOnce({saved: true}).mockResolvedValueOnce(page);
   render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
   fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
-  fireEvent.click(await screen.findByText('登記或編輯機票'));
+  fireEvent.click(await screen.findByText('同班首次登記'));
   for (const box of screen.getAllByLabelText(/Test Person/).slice(0, 2)) fireEvent.click(box);
   fireEvent.click(screen.getByLabelText('回程'));
   fireEvent.click(screen.getByLabelText('確定只需要單程'));
@@ -1444,7 +1444,7 @@ it('keeps the 51st traveler in a partial outbound batch', async () => {
     .mockResolvedValueOnce({saved: true}).mockResolvedValueOnce(page);
   render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations} />);
   fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
-  fireEvent.click(await screen.findByText('登記或編輯機票'));
+  fireEvent.click(await screen.findByText('同班首次登記'));
   const box=screen.getAllByLabelText(/Test Person/)[50]
   fireEvent.click(box)
   expect(box).toBeChecked()
@@ -1533,7 +1533,7 @@ it('keeps the original selected journey and draft, blocks stale submit and clear
   vi.useFakeTimers();
   try {
     const {mock,next} = await syncedRoster();
-    fireEvent.click(screen.getByText('登記或編輯機票'));
+    fireEvent.click(screen.getByText('同班首次登記'));
     const choice = screen.getAllByLabelText(/Test Person/)[0];
     fireEvent.click(choice);
     const field = screen.getAllByLabelText('航班號碼')[0];
@@ -1590,4 +1590,31 @@ it('asks for the entire invitation before showing a password field when the grou
   expect(await screen.findByText(overseasCopy('zh-Hant').missingLink)).toBeVisible();
   expect(screen.queryByLabelText(overseasCopy('zh-Hant').password)).toBeNull();
   expect(vi.mocked(overseasRequest).mock.calls).toHaveLength(previous);
+});
+
+it('re-reads an uncertain individual trip and retries the same operation only after a matching revision', async () => {
+  const Group = crypto.randomUUID(); history.replaceState(null, '', '#'+Group);
+  const until = new Date(Date.now()+3600000).toISOString();
+  const prior = {direction:'out' as const,flight:'AirAsia AK122',route:'KUL-TPE',date:'2027-05-01',time:'12:00',zone:'Asia/Kuala_Lumpur',bookingCode:'SYNTHETIC'};
+  const person = {...people[0], Journey:{Entry:people[0].Entry,Revision:crypto.randomUUID(),Legs:[prior],OneWay:true}};
+  const page = {Revision:crypto.randomUUID(),Label:'Synthetic',Expires:until,BasicUntil:until,ActivityUntil:until,People:[person]};
+  const updated = {...page,Revision:crypto.randomUUID(),People:[{...person,Journey:{...person.Journey,Revision:crypto.randomUUID(),Legs:[{...prior,time:'13:00'}]}}]};
+  const mock = vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page)
+    .mockRejectedValueOnce(Error('synthetic timeout')).mockResolvedValueOnce(page).mockResolvedValueOnce({saved:true}).mockResolvedValueOnce(updated);
+  render(<OverseasPortal locale="zh-Hant" labels={getMessages('zh-Hant').registrations}/>);
+  fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
+  fireEvent.click(await screen.findByRole('button',{name:'個人航班'}));
+  expect(screen.getByLabelText('航班號碼')).toHaveValue(prior.flight);
+  fireEvent.click(screen.getByText('儲存變更 · 1'));
+  expect(screen.getByText('航班與已儲存資料相同，無須再次送出。')).toBeVisible();
+  expect(mock).toHaveBeenCalledTimes(2);
+  fireEvent.change(screen.getByLabelText('起飛時間'),{target:{value:'13:00'}});
+  fireEvent.click(screen.getByText('儲存變更 · 1'));
+  expect(await screen.findByText(overseasCopy('zh-Hant').checkRoster)).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'重新載入'}));
+  expect(await screen.findByText(overseasCopy('zh-Hant').confirmRetry)).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'儲存變更',exact:true}));
+  expect(await screen.findByText('已儲存')).toBeVisible();
+  expect(mock.mock.calls[4][0]).toEqual(mock.mock.calls[2][0]);
+  expect(mock.mock.calls[2][0]).toMatchObject({Action:'journeys',Group,Expected:page.Revision,Journeys:[{Entry:person.Entry,Legs:[{...prior,time:'13:00'}],OneWay:true}]});
 });

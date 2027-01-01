@@ -12,6 +12,7 @@ import {MemberMark} from './AnnualVisuals';
 import type {Locale} from '@/i18n/locales';
 import type {GroupLeg} from './overseas';
 import {flightDesignator} from './flightDesignator';
+import {sameJourney, journeyReadResult, journeyRequestFits, type JourneyWrite} from './overseasJourney';
 import {validId} from './registrationId';
 import {ticketProgressLabel} from './participantChanges';
 import {annualStep} from './annualStep';
@@ -198,6 +199,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const [panel, setPanel] = useState<AnnualPanel>('mine');
   const [rooms, setRooms] = useState(false);
   const [flights, setFlights] = useState(false);
+  const [flightPerson, setFlightPerson] = useState<Person>();
+  const [flightReview, setFlightReview] = useState<{request: JourneyWrite; state: 'pending' | 'retry' | 'blocked'}>();
   const [busy, setBusy] = useState(false);
   const [busyAction, setBusyAction] = useState<string>();
   const [savingAgain, setSavingAgain] = useState(false);
@@ -223,6 +226,8 @@ export function OverseasPortal({locale, labels: t}: Props) {
     setEditMode('details');
     setRooms(false);
     setFlights(false);
+    setFlightPerson(undefined);
+    setFlightReview(undefined);
   }, []);
   const clear = useCallback(() => {
     background.clear();
@@ -407,6 +412,29 @@ export function OverseasPortal({locale, labels: t}: Props) {
           check = {kind: conflict ? 'conflict' : 'uncertain', state: 'pending'};
           setReview(check);
         }
+      } else if (Action === 'journeys') {
+        const data = (flightReview?.request ?? details) as JourneyWrite;
+        if (!journeyRequestFits(Group, page!.Revision, data)) {
+          tell(flightWorkflowCopy[locale].tooLarge);
+          return;
+        }
+        if (flightReview && (flightReview.state !== 'retry' || data.Expected !== page?.Revision)) return;
+        outcome.current = 'pending';
+        try {
+          const result = await call<{saved: boolean}>('journeys', data);
+          if (result?.saved !== true) throw new AnnualTransportError();
+        } catch (error) {
+          if (request.signal.aborted) return;
+          const status = error instanceof AnnualTransportError ? error.status : 0;
+          if ([401,403,410].includes(status)) throw error;
+          if (status >= 400 && status < 500 && status !== 408 && status !== 409) {
+            outcome.current = null;
+            tell(c.error);
+            return;
+          }
+          setFlightReview({request:data, state:'pending'});
+          return;
+        }
       } else if (renewing) {
         try {
           await call('login', details);
@@ -448,6 +476,17 @@ export function OverseasPortal({locale, labels: t}: Props) {
       refresh(false);
       setLatest(undefined);
       setPage(next);
+      if (Action === 'list' && flightReview) {
+        const result = journeyReadResult(flightReview.request, next);
+        outcome.current = null;
+        if (result === 'matched') {
+          dismiss();
+          tell(flightWorkflowCopy[locale].matched);
+        } else {
+          setFlightReview({...flightReview, state:result});
+        }
+        return;
+      }
       if (renewing && edit !== undefined) {
         if (renewalDenied) tell(c.denied);
         // A fresh login must not silently rebase edits onto a changed participant.
@@ -495,7 +534,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
         tell(c.logoutError);
         return;
       }
-      if (renewalDenied || (e instanceof AnnualTransportError && (e.status === 403 || e.status === 401))) {
+      if (renewalDenied || (e instanceof AnnualTransportError && [401,403,410].includes(e.status))) {
         clear();
         tell(saved ? c.saved + ' · ' + c.denied : outcome.current === 'pending' ? c.denied + ' ' + c.checkRoster : c.denied);
         return;
@@ -509,6 +548,11 @@ export function OverseasPortal({locale, labels: t}: Props) {
         dismiss();
         refresh(true);
         tell(c.checkRoster);
+        return;
+      }
+      if (flightReview && Action === 'list') {
+        setFlightReview({...flightReview, state:'pending'});
+        tell(c.error);
         return;
       }
       if (check) {
@@ -549,6 +593,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
   const canChangeRooms = canGroup && page.People.some(p => availableNewGuardian(p, true, frozen)) &&
     page.People.every(p => p.Locked || p.CarePending || frozen.has(p.Room) || independentRoomMember(p) ||
       page.People.some(x => x.Entry === p.Guardian && x.Room === p.Room && availableNewGuardian(x, true, frozen)));
+  const flightNotice = flights && notice ? notice : '';
   const editorNotice = edit !== undefined && editMode === 'details' && (notice === c.saved || notice === c.error || notice === c.shortExpiry)
     ? notice : '';
   return (
@@ -561,7 +606,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
       aria-busy={busy}
     >
       <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{c.title}</h1>
-      {notice && !editorNotice && (
+      {notice && !editorNotice && !flightNotice && (
         <p role="status" className="reg-callout reg-callout--primary font-semibold">
           {notice}
         </p>
@@ -679,10 +724,10 @@ export function OverseasPortal({locale, labels: t}: Props) {
                     ＋ {c.add}
                   </Button>
                 )}
-                {page.People.some(p => p.Journey) && (
-                  <Button variant="secondary" isDisabled={busy || rooms} onPress={() => { tell(''); setFlights(true); }}>
+                {page.People.some(p => p.Journey && !p.Journey.Legs.length) && (
+                  <Button variant="secondary" isDisabled={busy || rooms} onPress={() => { tell(''); setFlightPerson(undefined); setFlights(true); }}>
                     <Plane size={16} aria-hidden="true" />
-                    {flightCopy[locale][0]}
+                    {flightWorkflowCopy[locale].batch}
                   </Button>
                 )}
                 <Button variant="ghost" isDisabled={busy || rooms} onPress={() => void run('list')}>
@@ -749,6 +794,7 @@ export function OverseasPortal({locale, labels: t}: Props) {
                         )}
                       </div>
                     </div>
+                    {p.Journey && <Button variant="secondary" isDisabled={busy || rooms} onPress={() => {tell(''); setFlightPerson(p); setFlights(true);}}>{flightWorkflowCopy[locale].individual}</Button>}
                     <PhotoAction person={p} page={page} busy={busy || rooms} labels={t} locale={locale} open={() => {
                       tell('');
                       setEditMode('photo');
@@ -773,8 +819,9 @@ export function OverseasPortal({locale, labels: t}: Props) {
               </div>
             </>
           )}
-          {flights && <Flights page={page} latest={latest} locale={locale} labels={t} busy={busy} cancel={cancel}
-            save={Journeys => void run('journeys', {Journeys, Operation: crypto.randomUUID()})} />}
+          {flights && <Flights page={page} latest={latest} person={flightPerson} locale={locale} labels={t} busy={busy} cancel={cancel}
+            notice={flightNotice} review={flightReview} reload={() => void run('list')} retry={() => void run('journeys')}
+            save={Journeys => void run('journeys', {Expected:page.Revision, Journeys, Operation:crypto.randomUUID()})} />}
           {edit && photoOnly && <PhotoEditor page={page} person={edit} locale={locale} labels={t}
             busy={busy} cancel={cancel} review={review} reload={() => void run('list')}
             save={(data, again, image, writeUntil) => void run('photoSupplement', data, again, image, writeUntil)} />}
@@ -841,6 +888,14 @@ const flightExtraCopy = {
   ko: {unregistered: '항공권 미등록', selectUnregistered: '미등록 전체 선택', clear: '선택 해제', members: '일행 선택', selectedCount: '선택됨', collapse: '일행 명단 접기', expand: '일행 명단 펼치기'},
 };
 
+const flightWorkflowCopy = {
+  'zh-Hant': {batch:'同班首次登記',individual:'個人航班',matched:'目前航班與本次送出資料相符。',unchanged:'航班與已儲存資料相同，無須再次送出。',tooLarge:'本次航班資料超過 64 KiB，請減少團員人數。',saved:'已儲存行程',draft:'本次修改',invalid:'請確認各段出發日期、時間、時區及航班欄位。'},
+  'zh-Hans': {batch:'同班首次登记',individual:'个人航班',matched:'当前航班与本次提交资料相符。',unchanged:'航班与已保存资料相同，无需再次提交。',tooLarge:'本次航班资料超过 64 KiB，请减少团员人数。',saved:'已保存行程',draft:'本次修改',invalid:'请确认各段出发日期、时间、时区及航班字段。'},
+  en: {batch:'Register shared flights',individual:'Individual flights',matched:'The current flights match the submitted details.',unchanged:'The itinerary is unchanged. No submission is needed.',tooLarge:'The request exceeds 64 KiB. Select fewer travelers.',saved:'Saved itinerary',draft:'Your changes',invalid:'Check each departure date, time, time zone and flight field.'},
+  ja: {batch:'同一便の初回登録',individual:'個人の航空便',matched:'現在の旅程は送信内容と一致しています。',unchanged:'保存済みの旅程と同じため、再送信は不要です。',tooLarge:'データが64 KiBを超えています。人数を減らしてください。',saved:'保存済みの旅程',draft:'変更内容',invalid:'各便の出発日、時刻、タイムゾーン、便名を確認してください。'},
+  ko: {batch:'동일 항공편 최초 등록',individual:'개별 항공편',matched:'현재 일정과 제출한 내용이 일치합니다.',unchanged:'저장된 일정과 동일하여 다시 제출할 필요가 없습니다.',tooLarge:'요청이 64 KiB를 초과합니다. 인원을 줄여 주세요.',saved:'저장된 일정',draft:'수정 내용',invalid:'각 구간 출발 날짜, 시간, 시간대 및 항공편 정보를 확인하세요.'},
+};
+
 const tripCopy = {
   'zh-Hant': ['確定只需要單程', '登記中，待補', '再選', '尚未選取'],
   'zh-Hans': ['确定只需要单程', '登记中，待补', '再选', '尚未选取'],
@@ -870,23 +925,25 @@ function tripLabel(trip: NonNullable<Person['Journey']>, locale: Locale) {
   return summary + ' · ' + (trip.OneWay ? tripCopy[locale][0] : tripCopy[locale][1] + ' ' + direction);
 }
 
-function Flights({page, latest, locale, labels: t, busy, cancel, save}: FormProps) {
+function Flights({page, latest, person, locale, labels: t, busy, cancel, save, review, reload, retry, notice}: FormProps & {person?: Person; review?: {request: JourneyWrite; state:'pending'|'retry'|'blocked'}; reload:()=>void; retry:()=>void; notice:string}) {
   const [title, hint, out, back, ...fields] = flightCopy[locale];
   const extra = flightExtraCopy[locale];
-  const [selected, select] = useState<Person[]>([]);
-  const [legs, setLegs] = useState<GroupLeg[]>([]);
-  const [oneWay, setOneWay] = useState(false);
+  const c = overseasCopy(locale);
+  const workflow = flightWorkflowCopy[locale];
+  const blank = (direction: GroupLeg['direction']): GroupLeg => ({direction, flight:'', route:'', date:'', time:'', zone:''});
+  const [selected, select] = useState<Person[]>(() => person ? [person] : []);
+  const [legs, setLegs] = useState<GroupLeg[]>(() => person ? (person.Journey?.Legs.length ? person.Journey.Legs : [blank('out'), blank('back')]) : []);
+  const [oneWay, setOneWay] = useState(person?.Journey?.OneWay ?? false);
+  const [hiddenLegs, setHiddenLegs] = useState<Partial<Record<GroupLeg['direction'],GroupLeg>>>({});
+  const [feedback, setFeedback] = useState('');
   const [collapsed, setCollapsed] = useState(false);
   const [single, pending, add, left] = tripCopy[locale];
   const existing = selected[0]?.Journey;
-  const blank = (direction: GroupLeg['direction']): GroupLeg => ({
-    direction, flight: '', route: '', date: '', time: '', zone: Intl.DateTimeFormat().resolvedOptions().timeZone
-  });
   const changed = (leg: GroupLeg) => {
     const prior = existing?.Legs.find(l => l.direction === leg.direction) ?? blank(leg.direction);
     return (Object.keys(leg) as (keyof GroupLeg)[]).some(k => (leg[k] ?? '') !== (prior[k] ?? ''));
   };
-  const dirty = oneWay || legs.some(changed);
+  const dirty = oneWay !== (existing?.OneWay ?? false) || legs.some(changed) || Object.values(hiddenLegs).some(changed);
   const discard = () => !dirty || window.confirm(t.party.discard);
   useEffect(() => {
     if (!dirty || busy) return;
@@ -909,24 +966,30 @@ function Flights({page, latest, locale, labels: t, busy, cancel, save}: FormProp
       className="reg-card space-y-5 p-5 sm:p-6"
       onSubmit={(e) => {
         e.preventDefault();
-        if (busy || changedTarget || !selected.length || !legs.length) return;
-        save(selected.map((p) => ({Entry: p.Entry, Revision: p.Journey!.Revision, Legs: legs, OneWay: legs.length === 1 && (existing?.OneWay || oneWay)})));
+        if (busy || review || changedTarget || !selected.length || !legs.length) return;
+        const journeys = selected.map(p => ({Entry:p.Entry, Revision:p.Journey!.Revision, Legs:legs, OneWay:legs.length === 1 && oneWay}));
+        if (existing?.Legs.length && sameJourney(existing, journeys[0])) {setFeedback(workflow.unchanged); return;}
+        if (legs.some(l => !l.zone.includes('/') || !l.flight.trim() || !l.route.trim() || !l.date || !l.time)) {setFeedback(workflow.invalid); return;}
+        try {for (const leg of legs) new Intl.DateTimeFormat('en', {timeZone:leg.zone});} catch {setFeedback(workflow.invalid); return;}
+        if (!journeyRequestFits(location.hash.slice(1), page.Revision, {Expected:page.Revision, Operation:'00000000-0000-0000-0000-000000000000', Journeys:journeys})) {setFeedback(workflow.tooLarge); return;}
+        setFeedback('');
+        save(journeys);
       }}
     >
       <div className="space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-lg font-bold">
             <Plane size={18} aria-hidden="true" />
-            {title}
+            {person ? rosterName(person,page.People,person.Basic.birthDate.slice(0,4)) + ' · ' + workflow.individual : workflow.batch}
           </h2>
-          <span className="reg-pill reg-pill--muted">
+          {!person && <span className="reg-pill reg-pill--muted">
             {extra.selectedCount} {selected.length} / 50
-          </span>
+          </span>}
         </div>
-        <p className="text-sm text-muted">{hint}</p>
+        <p className="text-sm text-muted">{person ? title : hint}</p>
       </div>
 
-      <section className="space-y-3">
+      {!person && <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">{extra.members}</h3>
           <div className="flex items-center gap-2">
@@ -936,7 +999,7 @@ function Flights({page, latest, locale, labels: t, busy, cancel, save}: FormProp
                 type="button"
                 size="sm"
                 variant="ghost"
-                isDisabled={busy}
+                isDisabled={busy || !!review}
                 onPress={() => {
                   if (!selected.length) setLegs([blank('out'), blank('back')]);
                   select([...selected, ...additions]);
@@ -950,10 +1013,11 @@ function Flights({page, latest, locale, labels: t, busy, cancel, save}: FormProp
                 type="button"
                 size="sm"
                 variant="ghost"
-                isDisabled={busy}
+                isDisabled={busy || !!review}
                 onPress={() => {
                   if (!discard()) return;
                   setOneWay(false);
+                  setHiddenLegs({});
                   setCollapsed(false);
                   select([]);
                   setLegs([]);
@@ -970,13 +1034,13 @@ function Flights({page, latest, locale, labels: t, busy, cancel, save}: FormProp
             {collapsed ? extra.expand : extra.collapse}
           </Button>
         )}
-        <fieldset disabled={busy} hidden={collapsed} className={collapsed ? 'hidden' : 'grid gap-2.5 sm:grid-cols-2'}>
+        <fieldset disabled={busy || !!review} hidden={collapsed} className={collapsed ? 'hidden' : 'grid gap-2.5 sm:grid-cols-2'}>
           {eligiblePeople.map((p) => {
             const trip = p.Journey!;
             const checked = selected.includes(p);
             const isDisabled =
               !checked &&
-              (selected.length >= 50 ||
+              (!!trip.Legs.length || selected.length >= 50 ||
                 !!existing?.Legs.length ||
                 (!!trip.Legs.length && !!selected.length) ||
                 legs.some((l) => l.ticketNumber || l.bookingCode));
@@ -1003,27 +1067,28 @@ function Flights({page, latest, locale, labels: t, busy, cancel, save}: FormProp
                         if (!discard()) return;
                         setOneWay(false);
                       }
-                      if (!selected.length) setLegs(trip.Legs.length ? trip.Legs : [blank('out'), blank('back')]);
+                      if (!selected.length) {setLegs([blank('out'), blank('back')]); setHiddenLegs({});}
                       select(checked ? selected.filter((x) => x !== p) : [...selected, p]);
                       if (checked && selected.length === 1) setLegs([]);
                     }}
                   />
-                  <span className="truncate font-medium">{fullName(p)}</span>
+                  <span className="min-w-0 wrap-anywhere font-medium">{rosterName(p,page.People,p.Basic.birthDate.slice(0,4))}</span>
                 </span>
-                <span className={'reg-pill shrink-0 ' + (trip.Legs.length ? 'reg-pill--success' : 'reg-pill--muted')}>
+                <span className={'reg-pill min-w-0 max-w-[55%] wrap-anywhere ' + (trip.Legs.length ? 'reg-pill--success' : 'reg-pill--muted')}>
                   {tripLabel(trip, locale)}
                 </span>
               </label>
             );
           })}
         </fieldset>
-      </section>
+      </section>}
 
+      {person && existing?.Legs.length ? <div className="grid gap-2 sm:grid-cols-2"><div className="reg-inset p-3"><strong>{workflow.saved}</strong><p>{tripLabel((page.People.find(p=>p.Entry===person.Entry)?.Journey ?? existing),locale)}</p></div><div className="reg-inset p-3"><strong>{workflow.draft}</strong><p>{tripLabel({...existing,Legs:legs,OneWay:oneWay},locale)}</p></div></div> : null}
       {!!selected.length && (
         <div className="grid gap-4">
           {legs.length === 1 && !existing?.OneWay && <div className="space-y-2">
             {!existing?.Legs.length && <label className="flex min-h-11 items-center gap-2">
-              <input type="checkbox" checked={oneWay} disabled={busy} onChange={e => setOneWay(e.target.checked)} />
+              <input type="checkbox" checked={oneWay} disabled={busy || !!review} onChange={e => setOneWay(e.target.checked)} />
               {single}
             </label>}
             {!oneWay && <p role="status">{pending} {legs[0].direction === 'out' ? back : out}</p>}
@@ -1032,7 +1097,7 @@ function Flights({page, latest, locale, labels: t, busy, cancel, save}: FormProp
             const leg = legs.find((l) => l.direction === direction);
             const Icon = direction === 'out' ? PlaneTakeoff : PlaneLanding;
             return (
-              <fieldset key={direction} disabled={busy} className="reg-inset space-y-3 rounded-xl p-4">
+              <fieldset key={direction} disabled={busy || !!review} className="reg-inset space-y-3 rounded-xl p-4">
                 <label className="inline-flex cursor-pointer items-center gap-2 text-base font-semibold">
                   <input
                     type="checkbox"
@@ -1046,7 +1111,8 @@ function Flights({page, latest, locale, labels: t, busy, cancel, save}: FormProp
                     onChange={() => {
                       if (leg && changed(leg) && !window.confirm(t.party.discard)) return;
                       setOneWay(false);
-                      setLegs(leg ? legs.filter(l => l !== leg) : [...legs, blank(direction)]);
+                      if (leg) setHiddenLegs({...hiddenLegs,[direction]:leg});
+                      setLegs(leg ? legs.filter(l => l !== leg) : [...legs, hiddenLegs[direction] ?? blank(direction)]);
                     }}
                   />
                   <Icon size={16} aria-hidden="true" />
@@ -1061,16 +1127,18 @@ function Flights({page, latest, locale, labels: t, busy, cancel, save}: FormProp
                             <span className="font-medium">{fields[i]}</span>
                             <input
                               className="min-h-11 rounded-xl border border-line bg-paper px-3 py-2 text-sm"
+                              aria-label={fields[i]}
+                              aria-describedby={key==='flight' && flightAirline(leg.flight,locale) ? 'airline-'+direction : undefined}
                               type={key === 'date' || key === 'time' ? key : 'text'}
                               list={key === 'zone' ? 'flight-zones' : undefined}
                               required={i < 5}
-                              maxLength={i < 5 ? 80 : 64}
+                              maxLength={key === 'zone' || i >= 5 ? 64 : 80}
                               value={leg[key] ?? ''}
                               onChange={(e) =>
                                 setLegs(legs.map((l) => (l === leg ? {...l, [key]: e.target.value} : l)))
                               }
                             />
-                            {key === 'flight' && flightAirline(leg.flight, locale) && <small className="text-muted">{flightAirline(leg.flight, locale)}</small>}
+                            {key === 'flight' && flightAirline(leg.flight, locale) && <small id={'airline-'+direction} className="text-muted">{flightAirline(leg.flight, locale)}</small>}
                           </label>
                         ),
                     )}
@@ -1087,12 +1155,18 @@ function Flights({page, latest, locale, labels: t, busy, cancel, save}: FormProp
         </div>
       )}
 
+      {review && <div role="status" className="reg-callout reg-callout--warning grid gap-2">
+        <p>{review.state==='pending' ? c.checkRoster : review.state==='retry' ? c.confirmRetry : c.blocked}</p>
+        {review.state==='pending' && <Button type="button" isDisabled={busy} onPress={reload}>{c.refresh}</Button>}
+        {review.state==='retry' && <Button type="button" isDisabled={busy || !!changedTarget} onPress={retry}>{t.saveChanges}</Button>}
+      </div>}
+      {(feedback || notice) && <p role="status" className="reg-callout reg-callout--warning">{feedback || notice}</p>}
       <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-line pt-4">
-        <Button type="button" variant="ghost" isDisabled={busy} onPress={() => { if (discard()) cancel(); }}>
+        <Button type="button" variant="ghost" isDisabled={busy || review?.state==='pending'} onPress={() => { if (discard()) cancel(); }}>
           {t.cancelEdit}
         </Button>
         {changedTarget && <p role="alert">{overseasCopy(locale).renewBlocked}</p>}
-        <Button type="submit" isDisabled={busy || changedTarget || !selected.length}>
+        <Button type="submit" isDisabled={busy || !!review || changedTarget || !selected.length}>
           {busy ? (
             <>
               <Loader2 size={15} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
