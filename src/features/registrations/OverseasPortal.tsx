@@ -11,6 +11,7 @@ import {AnnualTabs, panelProps, type AnnualPanel} from './AnnualTabs';
 import {MemberMark} from './AnnualVisuals';
 import type {Locale} from '@/i18n/locales';
 import type {GroupLeg} from './overseas';
+import {flightDesignator} from './flightDesignator';
 import {validId} from './registrationId';
 import {ticketProgressLabel} from './participantChanges';
 import {annualStep} from './annualStep';
@@ -848,6 +849,19 @@ const tripCopy = {
   ko: ['편도만 필요', '등록 중 · 미입력', '추가 선택', '미선택'],
 };
 
+const airlines = {
+  CI: ['中華航空', '中华航空', 'China Airlines', 'チャイナエアライン', '중화항공'],
+  JX: ['星宇航空', '星宇航空', 'STARLUX Airlines', 'スターラックス航空', '스타룩스 항공'],
+  BR: ['長榮航空', '长荣航空', 'EVA Air', 'エバー航空', '에바항공'],
+  MH: ['馬來西亞航空', '马来西亚航空', 'Malaysia Airlines', 'マレーシア航空', '말레이시아 항공'],
+  AK: ['亞洲航空', '亚洲航空', 'AirAsia', 'エアアジア', '에어아시아'],
+  OD: ['峇迪航空', '峇迪航空', 'Batik Air', 'バティック・エア', '바틱 에어'],
+};
+function flightAirline(flight: string, locale: Locale) {
+  const code = flightDesignator(flight)?.slice(0, 2) as keyof typeof airlines | undefined;
+  return code ? airlines[code]?.[['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'].indexOf(locale)] : undefined;
+}
+
 function tripLabel(trip: NonNullable<Person['Journey']>, locale: Locale) {
   const summary = trip.Legs.map(l => l.flight + ' ' + l.date).join(' / ');
   if (!summary) return flightExtraCopy[locale].unregistered;
@@ -1056,6 +1070,7 @@ function Flights({page, latest, locale, labels: t, busy, cancel, save}: FormProp
                                 setLegs(legs.map((l) => (l === leg ? {...l, [key]: e.target.value} : l)))
                               }
                             />
+                            {key === 'flight' && flightAirline(leg.flight, locale) && <small className="text-muted">{flightAirline(leg.flight, locale)}</small>}
                           </label>
                         ),
                     )}
