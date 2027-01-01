@@ -62,3 +62,15 @@ export function validJourneyTimes(legs: GroupLeg[]): boolean {
   if (legs.length!==2) return true;
   return times[legs.findIndex(l=>l.direction==='out')]!.instant < times[legs.findIndex(l=>l.direction==='back')]!.instant;
 }
+
+// Operations ValidFlight and ticketIDValid use Unicode rune counts and reject
+// surrounding whitespace/control characters; the IANA zone bound is in bytes.
+export function invalidFlightField(leg: GroupLeg): keyof GroupLeg | undefined {
+  for (const field of ['flight','route'] as const) {
+    const value=leg[field];
+    if (!value || /^\p{White_Space}|\p{White_Space}$/u.test(value) || [...value].length>80 || /\p{Cc}/u.test(value)) return field;
+  }
+  for(const field of ['bookingCode','ticketNumber'] as const)
+    if(leg[field] && !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/.test(leg[field]!))return field;
+  if(new TextEncoder().encode(leg.zone).length>64 || !departureTime(leg))return 'zone';
+}

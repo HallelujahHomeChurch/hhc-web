@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest';
-import {journeyReadResult, journeyRequestFits, sameJourney, departureTime, validJourneyTimes, remainingJourneyMembers, type JourneyWrite} from './overseasJourney';
+import {journeyReadResult, journeyRequestFits, sameJourney, departureTime, validJourneyTimes, invalidFlightField, remainingJourneyMembers, type JourneyWrite} from './overseasJourney';
 import type {Page} from './overseas';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
@@ -48,4 +48,12 @@ it('requires visible writable entries and returns only remaining unregistered pe
   expect(remainingJourneyMembers(request,changed).map(row=>row.Entry)).toEqual([second.Entry]);
   expect(remainingJourneyMembers(request,page([trip],id(14)))).toEqual([]);
   expect(remainingJourneyMembers(request,page([{...trip,Legs:[]},remaining],id(14)))).toEqual([]);
+});
+
+it('checks Operations field boundaries without changing entered text',()=>{
+  for(const flight of [' JX725','JX725　','JX\u0001725','航'.repeat(81)])expect(invalidFlightField({...leg,flight})).toBe('flight');
+  expect(invalidFlightField({...leg,flight:'航'.repeat(80),bookingCode:'ABC-123',ticketNumber:'1/234'})).toBeUndefined();
+  expect(invalidFlightField({...leg,route:'TPE-KUL '})).toBe('route');
+  expect(invalidFlightField({...leg,bookingCode:' ABC'})).toBe('bookingCode');
+  expect(invalidFlightField({...leg,ticketNumber:'A'.repeat(65)})).toBe('ticketNumber');
 });
