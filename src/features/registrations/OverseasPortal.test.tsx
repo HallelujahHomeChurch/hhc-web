@@ -1989,7 +1989,7 @@ it('focuses invalid date and flight field feedback, and explicitly discards defe
 
 it('keeps a 409 operation locked for new submissions while allowing explicit rereads and later revision',async()=>{
   history.replaceState(null,'','#'+crypto.randomUUID());
-  const now=Date.now(),until=new Date(now+3600000).toISOString();
+  const until=new Date(Date.now()+3600000).toISOString();
   const member={...people[0],Journey:{Entry:people[0].Entry,Revision:crypto.randomUUID(),Legs:[{direction:'out' as const,flight:'JX725',route:'TPE-KUL',date:'2027-07-10',time:'12:00',zone:'Asia/Taipei'}],OneWay:true}};
   const page={Revision:crypto.randomUUID(),Label:'Synthetic',Expires:until,BasicUntil:until,ActivityUntil:until,People:[member]};
   const mock=vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page)
@@ -2005,7 +2005,8 @@ it('keeps a 409 operation locked for new submissions while allowing explicit rer
   expect(revise).toBeDisabled();
   expect(screen.getByText(/20 秒/)).toBeVisible();
   expect(screen.getByText('儲存變更 · 1')).toBeDisabled();
-  const date=vi.spyOn(Date,'now').mockReturnValue(now+21000);
+  const afterCooldown=Date.now()+20000;
+  const date=vi.spyOn(Date,'now').mockReturnValue(afterCooldown);
   try{
     fireEvent.click(screen.getByRole('button',{name:'重新載入'}));
     await waitFor(()=>expect(revise).toBeEnabled());
@@ -2132,7 +2133,7 @@ it('requires explicit per-person version review for a full batch confirmed after
 });
 
 it('holds a mixed 409 until twenty seconds and a later reread before offering a fresh subset',async()=>{
-  const {members,page}=pendingFlightFixture(),now=Date.now();
+  const {members,page}=pendingFlightFixture();
   const next={...page,Revision:crypto.randomUUID(),People:[{...members[0],Journey:{...members[0].Journey,Revision:crypto.randomUUID(),Legs:[pendingOut]}},members[1]]};
   const mock=vi.mocked(overseasRequest).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(page)
     .mockRejectedValueOnce(Object.assign(new AnnualTransportError(),{status:409})).mockResolvedValueOnce(next).mockResolvedValueOnce(next);
@@ -2143,7 +2144,8 @@ it('holds a mixed 409 until twenty seconds and a later reread before offering a 
   const remaining=await screen.findByRole('button',{name:'核對完畢，只處理剩餘未登記者'});
   expect(remaining).toBeDisabled();expect(screen.getByRole('button',{name:'保留未送航段並退出核對'})).toBeDisabled();
   expect(screen.getByRole('button',{name:'取消編輯'})).toBeDisabled();
-  const date=vi.spyOn(Date,'now').mockReturnValue(now+21000);
+  const afterCooldown=Date.now()+20000;
+  const date=vi.spyOn(Date,'now').mockReturnValue(afterCooldown);
   try{
     expect(remaining).toBeDisabled();fireEvent.click(screen.getByRole('button',{name:'重新載入'}));
     await waitFor(()=>expect(remaining).toBeEnabled());fireEvent.click(remaining);expect(pendingWrites()).toHaveLength(1);
