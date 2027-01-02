@@ -11,6 +11,9 @@ import {AnnualTabs, panelProps, type AnnualPanel} from './AnnualTabs';
 import {MemberMark} from './AnnualVisuals';
 import type {Locale} from '@/i18n/locales';
 import type {GroupLeg} from './overseas';
+import Image from 'next/image';
+import {FlightRouteFields} from './FlightRouteFields';
+import {endpoints,reverseRoute,withRoute} from './flightRoute';
 import {flightDesignator} from './flightDesignator';
 import {sameJourney, rebaseEditedLegs, journeyReadResult, journeyRequestFits, remainingJourneyMembers, departureTime, validJourneyTimes, invalidFlightField, type JourneyWrite} from './overseasJourney';
 import {validId} from './registrationId';
@@ -1356,11 +1359,11 @@ const memberWorkflowCopy = {
 };
 
 const flightWorkflowCopy = {
-  'zh-Hant': {batch:'同班首次登記',deferConfirm:'本段暫不提交，輸入會保留在草稿。確定？',individual:'個人航班',matched:'目前航班與本次送出資料相符。',unchanged:'航班與已儲存資料相同，無須再次送出。',tooLarge:'本次航班資料超過 64 KiB，請減少團員人數。',saved:'已儲存行程',draft:'本次修改',invalid:'請確認各段出發日期、時間、時區及航班欄位。'},
-  'zh-Hans': {batch:'同班首次登记',deferConfirm:'本段暂不提交，输入会保留在草稿。确定？',individual:'个人航班',matched:'当前航班与本次提交资料相符。',unchanged:'航班与已保存资料相同，无需再次提交。',tooLarge:'本次航班资料超过 64 KiB，请减少团员人数。',saved:'已保存行程',draft:'本次修改',invalid:'请确认各段出发日期、时间、时区及航班字段。'},
-  en: {batch:'Register shared flights',deferConfirm:'Leave this segment out for now and retain its draft?',individual:'Individual flights',matched:'The current flights match the submitted details.',unchanged:'The itinerary is unchanged. No submission is needed.',tooLarge:'The request exceeds 64 KiB. Select fewer travelers.',saved:'Saved itinerary',draft:'Your changes',invalid:'Check each departure date, time, time zone and flight field.'},
-  ja: {batch:'同一便の初回登録',deferConfirm:'この区間は送信せず、下書きを保持しますか？',individual:'個人の航空便',matched:'現在の旅程は送信内容と一致しています。',unchanged:'保存済みの旅程と同じため、再送信は不要です。',tooLarge:'データが64 KiBを超えています。人数を減らしてください。',saved:'保存済みの旅程',draft:'変更内容',invalid:'各便の出発日、時刻、タイムゾーン、便名を確認してください。'},
-  ko: {batch:'동일 항공편 최초 등록',deferConfirm:'이 구간은 제출하지 않고 초안에 보관할까요?',individual:'개별 항공편',matched:'현재 일정과 제출한 내용이 일치합니다.',unchanged:'저장된 일정과 동일하여 다시 제출할 필요가 없습니다.',tooLarge:'요청이 64 KiB를 초과합니다. 인원을 줄여 주세요.',saved:'저장된 일정',draft:'수정 내용',invalid:'각 구간 출발 날짜, 시간, 시간대 및 항공편 정보를 확인하세요.'},
+  'zh-Hant': {batch:'同班首次登記',deferred:'已保留草稿，本段不會送出。',individual:'個人航班',matched:'目前航班與本次送出資料相符。',unchanged:'航班與已儲存資料相同，無須再次送出。',tooLarge:'本次航班資料超過 64 KiB，請減少團員人數。',saved:'已儲存行程',draft:'本次修改',invalid:'請確認各段出發日期、時間、時區及航班欄位。'},
+  'zh-Hans': {batch:'同班首次登记',deferred:'已保留草稿，本段不会提交。',individual:'个人航班',matched:'当前航班与本次提交资料相符。',unchanged:'航班与已保存资料相同，无需再次提交。',tooLarge:'本次航班资料超过 64 KiB，请减少团员人数。',saved:'已保存行程',draft:'本次修改',invalid:'请确认各段出发日期、时间、时区及航班字段。'},
+  en: {batch:'Register shared flights',deferred:'Draft retained. This leg will not be submitted.',individual:'Individual flights',matched:'The current flights match the submitted details.',unchanged:'The itinerary is unchanged. No submission is needed.',tooLarge:'The request exceeds 64 KiB. Select fewer travelers.',saved:'Saved itinerary',draft:'Your changes',invalid:'Check each departure date, time, time zone and flight field.'},
+  ja: {batch:'同一便の初回登録',deferred:'下書きを保持しました。この区間は送信されません。',individual:'個人の航空便',matched:'現在の旅程は送信内容と一致しています。',unchanged:'保存済みの旅程と同じため、再送信は不要です。',tooLarge:'データが64 KiBを超えています。人数を減らしてください。',saved:'保存済みの旅程',draft:'変更内容',invalid:'各便の出発日、時刻、タイムゾーン、便名を確認してください。'},
+  ko: {batch:'동일 항공편 최초 등록',deferred:'초안을 보관했습니다. 이 구간은 제출하지 않습니다.',individual:'개별 항공편',matched:'현재 일정과 제출한 내용이 일치합니다.',unchanged:'저장된 일정과 동일하여 다시 제출할 필요가 없습니다.',tooLarge:'요청이 64 KiB를 초과합니다. 인원을 줄여 주세요.',saved:'저장된 일정',draft:'수정 내용',invalid:'각 구간 출발 날짜, 시간, 시간대 및 항공편 정보를 확인하세요.'},
 };
 
 const flightRecoveryCopy = {
@@ -1403,6 +1406,11 @@ const tripCopy = {
   ko: ['편도만 필요', '등록 중 · 미입력', '추가 선택', '미선택'],
 };
 
+const copyReferences = {
+  'zh-Hant':'沿用去程訂位資料','zh-Hans':'沿用去程订位资料',en:'Copy outbound booking details',
+  ja:'往路の予約情報を使用',ko:'가는 편 예약 정보 사용',
+};
+
 const airlines = {
   CI: ['中華航空', '中华航空', 'China Airlines', 'チャイナエアライン', '중화항공'],
   JX: ['星宇航空', '星宇航空', 'STARLUX Airlines', 'スターラックス航空', '스타룩스 항공'],
@@ -1416,12 +1424,25 @@ function flightAirline(flight: string, locale: Locale) {
   return code ? airlines[code]?.[['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko'].indexOf(locale)] : undefined;
 }
 
+function AirlineMark({flight,locale,showName=false}:{flight:string;locale:Locale;showName?:boolean}) {
+  const name=flightAirline(flight,locale);
+  if(!name)return <Plane size={18} aria-hidden="true" className="shrink-0 text-muted"/>;
+  const code=flightDesignator(flight)!.slice(0,2);
+  return <><Image unoptimized src={'/assets/airlines/'+code+'.png'} alt={showName?'':name} width={22} height={22} className="size-[22px] shrink-0 rounded bg-white"/>{showName&&name}</>;
+}
+
 function tripLabel(trip: NonNullable<Person['Journey']>, locale: Locale) {
-  const summary = trip.Legs.map(l => l.flight + ' ' + l.date).join(' / ');
-  if (!summary) return flightExtraCopy[locale].unregistered;
-  if (trip.Legs.length !== 1) return summary;
+  if (!trip.Legs.length) return flightExtraCopy[locale].unregistered;
   const direction = flightCopy[locale][trip.Legs[0].direction === 'out' ? 3 : 2];
-  return summary + ' · ' + (trip.OneWay ? tripCopy[locale][0] : tripCopy[locale][1] + ' ' + direction);
+  return <span className="grid min-w-0 gap-1 text-start tabular-nums">
+    {trip.Legs.map(l=><span key={l.direction} className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+      <span>{flightCopy[locale][l.direction==='out'?2:3]}</span>
+      <AirlineMark flight={l.flight} locale={locale}/>
+      <b className="wrap-anywhere">{flightAirline(l.flight,locale)?flightDesignator(l.flight):l.flight}</b>
+      <span>{l.date} {l.time}</span>
+    </span>)}
+    {trip.Legs.length===1&&<span>{trip.OneWay ? tripCopy[locale][0] : tripCopy[locale][1] + ' ' + direction}</span>}
+  </span>;
 }
 
 function JourneyDetails({trip,locale}:{trip?:NonNullable<Person['Journey']>;locale:Locale}) {
@@ -1429,7 +1450,7 @@ function JourneyDetails({trip,locale}:{trip?:NonNullable<Person['Journey']>;loca
   if (!trip.Legs.length) return <p>{flightExtraCopy[locale].unregistered}</p>;
   return <div className="grid min-w-0 gap-2 text-sm">
     {trip.Legs.map(leg=><div className="min-w-0 wrap-anywhere" key={leg.direction}>
-      <strong>{flightCopy[locale][leg.direction==='out'?2:3]} · {leg.flight}</strong>
+      <strong className="flex items-center gap-2"><AirlineMark flight={leg.flight} locale={locale}/><span>{flightCopy[locale][leg.direction==='out'?2:3]} · {leg.flight}</span></strong>
       <p>{[leg.route,leg.date,leg.time,leg.zone].filter(Boolean).join(' · ')}</p>
       {leg.bookingCode && <p>{flightCopy[locale][9]} · {leg.bookingCode}</p>}
       {leg.ticketNumber && <p>{flightCopy[locale][10]} · {leg.ticketNumber}</p>}
@@ -1513,6 +1534,11 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
   const [collapsed, setCollapsed] = useState(false);
   const [single, pending, add, left] = tripCopy[locale];
   const existing = selected[0]?.Journey;
+  function updateLeg(original:GroupLeg,next:GroupLeg){
+    setFeedback('');
+    setInvalidField(undefined);
+    setLegs(legs.map(l=>l===original?next:l));
+  }
   const changed = (leg: GroupLeg) => {
     const prior = existing?.Legs.find(l => l.direction === leg.direction) ?? blank(leg.direction);
     return (Object.keys(leg) as (keyof GroupLeg)[]).some(k => (leg[k] ?? '') !== (prior[k] ?? ''));
@@ -1550,7 +1576,7 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
   const canBulkSelect = additions.length > 0 && !existing?.Legs.length && !legs.some((l) => l.ticketNumber || l.bookingCode);
   return (
     <form
-      className="reg-card space-y-5 p-5 sm:p-6"
+      className="reg-card min-w-0 space-y-5 p-3 sm:p-6"
       onSubmit={(e) => {
         e.preventDefault();
         if (busy || writeBlocked || changedTarget || needsReview || !selected.length || !legs.length) return;
@@ -1746,9 +1772,17 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
             const leg = legs.find((l) => l.direction === direction);
             const Icon = direction === 'out' ? PlaneTakeoff : PlaneLanding;
             const shared=sharedLegs[direction];
+            const other=legs.find(l=>l.direction!==direction);
+            const savedRoute=existing?.Legs.find(l=>l.direction===direction)?.route;
+            const splitRoute=(!savedRoute||!!endpoints(savedRoute))&&(!leg?.route||!!endpoints(leg.route));
             const departure=leg && departureTime(leg);
+            const copyFrom=leg&&direction==='back'&&person&&other&&other.direction==='out' ? other : undefined;
+            const refs={
+              ...(!leg?.bookingCode&&copyFrom?.bookingCode?{bookingCode:copyFrom.bookingCode}:{}),
+              ...(!leg?.ticketNumber&&copyFrom?.ticketNumber?{ticketNumber:copyFrom.ticketNumber}:{}),
+            };
             return (
-              <fieldset key={direction} disabled={busy || !!review&&!person} className="reg-inset space-y-3 rounded-xl p-4">
+              <fieldset key={direction} disabled={busy || !!review&&!person} className="reg-inset min-w-0 space-y-3 rounded-xl p-3 sm:p-4">
                 <label className="inline-flex cursor-pointer items-center gap-2 text-base font-semibold">
                   <input
                     type="checkbox"
@@ -1760,15 +1794,16 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
                       (!!leg && legs.length === 1)
                     }
                     onChange={() => {
-                      if (leg && changed(leg) && !window.confirm(workflow.deferConfirm)) return;
+                      // Deferring a leg retains its draft. Confirm only when actually discarding it.
                       setOneWay(false);
                       if (leg) setHiddenLegs({...hiddenLegs,[direction]:leg});
-                      setLegs(leg ? legs.filter(l => l !== leg) : [...legs, hiddenLegs[direction] ?? blank(direction)]);
+                      setLegs(leg ? legs.filter(l => l !== leg) : [...legs, hiddenLegs[direction] ?? withRoute(blank(direction),reverseRoute(other))]);
                     }}
                   />
                   <Icon size={16} aria-hidden="true" />
                   <span>{direction === 'out' ? out : back}</span>
                 </label>
+                {!leg&&hiddenLegs[direction]&&hasLegInput(hiddenLegs[direction])&&<p role="status" className="text-sm text-muted">{workflow.deferred}</p>}
                 {shared && <div className="reg-card grid gap-2 p-3 text-sm">
                   <strong>{flightRecoveryCopy[locale].shared}</strong>
                   <p>{flightPendingCopy[locale].compareShared}</p>
@@ -1793,15 +1828,20 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
                     setUnconfirmedLegs(previous=>previous.filter(l=>l.direction!==direction));
                   }}
                   discard={()=>setUnconfirmedLegs(previous=>previous.filter(l=>l!==candidate))}/>)}
+                {leg && flightAirline(leg.flight,locale) && <span id={'airline-'+direction} className="ms-3 inline-flex items-center gap-2 align-middle text-sm text-muted"><AirlineMark flight={leg.flight} locale={locale} showName/></span>}
                 {leg && (
                   <div className="grid gap-3 sm:grid-cols-2">
                     {(['flight', 'route', 'date', 'time', 'zone', 'bookingCode', 'ticketNumber'] as const).map(
                       (key, i) =>
-                        i >= 5 && !person ? null : (
-                          <label key={key} className={'grid gap-1 text-sm ' + (key === 'zone' ? 'sm:col-span-2' : '')}>
+                        i >= 5 && !person ? null : key==='route'&&splitRoute ? (
+                          <FlightRouteFields key={key} locale={locale} leg={leg} other={other} disabled={needsCandidateReview}
+                            error={invalidField?.direction===direction&&invalidField.field===key?feedback:undefined}
+                            change={route=>updateLeg(leg,withRoute(leg,route))}/>
+                        ) : (
+                          <label key={key} className={'grid min-w-0 content-start gap-1 text-sm ' + (['flight','route','zone'].includes(key) ? 'sm:col-span-2' : '')}>
                             <span className="font-medium">{fields[i]}</span>
                             <input
-                              className="min-h-11 rounded-xl border border-line bg-paper px-3 py-2 text-sm"
+                              className="h-11 min-w-0 w-full rounded-xl border border-line bg-paper px-3 py-2 text-sm tabular-nums"
                               aria-label={fields[i]}
                               disabled={needsCandidateReview}
                               aria-invalid={invalidField?.direction===direction&&invalidField.field===key||undefined}
@@ -1814,15 +1854,23 @@ function Flights({page, latest, person, locale, labels: t, busy, cancel, save, r
                               maxLength={key==='time'?5:key === 'zone' || i >= 5 ? 64 : 80}
                               value={leg[key] ?? ''}
                               onChange={(e) =>
-                                {setFeedback('');setInvalidField(undefined);setLegs(legs.map((l) => (l === leg ? {...l, [key]: e.target.value} : l)));}
+                                {
+                                  const base=key==='flight'&&!leg.flight&&!leg.route&&!savedRoute
+                                    ? withRoute(leg,reverseRoute(other)):leg;
+                                  updateLeg(leg,{...base,[key]:e.target.value});
+                                }
                               }
                             />
                             {invalidField?.direction===direction&&invalidField.field===key&&<small id={'flight-error-'+direction} className="text-danger">{feedback}</small>}
                             {key === 'zone' && leg.date && leg.time && leg.zone && <small className="text-muted">{departure?.offset ?? flightRecoveryCopy[locale].invalidTime}</small>}
-                            {key === 'flight' && flightAirline(leg.flight, locale) && <small id={'airline-'+direction} className="text-muted">{flightAirline(leg.flight, locale)}</small>}
                           </label>
                         ),
                     )}
+                    {!!Object.keys(refs).length&&<button type="button" disabled={needsCandidateReview}
+                      className="min-h-11 text-start text-sm font-semibold underline underline-offset-4 sm:col-span-2"
+                      onClick={()=>updateLeg(leg,{...leg,...refs})}>
+                      {copyReferences[locale]} · {[refs.bookingCode&&fields[5],refs.ticketNumber&&fields[6]].filter(Boolean).join(' / ')}
+                    </button>}
                   </div>
                 )}
               </fieldset>

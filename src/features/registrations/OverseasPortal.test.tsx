@@ -103,7 +103,7 @@ it('submits only selected group members with their flight revisions', async () =
   for (const box of screen.getAllByLabelText(/Test Person/).slice(0, 2)) fireEvent.click(box);
   fireEvent.click(screen.getByLabelText('回程'));
   fireEvent.click(screen.getByLabelText('確定只需要單程'));
-  for (const [field,value] of Object.entries({'航班號碼':'CI721','航線':'TPE-KUL','當地日期':'2027-05-01','起飛時間':'12:00','起飛地時區':'Asia/Taipei'})) {
+  for (const [field,value] of Object.entries({'航班號碼':'CI721','出發地':'TPE-KUL','當地日期':'2027-05-01','起飛時間':'12:00','起飛地時區':'Asia/Taipei'})) {
     fireEvent.change(screen.getByLabelText(field), {target:{value}});
   }
   fireEvent.click(screen.getByText(/儲存變更 · 2/));
@@ -1456,7 +1456,7 @@ it('keeps the 51st traveler in a partial outbound batch', async () => {
   await waitFor(()=>expect(box).toBeChecked())
   expect(screen.getAllByLabelText(/Test Person/).filter(x=>(x as HTMLInputElement).checked)).toHaveLength(50)
   fireEvent.click(screen.getByLabelText('回程'));
-  for (const [field,value] of Object.entries({'航班號碼':'CI721','航線':'TPE-KUL','當地日期':'2027-05-01','起飛時間':'12:00','起飛地時區':'Asia/Taipei'})) fireEvent.change(screen.getByLabelText(field),{target:{value}})
+  for (const [field,value] of Object.entries({'航班號碼':'CI721','出發地':'TPE-KUL','當地日期':'2027-05-01','起飛時間':'12:00','起飛地時區':'Asia/Taipei'})) fireEvent.change(screen.getByLabelText(field),{target:{value}})
   fireEvent.click(screen.getByRole('button',{name:'收合團員名單'}))
   expect(box).not.toBeVisible()
   expect(screen.getByLabelText('航班號碼')).toHaveValue('CI721')
@@ -1464,8 +1464,12 @@ it('keeps the 51st traveler in a partial outbound batch', async () => {
   expect(box).toBeVisible()
   expect(box).toBeChecked()
   const discard = vi.spyOn(window,'confirm').mockReturnValue(false);
+  fireEvent.click(screen.getByLabelText('回程'));
   fireEvent.click(screen.getByLabelText('去程'));
-  expect(discard).toHaveBeenCalledOnce();
+  expect(discard).not.toHaveBeenCalled();
+  expect(screen.getByText('已保留草稿，本段不會送出。')).toBeVisible();
+  fireEvent.click(screen.getByLabelText('去程'));
+  fireEvent.click(screen.getByLabelText('回程'));
   discard.mockRestore();
   expect(screen.getByLabelText('航班號碼')).toHaveValue('CI721');
   fireEvent.submit(screen.getByLabelText('去程').closest('form')!);
@@ -1782,7 +1786,7 @@ it('names reverse-selected namesakes by full roster Entry across a cloned reread
   fireEvent.click(await screen.findByRole('button',{name:'同班首次登記'}));
   for(const n of [3,2])fireEvent.click(screen.getByRole('checkbox',{name:new RegExp(`#${n} · Test Person`)}));
   fireEvent.click(screen.getByRole('checkbox',{name:'回程'}));
-  for(const [name,value] of Object.entries({'航班號碼':'JX725','航線':'TPE-KUL','當地日期':'2027-07-10','起飛時間':'12:00','起飛地時區':'Asia/Taipei'}))fireEvent.change(screen.getByLabelText(name),{target:{value}});
+  for(const [name,value] of Object.entries({'航班號碼':'JX725','出發地':'TPE-KUL','當地日期':'2027-07-10','起飛時間':'12:00','起飛地時區':'Asia/Taipei'}))fireEvent.change(screen.getByLabelText(name),{target:{value}});
   fireEvent.click(screen.getByText('儲存變更 · 2'));
   await screen.findByText(overseasCopy('zh-Hant').checkRoster);
   expect(screen.getByText(overseasCopy('zh-Hant').checkRoster)).toHaveFocus();
@@ -1808,8 +1812,21 @@ it('validates each departure zone and sends the two local legs without any fare 
   fireEvent.submit(screen.getByLabelText('負責人密碼').closest('form')!);
   fireEvent.click(await screen.findByRole('button',{name:'個人航班'}));
   const segment=(name:string)=>within(screen.getByRole('checkbox',{name}).closest('fieldset')!);
-  for(const [direction,fields] of [['去程',{'航班號碼':'JX725','航線':'TPE-KUL','當地日期':'2027-07-10','起飛時間':'23:15','起飛地時區':'Asia/Taipei'}],['回程',{'航班號碼':'AK122','航線':'KUL-TPE','當地日期':'2027-07-12','起飛時間':'01:20','起飛地時區':'Invalid/Zone'}]] as const)
+  for(const [direction,fields] of [['去程',{'航班號碼':'JX725','出發地':'TPE','目的地':'KUL','當地日期':'2027-07-10','起飛時間':'23:15'}],['回程',{'航班號碼':'AK122','當地日期':'2027-07-12','起飛時間':'01:20'}]] as const)
     for(const [label,value] of Object.entries(fields))fireEvent.change(segment(direction).getByLabelText(label),{target:{value}});
+  expect(segment('去程').getByLabelText('起飛地時區')).toHaveValue('Asia/Taipei');
+  expect(segment('回程').getByLabelText('出發地')).toHaveValue('KUL');
+  expect(segment('回程').getByLabelText('目的地')).toHaveValue('TPE');
+  fireEvent.change(segment('去程').getByLabelText('訂位代號'),{target:{value:'ABC123'}});
+  fireEvent.change(segment('去程').getByLabelText('機票號碼'),{target:{value:'00123'}});
+  fireEvent.change(segment('回程').getByLabelText('機票號碼'),{target:{value:'00456'}});
+  fireEvent.click(segment('回程').getByRole('button',{name:/沿用去程訂位資料/}));
+  expect(segment('回程').getByLabelText('訂位代號')).toHaveValue('ABC123');
+  expect(segment('回程').getByLabelText('機票號碼')).toHaveValue('00456');
+  expect(segment('回程').getByLabelText('起飛地時區')).toHaveValue('Asia/Kuala_Lumpur');
+  expect(segment('去程').getByText('星宇航空').querySelector('img')).toHaveAttribute('src','/assets/airlines/JX.png');
+  expect(segment('回程').getByText('亞洲航空').querySelector('img')).toHaveAttribute('src','/assets/airlines/AK.png');
+  fireEvent.change(segment('回程').getByLabelText('起飛地時區'),{target:{value:'Invalid/Zone'}});
   fireEvent.click(screen.getByText('儲存變更 · 1'));
   expect(mock).toHaveBeenCalledTimes(2);
   fireEvent.change(segment('回程').getByLabelText('起飛地時區'),{target:{value:'Asia/Kuala_Lumpur'}});
@@ -1881,7 +1898,7 @@ it.each(['ack','matched','mixed','capacity','revise','race','race-read-fail','ra
   fireEvent.click(screen.getByRole('button',{name:'同班首次登記'}));
   for(const i of [0,1])fireEvent.click(screen.getByRole('checkbox',{name:new RegExp('Synthetic '+i)}));
   for(const [direction,flight,date] of [['去程','JX725','2027-07-10'],['回程','AK122','2027-07-11']]){
-    for(const [name,value] of Object.entries({'航班號碼':flight,'航線':'TPE-KUL','當地日期':date,'起飛時間':'12:00','起飛地時區':'Asia/Taipei'}))
+    for(const [name,value] of Object.entries({'航班號碼':flight,'出發地':'TPE-KUL','當地日期':date,'起飛時間':'12:00','起飛地時區':'Asia/Taipei'}))
       fireEvent.change(segment(direction).getByLabelText(name),{target:{value}});
   }
   const confirm=vi.spyOn(window,'confirm').mockReturnValue(true);
@@ -1960,7 +1977,7 @@ it('focuses invalid date and flight field feedback, and explicitly discards defe
   fireEvent.click(await screen.findByRole('button',{name:'個人航班'}));
   const segment=(name:string)=>within(screen.getByRole('checkbox',{name}).closest('fieldset')!);
   for(const [direction,flight,date] of [['去程',' JX725','2027-07-11'],['回程','AK122','2027-07-10']]){
-    for(const [name,value] of Object.entries({'航班號碼':flight,'航線':'TPE-KUL','當地日期':date,'起飛時間':'12:00','起飛地時區':'Asia/Taipei'}))
+    for(const [name,value] of Object.entries({'航班號碼':flight,'出發地':'TPE-KUL','當地日期':date,'起飛時間':'12:00','起飛地時區':'Asia/Taipei'}))
       fireEvent.change(segment(direction).getByLabelText(name),{target:{value}});
   }
   fireEvent.click(screen.getByText('儲存變更 · 1'));
@@ -1975,13 +1992,13 @@ it('focuses invalid date and flight field feedback, and explicitly discards defe
   fireEvent.click(screen.getByText('儲存變更 · 1'));
   expect(document.activeElement?.textContent).toContain('回程須晚於去程');
   expect(mock).toHaveBeenCalledTimes(2);
-  const confirm=vi.spyOn(window,'confirm').mockReturnValueOnce(true).mockReturnValueOnce(false).mockReturnValueOnce(true);
+  const confirm=vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
   try{
     fireEvent.click(screen.getByRole('checkbox',{name:'回程'}));
     fireEvent.click(screen.getByRole('checkbox',{name:'確定只需要單程'}));
     expect(screen.getByRole('checkbox',{name:'確定只需要單程'})).not.toBeChecked();
     fireEvent.click(screen.getByRole('checkbox',{name:'確定只需要單程'}));
-    expect(confirm.mock.calls[2][0]).toContain('捨棄');
+    expect(confirm.mock.calls[1][0]).toContain('捨棄');
     fireEvent.click(screen.getByRole('checkbox',{name:'回程'}));
     expect(segment('回程').getByLabelText('航班號碼')).toHaveValue('');
   }finally{confirm.mockRestore();}
@@ -2026,7 +2043,7 @@ function pendingFlightFixture(count=2){
 const openPendingPerson=(i:number)=>fireEvent.click(within(screen.getByRole('heading',{name:'Synthetic '+i}).closest('article')!).getByRole('button',{name:'個人航班'}));
 const pendingLeg=(name:string)=>within(screen.getByRole('checkbox',{name}).closest('fieldset')!);
 function fillPendingLeg(direction:string,flight:string,date:string){
-  for(const [name,value] of Object.entries({'航班號碼':flight,'航線':'TPE-KUL','當地日期':date,'起飛時間':'12:00','起飛地時區':'Asia/Taipei'}))
+  for(const [name,value] of Object.entries({'航班號碼':flight,'出發地':'TPE-KUL','當地日期':date,'起飛時間':'12:00','起飛地時區':'Asia/Taipei'}))
     fireEvent.change(pendingLeg(direction).getByLabelText(name),{target:{value}});
 }
 const pendingOut={direction:'out' as const,flight:'JX725',route:'TPE-KUL',date:'2027-07-10',time:'12:00',zone:'Asia/Taipei'};
