@@ -1,3 +1,4 @@
+import {endpoints,joinRoute,reverseRoute,withRoute} from './flightRoute';
 import {expect, it} from 'vitest';
 import {journeyReadResult, journeyRequestFits, sameJourney, departureTime, validJourneyTimes, invalidFlightField, remainingJourneyMembers, type JourneyWrite} from './overseasJourney';
 import type {Page} from './overseas';
@@ -56,4 +57,14 @@ it('checks Operations field boundaries without changing entered text',()=>{
   expect(invalidFlightField({...leg,route:'TPE-KUL '})).toBe('route');
   expect(invalidFlightField({...leg,bookingCode:' ABC'})).toBe('bookingCode');
   expect(invalidFlightField({...leg,ticketNumber:'A'.repeat(65)})).toBe('ticketNumber');
+});
+
+it('reverses the route without copying booking details, dates or the departure zone',()=>{
+  expect(reverseRoute(leg)).toBe('KUL-TPE');
+  expect(endpoints('東京 → 吉隆坡')).toEqual(['東京','吉隆坡']);
+  expect(endpoints('via HKG, then KUL')).toBeUndefined();
+  expect(joinRoute('tpe','kul')).toBe('TPE-KUL');
+  expect(withRoute(leg,'KUL-TPE').zone).toBe('Asia/Kuala_Lumpur');
+  expect(withRoute(leg,'XYZ-TPE').zone).toBe('');
+  expect(withRoute({...leg,zone:'Asia/Hong_Kong'},'KUL-TPE').zone).toBe('Asia/Hong_Kong');
 });
